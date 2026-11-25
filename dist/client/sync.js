@@ -100,7 +100,7 @@ async function synchronize() {
       mounted = true;
       $("grade").disabled = false;
       startApp();
-    } else if (changed && !document.querySelector("#answer:focus") && !$("dialog").open && !reportBusy) {
+    } else if (changed && !document.querySelector("#answerform :focus, #answerform input:checked") && !$("dialog").open && !reportBusy) {
       if (page === "daily" && session) session = {...daily(),index:session.index};
       render();
     }

@@ -445,6 +445,17 @@ function groupHistory(s) {
     buttons.length + '）</summary>' + buttons.join(" ") + '</details>' : '';
 }
 let lastPracticeKey;
+function answerForm(q) {
+  let control = '<input id="answer" name="answer" maxlength="150" aria-label="你的答案" placeholder="输入答案，分数可用 a/b" required autocomplete="off">';
+  if ([">", "<", "="].includes(norm(q.answer))) {
+    const choices = [[">","大于"], ["<","小于"], ["=","等于"]];
+    control = '<fieldset class="symbol-choices"><legend>选择比较符号</legend>' +
+      choices.map(([symbol, name]) => '<label><input type="radio" name="answer" required aria-label="' +
+        name + '" value="' + escapeHtml(symbol) + '"><span>' + escapeHtml(symbol) + '</span></label>').join("") +
+      '</fieldset>';
+  }
+  return '<form id="answerform">' + control + '<button class="primary">提交答案</button></form>';
+}
 function practice() {
   const s = session;
   const n = s.ids.length;
@@ -537,7 +548,7 @@ function practice() {
         ' 积分 · +' + earnedStars(a) + ' 颗星</p></div><button class="primary" id="next">' +
         (idx === n - 1 ? "查看本组成果" : "下一题") +
         "</button>"
-      : '<form id="answerform"><input id="answer" maxlength="150" aria-label="你的答案" placeholder="输入答案，分数可用 a/b" required autocomplete="off"><button class="primary">提交答案</button></form>') +
+      : answerForm(q)) +
     "</article>";
   if (a) attemptClock.leave();
   else attemptClock.start(nextTry === 1 ? s.key : s.key + ":try" + nextTry, q.id);
@@ -549,7 +560,7 @@ function practice() {
   else
     $("answerform").onsubmit = (e) => {
       e.preventDefault();
-      submit(q, $("answer").value, nextTry);
+      submit(q, new FormData(e.currentTarget).get("answer"), nextTry);
     };
 }
 function norm(v) {
