@@ -12,15 +12,13 @@ function stickerWallet(draws, level) {
   return {count, balance:wallet.stars-count*stickerPrice};
 }
 
-const rewardTabs = ["里程碑","称号","陈列柜"];
-const rewardView = {grade:0, account:"", tab:"里程碑", pages:{}, filters:{}, highlight:null};
+const rewardView = {grade:0, account:"", filters:{}, highlight:null};
 let catalogCards, catalogError = false;
 
 function mountRewardBrowser() {
   if (rewardView.grade !== grade || rewardView.account !== cacheKey) {
     rewardView.grade = grade;
     rewardView.account = cacheKey;
-    rewardView.pages = {};
     rewardView.filters = {};
     rewardView.highlight = null;
   }
@@ -60,26 +58,65 @@ function collection() {
 }
 
 function stickerFigure(card, preview=false) {
-  if (!card.count) return `<figure class="sticker-locked"><img loading="lazy" src="stickers/shadows/${card.id}.webp" alt=""><figcaption><b>未解锁</b><small>图鉴 ${String(card.number).padStart(3,"0")}</small></figcaption></figure>`;
-  const attrs = preview ? "" : `id="sticker-${card.id}" tabindex="-1" class="${card.id===rewardView.highlight?"reward-highlight":""}"`;
-  return `<figure ${attrs}><img loading="lazy" src="stickers/${card.id}.webp" alt=""><figcaption><b>${escapeHtml(card.name)}</b><small>${escapeHtml(card.series)} · ×${card.count}</small>${preview?"":`<a href="${escapeHtml(card.source)}" target="_blank" rel="noopener noreferrer">图片来源</a>`}</figcaption></figure>`;
+  const image = "stickers/" + (card.count ? "" : "shadows/") + card.id + ".webp";
+  const label = card.count ? card.name : "图鉴 " + String(card.number).padStart(3,"0");
+  const caption = card.count ? card.series+" · ×"+card.count : "未解锁";
+  const attrs = preview ? "" : 'id="sticker-'+card.id+'" tabindex="-1"';
+  const style = [!card.count && "sticker-locked", card.id===rewardView.highlight && "reward-highlight"].filter(Boolean).join(" ");
+  return `<figure ${attrs} class="${style}"><button class="character-open" type="button" data-character="${card.id}" aria-label="查看${escapeHtml(label)}的人物介绍"><img loading="lazy" src="${image}" alt=""><b>${escapeHtml(label)}</b></button><figcaption><small>${escapeHtml(caption)}</small></figcaption></figure>`;
 }
 
-function ownedFilter(owned) {
-  const filter = rewardView.filters[rewardView.tab] || "全部";
-  return filter==="全部" || (filter==="已获得")===owned;
+function updateProfileAvatar() {
+  const id = state.avatar;
+  const usable = typeof id==="string" && /^[a-z0-9-]+$/.test(id) && Object.values(ownedStickers()).includes(id);
+  document.querySelectorAll("[data-profile-avatar]").forEach(node=>{
+    if (node.dataset.shown === (usable ? id : "")) return;
+    node.dataset.shown = usable ? id : "";
+    if (!usable) {node.textContent="学";return;}
+    const img=document.createElement("img");
+    img.src="stickers/"+id+".webp";
+    img.alt="我的人物头像";
+    node.replaceChildren(img);
+  });
 }
 
-function cabinetCards(cards) {
-  return cards.filter(c=>ownedFilter(c.count>0)).sort((a,b)=>Number(b.count>0)-Number(a.count>0) || a.number-b.number);
+function characterCard(id) {
+  const card=collection().cards.find(c=>c.id===id);
+  if(!card) return;
+  const current=state.avatar===id;
+  const image="stickers/"+(card.count?"":"shadows/")+id+".webp";
+  $("inside").innerHTML=`<article class="character-card"><img src="${image}" alt="${escapeHtml(card.name)}"><div><small>${escapeHtml(card.series)} · 图鉴 ${String(card.number).padStart(3,"0")}</small><h2>${escapeHtml(card.name)}</h2><p>${escapeHtml(card.bio)}</p><button class="primary" id="set-avatar" ${!card.count||current?"disabled":""}>${!card.count?"获得后可设为头像":current?"当前头像":"设为我的头像"}</button><small role="status" id="avatar-status"></small><a href="${escapeHtml(card.source)}" target="_blank" rel="noopener noreferrer">图片来源</a></div></article>`;
+  const account=cacheKey;
+  $("set-avatar").onclick=()=>{
+    if(account!==cacheKey || !Object.values(ownedStickers()).includes(id)) return;
+    state=read();
+    state.avatar=id;
+    queueRow("avatar",id);
+    save();
+    updateProfileAvatar();
+    $("set-avatar").disabled=true;
+    $("set-avatar").textContent="当前头像";
+    $("avatar-status").textContent="已设为我的头像";
+  };
+  if(!$("dialog").open) $("dialog").showModal();
 }
 
-function paged(items, size, markup, grid) {
-  const key=rewardView.tab, pages=Math.max(1, Math.ceil(items.length/size));
-  const current=rewardView.pages[key]=Math.min(pages,rewardView.pages[key]||1);
-  if (!items.length) return '<p class="empty">当前筛选下暂无内容。</p>';
-  return '<div class="'+grid+'">'+items.slice((current-1)*size,current*size).map(item=>markup(item)).join("")+'</div>'+
-    `<div class="reward-pager"><button class="outline" data-step="-1" ${current===1?"disabled":""}>上一页</button><span aria-live="polite">第 ${current} / ${pages} 页</span><button class="outline" data-step="1" ${current===pages?"disabled":""}>下一页</button></div>`;
+function filterSelect(group) {
+  return '<label class="reward-filter">显示 <select data-filter="'+group+'" aria-label="筛选'+group+'">'+
+    ["全部","已获得","未获得"].map(f=>'<option '+((rewardView.filters[group]||"全部")===f?"selected":"")+'>'+f+'</option>').join("")+'</select></label>';
+}
+function matchesFilter(group,owned) {
+  const value=rewardView.filters[group]||"全部";
+  return value==="全部" || (value==="已获得")===owned;
+}
+
+function achievementSection(group,s) {
+  const rules=growthRules[group].map(([name,m,n])=>({name,m,n,value:s[m],done:s[m]>=n}));
+  const unlocked=rules.filter(r=>r.done).length;
+  if(group==="里程碑") rules.sort((a,b)=>Number(a.done)-Number(b.done)||Math.min(1,b.value/b.n)-Math.min(1,a.value/a.n));
+  const shown=rules.filter(r=>matchesFilter(group,r.done));
+  const cards=shown.map(r=>`<article class="topic"><h3>${r.name}</h3><p class="meta">${growthLabels[r.m]} ${Math.min(r.value,r.n)} / ${r.n}</p><span class="chip">${r.done?"已解锁 · 已获 5 星":"奖励 5 星"}</span></article>`).join("");
+  return `<section class="card sectiongap" aria-label="${group}"><div class="cardtop"><h2>${group}</h2><small>${unlocked} / ${rules.length}</small></div>${group==="称号"?'<p>当前称号：'+activeTitle(s)+'</p>'+filterSelect(group):""}${cards?'<div class="topicgrid">'+cards+'</div>':'<p class="empty">当前筛选下暂无称号。</p>'}</section>`;
 }
 
 function paintRewards() {
@@ -87,44 +124,34 @@ function paintRewards() {
   if (!panel || !preview) return;
   const {cards,recent}=collection();
   preview.hidden=!recent.length;
-  preview.innerHTML= recent.length ? '<div class="cardtop"><h2>我的图鉴</h2><button class="textbtn">查看全部</button></div><div class="sticker-shelf recent-shelf">'+recent.slice(0,6).map(c=>stickerFigure(c,true)).join("")+'</div>' : "";
-  if(recent.length) preview.querySelector("button").onclick=()=>openCabinet();
-  const tab=rewardView.tab, s=stats();
-  let content='<div class="reward-tabs" role="group" aria-label="奖励分类">'+rewardTabs.map(name=>
-    `<button type="button" class="outline" data-reward-tab="${name}" aria-pressed="${name===tab}">${name}</button>`).join("")+'</div>';
-  if(tab==="陈列柜"){
-    const wallet=stickerWallet(ownedStickers(),grade);
-    content+=`<div class="cardtop"><h2>贴图盲盒</h2><span class="chip">可用 ${wallet.balance} 颗星</span></div><button class="primary" id="draw-sticker" ${drawingSticker||wallet.balance<stickerPrice||!cards.length?"disabled":""}>抽盲盒 · 10 颗星</button> <span class="meta" id="draw-status" role="status">${wallet.balance<stickerPrice?"还差 "+(stickerPrice-wallet.balance)+" 颗星":""}</span><div class="sectionhead"><h2>我的陈列柜</h2><small>已收藏 ${recent.length} / ${cards.length} 款</small></div>`;
-  } else if(tab==="称号") content+='<div class="cardtop"><h2>当前称号</h2><span class="chip">'+activeTitle(s)+'</span></div>';
-  if(tab!=="里程碑") content+='<label class="reward-filter">显示 <select aria-label="筛选'+tab+'">'+["全部","已获得","未获得"].map(f=>'<option '+((rewardView.filters[tab]||"全部")===f?'selected':'')+'>'+f+'</option>').join("")+'</select></label>';
-  if(tab==="陈列柜") content+=cards.length?paged(cabinetCards(cards),12,stickerFigure,"sticker-shelf"):catalogError?'<p>图鉴加载失败。<button class="textbtn" data-retry>重新加载</button></p>':'<p>正在加载图鉴…</p>';
-  else {
-    let rules=growthRules[tab].map(([name,m,n])=>({name,m,n,value:s[m],done:s[m]>=n}));
-    if(tab==="里程碑") rules.sort((a,b)=>Number(a.done)-Number(b.done)||Math.min(1,b.value/b.n)-Math.min(1,a.value/a.n));
-    else rules=rules.filter(r=>ownedFilter(r.done));
-    content+=paged(rules,6,r=>`<section class="topic"><h3>${r.name}</h3><p class="meta">${growthLabels[r.m]} ${Math.min(r.value,r.n)} / ${r.n}</p><span class="chip">${r.done?"已解锁 · 已获 5 星":"奖励 5 星"}</span></section>`,"topicgrid");
-  }
-  panel.innerHTML=content;
-  panel.onclick=e=>{
+  preview.innerHTML=recent.length?'<div class="cardtop"><h2>我的图鉴</h2><button class="textbtn" data-show-cabinet>查看全部</button></div><div class="sticker-shelf recent-shelf">'+recent.slice(0,6).map(c=>stickerFigure(c,true)).join("")+'</div>':"";
+  const s=stats(), wallet=stickerWallet(ownedStickers(),grade);
+  $("available-stars").textContent=wallet.balance;
+  const shown=cards.filter(card=>matchesFilter("陈列柜",card.count>0)).sort((a,b)=>Number(b.count>0)-Number(a.count>0)||a.number-b.number);
+  const shelf=shown.length?'<div class="sticker-shelf">'+shown.map(card=>stickerFigure(card)).join("")+'</div>':
+    cards.length?'<p class="empty">当前筛选下暂无图鉴。</p>':catalogError?'<p>图鉴加载失败。<button class="textbtn" data-retry>重新加载</button></p>':'<p>正在加载图鉴…</p>';
+  panel.innerHTML=achievementSection("里程碑",s)+achievementSection("称号",s)+
+    `<section class="card sectiongap" id="cabinet" tabindex="-1" aria-label="陈列柜"><div class="cardtop"><h2>陈列柜</h2><small>已收藏 ${recent.length} / ${cards.length} 款</small></div><button class="primary" id="draw-sticker" ${drawingSticker||wallet.balance<stickerPrice||!cards.length?"disabled":""}>抽盲盒 · 10 颗星</button> <span class="meta" id="draw-status" role="status">${wallet.balance<stickerPrice?"还差 "+(stickerPrice-wallet.balance)+" 颗星":""}</span>${filterSelect("陈列柜")}${shelf}</section>`;
+  preview.onclick=panel.onclick=e=>{
     const b=e.target.closest("button");
     if(!b) return;
-    if(b.dataset.rewardTab){rewardView.tab=b.dataset.rewardTab;paintRewards();}
-    else if(b.dataset.step){rewardView.pages[tab]+=Number(b.dataset.step);rewardView.highlight=null;paintRewards();}
+    if(b.dataset.character) characterCard(b.dataset.character);
+    else if(b.hasAttribute("data-show-cabinet")) openCabinet();
     else if(b.hasAttribute("data-retry")) renderStickers();
-    else if(b.id==="draw-sticker") openSticker(cards,grade,stickerWallet(ownedStickers(),grade).count+1);
+    else if(b.id==="draw-sticker") openSticker(cards,grade,wallet.count+1);
   };
-  panel.onchange=e=>{if(e.target.matches("select")){rewardView.filters[tab]=e.target.value;rewardView.pages[tab]=1;rewardView.highlight=null;paintRewards();}};
+  panel.onchange=e=>{
+    if(!e.target.dataset.filter) return;
+    rewardView.filters[e.target.dataset.filter]=e.target.value;
+    rewardView.highlight=null;
+    paintRewards();
+  };
 }
-
 function openCabinet(id) {
-  rewardView.tab="陈列柜";
   rewardView.filters["陈列柜"]="已获得";
-  const cards=cabinetCards(collection().cards);
-  const index=id?cards.findIndex(c=>c.id===id):0;
-  rewardView.pages["陈列柜"]=1+Math.floor(Math.max(0,index)/12);
   rewardView.highlight=id||null;
   paintRewards();
-  const target=id?$("sticker-"+id):$("reward-browser");
+  const target=id?$("sticker-"+id):$("cabinet");
   target?.focus({preventScroll:true});
   target?.scrollIntoView({block:id?"center":"start"});
 }

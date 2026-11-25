@@ -53,6 +53,7 @@ function applyRows(remote) {
     } else if (name.startsWith("draw:")) {next.draws[name] = v; next.drawTimes[name] = time;}
     else if (name.startsWith("plan:")) next.plans[name.slice(5)] = v;
     else if (name.startsWith("target:")) next.dailyTargets[name.slice(7)] = v;
+    else if (name === "avatar" && typeof v === "string") next.avatar = v;
     else if (name === "grade") next.grade = v;
     else if (name === "resume") next.resume = v;
   }

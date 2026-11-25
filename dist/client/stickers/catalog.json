@@ -3,726 +3,847 @@
     "id": "pokemon-50",
     "name": "地鼠",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/50.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/50.png",
+    "bio": "大半个身子都藏在地底，只露出小脑袋。它钻过的地方土壤会变松，正适合植物扎根。"
   },
   {
     "id": "pokemon-72",
     "name": "玛瑙水母",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/72.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/72.png",
+    "bio": "半透明的身体随海浪漂动，头上有红色的晶体。水下垂着两条细细的触手。"
   },
   {
     "id": "ninjago-lloyd",
     "name": "劳埃德",
     "series": "幻影忍者",
-    "source": "https://rebrickable.com/minifigs/fig-014680/"
+    "source": "https://rebrickable.com/minifigs/fig-014680/",
+    "bio": "是身穿绿色服装的忍者，掌握能量元素。他是加满都的儿子，也是年轻忍者们的导师。"
   },
   {
     "id": "db-11",
     "name": "克林",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/11"
+    "source": "https://dragonball-api.com/api/characters/11",
+    "bio": "从小和悟空一起拜龟仙人为师，是悟空多年的好友。他能把气凝成像圆盘一样的气圆斩。"
   },
   {
     "id": "pokemon-44",
     "name": "臭臭花",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/44.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/44.png",
+    "bio": "头顶的花会散发出强烈的气味。嘴边垂下的是黏稠的花蜜。"
   },
   {
     "id": "db-3",
     "name": "比克",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/3"
+    "source": "https://dragonball-api.com/api/characters/3",
+    "bio": "有绿色皮肤和尖尖的耳朵，是那美克星人。他在山野中训练悟饭，两人结下了深厚的师徒情谊。"
   },
   {
     "id": "pokemon-25",
     "name": "皮卡丘",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/25.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/25.png",
+    "bio": "双颊各有一个红色的储电袋。闪电形的尾巴和耳朵上的黑尖，让它特别好认。"
   },
   {
     "id": "pokemon-60",
     "name": "蚊香蝌蚪",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/60.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/60.png",
+    "bio": "摇动长尾巴在水里游动，比在地上走路更灵活。白肚皮上有一道醒目的螺旋花纹。"
   },
   {
     "id": "db-30",
     "name": "拉蒂兹",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/30"
+    "source": "https://dragonball-api.com/api/characters/30",
+    "bio": "是悟空的哥哥，长着及腰的黑发。他来到地球时，向悟空说出了他的赛亚人身世。"
   },
   {
     "id": "db-19",
     "name": "兰琪",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/19"
+    "source": "https://dragonball-api.com/api/characters/19",
+    "bio": "每当打喷嚏，头发的颜色和性格就会一起改变。她曾经和悟空、克林一起住在龟仙人的小岛上。"
   },
   {
     "id": "pokemon-55",
     "name": "哥达鸭",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/55.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/55.png",
+    "bio": "手脚间有蹼，游起泳来又快又稳。它在水里十分自在，还能运用神奇的力量。"
   },
   {
     "id": "pokemon-59",
     "name": "风速狗",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/59.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/59.png",
+    "bio": "奔跑时长长的鬃毛在风中飞扬。它以速度和威风凛凛的身姿闻名。"
   },
   {
     "id": "pokemon-28",
     "name": "穿山王",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/28.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/28.png",
+    "bio": "背上覆盖着坚硬的尖刺。它用长爪掘土，遇到威胁还可以团成一颗带刺的球。"
   },
   {
     "id": "db-28",
     "name": "人造人15号",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/28"
+    "source": "https://dragonball-api.com/api/characters/28",
+    "bio": "个子小，戴着宽边帽和墨镜。他和14号一起追踪悟空，两人站在一起时很容易分辨。"
   },
   {
     "id": "pokemon-30",
     "name": "尼多娜",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/30.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/30.png",
+    "bio": "是尼多兰长大后的样子。和伙伴待在一起时，它会小心收起身上的刺。"
   },
   {
     "id": "pokemon-63",
     "name": "凯西",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/63.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/63.png",
+    "bio": "一天中有很长时间都在睡觉。感知到危险时，它会立刻用瞬间移动离开原地。"
   },
   {
     "id": "pokemon-69",
     "name": "喇叭芽",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/69.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/69.png",
+    "bio": "细细的茎柔软灵活，能在风中弯曲。它会把像根一样的脚伸进土中吸收水分。"
   },
   {
     "id": "pokemon-10",
     "name": "绿毛虫",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/10.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/10.png",
+    "bio": "用小小的脚紧紧抓住树叶，一边爬一边吃。头上红色的触角可以用气味吓退敌人。"
   },
   {
     "id": "db-4",
     "name": "布尔玛",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/4"
+    "source": "https://dragonball-api.com/api/characters/4",
+    "bio": "是一位聪明的发明家。她用自制的龙珠雷达寻找龙珠，也因此和悟空开始了冒险。"
   },
   {
     "id": "pokemon-9",
     "name": "水箭龟",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/9.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/9.png",
+    "bio": "从龟壳两侧伸出的水炮能喷出强劲的水柱。沉甸甸的身体能让它稳稳站住。"
   },
   {
     "id": "pokemon-38",
     "name": "九尾",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/38.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/38.png",
+    "bio": "一身金色毛发，身后舒展着九条长尾巴。关于它的长寿和神秘力量，流传着许多故事。"
   },
   {
     "id": "pokemon-16",
     "name": "波波",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/16.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/16.png",
+    "bio": "常在林边和草地上寻找小虫。扑动翅膀扬起沙土，是它摆脱危险的办法。"
   },
   {
     "id": "db-14",
     "name": "琪琪",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/14"
+    "source": "https://dragonball-api.com/api/characters/14",
+    "bio": "是牛魔王的女儿，也是悟饭和悟天的妈妈。她从小学习武术，对孩子的功课也格外上心。"
   },
   {
     "id": "pokemon-62",
     "name": "蚊香泳士",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/62.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/62.png",
+    "bio": "有结实的手臂和强健的腿。它擅长多种泳姿，在陆地上也是出色的格斗好手。"
   },
   {
     "id": "db-15",
     "name": "悟天克斯",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/15"
+    "source": "https://dragonball-api.com/api/characters/15",
+    "bio": "是悟天和特兰克斯通过融合术变成的战士。他爱给自创的招式起响亮的名字。"
   },
   {
     "id": "pokemon-5",
     "name": "火恐龙",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/5.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/5.png",
+    "bio": "是小火龙的进化形。它用锋利的爪子攀抓，兴奋起来时，尾巴上的火焰会格外旺盛。"
   },
   {
     "id": "pokemon-24",
     "name": "阿柏怪",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/24.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/24.png",
+    "bio": "会张开颈部，亮出像一张大脸的花纹。不同地方的阿柏怪，身上的花纹也有区别。"
   },
   {
     "id": "db-17",
     "name": "龟仙人",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/17"
+    "source": "https://dragonball-api.com/api/characters/17",
+    "bio": "背着龟壳，戴着太阳眼镜，平时住在小岛上。他是悟空和克林的老师，也是龟派气功的创始人。"
   },
   {
     "id": "pokemon-13",
     "name": "独角虫",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/13.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/13.png",
+    "bio": "身体小小的，头顶的尖针却很显眼。它会在草丛或树林里寻找喜欢吃的叶子。"
   },
   {
     "id": "pokemon-66",
     "name": "腕力",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/66.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/66.png",
+    "bio": "虽然个头小，却特别喜欢锻炼。它会举起岩石，让自己的肌肉一天比一天结实。"
   },
   {
     "id": "pokemon-14",
     "name": "铁壳蛹",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/14.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/14.png",
+    "bio": "藏在金黄色的硬壳里，静静等待进化。看起来一动不动，里面的身体却在悄悄变化。"
   },
   {
     "id": "pokemon-58",
     "name": "卡蒂狗",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/58.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/58.png",
+    "bio": "嗅觉灵敏，记住的气味过了很久也能认出来。它很忠诚，会勇敢地守护训练家。"
   },
   {
     "id": "db-27",
     "name": "人造人14号",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/27"
+    "source": "https://dragonball-api.com/api/characters/27",
+    "bio": "身材高大，留着一条长辫子。他经常和个头矮小的15号并肩出现。"
   },
   {
     "id": "pokemon-2",
     "name": "妙蛙草",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/2.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/2.png",
+    "bio": "背上的花苞越来越重，四条腿也变得更结实了。花苞散发香气，就说明开花的日子近了。"
   },
   {
     "id": "pokemon-4",
     "name": "小火龙",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/4.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/4.png",
+    "bio": "尾巴尖一直燃着一簇小火苗。观察火焰的样子，就能猜出它的精神好不好。"
   },
   {
     "id": "pokemon-65",
     "name": "胡地",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/65.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/65.png",
+    "bio": "擅长思考和记忆，两手各握着一把汤匙。强大的精神力量能帮它移动物体。"
   },
   {
     "id": "pokemon-74",
     "name": "小拳石",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/74.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/74.png",
+    "bio": "远看像路边的一块石头，却长着两条有力的手臂。它靠双手在山路上攀爬前进。"
   },
   {
     "id": "pokemon-61",
     "name": "蚊香君",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/61.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/61.png",
+    "bio": "是蚊香蝌蚪的进化形，已经长出了两只手。它能用肚子上的旋纹吸引对手的目光。"
   },
   {
     "id": "db-12",
     "name": "天津饭",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/12"
+    "source": "https://dragonball-api.com/api/characters/12",
+    "bio": "额头上长着第三只眼，是一位专心修行的武术家。他和饺子是形影不离的好伙伴。"
   },
   {
     "id": "db-8",
     "name": "基纽",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/8"
+    "source": "https://dragonball-api.com/api/characters/8",
+    "bio": "担任基纽特战队队长，喜欢带着队员一起摆出整齐的姿势。他有交换身体的特殊能力。"
   },
   {
     "id": "pokemon-26",
     "name": "雷丘",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/26.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/26.png",
+    "bio": "是皮卡丘的进化形。积存太多电时，它会把长尾巴贴近地面，像接地线一样把电导走。"
   },
   {
     "id": "pokemon-11",
     "name": "铁甲蛹",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/11.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/11.png",
+    "bio": "绿毛虫进化后，会躲进坚硬的绿色外壳。在安静的蛹壳里，它正准备长出翅膀。"
   },
   {
     "id": "db-16",
     "name": "特兰克斯",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/16"
+    "source": "https://dragonball-api.com/api/characters/16",
+    "bio": "是布尔玛与贝吉塔的儿子。在另一个未来，他曾带着长剑乘坐时光机，前来提醒伙伴们即将到来的危险。"
   },
   {
     "id": "pokemon-37",
     "name": "六尾",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/37.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/37.png",
+    "bio": "生有六条卷卷的尾巴，可以操纵火焰。保养蓬松的尾巴要花上不少心思。"
   },
   {
     "id": "ninjago-jay",
     "name": "杰",
     "series": "幻影忍者",
-    "source": "https://rebrickable.com/minifigs/fig-000608/"
+    "source": "https://rebrickable.com/minifigs/fig-000608/",
+    "bio": "是掌握闪电的忍者，常穿蓝色忍者服。他喜欢发明，也爱在紧张的时候讲笑话。"
   },
   {
     "id": "ninjago-nya",
     "name": "妮雅",
     "series": "幻影忍者",
-    "source": "https://rebrickable.com/minifigs/fig-011181/"
+    "source": "https://rebrickable.com/minifigs/fig-011181/",
+    "bio": "是凯的妹妹，擅长制造机械。成为水系忍者后，她学会了引导水流的力量。"
   },
   {
     "id": "db-22",
     "name": "人造人17号",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/22"
+    "source": "https://dragonball-api.com/api/characters/22",
+    "bio": "是18号的孪生弟弟，喜欢自由自在地行动。后来他成了护林员，保护岛上的野生动物。"
   },
   {
     "id": "pokemon-22",
     "name": "大嘴雀",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/22.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/22.png",
+    "bio": "有一张又细又长的嘴，能探入水中寻找食物。长途飞行是它的拿手好戏。"
   },
   {
     "id": "pokemon-80",
     "name": "呆壳兽",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/80.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/80.png",
+    "bio": "尾巴上紧紧咬着一只大舌贝。它学会用两条后腿站立，也能施展超能力。"
   },
   {
     "id": "pokemon-39",
     "name": "胖丁",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/39.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/39.png",
+    "bio": "唱歌前会吸一大口气，把身体鼓得圆圆的。它的歌声有让听众进入梦乡的力量。"
   },
   {
     "id": "db-29",
     "name": "内鲁",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/29"
+    "source": "https://dragonball-api.com/api/characters/29",
+    "bio": "是那美克星上的战士，担任大长老的护卫。他曾把自己的力量托付给同为那美克星人的比克。"
   },
   {
     "id": "ninjago-kai",
     "name": "凯",
     "series": "幻影忍者",
-    "source": "https://rebrickable.com/minifigs/fig-000870/"
+    "source": "https://rebrickable.com/minifigs/fig-000870/",
+    "bio": "是掌握火焰的红衣忍者，过去曾当过铁匠。他和妹妹妮雅一起加入忍者团队。"
   },
   {
     "id": "pokemon-21",
     "name": "烈雀",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/21.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/21.png",
+    "bio": "体型小，却有很响亮的叫声。它能用短而有力的翅膀在草丛上方快速穿行。"
   },
   {
     "id": "pokemon-70",
     "name": "口呆花",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/70.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/70.png",
+    "bio": "是喇叭芽的进化形，大大的嘴边长着两片绿叶。它会用叶子切开挡路的草木。"
   },
   {
     "id": "db-25",
     "name": "格罗博士",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/25"
+    "source": "https://dragonball-api.com/api/characters/25",
+    "bio": "是为红缎带军团研究人造人的科学家。他还把自己改造成了人造人20号。"
   },
   {
     "id": "pokemon-42",
     "name": "大嘴蝠",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/42.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/42.png",
+    "bio": "是超音蝠的进化形，最显眼的特点是张得很大的嘴。夜里飞行时，它的双翼几乎不出声。"
   },
   {
     "id": "pokemon-77",
     "name": "小火马",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/77.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/77.png",
+    "bio": "鬃毛和尾巴像火苗一样跳动。它通过追逐奔跑的伙伴，逐渐练出强健的四蹄。"
   },
   {
     "id": "pokemon-54",
     "name": "可达鸭",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/54.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/54.png",
+    "bio": "常用两只前爪抱着头，露出困惑的表情。头痛得厉害时，它会爆发出神奇的念力。"
   },
   {
     "id": "db-21",
     "name": "丹迪",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/21"
+    "source": "https://dragonball-api.com/api/characters/21",
+    "bio": "是那美克星的孩子，拥有为同伴疗伤的能力。长大后，他接过了守护地球的职责。"
   },
   {
     "id": "db-20",
     "name": "撒旦先生",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/20"
+    "source": "https://dragonball-api.com/api/characters/20",
+    "bio": "是地球上家喻户晓的武道大会冠军。后来，他用食物和真诚赢得了魔人布欧的友谊。"
   },
   {
     "id": "pokemon-1",
     "name": "妙蛙种子",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/1.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/1.png",
+    "bio": "背上的种子从出生起就和它一起长大。天气晴朗时，它会找一块暖和的地方晒太阳。"
   },
   {
     "id": "pokemon-53",
     "name": "猫老大",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/53.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/53.png",
+    "bio": "步伐轻盈安静，额头镶着红色的宝石。长长的胡须能帮它察觉四周的细微变化。"
   },
   {
     "id": "pokemon-47",
     "name": "派拉斯特",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/47.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/47.png",
+    "bio": "背上原本小小的蘑菇已经长得比身体还大。它常出现在阴暗潮湿的树林里。"
   },
   {
     "id": "db-2",
     "name": "贝吉塔",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/2"
+    "source": "https://dragonball-api.com/api/characters/2",
+    "bio": "是赛亚人的王子，个性骄傲，要强又刻苦。孙悟空既是他的对手，也是并肩作战的伙伴。"
   },
   {
     "id": "pokemon-7",
     "name": "杰尼龟",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/7.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/7.png",
+    "bio": "遇到危险会缩进圆圆的龟壳里。它也能从嘴里喷出水流。"
   },
   {
     "id": "db-23",
     "name": "人造人16号",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/23"
+    "source": "https://dragonball-api.com/api/characters/23",
+    "bio": "是身材高大的机器人，有一头橙色的头发。尽管力气惊人，他很喜欢安静地观看小鸟。"
   },
   {
     "id": "pokemon-23",
     "name": "阿柏蛇",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/23.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/23.png",
+    "bio": "身体柔软，能盘成一圈在草丛里休息。它伸出分叉的舌头，探查四周的气味。"
   },
   {
     "id": "pokemon-33",
     "name": "尼多力诺",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/33.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/33.png",
+    "bio": "额头上长着坚硬的角，背上则有一排尖刺。它用灵敏的听觉判断对手的位置。"
   },
   {
     "id": "db-5",
     "name": "弗利萨",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/5"
+    "source": "https://dragonball-api.com/api/characters/5",
+    "bio": "统领着一支横跨星球的军团。他能改变自己的形态，每次变化都会展现出更强的力量。"
   },
   {
     "id": "pokemon-15",
     "name": "大针蜂",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/15.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/15.png",
+    "bio": "飞行时会把两臂的大针伸向前方。它们常常成群行动，一起守护自己的领地。"
   },
   {
     "id": "pokemon-35",
     "name": "皮皮",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/35.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/35.png",
+    "bio": "喜欢在月光下活动。圆圆的身体配着卷卷的额发，背后还藏着一对小翅膀。"
   },
   {
     "id": "db-24",
     "name": "人造人19号",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/24"
+    "source": "https://dragonball-api.com/api/characters/24",
+    "bio": "手掌上装着能吸收能量的装置。他戴着尖顶帽子，和格罗博士一同行动。"
   },
   {
     "id": "pokemon-67",
     "name": "豪力",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/67.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/67.png",
+    "bio": "特别发达的肌肉蕴藏着惊人的力量。腰间的腰带能帮助它控制力量。"
   },
   {
     "id": "pokemon-78",
     "name": "烈焰马",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/78.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/78.png",
+    "bio": "是小火马的进化形，前额长出了一支角。全速奔跑时，火焰鬃毛在身后拖成一线。"
   },
   {
     "id": "ninjago-zane",
     "name": "赞",
     "series": "幻影忍者",
-    "source": "https://rebrickable.com/minifigs/fig-000995/"
+    "source": "https://rebrickable.com/minifigs/fig-000995/",
+    "bio": "掌握冰元素，是一名机器人忍者。他擅长分析线索，也十分珍惜与队友的友谊。"
   },
   {
     "id": "pokemon-133",
     "name": "伊布",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/133.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/133.png",
+    "bio": "脖子上围着一圈蓬松的浅色绒毛。它有许多种进化的可能，可以适应不同的生活环境。"
   },
   {
     "id": "pokemon-19",
     "name": "小拉达",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/19.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/19.png",
+    "bio": "一对大门牙一直在生长，所以它常常找硬东西磨牙。狭小的缝隙也挡不住它。"
   },
   {
     "id": "pokemon-43",
     "name": "走路草",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/43.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/43.png",
+    "bio": "白天常把圆圆的身体藏在土里，只把叶子露在外面。到了夜间，它便拔出双脚四处走动。"
   },
   {
     "id": "pokemon-6",
     "name": "喷火龙",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/6.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/6.png",
+    "bio": "一对宽大的翅膀能带它飞上高空。它喜欢寻找强大的对手，练习自己的喷火本领。"
   },
   {
     "id": "ninjago-garmadon",
     "name": "加满都",
     "series": "幻影忍者",
-    "source": "https://rebrickable.com/minifigs/fig-003023/"
+    "source": "https://rebrickable.com/minifigs/fig-003023/",
+    "bio": "是劳埃德的父亲，也是吴大师的哥哥。父子之间复杂的感情贯穿了许多忍者冒险。"
   },
   {
     "id": "pokemon-31",
     "name": "尼多后",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/31.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/31.png",
+    "bio": "蓝色的身体披着结实的甲片。它会用宽厚的身躯护住年幼的伙伴。"
   },
   {
     "id": "pokemon-17",
     "name": "比比鸟",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/17.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/17.png",
+    "bio": "飞得快，眼睛也很敏锐。它常在自己的领地上空盘旋，留意地面上的动静。"
   },
   {
     "id": "pokemon-56",
     "name": "猴怪",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/56.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/56.png",
+    "bio": "全身毛茸茸，有一个像小猪一样的鼻子。它脾气急，常和伙伴们成群生活。"
   },
   {
     "id": "pokemon-68",
     "name": "怪力",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/68.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/68.png",
+    "bio": "有四条强壮的手臂，能够同时从不同方向出拳。搬运沉重的物品也是它的强项。"
   },
   {
     "id": "db-7",
     "name": "多多利亚",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/7"
+    "source": "https://dragonball-api.com/api/characters/7",
+    "bio": "身材高大、皮肤粉红，是弗利萨手下的战士。头顶的一圈尖刺让他十分好认。"
   },
   {
     "id": "pokemon-34",
     "name": "尼多王",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/34.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/34.png",
+    "bio": "有粗壮的尾巴和坚硬的长角。挥动尾巴时的力量很大，连粗壮的树木也难以抵挡。"
   },
   {
     "id": "pokemon-3",
     "name": "妙蛙花",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/3.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/3.png",
+    "bio": "巨大的花朵在它背上盛开。吸收充足的阳光后，花会散发出更加浓郁的香气。"
   },
   {
     "id": "pokemon-29",
     "name": "尼多兰",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/29.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/29.png",
+    "bio": "有一对大耳朵，背上长着带毒的小刺。虽然体型娇小，遇到危险也能保护自己。"
   },
   {
     "id": "pokemon-32",
     "name": "尼多朗",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/32.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/32.png",
+    "bio": "大大的耳朵可以朝不同方向转动。听到远处的轻微响声，它就会竖起耳朵仔细听。"
   },
   {
     "id": "pokemon-75",
     "name": "隆隆石",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/75.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/75.png",
+    "bio": "身体由岩石构成，有四条手臂。下山时它常把手脚一收，顺着斜坡滚下去。"
   },
   {
     "id": "pokemon-20",
     "name": "拉达",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/20.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/20.png",
+    "bio": "胡须能帮它在黑暗中摸清周围的地形。两颗结实的门牙可以啃开很硬的东西。"
   },
   {
     "id": "pokemon-51",
     "name": "三地鼠",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/51.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/51.png",
+    "bio": "三个脑袋总是挨在一起。它们轮流挖土、配合前进，能很快在地下开出一条路。"
   },
   {
     "id": "pokemon-27",
     "name": "穿山鼠",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/27.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/27.png",
+    "bio": "生活在干燥的土地上，擅长用前爪挖洞。感觉有危险时，它会把身体卷成一个小球。"
   },
   {
     "id": "pokemon-76",
     "name": "隆隆岩",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/76.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/76.png",
+    "bio": "身体包在一层坚硬的岩石外壳里。随着成长，它会蜕壳，让自己变得更大。"
   },
   {
     "id": "pokemon-49",
     "name": "摩鲁蛾",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/49.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/49.png",
+    "bio": "拍打翅膀时会散出细细的鳞粉。它在夜间活动，容易被灯光吸引。"
   },
   {
     "id": "db-6",
     "name": "萨博",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/6"
+    "source": "https://dragonball-api.com/api/characters/6",
+    "bio": "是弗利萨的部下，平时留着绿色长发。他能通过变身，大幅提高自己的力量。"
   },
   {
     "id": "ninjago-sora",
     "name": "索拉",
     "series": "幻影忍者",
-    "source": "https://rebrickable.com/minifigs/fig-014776/"
+    "source": "https://rebrickable.com/minifigs/fig-014776/",
+    "bio": "喜欢动手造机器，掌握科技元素。她与阿林结伴，在劳埃德的指导下学习成为忍者。"
   },
   {
     "id": "pokemon-46",
     "name": "派拉斯",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/46.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/46.png",
+    "bio": "喜欢在地下挖洞寻找养分。它的背上长着两朵颜色鲜艳的小蘑菇。"
   },
   {
     "id": "pokemon-12",
     "name": "巴大蝶",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/12.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/12.png",
+    "bio": "从铁甲蛹中飞出后，会用轻盈的大翅膀在花丛间采蜜。即使隔着很远，它也能找到喜欢的花。"
   },
   {
     "id": "pokemon-40",
     "name": "胖可丁",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/40.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/40.png",
+    "bio": "毛皮柔软细密，摸起来很舒服。只要深深吸气，它就能把本已圆滚滚的身体变得更大。"
   },
   {
     "id": "pokemon-64",
     "name": "勇基拉",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/64.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/64.png",
+    "bio": "手里常拿着一把汤匙，额头上有红色星形花纹。它能集中精神施展超能力。"
   },
   {
     "id": "db-26",
     "name": "人造人13号",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/26"
+    "source": "https://dragonball-api.com/api/characters/26",
+    "bio": "头戴帽子，是剧场版中出现的人造人。他能利用其他人造人的零件变成新的形态。"
   },
   {
     "id": "db-10",
     "name": "孙悟饭",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/10"
+    "source": "https://dragonball-api.com/api/characters/10",
+    "bio": "是悟空和琪琪的儿子，喜欢读书，也曾跟随比克修行。温和的性格下藏着惊人的潜力。"
   },
   {
     "id": "db-9",
     "name": "沙鲁",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/9"
+    "source": "https://dragonball-api.com/api/characters/9",
+    "bio": "是集合了多位战士细胞的人造生命，可以使用不同战士的招式。他的外形会随着成长而改变。"
   },
   {
     "id": "pokemon-41",
     "name": "超音蝠",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/41.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/41.png",
+    "bio": "常在昏暗的洞穴里成群飞行。即使没有眼睛，它也能用超声波和回声绕开障碍。"
   },
   {
     "id": "db-18",
     "name": "巴达克",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/18"
+    "source": "https://dragonball-api.com/api/characters/18",
+    "bio": "是悟空的父亲，也是一名赛亚人战士。他曾站出来反抗弗利萨。"
   },
   {
     "id": "pokemon-8",
     "name": "卡咪龟",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/8.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/8.png",
+    "bio": "脑袋两侧的耳朵和蓬松的尾巴十分醒目。游泳时，它会用尾巴帮助自己保持平衡。"
   },
   {
     "id": "pokemon-48",
     "name": "毛球",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/48.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/48.png",
+    "bio": "全身覆盖着紫色绒毛，两只红色大眼睛其实是复眼，在暗处也能看清猎物。"
   },
   {
     "id": "pokemon-71",
     "name": "大食花",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/71.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/71.png",
+    "bio": "身体像一只倒挂的捕虫笼。甜甜的香气会把猎物引到它张开的嘴边。"
   },
   {
     "id": "pokemon-143",
     "name": "卡比兽",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/143.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/143.png",
+    "bio": "最喜欢的事是吃饱后找地方睡觉。庞大的身体一躺下来，有时会把整条路都挡住。"
   },
   {
     "id": "pokemon-18",
     "name": "大比鸟",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/18.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/18.png",
+    "bio": "头上长着飘逸的羽冠。展开宽大的双翼时，光是扇动翅膀就能卷起强风。"
   },
   {
     "id": "pokemon-73",
     "name": "毒刺水母",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/73.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/73.png",
+    "bio": "进化后长出了许多细长的触手，可以自由伸缩。头上的红色晶体有时会发出亮光。"
   },
   {
     "id": "pokemon-57",
     "name": "火暴猴",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/57.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/57.png",
+    "bio": "是猴怪的进化形，拳头和双腿都更强壮了。一生起气来，它就会用双拳连续出击。"
   },
   {
     "id": "db-1",
     "name": "孙悟空",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/1"
+    "source": "https://dragonball-api.com/api/characters/1",
+    "bio": "热爱修行的赛亚人，从小在地球长大。他喜欢向厉害的对手请教，也会挺身保护伙伴。"
   },
   {
     "id": "db-13",
     "name": "雅木茶",
     "series": "龙珠",
-    "source": "https://dragonball-api.com/api/characters/13"
+    "source": "https://dragonball-api.com/api/characters/13",
+    "bio": "最早与伙伴普尔在荒野生活，擅长狼牙风风拳。遇见悟空一行人后，他也加入了冒险。"
   },
   {
     "id": "pokemon-36",
     "name": "皮可西",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/36.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/36.png",
+    "bio": "听觉十分灵敏，能听到很远处的声音。它喜欢安静的环境，常在月夜轻巧地跳跃。"
   },
   {
     "id": "pokemon-79",
     "name": "呆呆兽",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/79.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/79.png",
+    "bio": "喜欢坐在水边，垂下尾巴慢慢钓鱼。即使尾巴被咬住，它也可能过一会儿才反应过来。"
   },
   {
     "id": "ninjago-arin",
     "name": "阿林",
     "series": "幻影忍者",
-    "source": "https://rebrickable.com/minifigs/fig-014564/"
+    "source": "https://rebrickable.com/minifigs/fig-014564/",
+    "bio": "从小崇拜忍者，靠自己练习旋转术。世界合并后，他和索拉、幼龙一起踏上冒险。"
   },
   {
     "id": "pokemon-45",
     "name": "霸王花",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/45.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/45.png",
+    "bio": "巨大花瓣比身体还抢眼。它走动或摇晃花朵时，会把细小的花粉撒向四周。"
   },
   {
     "id": "ninjago-cole",
     "name": "寇",
     "series": "幻影忍者",
-    "source": "https://rebrickable.com/minifigs/fig-010960/"
+    "source": "https://rebrickable.com/minifigs/fig-010960/",
+    "bio": "是掌握大地元素的忍者，常穿黑色忍者服。他力气很大，也总愿意给队友可靠的支持。"
   },
   {
     "id": "pokemon-52",
     "name": "喵喵",
     "series": "宝可梦",
-    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/52.png"
+    "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/52.png",
+    "bio": "对闪闪发亮的东西格外感兴趣。额头上那枚金色的小金币，是它最醒目的标记。"
   }
 ]

@@ -199,6 +199,7 @@ function navbutton(label, target) {
   );
 }
 function render() {
+  updateProfileAvatar();
   if (!session && page !== "daily") {
     attemptClock.leave();
     sessionStorage.removeItem((cloud ? practiceKey() : "atlas-current-practice"));
@@ -693,8 +694,12 @@ function inspect(q) {
 function rewardPage() {
   const s = stats();
   main.innerHTML = head("成长奖励", "每解锁一个里程碑或称号，自动获得 5 颗星。") +
+    '<div class="stats reward-totals" aria-label="当前年级学习统计">'+
+    '<div class="stat"><small>当前积分</small><strong>'+s.available+'</strong><small>分</small></div>'+
+    '<div class="stat"><small>可用星星</small><strong id="available-stars">'+stickerWallet(ownedStickers(),grade).balance+'</strong><small>颗</small></div>'+
+    '<div class="stat"><small>学习天数</small><strong>'+s.days+'</strong><small>天</small></div></div>'+
     growthPanel(s) + '<section id="recent-stickers" class="card sectiongap" hidden></section>' +
-    '<section class="card sectiongap" id="reward-browser"></section>' + statCards();
+    '<div id="reward-browser"></div>';
   $("exchange-one").onclick = exchangeOne;
   mountRewardBrowser();
 }
