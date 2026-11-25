@@ -8,7 +8,7 @@ import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent / "dist"
+ROOT = Path(__file__).resolve().parent / "dist" / "client"
 TOPICS = {"计算巧解", "几何图形", "计数与组合", "数论规律", "逻辑推理", "应用问题"}
 SLOT = threading.BoundedSemaphore(1)
 

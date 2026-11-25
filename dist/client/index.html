@@ -18,7 +18,7 @@
         <nav aria-label="主导航" id="nav"></nav>
         <div class="sidebarfoot">
           <span class="avatar">学</span>
-          <div><b>我的学习空间</b><small>进度保存在此浏览器</small></div>
+          <div><b>我的学习空间</b><small>学习记录</small></div>
         </div>
       </aside>
       <div class="stage">
@@ -27,7 +27,7 @@
             <span class="crumb">学习空间</span><span class="divider">/</span
             ><b id="place">学习总览</b>
           </div>
-          <label for="grade">练习年级</label
+          <button id="sync-status" class="textbtn" type="button" hidden></button><label for="grade">练习年级</label
           ><select id="grade"></select>
         </header>
         <main id="main" tabindex="-1"></main>
@@ -41,6 +41,7 @@
     <script src="art.js"></script>
     <script src="hints.js"></script>
     <script src="timer.js"></script>
+    <script src="sync.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

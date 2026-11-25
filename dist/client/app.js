@@ -61,7 +61,7 @@ function dayKey(date = new Date()) {
 }
 function read() {
   try {
-    return JSON.parse(localStorage.getItem("atlas-v1")) || {};
+    return JSON.parse(localStorage.getItem(cacheKey)) || {};
   } catch {
     return {};
   }
@@ -76,7 +76,7 @@ state.logs ||= [];
 state.plans ||= {};
 state.reports ||= {};
 function save() {
-  localStorage.setItem("atlas-v1", JSON.stringify(state));
+  localStorage.setItem(cacheKey, JSON.stringify(state));
 }
 const pool = () => bank.filter((q) => q.grade === grade);
 const logs = () => state.logs.filter((a) => a.grade === grade);
@@ -139,6 +139,7 @@ function daily() {
   const ids = sequence.filter(id => kept.has(id));
   if (ids.length !== previous.length || ids.some((id,i) => id !== previous[i])) {
     state.plans[key] = ids;
+    queueRow("plan:" + key, ids);
     save();
   }
   return {ids, key: sessionKey, title:"每日练习"};
@@ -156,6 +157,7 @@ function editDailyTarget() {
     state = read();
     state.dailyTargets ||= {};
     state.dailyTargets[grade] = value;
+    queueRow("target:" + grade, value);
     save();
     $("dialog").close();
     go(page);
@@ -193,7 +195,7 @@ function navbutton(label, target) {
 function render() {
   if (!session && page !== "daily") {
     attemptClock.leave();
-    sessionStorage.removeItem("atlas-current-practice");
+    sessionStorage.removeItem((cloud ? practiceKey() : "atlas-current-practice"));
   }
   $("nav").innerHTML = navs
     .map(
@@ -408,10 +410,18 @@ function source(q) {
     escapeHtml(q.source) + " · " + cn[q.grade] + "年级 · " +
     escapeHtml(q.paper) + " · 原卷第 " + q.page + " 页，第 " + q.num + " 题</a>";
 }
+let lastPracticeKey;
 function practice() {
   const s = session;
   const n = s.ids.length;
-  sessionStorage.setItem("atlas-current-practice", JSON.stringify({grade, page, session:s}));
+  if (owner && lastPracticeKey !== s.key) {
+    lastPracticeKey = s.key;
+    if (state.grade !== grade) { state.grade = grade; queueRow("grade",grade); }
+    state.resume = {grade,page,session:{ids:s.ids,key:s.key,title:s.title}};
+    queueRow("resume",state.resume);
+    save();
+  }
+  sessionStorage.setItem((cloud ? practiceKey() : "atlas-current-practice"), JSON.stringify({grade, page, session:s}));
   const idx = s.index ?? s.ids.findIndex((id) => !answered(s, id));
   if (idx < 0 || idx >= n) {
     attemptClock.leave();
@@ -420,7 +430,7 @@ function practice() {
     const timeSummary = timed.length ? "已计时 " + timed.length + " 题，合计 " +
       formatDuration(timed.reduce((sum,a) => sum + a.durationMs, 0)) + "。" : "";
     main.innerHTML =
-      head(s.title) +
+      head(escapeHtml(s.title)) +
       '<section class="card practice"><h2>' +
       (!n ? "暂无可练题目" : "本组练习已完成") +
       '</h2><p class="sectiongap">共 ' +
@@ -450,7 +460,7 @@ function practice() {
   const q = byId.get(s.ids[idx]),
     a = answered(s, q.id);
   main.innerHTML =
-    head(s.title, cn[grade] + "年级") +
+    head(escapeHtml(s.title), cn[grade] + "年级") +
     (page === "daily" ? editTarget : "") +
     '<article class="card practice"><div class="cardtop"><span class="chip">' +
     q.topic +
@@ -550,6 +560,7 @@ async function submit(q, input) {
       stars: gain ? q.difficulty : 0,
       durationMs: attemptClock.finish(),
     });
+    queueRow("attempt:" + session.key + ":" + q.id,state.logs.at(-1));
     save();
     practice();
   };
@@ -777,6 +788,7 @@ $("grade").innerHTML = Array.from(
 $("grade").onchange = (e) => {
   grade = Number(e.target.value);
   state.grade = grade;
+  queueRow("grade",grade);
   save();
   go(page);
 };
@@ -790,17 +802,22 @@ document.addEventListener("click", (e) => {
   if (b.classList.contains("close")) $("dialog").close();
 });
 window.addEventListener("storage", (e) => {
-  if (e.key === "atlas-v1") {
+  if (cacheKey && e.key === cacheKey) {
     state = read();
     if (page === "daily") session = null;
     render();
   }
 });
 // Resume the open practice after a reload, including topic sets and individual questions.
-const savedPractice = JSON.parse(sessionStorage.getItem("atlas-current-practice") || "null");
-if (savedPractice?.grade === grade && savedPractice.session?.ids.every(id => byId.has(id))) {
-  page = savedPractice.page;
-  session = savedPractice.session;
-  if (page === "daily" && session.key !== daily().key) session = daily();
+function startApp() {
+const savedPractice = JSON.parse(sessionStorage.getItem((cloud ? practiceKey() : "atlas-current-practice")) || "null");
+const continuation = cloud ? state.resume || savedPractice : savedPractice;
+if (continuation?.grade === grade && continuation.session?.ids.every(id => byId.has(id))) {
+  page = continuation.page;
+  session = {...continuation.session};
+  lastPracticeKey = session.key;
+  if (page === "daily") session = daily();
 }
 render();
+}
+launch();

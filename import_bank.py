@@ -10,7 +10,7 @@ import fitz
 from PIL import Image
 
 BASE = Path(__file__).resolve().parent
-DIST = BASE / "dist"
+DIST = BASE / "dist" / "client"
 SCALE = 2
 MARKER = re.compile(r"^(\d{1,3})[.．](?!\d)")
 SIMPLE = re.compile(r"(?:-?\d+(?:\.\d+)?(?:/\d+)?%?|[A-E]|[\u4e00-\u9fff]{1,4})")
