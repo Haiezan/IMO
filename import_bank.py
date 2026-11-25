@@ -1,6 +1,7 @@
 """Rebuild the browser question bank from the four source directories (PyMuPDF, Pillow)."""
 from collections import Counter
 from functools import lru_cache
+import shutil
 import json
 from pathlib import Path
 import re
@@ -227,10 +228,12 @@ REVIEWED = {
 
 def main():
     (DIST / "questions").mkdir(parents=True, exist_ok=True)
+    (DIST / "papers").mkdir(parents=True, exist_ok=True)
     bank = []
     for path in sorted(BASE.parent.glob("*/*.pdf")):
         if "答案版" in path.name:
             continue
+        shutil.copyfile(path, DIST / "papers" / path.name)
         training = "学生版" in path.name
         grade = int(re.search(r"(\d)年级" if training else r"-([1-8])(?:-|发布)", path.name)[1])
         count = (100 if grade <= 6 else 80) if training else 25

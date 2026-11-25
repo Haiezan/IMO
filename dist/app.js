@@ -362,9 +362,11 @@ function images(q) {
     .join("");
 }
 function source(q) {
-  return '<span class="source-label">题目来源</span> ' +
+  const href = "papers/" + encodeURIComponent(q.paper + ".pdf") + "#page=" + q.page;
+  return '<a class="paper-link" href="' + escapeHtml(href) +
+    '" target="_blank" rel="noopener" title="在新标签页打开原卷 PDF"><span class="source-label">题目来源</span> ' +
     escapeHtml(q.source) + " · " + cn[q.grade] + "年级 · " +
-    escapeHtml(q.paper) + " · 原卷第 " + q.page + " 页，第 " + q.num + " 题";
+    escapeHtml(q.paper) + " · 原卷第 " + q.page + " 页，第 " + q.num + " 题</a>";
 }
 function practice() {
   const s = session;
@@ -520,17 +522,13 @@ function library() {
       .filter((q) => !filter || q.source === filter)
       .map(
         (q) =>
-          '<button data-id="' +
-          escapeHtml(q.id) +
-          '"><span class="chip">' +
-          q.topic +
-          "</span>　" +
-          source(q) +
-          '<small class="muted">　' +
+          '<div class="bankrow">' + source(q) +
+          '<button data-id="' + escapeHtml(q.id) + '"><span class="chip">' +
+          q.topic + '</span><small class="muted">　' +
           (q.answer == null ? "原卷自查" : "可判题") +
           '</small><span class="bankexcerpt">' +
-          escapeHtml(q.text.slice(0, 85)) +
-          "</span></button>",
+          escapeHtml(q.text.slice(0, 85) || "查看题目") +
+          "</span></button></div>",
       )
       .join("") +
     "</div></section>";

@@ -697,3 +697,6 @@ button:disabled {
   white-space: nowrap;
 }
 .source-label { display:inline-block; color:#295e52; background:#edf3ef; border-radius:5px; padding:1px 6px; font-weight:650; }
+.paper-link { color:#295e52; text-decoration:underline; text-underline-offset:3px; }
+.paper-link:hover { color:#173f33; }
+.bankrow > .paper-link { display:inline-block; margin:10px 12px 0; font-size:14px; }
