@@ -12,6 +12,7 @@ function answered(s, id) {
 }
 
 function attemptName(a) {
+  if(a.basicSlot) return "attempt:basic-slot:"+a.day+":"+a.basicSlot+":try"+a.tryNo;
   const base = "attempt:" + a.key + ":" + a.id;
   return a.tryNo > 1 ? base + ":try" + a.tryNo : base;
 }
@@ -25,7 +26,7 @@ function nextReviewDay(day, interval) {
 function mistakeBook() {
   const entries = new Map();
   for (const a of logs()) {
-    if (!byId.has(a.id)) continue;
+    if (!questionById(a.id)) continue;
     if (!a.ok) {
       entries.set(a.id, {id:a.id, passed:0, due:nextReviewDay(a.day, REVIEW_INTERVALS[0])});
       continue;
@@ -42,7 +43,7 @@ function mistakeBook() {
 function reviewPlan() {
   const today = dayKey(), key = "review-" + grade + "-" + today;
   const unfinished = logs().filter(a => a.key === key && !answered({key}, a.id)).map(a => a.id);
-  const due = mistakeBook().filter(entry => entry.due <= today).map(entry => entry.id);
+  const due = mistakeBook().filter(entry => entry.due <= today && (!questionById(entry.id).basic || basicSlotFor(questionById(entry.id)))).map(entry => entry.id);
   const ids = [...new Set([...unfinished, ...due])].filter(id => !answered({key}, id));
   return {key, ids, title:"错题复习"};
 }
@@ -55,7 +56,7 @@ function mistakePage() {
     '<p class="meta">答错后次日复习。到期首答正确后，间隔 3 天、7 天再练。连续通过三轮即移出，再答错则重新计轮。</p></section>' +
     '<section class="card sectiongap"><h2>待巩固原题</h2>' +
     (entries.map(entry => {
-      const q = byId.get(entry.id);
+      const q = questionById(entry.id);
       return '<div class="topicrow"><div><b>' + q.topic + '</b> ' + difficulty(q) +
         '<small>' + source(q) + '</small></div><div class="end"><b>' +
         (entry.due <= today ? "已到期" : entry.due + " 复习") + '</b><small>已通过 ' +

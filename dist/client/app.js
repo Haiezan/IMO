@@ -36,6 +36,7 @@ const tile = (name, color) =>
   '<span class="tileicon ' + color + '">' + icon(name) + "</span>";
 const navs = [
   ["overview", "home", "学习总览"],
+  ["basic", "calc", "基础练习"],
   ["daily", "pen", "每日练习"],
   ["topics", "target", "专项练习"],
   ["mistakes", "book", "错题集"],
@@ -88,16 +89,18 @@ function stats() {
   return {
     n: a.length,
     rate: a.length ? Math.round((100 * correct.length) / a.length) : 0,
-    points: unique.size * 10,
-    stars: a.reduce((sum, entry) => sum + earnedStars(entry), 0),
-    days: new Set(a.map((x) => x.day)).size,
+    ...walletFor(a, state.exchanges?.[grade]),
     unique: unique.size,
   };
 }
 function ranked() {
   return topics
     .map((name) => {
-      const l = logs().filter((a) => byId.get(a.id)?.topic === name);
+      const l = logs().filter(a => {
+        const q=questionById(a.id);
+        const topic=q?.basic && q.topic!=="应用题" ? "计算巧解" : q?.topic;
+        return topic===name;
+      });
       return { name, n: l.length, miss: l.filter((a) => !a.ok).length };
     })
     .sort(
@@ -116,9 +119,10 @@ function ordered(list, seed) {
   return arr;
 }
 function earnedStars(entry) {
-  return entry?.stars ?? (entry?.gain > 0 ? byId.get(entry.id)?.difficulty || 0 : 0);
+  return entry?.stars ?? (entry?.gain > 0 ? questionById(entry.id)?.difficulty || 0 : 0);
 }
 function difficulty(q) {
+  if(q.basic) return '<span class="difficulty">难度 0 星</span>';
   const n = q.difficulty;
   return '<span class="difficulty" title="同年级题目相对难度，按题干特征和竞赛题序估算">难度 ' +
     '<span aria-hidden="true">' + "★".repeat(n) + "☆".repeat(5-n) +
@@ -131,7 +135,7 @@ function daily() {
   const previous = state.plans[key] || [];
   const completed = logs().filter(a => a.key === sessionKey).map(a => a.id);
   const candidates = ordered(pool().filter(q => q.answer != null), key).map(q => q.id);
-  const due = mistakeBook().filter(entry => entry.due <= dayKey()).map(entry => entry.id);
+  const due = mistakeBook().filter(entry => entry.due <= dayKey() && !questionById(entry.id)?.basic).map(entry => entry.id);
   const sequence = [...new Set([...previous, ...completed, ...due, ...candidates])];
   const kept = new Set(completed);
   for (const id of sequence) {
@@ -225,22 +229,13 @@ function render() {
     practice();
     return;
   }
+  if (page === "basic") foundationPage();
   if (page === "overview") overview();
   if (page === "topics") topicPage();
   if (page === "mistakes") mistakePage();
   if (page === "library") library();
   if (page === "report") reportPage();
   if (page === "rewards") rewardPage();
-}
-const levels = [
-  [1, "第一束星光", "初探者"],
-  [5, "五题启航", "解题新星"],
-  [20, "星图初成", "思维领航员"],
-  [50, "群星闪耀", "奥数探索家"],
-  [100, "百题远征", "星图绘制师"],
-];
-function titleFor(n) {
-  return levels.filter((l) => n >= l[0]).at(-1)?.[2] || "见习探索者";
 }
 function statCards() {
   const s = stats();
@@ -310,7 +305,7 @@ function overview() {
   const s = stats(),
     d = daily(),
     done = d.ids.filter((id) => answered(d, id)).length,
-    next = levels.find((l) => l[0] > s.unique);
+    next = growthRules["称号"].find(([,m,n]) => s[m] < n);
   main.innerHTML =
     head("学习总览", cn[grade] + "年级 · 我的奥数练习室") +
     '<section class="hero"><canvas id="sky" aria-hidden="true"></canvas><div class="herocopy"><span class="eyebrow">DAILY CHALLENGE</span><h2>每日奥数挑战</h2><p>' +
@@ -334,14 +329,14 @@ function overview() {
     "</div>" +
     week() +
     '<div class="row"><b>' +
-    titleFor(s.unique) +
+    activeTitle(s) +
     '</b><span class="chip">' +
     s.points +
     ' 积分</span></div><div class="track"><i style="width:' +
-    Math.min(100, (100 * s.unique) / (next?.[0] || 100)) +
+    (next ? 100 * s[next[1]] / next[2] : 100) +
     '%"></i></div><small class="muted">' +
     (next
-      ? "再答对 " + (next[0] - s.unique) + " 道新题，解锁「" + next[2] + "」"
+      ? growthLabels[next[1]] + "达到 " + next[2] + "，解锁「" + next[0] + "」"
       : "已解锁全部称号") +
     "</small></section></div>";
   const dueCount = reviewPlan().ids.length;
@@ -398,6 +393,7 @@ function special(topic) {
   render();
 }
 function images(q) {
+  if(q.basic) return '<p class="sectiongap"><strong>' + escapeHtml(q.text) + '</strong></p>';
   return q.images
     .map(
       (src, i) =>
@@ -410,6 +406,7 @@ function images(q) {
     .join("");
 }
 function source(q) {
+  if(q.basic) return "基础练习 · "+cn[q.grade]+"年级 · "+q.day+" · 第 "+q.num+" 题";
   const href = "papers/" + encodeURIComponent(q.paper + ".pdf") + "#page=" + q.page;
   return '<a class="paper-link" href="' + escapeHtml(href) +
     '" target="_blank" rel="noopener" title="在新标签页打开原卷 PDF"><span class="source-label">题目来源</span> ' +
@@ -421,7 +418,7 @@ function historyButton(key, id, label = "回看作答") {
     '" data-history-id="' + escapeHtml(id) + '">' + label + '</button>';
 }
 function showPastAnswers(key, id) {
-  const q = byId.get(id);
+  const q = questionById(id);
   const records = attemptsFor({key}, id).sort((a,b) => (a.tryNo || 1) - (b.tryNo || 1));
   if (!q || !records.length) return;
   const current = session;
@@ -489,7 +486,7 @@ function practice() {
             '<div class="topicrow"><b>第 ' +
             (i + 1) +
             " 题</b><span>" +
-            byId.get(s.ids[i]).topic + ' ' + difficulty(byId.get(s.ids[i])) + '<small>' + source(byId.get(s.ids[i])) + '</small>' +
+            questionById(s.ids[i]).topic + ' ' + difficulty(questionById(s.ids[i])) + '<small>' + source(questionById(s.ids[i])) + '</small>' +
             '</span><span class="end">' +
             (a?.ok ? "正确" : "待巩固") + historyButton(s.key,s.ids[i]) + "<small>用时 " + formatDuration(a?.durationMs) + "</small>" +
             "</span></div>",
@@ -499,7 +496,7 @@ function practice() {
     return;
   }
   s.index = idx;
-  const q = byId.get(s.ids[idx]),
+  const q = questionById(s.ids[idx]),
     a = answered(s, q.id);
   const tries = attemptsFor(s,q.id);
   const nextTry = tries.length + 1;
@@ -524,7 +521,7 @@ function practice() {
       escapeHtml(tries.at(-1).input) + '」，还可以再试 ' + (TRY_LIMIT - tries.length) +
       ' 次。此题已加入错题集。</div>' : '') +
     (!a ? '<details class="question-hint"><summary>查看解题提示</summary><p>' +
-      escapeHtml(questionHint(q)) + '</p></details>' : '') +
+      escapeHtml(q.hint || questionHint(q)) + '</p></details>' : '') +
     (a
       ? '<div role="status" class="feedback ' +
         (a.ok ? "" : "wrong") +
@@ -597,11 +594,14 @@ async function submit(q, input, expectedTry) {
     state = read();
     const tryNo = attemptsFor(session, q.id).length + 1;
     if (answered(session, q.id) || tryNo !== expectedTry || tryNo > TRY_LIMIT) return practice();
+    const basicSlot = q.basic ? basicSlotFor(q) : 0;
+    if (q.basic && (!basicSlot || (page==="basic" && q.day!==dayKey()))) return go("basic");
     const ok = matches(input, q.answer);
-    const gain = ok && !logs().some((x) => x.id === q.id && x.ok) ? 10 : 0;
+    const gain = ok && !logs().some((x) => x.id === q.id && x.ok) ? (q.basic ? 1 : 10) : 0;
     state.logs.push({
       id: q.id,
       tryNo,
+      ...(q.basic ? {basicSlot} : {}),
       grade,
       day: dayKey(),
       key: session.key,
@@ -681,34 +681,9 @@ function inspect(q) {
 }
 function rewardPage() {
   const s = stats();
-  main.innerHTML =
-    head(
-      "成长奖励",
-      "每道原题首次答对获得 10 积分和与题目难度相同的星数，累计答对不同原题即可解锁勋章和称号。",
-    ) +
-    statCards() +
-    '<div class="sectionhead"><h2>里程碑与称号</h2><span class="chip">' +
-    titleFor(s.unique) +
-    '</span></div><div class="topicgrid">' +
-    levels
-      .map(
-        ([n, name, title]) =>
-          '<section class="topic"><span class="tileicon ' +
-          (s.unique >= n ? "amber" : "") +
-          '">' +
-          icon("award") +
-          "</span><h3>" +
-          name +
-          '</h3><p class="meta">答对 ' +
-          n +
-          " 道不同原题 · " +
-          title +
-          '</p><span class="chip">' +
-          (s.unique >= n ? "已解锁" : Math.min(n, s.unique) + " / " + n) +
-          "</span></section>",
-      )
-      .join("") +
-    "</div>";
+  main.innerHTML = head("成长奖励", "每解锁一个里程碑或称号，自动获得 5 颗星。") +
+    statCards() + growthPanel(s);
+  $("exchange-one").onclick = exchangeOne;
 }
 const localServer = ["127.0.0.1", "localhost"].includes(location.hostname);
 function reportPage() {
@@ -737,7 +712,7 @@ function reportPage() {
     "</section></div>";
   if (logs().length) {
     const rows = logs().slice().reverse().map(a => {
-      const q = byId.get(a.id);
+      const q = questionById(a.id);
       if (!q) return "";
       return '<div class="topicrow"><span>' + source(q) + '<small>' + escapeHtml(a.day) +
         ' · ' + (a.ok ? '答对' : '答错') + ' · 输入：' + escapeHtml(a.input ?? '未记录') +
@@ -851,7 +826,7 @@ document.addEventListener("click", (e) => {
   if (b.dataset.go) go(b.dataset.go);
   if (b.dataset.topic) special(b.dataset.topic);
   if (b.dataset.historyKey) showPastAnswers(b.dataset.historyKey,b.dataset.historyId);
-  if (b.dataset.id) inspect(byId.get(b.dataset.id));
+  if (b.dataset.id) inspect(questionById(b.dataset.id));
   if (b.classList.contains("close")) $("dialog").close();
 });
 window.addEventListener("storage", (e) => {
@@ -865,11 +840,12 @@ window.addEventListener("storage", (e) => {
 function startApp() {
 const savedPractice = JSON.parse(sessionStorage.getItem((cloud ? practiceKey() : "atlas-current-practice")) || "null");
 const continuation = cloud ? state.resume || savedPractice : savedPractice;
-if (continuation?.grade === grade && continuation.session?.ids.every(id => byId.has(id))) {
+if (continuation?.grade === grade && continuation.session?.ids.every(id => questionById(id))) {
   page = continuation.page;
   session = {...continuation.session};
   lastPracticeKey = session.key;
   if (page === "daily") session = daily();
+  if (page === "basic" && session.key!==basicPlan().key) session=basicPlan();
 }
 render();
 }

@@ -16,7 +16,7 @@ export default {
       const statements = [];
       for (const row of body.rows) {
         if (!row || typeof row.name !== "string" || row.name.length > 320 ||
-            !/^(attempt:|target:[1-8]$|plan:|resume$|grade$)/.test(row.name) ||
+            !/^(exchange:[1-8]:[1-9]\d*$|attempt:|target:[1-8]$|plan:|resume$|grade$)/.test(row.name) ||
             typeof row.stamp !== "string" || row.stamp.length > 100 ||
             row.value == null || JSON.stringify(row.value).length > 50000) return json({}, 400);
         const conflict = row.name.startsWith("attempt:") ? "DO NOTHING" :

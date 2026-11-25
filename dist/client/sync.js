@@ -21,6 +21,7 @@ function importHistory(old) {
   (old.logs || []).forEach((a,i) => {
     queueRow(attemptName(a), a, a.day + "T00:00:00.000Z:" + String(i).padStart(10,"0"));
   });
+  for (const [k,n] of Object.entries(old.exchanges || {})) if(n>0) queueRow("exchange:"+k+":"+n,n,"0");
   for (const [k,v] of Object.entries(old.dailyTargets || {})) queueRow("target:"+k,v,"0");
   for (const [k,v] of Object.entries(old.plans || {})) queueRow("plan:"+k,v,"0");
   if (old.grade) queueRow("grade",old.grade,"0");
@@ -32,12 +33,22 @@ function applyRows(remote) {
     if (!prev || (!r.name.startsWith("attempt:") && r.stamp > prev.stamp)) rows.set(r.name,r);
   }
   const next = {logs:[],plans:{},dailyTargets:{},reports:read().reports || {}};
-  const awarded = new Set();
+  const awarded = new Set(), slotOwners = new Map();
+  next.exchanges = {};
   for (const {name,value:v} of [...rows.values()].sort((a,b) => a.stamp.localeCompare(b.stamp) || a.name.localeCompare(b.name))) {
-    if (name.startsWith("attempt:") && byId.has(v.id)) {
-      const gain = v.ok && !awarded.has(v.id) ? 10 : 0;
+    if (name.startsWith("attempt:") && questionById(v.id)) {
+      const q=questionById(v.id);
+      if(q.basic) {
+        const key=v.day+":"+v.basicSlot;
+        if(!Number.isInteger(v.basicSlot) || v.basicSlot<1 || v.basicSlot>20 || (slotOwners.has(key) && slotOwners.get(key)!==v.id)) continue;
+        slotOwners.set(key,v.id);
+      }
+      const gain = v.ok && !awarded.has(v.id) ? (q.basic ? 1 : 10) : 0;
       if (v.ok) awarded.add(v.id);
-      next.logs.push({...v,gain,stars:gain ? byId.get(v.id).difficulty : 0});
+      next.logs.push({...v,gain,stars:gain ? q.difficulty : 0});
+    } else if (/^exchange:[1-8]:[1-9]\d*$/.test(name)) {
+      const [,level,slot] = name.split(":");
+      next.exchanges[level] = Math.max(next.exchanges[level] || 0, Number(slot));
     } else if (name.startsWith("plan:")) next.plans[name.slice(5)] = v;
     else if (name.startsWith("target:")) next.dailyTargets[name.slice(7)] = v;
     else if (name === "grade") next.grade = v;
