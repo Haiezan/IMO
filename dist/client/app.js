@@ -693,8 +693,10 @@ function inspect(q) {
 function rewardPage() {
   const s = stats();
   main.innerHTML = head("成长奖励", "每解锁一个里程碑或称号，自动获得 5 颗星。") +
-    statCards() + growthPanel(s);
+    growthPanel(s) + '<section id="recent-stickers" class="card sectiongap" hidden></section>' +
+    '<section class="card sectiongap" id="reward-browser"></section>' + statCards();
   $("exchange-one").onclick = exchangeOne;
+  mountRewardBrowser();
 }
 const localServer = ["127.0.0.1", "localhost"].includes(location.hostname);
 function reportPage() {

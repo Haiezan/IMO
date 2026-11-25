@@ -28,14 +28,9 @@ function activeTitle(s) {
   return growthRules["称号"].filter(([,metric,n])=>s[metric]>=n).at(-1)?.[0] || "见习探索者";
 }
 function growthPanel(s) {
-  const sections = Object.entries(growthRules).map(([group,rules]) =>
-    '<div class="sectionhead"><h2>'+group+'</h2><span class="chip">'+
-    rules.filter(([,m,n])=>s[m]>=n).length+' / '+rules.length+'</span></div><div class="topicgrid">'+
-    rules.map(([name,m,n])=>'<section class="topic"><h3>'+name+'</h3><p class="meta">'+growthLabels[m]+' '+n+
-    '</p><span class="chip">'+(s[m]>=n?'已解锁 · 已获 5 星':Math.min(n,s[m])+' / '+n+' · 奖励 5 星')+'</span></section>').join("")+'</div>');
   return '<section class="card sectiongap"><div class="cardtop"><h2>积分换星</h2><span class="chip">'+activeTitle(s)+'</span></div>'+
     '<p>可用 '+s.available+' 积分 · 已兑换 '+s.redeemed+' 星 · 成就奖励 '+s.bonus+' 星</p>'+
-    '<button class="primary sectiongap" id="exchange-one" '+(s.available<5?'disabled':'')+'>5 积分兑换 1 星</button></section>'+sections.join("");
+    '<button class="primary sectiongap" id="exchange-one" '+(s.available<5?'disabled':'')+'>5 积分兑换 1 星</button></section>';
 }
 async function exchangeOne() {
   const level = grade, expected = stats().redeemed;

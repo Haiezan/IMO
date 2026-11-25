@@ -723,3 +723,24 @@ main > .target-edit {margin-bottom:12px}
 .question-hint p {margin-top:.6rem;line-height:1.75}
 .time-history {max-height:24rem;overflow:auto}
 .time-history .end {white-space:nowrap}
+
+.sticker-shelf {display:grid;grid-template-columns:repeat(auto-fill,minmax(124px,1fr));gap:14px}
+.sticker-shelf figure {margin:0;padding:12px;border-radius:12px;text-align:center;background:#f6f8f5;border-bottom:5px solid #dbc49b}
+.sticker-shelf img {width:100%;height:100px;object-fit:contain}
+.sticker-shelf small,.sticker-shelf a {display:block;font-size:.8rem;margin-top:3px}
+.sticker-shelf a {color:#286454}
+.sticker-reveal {text-align:center}
+.sticker-reveal img {width:min(230px,80%);height:200px;object-fit:contain}
+#draw-sticker:disabled {opacity:.55;cursor:default}
+
+
+.reward-tabs,.reward-pager {display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.reward-tabs {margin-bottom:1.25rem}
+.reward-tabs [aria-pressed="true"] {color:#fff;background:#245f55;border-color:#245f55}
+.reward-filter {display:block;margin:.8rem 0}
+.reward-pager {margin-top:1rem;justify-content:center}
+.reward-pager span {min-width:6rem;text-align:center}
+.recent-shelf {grid-template-columns:repeat(6,minmax(0,1fr))}
+.sticker-shelf .reward-highlight {outline:3px solid #c48a27;outline-offset:2px}
+#reward-browser + .stats {margin-top:1rem}
+@media(max-width:680px){.recent-shelf {grid-template-columns:repeat(3,minmax(0,1fr))}.recent-shelf figure:nth-child(n+4){display:none}}

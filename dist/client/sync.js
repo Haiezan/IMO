@@ -32,10 +32,11 @@ function applyRows(remote) {
     const prev = rows.get(r.name);
     if (!prev || (!r.name.startsWith("attempt:") && r.stamp > prev.stamp)) rows.set(r.name,r);
   }
-  const next = {logs:[],plans:{},dailyTargets:{},reports:read().reports || {}};
+  const next = {draws:{...read().draws,...state.draws},logs:[],plans:{},dailyTargets:{},reports:read().reports || {}};
   const awarded = new Set(), slotOwners = new Map();
   next.exchanges = {};
-  for (const {name,value:v} of [...rows.values()].sort((a,b) => a.stamp.localeCompare(b.stamp) || a.name.localeCompare(b.name))) {
+  next.drawTimes = {...state.drawTimes};
+  for (const {name,value:v,stamp:time} of [...rows.values()].sort((a,b) => a.stamp.localeCompare(b.stamp) || a.name.localeCompare(b.name))) {
     if (name.startsWith("attempt:") && questionById(v.id)) {
       const q=questionById(v.id);
       if(q.basic) {
@@ -49,7 +50,8 @@ function applyRows(remote) {
     } else if (/^exchange:[1-8]:[1-9]\d*$/.test(name)) {
       const [,level,slot] = name.split(":");
       next.exchanges[level] = Math.max(next.exchanges[level] || 0, Number(slot));
-    } else if (name.startsWith("plan:")) next.plans[name.slice(5)] = v;
+    } else if (name.startsWith("draw:")) {next.draws[name] = v; next.drawTimes[name] = time;}
+    else if (name.startsWith("plan:")) next.plans[name.slice(5)] = v;
     else if (name.startsWith("target:")) next.dailyTargets[name.slice(7)] = v;
     else if (name === "grade") next.grade = v;
     else if (name === "resume") next.resume = v;
