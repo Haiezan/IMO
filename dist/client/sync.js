@@ -19,7 +19,7 @@ function pendingRows() {
 }
 function importHistory(old) {
   (old.logs || []).forEach((a,i) => {
-    queueRow("attempt:" + a.key + ":" + a.id, a, a.day + "T00:00:00.000Z:" + String(i).padStart(10,"0"));
+    queueRow(attemptName(a), a, a.day + "T00:00:00.000Z:" + String(i).padStart(10,"0"));
   });
   for (const [k,v] of Object.entries(old.dailyTargets || {})) queueRow("target:"+k,v,"0");
   for (const [k,v] of Object.entries(old.plans || {})) queueRow("plan:"+k,v,"0");

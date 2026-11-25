@@ -38,6 +38,7 @@ const navs = [
   ["overview", "home", "学习总览"],
   ["daily", "pen", "每日练习"],
   ["topics", "target", "专项练习"],
+  ["mistakes", "book", "错题集"],
   ["library", "book", "原题题库"],
   ["report", "chart", "学习报告"],
   ["rewards", "award", "成长奖励"],
@@ -130,7 +131,8 @@ function daily() {
   const previous = state.plans[key] || [];
   const completed = logs().filter(a => a.key === sessionKey).map(a => a.id);
   const candidates = ordered(pool().filter(q => q.answer != null), key).map(q => q.id);
-  const sequence = [...new Set([...previous, ...completed, ...candidates])];
+  const due = mistakeBook().filter(entry => entry.due <= dayKey()).map(entry => entry.id);
+  const sequence = [...new Set([...previous, ...completed, ...due, ...candidates])];
   const kept = new Set(completed);
   for (const id of sequence) {
     if (kept.size >= dailyTarget()) break;
@@ -163,7 +165,7 @@ function editDailyTarget() {
     go(page);
   };
 }
-const answered = (s, id) => logs().find((a) => a.key === s.key && a.id === id);
+
 function go(next) {
   page = next;
   session = null;
@@ -225,6 +227,7 @@ function render() {
   }
   if (page === "overview") overview();
   if (page === "topics") topicPage();
+  if (page === "mistakes") mistakePage();
   if (page === "library") library();
   if (page === "report") reportPage();
   if (page === "rewards") rewardPage();
@@ -341,6 +344,9 @@ function overview() {
       ? "再答对 " + (next[0] - s.unique) + " 道新题，解锁「" + next[2] + "」"
       : "已解锁全部称号") +
     "</small></section></div>";
+  const dueCount = reviewPlan().ids.length;
+  if (dueCount) main.querySelector(".hero").insertAdjacentHTML("afterend",
+    '<div class="card row sectiongap"><b>今日有 ' + dueCount + ' 道错题待复习</b>' + navbutton("查看错题集","mistakes") + '</div>');
   paintSky();
 }
 function topicPage() {
@@ -425,7 +431,12 @@ function practice() {
   const idx = s.index ?? s.ids.findIndex((id) => !answered(s, id));
   if (idx < 0 || idx >= n) {
     attemptClock.leave();
-    const items = s.ids.map((id) => answered(s, id));
+    const items = s.ids.map(id => {
+      const result = answered(s, id);
+      if (!result) return result;
+      const timed = attemptsFor(s,id).filter(a => Number.isFinite(a.durationMs));
+      return {...result, durationMs: timed.length ? timed.reduce((sum,a) => sum+a.durationMs,0) : undefined};
+    });
     const timed = items.filter(a => Number.isFinite(a?.durationMs));
     const timeSummary = timed.length ? "已计时 " + timed.length + " 题，合计 " +
       formatDuration(timed.reduce((sum,a) => sum + a.durationMs, 0)) + "。" : "";
@@ -459,6 +470,8 @@ function practice() {
   s.index = idx;
   const q = byId.get(s.ids[idx]),
     a = answered(s, q.id);
+  const tries = attemptsFor(s,q.id);
+  const nextTry = tries.length + 1;
   main.innerHTML =
     head(escapeHtml(s.title), cn[grade] + "年级") +
     (page === "daily" ? editTarget : "") +
@@ -473,8 +486,12 @@ function practice() {
     '%"></i></div><p class="meta">' +
     source(q) +
     "</p>" +
-    '<div class="time-line">本题用时 <b id="attempt-time">' + formatDuration(a?.durationMs ?? (a ? undefined : 0)) + '</b></div>' +
+    '<div class="time-line">本次作答用时 <b id="attempt-time">' + formatDuration(a?.durationMs ?? (a ? undefined : 0)) + '</b></div>' +
     images(q) +
+    (!a ? '<p class="meta">第 ' + nextTry + ' / ' + TRY_LIMIT + ' 次作答</p>' : '') +
+    (!a && tries.length ? '<div class="feedback wrong" role="status">上次填写「' +
+      escapeHtml(tries.at(-1).input) + '」，还可以再试 ' + (TRY_LIMIT - tries.length) +
+      ' 次。此题已加入错题集。</div>' : '') +
     (!a ? '<details class="question-hint"><summary>查看解题提示</summary><p>' +
       escapeHtml(questionHint(q)) + '</p></details>' : '') +
     (a
@@ -484,6 +501,7 @@ function practice() {
         (a.ok ? "答对了！" : "这道题还可以再练练") +
         "</b><p>你的答案：" +
         escapeHtml(a.input) +
+        (a.tryNo ? "　已作答 " + a.tryNo + " 次" : "") +
         "　参考答案：" +
         escapeHtml(q.answer) +
         "　+" +
@@ -494,7 +512,7 @@ function practice() {
       : '<form id="answerform"><input id="answer" maxlength="150" aria-label="你的答案" placeholder="输入答案，分数可用 a/b" required autocomplete="off"><button class="primary">提交答案</button></form>') +
     "</article>";
   if (a) attemptClock.leave();
-  else attemptClock.start(s.key, q.id);
+  else attemptClock.start(nextTry === 1 ? s.key : s.key + ":try" + nextTry, q.id);
   if (a)
     $("next").onclick = () => {
       s.index++;
@@ -503,7 +521,7 @@ function practice() {
   else
     $("answerform").onsubmit = (e) => {
       e.preventDefault();
-      submit(q, $("answer").value);
+      submit(q, $("answer").value, nextTry);
     };
 }
 function norm(v) {
@@ -540,17 +558,19 @@ function matches(a, b) {
     v = fraction(y);
   return Boolean(u && v && u[0] * v[1] === v[0] * u[1]);
 }
-async function submit(q, input) {
+async function submit(q, input, expectedTry) {
   if (!input.trim()) return;
   const active = session;
   const record = () => {
     if (session !== active) return;
     state = read();
-    if (answered(session, q.id)) return practice();
+    const tryNo = attemptsFor(session, q.id).length + 1;
+    if (answered(session, q.id) || tryNo !== expectedTry || tryNo > TRY_LIMIT) return practice();
     const ok = matches(input, q.answer);
     const gain = ok && !logs().some((x) => x.id === q.id && x.ok) ? 10 : 0;
     state.logs.push({
       id: q.id,
+      tryNo,
       grade,
       day: dayKey(),
       key: session.key,
@@ -560,7 +580,7 @@ async function submit(q, input) {
       stars: gain ? q.difficulty : 0,
       durationMs: attemptClock.finish(),
     });
-    queueRow("attempt:" + session.key + ":" + q.id,state.logs.at(-1));
+    queueRow(attemptName(state.logs.at(-1)), state.logs.at(-1));
     save();
     practice();
   };
