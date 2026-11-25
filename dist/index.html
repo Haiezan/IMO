@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#102c36" />
+    <title>数学习径 · 奥数练习室</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a href="#main" class="skip">跳至主要内容</a>
+    <div class="shell">
+      <aside>
+        <div class="brand">
+          <span class="brandicon">✧</span>
+          <div><strong>数学习径</strong><small>MATH ATLAS</small></div>
+        </div>
+        <nav aria-label="主导航" id="nav"></nav>
+        <div class="sidebarfoot">
+          <span class="avatar">学</span>
+          <div><b>我的学习空间</b><small>进度保存在此浏览器</small></div>
+        </div>
+      </aside>
+      <div class="stage">
+        <header>
+          <div>
+            <span class="crumb">学习空间</span><span class="divider">/</span
+            ><b id="place">学习总览</b>
+          </div>
+          <label for="grade">练习年级</label
+          ><select id="grade"></select>
+        </header>
+        <main id="main" tabindex="-1"></main>
+      </div>
+    </div>
+    <dialog id="dialog">
+      <button class="close" aria-label="关闭">×</button>
+      <div id="inside"></div>
+    </dialog>
+    <script src="bank.js"></script>
+    <script src="art.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,732 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+const main = $("main");
+const bank = window.BANK || [];
+const byId = new Map(bank.map((q) => [q.id, q]));
+const cn = "零一二三四五六七八";
+const topics = [
+  "计算巧解",
+  "几何图形",
+  "计数与组合",
+  "数论规律",
+  "逻辑推理",
+  "应用问题",
+];
+const symbols = {
+  home: "M3 10 12 3l9 7v10h-6v-6H9v6H3z",
+  book: "M3 4q5-2 9 1 5-3 9-1v15q-5-2-9 1-5-3-9-1z M12 5v15",
+  target: "M20 10a8 8 0 1 1-6-6 M16 10a4 4 0 1 1-3-2 M12 12l9-9 M17 3h4v4",
+  chart: "M3 3v17h18 M7 15v-4 M12 15V7 M17 15V9",
+  award:
+    "M6 3h12v5a6 6 0 0 1-12 0z M6 5H3v3q0 4 5 4 M18 5h3v3q0 4-5 4 M12 14v5 M8 21h8",
+  star: "m12 2 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z",
+  fire: "M13 2q2 6-2 8 4 0 5-4 8 10 1 15-8 5-12-3-2-5 3-10 0 5 3 5 3-5 2-11z",
+  calendar: "M3 6h18v15H3z M7 3v6 M17 3v6 M3 11h18",
+  pen: "m4 15 12-12 5 5L9 20l-6 1z M13 6l5 5",
+  calc: "M5 2h14v20H5z M8 6h8 M8 11h2 M14 11h2 M8 15h2 M14 15h2",
+  shape: "m12 3 10 17H2z M12 3v17",
+  grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  compass: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M15 8l-2 6-5 2 2-6z",
+};
+const icon = (name) =>
+  '<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="' +
+  symbols[name] +
+  '"/></svg>';
+const tile = (name, color) =>
+  '<span class="tileicon ' + color + '">' + icon(name) + "</span>";
+const navs = [
+  ["overview", "home", "学习总览"],
+  ["daily", "pen", "每日练习"],
+  ["topics", "target", "专项练习"],
+  ["library", "book", "原题题库"],
+  ["report", "chart", "学习报告"],
+  ["rewards", "award", "成长奖励"],
+];
+const ice = ["calc", "shape", "grid", "compass", "target", "book"],
+  colors = ["mint", "sky", "amber", "plum"];
+const escapeHtml = (x) =>
+  String(x ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+function dayKey(date = new Date()) {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+function read() {
+  try {
+    return JSON.parse(localStorage.getItem("atlas-v1")) || {};
+  } catch {
+    return {};
+  }
+}
+let state = read(),
+  grade = Number(state.grade) || 3,
+  page = "overview",
+  session = null,
+  filter = "",
+  reportBusy = false;
+state.logs ||= [];
+state.plans ||= {};
+state.reports ||= {};
+function save() {
+  localStorage.setItem("atlas-v1", JSON.stringify(state));
+}
+const pool = () => bank.filter((q) => q.grade === grade);
+const logs = () => state.logs.filter((a) => a.grade === grade);
+function stats() {
+  const a = logs(),
+    correct = a.filter((x) => x.ok),
+    unique = new Set(correct.map((x) => x.id));
+  return {
+    n: a.length,
+    rate: a.length ? Math.round((100 * correct.length) / a.length) : 0,
+    points: unique.size * 10,
+    days: new Set(a.map((x) => x.day)).size,
+    unique: unique.size,
+  };
+}
+function ranked() {
+  return topics
+    .map((name) => {
+      const l = logs().filter((a) => byId.get(a.id)?.topic === name);
+      return { name, n: l.length, miss: l.filter((a) => !a.ok).length };
+    })
+    .sort(
+      (a, b) => b.miss / (b.n || 1) - a.miss / (a.n || 1) || b.miss - a.miss,
+    );
+}
+function ordered(list, seed) {
+  let v = 2166136261;
+  for (const ch of seed) v = Math.imul(v ^ ch.charCodeAt(0), 16777619);
+  const arr = [...list];
+  for (let i = arr.length - 1; i > 0; i--) {
+    v = (Math.imul(v, 1664525) + 1013904223) >>> 0;
+    let j = v % (i + 1);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+function daily() {
+  const key = grade + "-" + dayKey();
+  if (!state.plans[key]) {
+    state.plans[key] = ordered(
+      pool().filter((q) => q.answer != null),
+      key,
+    )
+      .slice(0, 5)
+      .map((q) => q.id);
+    save();
+  }
+  return { ids: state.plans[key], key: "daily-" + key, title: "每日练习" };
+}
+const answered = (s, id) => logs().find((a) => a.key === s.key && a.id === id);
+function go(next) {
+  page = next;
+  session = null;
+  filter = "";
+  render();
+  window.scrollTo(0, 0);
+}
+function head(title, sub = "") {
+  return (
+    '<div class="intro"><div><h1>' +
+    title +
+    '</h1><p class="meta">' +
+    sub +
+    '</p></div><span class="date">' +
+    icon("calendar") +
+    new Date().toLocaleDateString("zh-CN", {
+      month: "long",
+      day: "numeric",
+      weekday: "long",
+    }) +
+    "</span></div>"
+  );
+}
+function navbutton(label, target) {
+  return (
+    '<button class="textbtn" data-go="' + target + '">' + label + "</button>"
+  );
+}
+function render() {
+  $("nav").innerHTML = navs
+    .map(
+      ([key, sym, name]) =>
+        '<button class="nav ' +
+        (key === page ? "active" : "") +
+        '" ' +
+        (key === page ? 'aria-current="page"' : "") +
+        ' data-go="' +
+        key +
+        '">' +
+        icon(sym) +
+        name +
+        "</button>",
+    )
+    .join("");
+  $("place").textContent = navs.find((n) => n[0] === page)[2];
+  $("grade").value = grade;
+  if (session) {
+    practice();
+    return;
+  }
+  if (page === "daily") {
+    session = daily();
+    practice();
+    return;
+  }
+  if (page === "overview") overview();
+  if (page === "topics") topicPage();
+  if (page === "library") library();
+  if (page === "report") reportPage();
+  if (page === "rewards") rewardPage();
+}
+const levels = [
+  [1, "第一束星光", "初探者"],
+  [5, "五题启航", "解题新星"],
+  [20, "星图初成", "思维领航员"],
+  [50, "群星闪耀", "奥数探索家"],
+  [100, "百题远征", "星图绘制师"],
+];
+function titleFor(n) {
+  return levels.filter((l) => n >= l[0]).at(-1)?.[2] || "见习探索者";
+}
+function statCards() {
+  const s = stats();
+  return (
+    '<div class="stats">' +
+    [
+      ["star", "amber", "累计积分", s.points, "分"],
+      ["book", "mint", "完成练习", s.n, "题次"],
+      ["target", "sky", "答题正确率", s.rate, "%"],
+      ["fire", "plum", "学习天数", s.days, "天"],
+    ]
+      .map(
+        ([i, c, l, v, u]) =>
+          '<div class="stat"><div class="label">' +
+          tile(i, c) +
+          l +
+          "</div><strong>" +
+          v +
+          "</strong><small>" +
+          u +
+          "</small></div>",
+      )
+      .join("") +
+    "</div>"
+  );
+}
+function topicRow(t) {
+  const i = topics.indexOf(t.name);
+  return (
+    '<div class="topicrow">' +
+    tile(ice[i], colors[i % 4]) +
+    "<div><b>" +
+    t.name +
+    "</b><small>" +
+    (t.n ? "已练 " + t.n + " 题次 · 答错 " + t.miss + " 次" : "尚未练习") +
+    '</small></div><button class="textbtn end" data-topic="' +
+    t.name +
+    '">去练习</button></div>'
+  );
+}
+function week() {
+  const today = new Date(),
+    m = new Date(today);
+  m.setDate(m.getDate() - ((m.getDay() + 6) % 7));
+  return (
+    '<div class="week">' +
+    Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(m);
+      d.setDate(m.getDate() + i);
+      let k = dayKey(d);
+      return (
+        "<div><small>周" +
+        "一二三四五六日"[i] +
+        '</small><span class="day ' +
+        (k === dayKey() ? "today " : "") +
+        (logs().some((a) => a.day === k) ? "done" : "") +
+        '">' +
+        d.getDate() +
+        "</span></div>"
+      );
+    }).join("") +
+    "</div>"
+  );
+}
+function overview() {
+  const s = stats(),
+    d = daily(),
+    done = d.ids.filter((id) => answered(d, id)).length,
+    next = levels.find((l) => l[0] > s.unique);
+  main.innerHTML =
+    head("学习总览", cn[grade] + "年级 · 我的奥数练习室") +
+    '<section class="hero"><canvas id="sky" aria-hidden="true"></canvas><div class="herocopy"><span class="eyebrow">DAILY CHALLENGE</span><h2>每日奥数挑战</h2><p>' +
+    cn[grade] +
+    "年级精选真题 · 每日 " +
+    d.ids.length +
+    ' 题 · 答对积星</p><button class="gold" data-go="daily">' +
+    (done === d.ids.length && done
+      ? "查看今日成果"
+      : done
+        ? "继续今日练习"
+        : "开始今日练习") +
+    '</button></div></section><div class="sectionhead"><h2>学习概况</h2><small class="muted">本年级累计</small></div>' +
+    statCards() +
+    '<div class="cols"><section class="card"><div class="cardtop"><h2>专项练习</h2>' +
+    navbutton("全部专项", "topics") +
+    "</div>" +
+    ranked().slice(0, 3).map(topicRow).join("") +
+    '</section><section class="card"><div class="cardtop"><h2>学习足迹</h2>' +
+    icon("calendar") +
+    "</div>" +
+    week() +
+    '<div class="row"><b>' +
+    titleFor(s.unique) +
+    '</b><span class="chip">' +
+    s.points +
+    ' 积分</span></div><div class="track"><i style="width:' +
+    Math.min(100, (100 * s.unique) / (next?.[0] || 100)) +
+    '%"></i></div><small class="muted">' +
+    (next
+      ? "再答对 " + (next[0] - s.unique) + " 道新题，解锁「" + next[2] + "」"
+      : "已解锁全部称号") +
+    "</small></section></div>";
+  paintSky();
+}
+function topicPage() {
+  main.innerHTML =
+    head("专项练习", "根据本年级的答题记录，优先练习失分较多的知识点。") +
+    '<div class="topicgrid">' +
+    ranked()
+      .map((t) => {
+        const i = topics.indexOf(t.name),
+          n = pool().filter(
+            (q) => q.topic === t.name && q.answer != null,
+          ).length;
+        return (
+          '<section class="topic">' +
+          tile(ice[i], colors[i % 4]) +
+          "<h2>" +
+          t.name +
+          '</h2><p class="meta">' +
+          n +
+          " 道可练原题 · " +
+          (t.n
+            ? "正确率 " + Math.round((1 - t.miss / t.n) * 100) + "%"
+            : "尚未练习") +
+          '</p><button class="soft" data-topic="' +
+          t.name +
+          '" ' +
+          (!n ? "disabled" : "") +
+          ">开始专项</button></section>"
+        );
+      })
+      .join("") +
+    "</div>";
+}
+function special(topic) {
+  const history = new Map(logs().map((a) => [a.id, a.ok]));
+  const list = ordered(
+    pool().filter((q) => q.topic === topic && q.answer != null),
+    String(Date.now()),
+  );
+  const priority = (q) =>
+    history.get(q.id) === false ? 0 : history.has(q.id) ? 2 : 1;
+  list.sort((a, b) => priority(a) - priority(b));
+  page = "topics";
+  session = {
+    ids: list.slice(0, 5).map((q) => q.id),
+    key: "topic-" + crypto.randomUUID(),
+    title: topic + "专项",
+  };
+  render();
+}
+function images(q) {
+  return q.images
+    .map(
+      (src, i) =>
+        '<img class="questionimg" src="' +
+        escapeHtml(src) +
+        '" alt="' +
+        escapeHtml(i === 0 ? q.text || "原卷题面" : "题面续页") +
+        '">',
+    )
+    .join("");
+}
+function source(q) {
+  return escapeHtml(q.source) + " · 第 " + q.page + " 页 · 第 " + q.num + " 题";
+}
+function practice() {
+  const s = session;
+  const n = s.ids.length;
+  const idx = s.index ?? s.ids.findIndex((id) => !answered(s, id));
+  if (idx < 0 || idx >= n) {
+    const items = s.ids.map((id) => answered(s, id));
+    main.innerHTML =
+      head(s.title) +
+      '<section class="card practice"><h2>' +
+      (!n ? "暂无可练题目" : "本组练习已完成") +
+      '</h2><p class="sectiongap">共 ' +
+      n +
+      " 题，答对 " +
+      items.filter((a) => a?.ok).length +
+      " 题，获得 " +
+      items.reduce((sum, a) => sum + (a?.gain || 0), 0) +
+      " 积分。</p>" +
+      items
+        .map(
+          (a, i) =>
+            '<div class="topicrow"><b>第 ' +
+            (i + 1) +
+            " 题</b><span>" +
+            byId.get(s.ids[i]).topic +
+            '</span><span class="end">' +
+            (a?.ok ? "正确" : "待巩固") +
+            "</span></div>",
+        )
+        .join("") +
+      '<button class="primary sectiongap" data-go="report">查看学习报告</button></section>';
+    return;
+  }
+  s.index = idx;
+  const q = byId.get(s.ids[idx]),
+    a = answered(s, q.id);
+  main.innerHTML =
+    head(s.title, cn[grade] + "年级") +
+    '<article class="card practice"><div class="cardtop"><span class="chip">' +
+    q.topic +
+    "</span><b>第 " +
+    (idx + 1) +
+    " / " +
+    n +
+    ' 题</b></div><div class="track"><i style="width:' +
+    (idx / n) * 100 +
+    '%"></i></div><p class="meta">' +
+    source(q) +
+    "</p>" +
+    images(q) +
+    (a
+      ? '<div role="status" class="feedback ' +
+        (a.ok ? "" : "wrong") +
+        '"><b>' +
+        (a.ok ? "答对了！" : "这道题还可以再练练") +
+        "</b><p>你的答案：" +
+        escapeHtml(a.input) +
+        "　参考答案：" +
+        escapeHtml(q.answer) +
+        "　+" +
+        a.gain +
+        ' 积分</p></div><button class="primary" id="next">' +
+        (idx === n - 1 ? "查看本组成果" : "下一题") +
+        "</button>"
+      : '<form id="answerform"><input id="answer" maxlength="150" aria-label="你的答案" placeholder="输入答案，分数可用 a/b" required autocomplete="off"><button class="primary">提交答案</button></form>') +
+    "</article>";
+  if (a)
+    $("next").onclick = () => {
+      s.index++;
+      practice();
+    };
+  else
+    $("answerform").onsubmit = (e) => {
+      e.preventDefault();
+      submit(q, $("answer").value);
+    };
+}
+function norm(v) {
+  return String(v)
+    .normalize("NFKC")
+    .trim()
+    .replace(/\s/g, "")
+    .replace(/[−–]/g, "-")
+    .replace(/⁄/g, "/")
+    .toUpperCase();
+}
+function fraction(v) {
+  const parts = v.match(/^([+-]?)(\d+)(?:\.(\d+))?(?:\/(\d+)|(%))?$/);
+  if (!parts || Number(parts[4]) === 0) return null;
+  const decimals = parts[3] || "";
+  return [
+    BigInt(parts[2] + decimals) * (parts[1] === "-" ? -1n : 1n),
+    10n ** BigInt(decimals.length) * BigInt(parts[4] || (parts[5] ? 100 : 1)),
+  ];
+}
+function matches(a, b) {
+  const x = norm(a),
+    y = norm(b);
+  if (x === y) return true;
+  if (y.includes("或"))
+    return (
+      y.split("或").includes(x) ||
+      x
+        .split(/[或、,]/)
+        .sort()
+        .join("或") === y.split("或").sort().join("或")
+    );
+  const u = fraction(x),
+    v = fraction(y);
+  return Boolean(u && v && u[0] * v[1] === v[0] * u[1]);
+}
+async function submit(q, input) {
+  if (!input.trim()) return;
+  const active = session;
+  const record = () => {
+    if (session !== active) return;
+    state = read();
+    if (answered(session, q.id)) return practice();
+    const ok = matches(input, q.answer);
+    const gain = ok && !logs().some((x) => x.id === q.id && x.ok) ? 10 : 0;
+    state.logs.push({
+      id: q.id,
+      grade,
+      day: dayKey(),
+      key: session.key,
+      ok,
+      input,
+      gain,
+    });
+    save();
+    practice();
+  };
+  if (navigator.locks) await navigator.locks.request("atlas-answer", record);
+  else record();
+}
+function library() {
+  const p = pool(),
+    sources = [...new Set(p.map((q) => q.source))];
+  main.innerHTML =
+    head(
+      "原题题库",
+      cn[grade] +
+        "年级 · " +
+        sources.length +
+        " 套题 · " +
+        p.length +
+        " 道原题",
+    ) +
+    '<section class="card"><div class="cardtop"><h2>按试卷浏览</h2><select id="paper" aria-label="筛选试卷"><option value="">全部试卷</option>' +
+    sources.map((x) => "<option>" + escapeHtml(x) + "</option>").join("") +
+    '</select></div><div class="banklist">' +
+    p
+      .filter((q) => !filter || q.source === filter)
+      .map(
+        (q) =>
+          '<button data-id="' +
+          escapeHtml(q.id) +
+          '"><span class="chip">' +
+          q.topic +
+          "</span>　" +
+          source(q) +
+          '<small class="muted">　' +
+          (q.answer == null ? "原卷自查" : "可判题") +
+          '</small><span class="bankexcerpt">' +
+          escapeHtml(q.text.slice(0, 85)) +
+          "</span></button>",
+      )
+      .join("") +
+    "</div></section>";
+  $("paper").value = filter;
+  $("paper").onchange = (e) => {
+    filter = e.target.value;
+    library();
+  };
+}
+function inspect(q) {
+  $("inside").innerHTML =
+    '<p class="meta">' +
+    source(q) +
+    "</p>" +
+    images(q) +
+    (q.answer != null
+      ? '<button class="primary" id="tryone">练习此题</button>'
+      : q.answerImage
+        ? '<details><summary>查看原卷参考答案</summary><img class="questionimg" src="' +
+          escapeHtml(q.answerImage) +
+          '" alt="原卷参考答案"></details>'
+        : '<p class="meta">此题供原卷自查。</p>');
+  $("dialog").showModal();
+  if ($("tryone"))
+    $("tryone").onclick = () => {
+      $("dialog").close();
+      session = {
+        ids: [q.id],
+        key: "single-" + crypto.randomUUID(),
+        title: "原题练习",
+      };
+      render();
+    };
+}
+function rewardPage() {
+  const s = stats();
+  main.innerHTML =
+    head(
+      "成长奖励",
+      "每道原题首次答对获得 10 积分，累计答对不同原题即可解锁勋章和称号。",
+    ) +
+    statCards() +
+    '<div class="sectionhead"><h2>里程碑与称号</h2><span class="chip">' +
+    titleFor(s.unique) +
+    '</span></div><div class="topicgrid">' +
+    levels
+      .map(
+        ([n, name, title]) =>
+          '<section class="topic"><span class="tileicon ' +
+          (s.unique >= n ? "amber" : "") +
+          '">' +
+          icon("award") +
+          "</span><h3>" +
+          name +
+          '</h3><p class="meta">答对 ' +
+          n +
+          " 道不同原题 · " +
+          title +
+          '</p><span class="chip">' +
+          (s.unique >= n ? "已解锁" : Math.min(n, s.unique) + " / " + n) +
+          "</span></section>",
+      )
+      .join("") +
+    "</div>";
+}
+const localServer = ["127.0.0.1", "localhost"].includes(location.hostname);
+function reportPage() {
+  const s = stats(),
+    r = state.reports[grade],
+    rank = ranked(),
+    weak = rank.filter((t) => t.miss > 0);
+  main.innerHTML =
+    head("学习报告", "依据本年级的实际作答记录更新。") +
+    statCards() +
+    '<div class="cols"><section class="card"><div class="cardtop"><h2>AI 学习报告</h2><span class="chip">' +
+    (r ? "已生成" : "待生成") +
+    '</span></div><p class="report" id="reporttext"></p><p class="meta sectiongap" id="reportnote"></p><button class="primary sectiongap" id="generate" ' +
+    (!s.n || reportBusy ? "disabled" : "") +
+    ">" +
+    (reportBusy ? "正在生成…" : r ? "更新 AI 报告" : "生成 AI 报告") +
+    '</button></section><section class="card"><h2>建议巩固</h2>' +
+    (weak.length
+      ? weak.map(topicRow).join("")
+      : '<p class="empty">' +
+        (s.n
+          ? "目前的记录中还没有错题。"
+          : "完成练习后，这里会列出需要巩固的知识点。") +
+        "</p>") +
+    navbutton("进入专项练习", "topics") +
+    "</section></div>";
+  $("reporttext").textContent =
+    r?.text ||
+    (s.n
+      ? "已有 " + s.n + " 次作答可供分析。"
+      : "先完成一道练习，即可根据答题记录生成报告。");
+  $("reportnote").textContent =
+    (r ? "报告基于 " + r.n + " 次作答。 " : "") +
+    (localServer
+      ? "使用本机 AI 服务生成。"
+      : "使用浏览器 WebGPU 在本机生成，首次需要下载约 500 MB 的模型。");
+  $("generate").onclick = generateReport;
+}
+let enginePromise;
+async function generateReport() {
+  if (reportBusy) return;
+  const g = grade,
+    s = stats(),
+    data = ranked()
+      .filter((t) => t.n)
+      .map((t) => ({ topic: t.name, total: t.n, wrong: t.miss }));
+  if (!data.length) return;
+  reportBusy = true;
+  reportPage();
+  const status = (t) => {
+    if (page === "report" && grade === g && $("reportnote"))
+      $("reportnote").textContent = t;
+  };
+  try {
+    let text;
+    if (localServer) {
+      const res = await fetch("/api/report", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ grade: g, topics: data }),
+      });
+      if (!res.ok)
+        throw Error("本机 AI 服务未能生成报告，请检查 Codex 登录状态后重试。");
+      text = (await res.json()).text;
+    } else {
+      if (!navigator.gpu)
+        throw Error(
+          "此浏览器未提供 WebGPU。可用支持 WebGPU 的浏览器，或打开项目的本机版生成报告。",
+        );
+      if (!enginePromise) {
+        status("正在载入浏览器 AI 模型…");
+        enginePromise = import("https://esm.run/@mlc-ai/web-llm@0.2.80")
+          .then((m) =>
+            m.CreateMLCEngine("Qwen2.5-0.5B-Instruct-q4f32_1-MLC", {
+              initProgressCallback: (p) =>
+                status("正在加载模型 · " + Math.round(p.progress * 100) + "%"),
+            }),
+          )
+          .catch((e) => {
+            enginePromise = null;
+            throw e;
+          });
+      }
+      const engine = await enginePromise;
+      status("正在分析答题记录…");
+      const result = await engine.chat.completions.create({
+        messages: [
+          {
+            role: "system",
+            content:
+              "你是一名中文奥数老师。只根据给出的年级、知识点作答次数和错题次数，写一段简短的学习反馈，再给出两步具体练习方法。不要推测学生的性格或错因。用简体中文。",
+          },
+          { role: "user", content: JSON.stringify({ grade: g, topics: data }) },
+        ],
+        max_tokens: 380,
+        temperature: 0.3,
+      });
+      text = result.choices[0].message.content;
+    }
+    if (!text?.trim()) throw Error("模型返回了空报告，请重试。");
+    state.reports[g] = { text, n: s.n };
+    save();
+    reportBusy = false;
+    if (page === "report") reportPage();
+  } catch (e) {
+    reportBusy = false;
+    if (page === "report") {
+      reportPage();
+      status(e.message || "生成失败，请重试。");
+    }
+  }
+}
+$("grade").innerHTML = Array.from(
+  { length: 8 },
+  (_, i) => '<option value="' + (i + 1) + '">' + cn[i + 1] + "年级</option>",
+).join("");
+$("grade").onchange = (e) => {
+  grade = Number(e.target.value);
+  state.grade = grade;
+  save();
+  go(page);
+};
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.go) go(b.dataset.go);
+  if (b.dataset.topic) special(b.dataset.topic);
+  if (b.dataset.id) inspect(byId.get(b.dataset.id));
+  if (b.classList.contains("close")) $("dialog").close();
+});
+window.addEventListener("storage", (e) => {
+  if (e.key === "atlas-v1") {
+    state = read();
+    render();
+  }
+});
+render();
