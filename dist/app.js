@@ -191,6 +191,10 @@ function navbutton(label, target) {
   );
 }
 function render() {
+  if (!session && page !== "daily") {
+    attemptClock.leave();
+    sessionStorage.removeItem("atlas-current-practice");
+  }
   $("nav").innerHTML = navs
     .map(
       ([key, sym, name]) =>
@@ -407,9 +411,14 @@ function source(q) {
 function practice() {
   const s = session;
   const n = s.ids.length;
+  sessionStorage.setItem("atlas-current-practice", JSON.stringify({grade, page, session:s}));
   const idx = s.index ?? s.ids.findIndex((id) => !answered(s, id));
   if (idx < 0 || idx >= n) {
+    attemptClock.leave();
     const items = s.ids.map((id) => answered(s, id));
+    const timed = items.filter(a => Number.isFinite(a?.durationMs));
+    const timeSummary = timed.length ? "已计时 " + timed.length + " 题，合计 " +
+      formatDuration(timed.reduce((sum,a) => sum + a.durationMs, 0)) + "。" : "";
     main.innerHTML =
       head(s.title) +
       '<section class="card practice"><h2>' +
@@ -420,7 +429,7 @@ function practice() {
       items.filter((a) => a?.ok).length +
       " 题，获得 " +
       items.reduce((sum, a) => sum + (a?.gain || 0), 0) +
-      " 积分、" + items.reduce((sum, a) => sum + earnedStars(a), 0) + " 颗星。</p>" +
+      " 积分、" + items.reduce((sum, a) => sum + earnedStars(a), 0) + " 颗星。" + timeSummary + "</p>" +
       (page === "daily" ? editTarget : "") +
       items
         .map(
@@ -430,7 +439,7 @@ function practice() {
             " 题</b><span>" +
             byId.get(s.ids[i]).topic + ' ' + difficulty(byId.get(s.ids[i])) + '<small>' + source(byId.get(s.ids[i])) + '</small>' +
             '</span><span class="end">' +
-            (a?.ok ? "正确" : "待巩固") +
+            (a?.ok ? "正确" : "待巩固") + "<small>用时 " + formatDuration(a?.durationMs) + "</small>" +
             "</span></div>",
         )
         .join("") +
@@ -454,7 +463,10 @@ function practice() {
     '%"></i></div><p class="meta">' +
     source(q) +
     "</p>" +
+    '<div class="time-line">本题用时 <b id="attempt-time">' + formatDuration(a?.durationMs ?? (a ? undefined : 0)) + '</b></div>' +
     images(q) +
+    (!a ? '<details class="question-hint"><summary>查看解题提示</summary><p>' +
+      escapeHtml(questionHint(q)) + '</p></details>' : '') +
     (a
       ? '<div role="status" class="feedback ' +
         (a.ok ? "" : "wrong") +
@@ -471,6 +483,8 @@ function practice() {
         "</button>"
       : '<form id="answerform"><input id="answer" maxlength="150" aria-label="你的答案" placeholder="输入答案，分数可用 a/b" required autocomplete="off"><button class="primary">提交答案</button></form>') +
     "</article>";
+  if (a) attemptClock.leave();
+  else attemptClock.start(s.key, q.id);
   if (a)
     $("next").onclick = () => {
       s.index++;
@@ -534,6 +548,7 @@ async function submit(q, input) {
       input,
       gain,
       stars: gain ? q.difficulty : 0,
+      durationMs: attemptClock.finish(),
     });
     save();
     practice();
@@ -658,6 +673,17 @@ function reportPage() {
         "</p>") +
     navbutton("进入专项练习", "topics") +
     "</section></div>";
+  if (logs().length) {
+    const rows = logs().slice().reverse().map(a => {
+      const q = byId.get(a.id);
+      if (!q) return "";
+      return '<div class="topicrow"><span>' + source(q) + '<small>' + escapeHtml(a.day) +
+        ' · ' + (a.ok ? '答对' : '答错') + '</small></span><b class="end">' +
+        formatDuration(a.durationMs) + '</b></div>';
+    });
+    main.insertAdjacentHTML("beforeend", '<details class="card sectiongap"><summary>逐题用时记录（' +
+      rows.length + ' 次作答）</summary><div class="time-history">' + rows.join("") + '</div></details>');
+  }
   $("reporttext").textContent =
     r?.text ||
     (s.n
@@ -770,4 +796,11 @@ window.addEventListener("storage", (e) => {
     render();
   }
 });
+// Resume the open practice after a reload, including topic sets and individual questions.
+const savedPractice = JSON.parse(sessionStorage.getItem("atlas-current-practice") || "null");
+if (savedPractice?.grade === grade && savedPractice.session?.ids.every(id => byId.has(id))) {
+  page = savedPractice.page;
+  session = savedPractice.session;
+  if (page === "daily" && session.key !== daily().key) session = daily();
+}
 render();

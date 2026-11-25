@@ -708,3 +708,11 @@ button:disabled {
 #target-count {font:inherit; padding:.45rem; max-width:8rem; border:1px solid #9cafa6; border-radius:6px}
 main > .target-edit {margin-bottom:12px}
 .hero .target-edit {background:transparent; color:#fff; border-color:#8aada6}
+
+.time-line {margin:.65rem 0;color:#48645a;font-size:.94rem}
+.time-line b {font-variant-numeric:tabular-nums}
+.question-hint {background:#f3f5ec;border-radius:8px;padding:.65rem 1rem;margin:1rem 0}
+.question-hint summary,details.card > summary {cursor:pointer;font-weight:600}
+.question-hint p {margin-top:.6rem;line-height:1.75}
+.time-history {max-height:24rem;overflow:auto}
+.time-history .end {white-space:nowrap}
