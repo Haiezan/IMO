@@ -323,7 +323,7 @@ h3 {
 }
 .stats {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
   gap: 12px;
 }
 .stat,
@@ -700,3 +700,11 @@ button:disabled {
 .paper-link { color:#295e52; text-decoration:underline; text-underline-offset:3px; }
 .paper-link:hover { color:#173f33; }
 .bankrow > .paper-link { display:inline-block; margin:10px 12px 0; font-size:14px; }
+
+.difficulty {display:inline-flex; align-items:center; gap:.3em; color:#755718; font-size:.9rem; white-space:nowrap}
+.difficulty [aria-hidden] {font-size:1.03rem; letter-spacing:.06em}
+.sr-only {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+#target-form {display:grid; gap:.8rem; justify-items:start; margin-top:1rem}
+#target-count {font:inherit; padding:.45rem; max-width:8rem; border:1px solid #9cafa6; border-radius:6px}
+main > .target-edit {margin-bottom:12px}
+.hero .target-edit {background:transparent; color:#fff; border-color:#8aada6}

@@ -88,6 +88,7 @@ function stats() {
     n: a.length,
     rate: a.length ? Math.round((100 * correct.length) / a.length) : 0,
     points: unique.size * 10,
+    stars: a.reduce((sum, entry) => sum + earnedStars(entry), 0),
     days: new Set(a.map((x) => x.day)).size,
     unique: unique.size,
   };
@@ -113,18 +114,52 @@ function ordered(list, seed) {
   }
   return arr;
 }
+function earnedStars(entry) {
+  return entry?.stars ?? (entry?.gain > 0 ? byId.get(entry.id)?.difficulty || 0 : 0);
+}
+function difficulty(q) {
+  const n = q.difficulty;
+  return '<span class="difficulty" title="同年级题目相对难度，按题干特征和竞赛题序估算">难度 ' +
+    '<span aria-hidden="true">' + "★".repeat(n) + "☆".repeat(5-n) +
+    '</span><span class="sr-only">' + n + ' 星，共 5 星</span></span>';
+}
+const dailyTarget = () => state.dailyTargets?.[grade] || 5;
+const editTarget = '<button type="button" class="outline target-edit" data-target>调整每日题量</button>';
 function daily() {
-  const key = grade + "-" + dayKey();
-  if (!state.plans[key]) {
-    state.plans[key] = ordered(
-      pool().filter((q) => q.answer != null),
-      key,
-    )
-      .slice(0, 5)
-      .map((q) => q.id);
+  const key = grade + "-" + dayKey(), sessionKey = "daily-" + key;
+  const previous = state.plans[key] || [];
+  const completed = logs().filter(a => a.key === sessionKey).map(a => a.id);
+  const candidates = ordered(pool().filter(q => q.answer != null), key).map(q => q.id);
+  const sequence = [...new Set([...previous, ...completed, ...candidates])];
+  const kept = new Set(completed);
+  for (const id of sequence) {
+    if (kept.size >= dailyTarget()) break;
+    kept.add(id);
+  }
+  const ids = sequence.filter(id => kept.has(id));
+  if (ids.length !== previous.length || ids.some((id,i) => id !== previous[i])) {
+    state.plans[key] = ids;
     save();
   }
-  return { ids: state.plans[key], key: "daily-" + key, title: "每日练习" };
+  return {ids, key: sessionKey, title:"每日练习"};
+}
+function editDailyTarget() {
+  const max = pool().filter(q => q.answer != null).length;
+  $("inside").innerHTML = '<h2>调整每日题量</h2><p class="meta">按年级保存，今天已完成的题会保留。</p>' +
+    '<form id="target-form"><label for="target-count">' + cn[grade] + '年级每日题数（1–' + max + '）</label>' +
+    '<input id="target-count" type="number" required step="1" min="1" max="' + max + '" value="' +
+    dailyTarget() + '"><button class="primary">保存题量</button></form>';
+  $("dialog").showModal();
+  $("target-form").onsubmit = e => {
+    e.preventDefault();
+    const value = $("target-count").valueAsNumber;
+    state = read();
+    state.dailyTargets ||= {};
+    state.dailyTargets[grade] = value;
+    save();
+    $("dialog").close();
+    go(page);
+  };
 }
 const answered = (s, id) => logs().find((a) => a.key === s.key && a.id === id);
 function go(next) {
@@ -203,7 +238,8 @@ function statCards() {
   return (
     '<div class="stats">' +
     [
-      ["star", "amber", "累计积分", s.points, "分"],
+      ["star", "amber", "累计获星", s.stars, "星"],
+      ["award", "mint", "累计积分", s.points, "分"],
       ["book", "mint", "完成练习", s.n, "题次"],
       ["target", "sky", "答题正确率", s.rate, "%"],
       ["fire", "plum", "学习天数", s.days, "天"],
@@ -278,7 +314,7 @@ function overview() {
       : done
         ? "继续今日练习"
         : "开始今日练习") +
-    '</button></div></section><div class="sectionhead"><h2>学习概况</h2><small class="muted">本年级累计</small></div>' +
+    '</button> ' + editTarget + '</div></section><div class="sectionhead"><h2>学习概况</h2><small class="muted">本年级累计</small></div>' +
     statCards() +
     '<div class="cols"><section class="card"><div class="cardtop"><h2>专项练习</h2>' +
     navbutton("全部专项", "topics") +
@@ -384,14 +420,15 @@ function practice() {
       items.filter((a) => a?.ok).length +
       " 题，获得 " +
       items.reduce((sum, a) => sum + (a?.gain || 0), 0) +
-      " 积分。</p>" +
+      " 积分、" + items.reduce((sum, a) => sum + earnedStars(a), 0) + " 颗星。</p>" +
+      (page === "daily" ? editTarget : "") +
       items
         .map(
           (a, i) =>
             '<div class="topicrow"><b>第 ' +
             (i + 1) +
             " 题</b><span>" +
-            byId.get(s.ids[i]).topic + '<small>' + source(byId.get(s.ids[i])) + '</small>' +
+            byId.get(s.ids[i]).topic + ' ' + difficulty(byId.get(s.ids[i])) + '<small>' + source(byId.get(s.ids[i])) + '</small>' +
             '</span><span class="end">' +
             (a?.ok ? "正确" : "待巩固") +
             "</span></div>",
@@ -405,9 +442,10 @@ function practice() {
     a = answered(s, q.id);
   main.innerHTML =
     head(s.title, cn[grade] + "年级") +
+    (page === "daily" ? editTarget : "") +
     '<article class="card practice"><div class="cardtop"><span class="chip">' +
     q.topic +
-    "</span><b>第 " +
+    "</span>" + difficulty(q) + "<b>第 " +
     (idx + 1) +
     " / " +
     n +
@@ -428,7 +466,7 @@ function practice() {
         escapeHtml(q.answer) +
         "　+" +
         a.gain +
-        ' 积分</p></div><button class="primary" id="next">' +
+        ' 积分 · +' + earnedStars(a) + ' 颗星</p></div><button class="primary" id="next">' +
         (idx === n - 1 ? "查看本组成果" : "下一题") +
         "</button>"
       : '<form id="answerform"><input id="answer" maxlength="150" aria-label="你的答案" placeholder="输入答案，分数可用 a/b" required autocomplete="off"><button class="primary">提交答案</button></form>') +
@@ -495,6 +533,7 @@ async function submit(q, input) {
       ok,
       input,
       gain,
+      stars: gain ? q.difficulty : 0,
     });
     save();
     practice();
@@ -524,7 +563,7 @@ function library() {
         (q) =>
           '<div class="bankrow">' + source(q) +
           '<button data-id="' + escapeHtml(q.id) + '"><span class="chip">' +
-          q.topic + '</span><small class="muted">　' +
+          q.topic + '</span> ' + difficulty(q) + '<small class="muted">　' +
           (q.answer == null ? "原卷自查" : "可判题") +
           '</small><span class="bankexcerpt">' +
           escapeHtml(q.text.slice(0, 85) || "查看题目") +
@@ -539,7 +578,7 @@ function library() {
   };
 }
 function inspect(q) {
-  $("inside").innerHTML =
+  $("inside").innerHTML = difficulty(q) +
     '<p class="meta">' +
     source(q) +
     "</p>" +
@@ -568,7 +607,7 @@ function rewardPage() {
   main.innerHTML =
     head(
       "成长奖励",
-      "每道原题首次答对获得 10 积分，累计答对不同原题即可解锁勋章和称号。",
+      "每道原题首次答对获得 10 积分和与题目难度相同的星数，累计答对不同原题即可解锁勋章和称号。",
     ) +
     statCards() +
     '<div class="sectionhead"><h2>里程碑与称号</h2><span class="chip">' +
@@ -718,6 +757,7 @@ $("grade").onchange = (e) => {
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
+  if (b.hasAttribute("data-target")) editDailyTarget();
   if (b.dataset.go) go(b.dataset.go);
   if (b.dataset.topic) special(b.dataset.topic);
   if (b.dataset.id) inspect(byId.get(b.dataset.id));
@@ -726,6 +766,7 @@ document.addEventListener("click", (e) => {
 window.addEventListener("storage", (e) => {
   if (e.key === "atlas-v1") {
     state = read();
+    if (page === "daily") session = null;
     render();
   }
 });

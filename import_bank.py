@@ -226,6 +226,33 @@ REVIEWED = {
 }
 
 
+def difficulty_score(q):
+    """Estimate reasoning load; use competition problem order as a secondary signal."""
+    text = q["text"]
+    constraints = re.findall(r"至少|至多|最多|最少|恰好|不超过|互不|不同|分别|依次|任意|同时|如果|若|其中|满足", text)
+    reasoning = re.findall(r"种方法|种不同|多少种|种走法|种选法|所有可能|最大值|最小值|规律|余数|整除|相似|方程组|整数解|概率|不等式|等可能|正整数解", text)
+    quantities = re.findall(r"\d+(?:\.\d+)?", text)
+    operations = re.findall(r"[+×÷−=]", text)
+    score = min(len(text), 160) / 90 + min(len(quantities), 8) * .09
+    score += min(len(constraints), 5) * .4 + min(len(reasoning), 3) * .75
+    score += min(len(operations), 6) * .1
+    if "培训题" not in q["source"]:
+        score += (q["num"] - 1) / 24 * 2
+    return round(score, 3)
+
+
+def rate_questions(bank):
+    # Compare with peers in the same grade. Equal scores receive the same rating.
+    from bisect import bisect_left, bisect_right
+    for grade in sorted({q["grade"] for q in bank}):
+        questions = [q for q in bank if q["grade"] == grade]
+        scores = [difficulty_score(q) for q in questions]
+        ranked = sorted(scores)
+        for q, score in zip(questions, scores):
+            midpoint = (bisect_left(ranked, score) + bisect_right(ranked, score)) / 2
+            q["difficulty"] = min(5, 1 + int(5 * midpoint / len(ranked)))
+
+
 def main():
     (DIST / "questions").mkdir(parents=True, exist_ok=True)
     (DIST / "papers").mkdir(parents=True, exist_ok=True)
@@ -271,6 +298,7 @@ def main():
         paper.close()
         print(prefix, count, sum(v is not None for v, _ in answers.values()), flush=True)
     assert len(bank) == len({q["id"] for q in bank}) == 1360
+    rate_questions(bank)
     (DIST / "bank.js").write_text("window.BANK=" + json.dumps(bank, ensure_ascii=False, separators=(",", ":")) + ";\n", encoding="utf-8")
     print("Automatic:", sum(q["answer"] is not None for q in bank), Counter(q["topic"] for q in bank))
 
