@@ -362,7 +362,9 @@ function images(q) {
     .join("");
 }
 function source(q) {
-  return escapeHtml(q.source) + " · 第 " + q.page + " 页 · 第 " + q.num + " 题";
+  return '<span class="source-label">题目来源</span> ' +
+    escapeHtml(q.source) + " · " + cn[q.grade] + "年级 · " +
+    escapeHtml(q.paper) + " · 原卷第 " + q.page + " 页，第 " + q.num + " 题";
 }
 function practice() {
   const s = session;
@@ -387,7 +389,7 @@ function practice() {
             '<div class="topicrow"><b>第 ' +
             (i + 1) +
             " 题</b><span>" +
-            byId.get(s.ids[i]).topic +
+            byId.get(s.ids[i]).topic + '<small>' + source(byId.get(s.ids[i])) + '</small>' +
             '</span><span class="end">' +
             (a?.ok ? "正确" : "待巩固") +
             "</span></div>",

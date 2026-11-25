@@ -259,7 +259,7 @@ def main():
             raw = "".join(lines)
             summary = re.sub(r"^\d+[.．]\s*", "", raw)
             value, reference = answers[n]
-            q = dict(id=f"{prefix}-{n}", grade=grade, source=source, page=paper.markers[n-1][1]+1,
+            q = dict(id=f"{prefix}-{n}", grade=grade, source=source, paper=path.stem, page=paper.markers[n-1][1]+1,
                      num=n, topic=topic_of(summary), images=pics, answer=value, text=readable_summary(summary))
             q["answer"] = REVIEWED.get(q["id"], value)
             if reference:

@@ -696,3 +696,4 @@ button:disabled {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.source-label { display:inline-block; color:#295e52; background:#edf3ef; border-radius:5px; padding:1px 6px; font-weight:650; }
