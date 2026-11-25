@@ -416,6 +416,37 @@ function source(q) {
     escapeHtml(q.source) + " · " + cn[q.grade] + "年级 · " +
     escapeHtml(q.paper) + " · 原卷第 " + q.page + " 页，第 " + q.num + " 题</a>";
 }
+function historyButton(key, id, label = "回看作答") {
+  return '<button type="button" class="textbtn" data-history-key="' + escapeHtml(key) +
+    '" data-history-id="' + escapeHtml(id) + '">' + label + '</button>';
+}
+function showPastAnswers(key, id) {
+  const q = byId.get(id);
+  const records = attemptsFor({key}, id).sort((a,b) => (a.tryNo || 1) - (b.tryNo || 1));
+  if (!q || !records.length) return;
+  const current = session;
+  const activeId = current?.ids[current.index];
+  const resumeClock = activeId && !answered(current, activeId);
+  if (resumeClock) attemptClock.leave();
+  $("inside").innerHTML = '<h2>回看作答</h2><p class="meta">' + source(q) + '</p>' +
+    images(q) + '<h3>我的答案</h3><ol>' +
+    records.map(a => '<li><b style="white-space:pre-wrap;overflow-wrap:anywhere">' +
+      escapeHtml(a.input ?? "未记录") + '</b>　' + (a.ok ? "正确" : "错误") +
+      ' · ' + formatDuration(a.durationMs) + '</li>').join("") + '</ol>' +
+    (answered({key}, id) ? '<p>参考答案：' + escapeHtml(q.answer) + '</p>' : '');
+  if (resumeClock) $("dialog").addEventListener("close", () => {
+    if (session !== current || current.ids[current.index] !== activeId || answered(current, activeId)) return;
+    const next = attemptsFor(current, activeId).length + 1;
+    attemptClock.start(next === 1 ? current.key : current.key + ":try" + next, activeId);
+  }, {once:true});
+  $("dialog").showModal();
+}
+function groupHistory(s) {
+  const buttons = s.ids.flatMap((id, i) => attemptsFor(s,id).length
+    ? [historyButton(s.key, id, "第 " + (i + 1) + " 题")] : []);
+  return buttons.length ? '<details class="sectiongap"><summary>回看已答题（' +
+    buttons.length + '）</summary>' + buttons.join(" ") + '</details>' : '';
+}
 let lastPracticeKey;
 function practice() {
   const s = session;
@@ -460,7 +491,7 @@ function practice() {
             " 题</b><span>" +
             byId.get(s.ids[i]).topic + ' ' + difficulty(byId.get(s.ids[i])) + '<small>' + source(byId.get(s.ids[i])) + '</small>' +
             '</span><span class="end">' +
-            (a?.ok ? "正确" : "待巩固") + "<small>用时 " + formatDuration(a?.durationMs) + "</small>" +
+            (a?.ok ? "正确" : "待巩固") + historyButton(s.key,s.ids[i]) + "<small>用时 " + formatDuration(a?.durationMs) + "</small>" +
             "</span></div>",
         )
         .join("") +
@@ -487,7 +518,7 @@ function practice() {
     source(q) +
     "</p>" +
     '<div class="time-line">本次作答用时 <b id="attempt-time">' + formatDuration(a?.durationMs ?? (a ? undefined : 0)) + '</b></div>' +
-    images(q) +
+    groupHistory(s) + images(q) +
     (!a ? '<p class="meta">第 ' + nextTry + ' / ' + TRY_LIMIT + ' 次作答</p>' : '') +
     (!a && tries.length ? '<div class="feedback wrong" role="status">上次填写「' +
       escapeHtml(tries.at(-1).input) + '」，还可以再试 ' + (TRY_LIMIT - tries.length) +
@@ -709,10 +740,11 @@ function reportPage() {
       const q = byId.get(a.id);
       if (!q) return "";
       return '<div class="topicrow"><span>' + source(q) + '<small>' + escapeHtml(a.day) +
-        ' · ' + (a.ok ? '答对' : '答错') + '</small></span><b class="end">' +
+        ' · ' + (a.ok ? '答对' : '答错') + ' · 输入：' + escapeHtml(a.input ?? '未记录') +
+        '</small>' + historyButton(a.key,a.id) + '</span><b class="end">' +
         formatDuration(a.durationMs) + '</b></div>';
     });
-    main.insertAdjacentHTML("beforeend", '<details class="card sectiongap"><summary>逐题用时记录（' +
+    main.insertAdjacentHTML("beforeend", '<details class="card sectiongap"><summary>作答与用时记录（' +
       rows.length + ' 次作答）</summary><div class="time-history">' + rows.join("") + '</div></details>');
   }
   $("reporttext").textContent =
@@ -818,6 +850,7 @@ document.addEventListener("click", (e) => {
   if (b.hasAttribute("data-target")) editDailyTarget();
   if (b.dataset.go) go(b.dataset.go);
   if (b.dataset.topic) special(b.dataset.topic);
+  if (b.dataset.historyKey) showPastAnswers(b.dataset.historyKey,b.dataset.historyId);
   if (b.dataset.id) inspect(byId.get(b.dataset.id));
   if (b.classList.contains("close")) $("dialog").close();
 });
