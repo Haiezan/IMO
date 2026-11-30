@@ -9,14 +9,6 @@
 .flight-panel p{margin:0 0 16px;color:#234b54}
 .flight-stage .flight-primary{background:#184956;color:white;box-shadow:0 3px 0 #102f36;border:0;padding:10px 28px}
 .flight-panel.paper{background:#fff9e9f5;padding:24px 16px;border-radius:4px 18px 6px 15px;box-shadow:0 8px 24px #24465322}
-.flight-icon{display:grid;place-items:center;width:64px;height:64px;border-radius:16px;background:linear-gradient(145deg,#93d6dd,#e2efe1);font-size:40px;color:#fffbed;text-shadow:1px 2px #49777e}
-.park-app:hover .flight-icon,.park-app:focus-visible .flight-icon{animation:flight-float 1.4s ease-in-out infinite alternate}
-@keyframes flight-float{to{transform:translateY(-3px) rotate(-5deg)}}
-.park-app .flight-icon{position:relative;isolation:isolate;width:100%;height:auto;aspect-ratio:1;overflow:hidden;border-radius:23%;box-shadow:0 4px 10px #193b4626;background:radial-gradient(circle at 75% 24%,#fff1be 0 9%,transparent 9.5%),linear-gradient(165deg,#91d9e6,#e0edcf)}
-.flight-icon::before{content:"";position:absolute;inset:58% 0 0;background:#9bbfad;clip-path:polygon(0 40%,22% 3%,42% 43%,62% 14%,85% 67%,100% 23%,100% 100%,0 100%)}
-.flight-icon i{position:absolute;inset:30% 15% 32%;background:linear-gradient(157deg,#fffbea 0 49%,#6f9cae 50% 59%,#fff0d4 60%);clip-path:polygon(0 5%,100% 0,38% 100%,27% 64%);animation:flight-drift 3s ease-in-out infinite alternate}
-@keyframes flight-drift{to{transform:translate(3%,-8%) rotate(-4deg)}}
-@media(prefers-reduced-motion:reduce){.park-app .flight-icon,.flight-icon i{animation:none}}
 .flight-funds{display:block;margin-top:10px;color:#365863}
 .flight-stage .flight-revive{margin:6px;color:#5a3809;background:#ffe7a2}
 .flight-stage button:disabled{opacity:.55;cursor:default}

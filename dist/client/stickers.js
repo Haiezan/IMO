@@ -9,7 +9,7 @@ function stickerWallet(draws, level, wallet) {
   const count = Object.keys(draws).filter(key => key.startsWith(`draw:${level}:`)).length;
   if (!wallet) {
     const saved=read();
-    wallet=walletFor((saved.logs||[]).filter(a=>a.grade===level),saved.exchanges?.[level],saved.homework?.totals[level],saved.oralStars?.[level]);
+    wallet=walletFor((saved.logs||[]).filter(a=>a.grade===level),saved.exchanges?.[level],saved.homework?.totals[level],saved.oralStars?.[level],saved.familyPoints?.[level]);
   }
   const batches = cloud ? state.drawBatches || {} : localDrawBook();
   const extra = Object.entries(batches).reduce((sum,[key,batch])=>sum+(key.startsWith("drawbatch:"+level+":") ? (batch?.extra ?? 0) : 0),0);
@@ -17,13 +17,13 @@ function stickerWallet(draws, level, wallet) {
   return {count, balance:Math.max(0,earnedAfterDraws)};
 }
 
-const rewardPages = ["陈列柜", "里程碑", "称号"];
+const rewardPages = ["陈列柜", "里程碑", "称号", ...(lan ? ["奖励商店","成长徽章"] : [])];
 const rewardView = {section:rewardPages[0], grade:0, account:"", filters:{}, highlight:null};
 let catalogCards, catalogError = false;
 
 function mountRewardBrowser() {
   if (rewardView.grade !== grade || rewardView.account !== cacheKey) {
-    rewardView.section = rewardPages[0];
+    rewardView.section = legacyRewardSection(location.hash.slice(1)) || (rewardView.grade ? rewardPages[0] : rewardView.section);
     rewardView.grade = grade;
     rewardView.account = cacheKey;
     rewardView.filters = {};
@@ -146,8 +146,10 @@ function paintRewards() {
   const navigation = '<div class="reward-pages" role="group" aria-label="奖励分类">'+rewardPages.map(name=>
     `<button type="button" data-reward-page="${name}" aria-pressed="${rewardView.section===name}">${name}</button>`
   ).join("")+'</div>';
-  panel.innerHTML=navigation+(rewardView.section==="陈列柜" ?
+  const familySection=lan && ["成长徽章","奖励商店"].includes(rewardView.section);
+  panel.innerHTML=navigation+(familySection ? '<div id="family-reward-section"></div>' : rewardView.section==="陈列柜" ?
     `<section class="card sectiongap" id="cabinet" tabindex="-1" aria-label="陈列柜"><div class="cardtop"><h2>陈列柜</h2><small>已收藏 ${recent.length} / ${cards.length} 款</small></div>${boxControls(wallet,cards)}<div class="cabinet-filters">${filterSelect("陈列柜")}${attributeFilter("品质",characterTiers)}${attributeFilter("类型",Object.keys(characterRoles))}</div>${shelf}</section>` : achievementSection(rewardView.section,s));
+  if (familySection) AtlasCenter.familyPage();
   preview.onclick=panel.onclick=e=>{
     const b=e.target.closest("button");
     if(!b) return;

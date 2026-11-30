@@ -37,7 +37,7 @@ const tile = (name, color) =>
   '<span class="tileicon ' + color + '">' + icon(name) + "</span>";
 const navs = [
   ["overview", "home", "成长中心"],
-  ...(lan ? [["tasks", "calendar", "家庭打卡"], ["shop", "star", "奖励商店"], ["badges", "award", "成长徽章"]] : []),
+  ...(lan ? [["tasks", "calendar", "家庭打卡"]] : []),
   ["basic", "calc", "基础练习"],
   ...(!cloud || lan ? [["oral", "chat", "英语口语"]] : []),
   ["daily", "pen", "每日练习"],
@@ -104,7 +104,7 @@ function stats() {
   const a = logs(),
     correct = a.filter((x) => x.ok),
     unique = new Set(correct.map((x) => x.id)),
-    wallet = walletFor(a, state.exchanges?.[grade], state.homework?.totals[grade], state.oralStars?.[grade]);
+    wallet = walletFor(a, state.exchanges?.[grade], state.homework?.totals[grade], state.oralStars?.[grade], state.familyPoints?.[grade]);
   return {
     n: a.length,
     rate: a.length ? Math.round((100 * correct.length) / a.length) : 0,
@@ -196,7 +196,12 @@ function editDailyTarget() {
 }
 
 const pageScroll = new Map();
+function legacyRewardSection(route) {
+  return lan && ({shop:"奖励商店", badges:"成长徽章"})[route];
+}
 function go(next, fromHistory = false) {
+  const section = legacyRewardSection(next);
+  if (section) { rewardView.section = section; next = "rewards"; }
   if (!navs.some(([key]) => key === next)) return;
   if ($("dialog").open) $("dialog").close();
   pageScroll.set(page, window.scrollY);
@@ -275,7 +280,7 @@ function render() {
     return;
   }
   if (page === "games") loadGamePark();
-  if (["tasks","shop","badges"].includes(page)) AtlasCenter.familyPage();
+  if (page==="tasks") AtlasCenter.familyPage();
   if (page === "profile") AtlasCenter.profile();
   if (page === "basic") foundationPage();
   if (page === "oral") oralClass.open();
@@ -1012,7 +1017,7 @@ if (lan && (location.hash === "#oral" || (!location.hash && location.pathname ==
   go("oral");
   return;
 }
-const target = navs.find(([key]) => key === location.hash.slice(1))?.[0];
+const target = legacyRewardSection(location.hash.slice(1)) ? "rewards" : navs.find(([key]) => key === location.hash.slice(1))?.[0];
 if (!target && lan && sessionStorage.getItem(cacheKey+":park-page")) {
   page="games";
   render();

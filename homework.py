@@ -1,10 +1,15 @@
 """Daily homework photos and their server-owned star awards."""
 import base64
+from contextlib import ExitStack
+import errno
 from datetime import datetime
 import hashlib
 import io
 import json
 import re
+import subprocess
+import tempfile
+from pathlib import Path
 import threading
 import unicodedata
 from difflib import SequenceMatcher
@@ -16,6 +21,9 @@ from ink_vision import LOCAL, MODEL, URL
 from model_usage import attempt
 
 DAILY_LIMIT = 10
+VIDEO_CHUNK = 1024 * 1024
+# Cached clients may still post the former base64 JSON format.
+LEGACY_VIDEO_JSON_LIMIT = 4 * ((20 * 1024 * 1024 + 2) // 3) + 1024
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS homework_checkins (
     id INTEGER PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id),
@@ -24,10 +32,11 @@ CREATE TABLE IF NOT EXISTS homework_checkins (
     score INTEGER NOT NULL CHECK(score BETWEEN 0 AND 100), feedback TEXT NOT NULL,
     stars INTEGER NOT NULL CHECK(stars BETWEEN 0 AND 2),
     slot INTEGER NOT NULL CHECK(slot BETWEEN 1 AND {DAILY_LIMIT}), content TEXT,
+    media_type TEXT NOT NULL DEFAULT 'image/jpeg',
     UNIQUE(owner,day,slot), UNIQUE(owner,fingerprint)
 );
 """
-FIELDS = "id, day, slot, grade, score, feedback, stars"
+FIELDS = "id, day, slot, grade, score, feedback, stars, media_type"
 _grading = set()
 _lock = threading.Lock()
 
@@ -44,6 +53,13 @@ def initialize(db):
             db.execute("DROP TABLE homework_checkins_old")
         else:
             db.execute(SCHEMA)
+            if columns and "media_type" not in columns:
+                db.execute("ALTER TABLE homework_checkins ADD COLUMN media_type TEXT NOT NULL DEFAULT 'image/jpeg'")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS homework_video_chunks (
+            checkin INTEGER NOT NULL REFERENCES homework_checkins(id) ON DELETE CASCADE,
+            part INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(checkin,part)
+        ) WITHOUT ROWID""")
 
 
 def today():
@@ -72,6 +88,48 @@ def prepare_photo(data):
         image.save(output, "JPEG", quality=90)
     photo = output.getvalue()
     return photo, hashlib.sha256(photo).hexdigest()
+
+
+def stage_video(stream, size, path):
+    digest = hashlib.sha256()
+    with path.open("wb") as out:
+        while size:
+            block = stream.read(min(size, VIDEO_CHUNK))
+            if not block:
+                raise ValueError("视频上传中断")
+            out.write(block)
+            digest.update(block)
+            size -= len(block)
+    return digest.hexdigest()
+
+
+def prepare_video(path):
+    with path.open("rb") as source_file:
+        raw = source_file.read(12)
+    if raw[4:8] == b"ftyp":
+        mime = "video/quicktime" if raw[8:12] == b"qt  " else "video/mp4"
+        demuxer = "mov"
+    elif raw.startswith(bytes.fromhex("1a45dfa3")):
+        mime, demuxer = "video/webm", "matroska"
+    else:
+        raise ValueError
+    source = ["-protocol_whitelist", "file", "-f", demuxer, "-i", str(path)]
+    info = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "V:0",
+        "-show_entries", "stream=width,height:format=duration", "-of", "json", *source],
+        capture_output=True, timeout=15, check=True)
+    metadata = json.loads(info.stdout)
+    streams = metadata.get("streams", [])
+    if not streams or not 0 < streams[0]["width"] * streams[0]["height"] <= 4096 * 2160:
+        raise ValueError
+    duration = float(metadata.get("format", {}).get("duration", 0))
+    seek = ["-ss", str(duration / 2)] if duration > 0 else []
+    frame = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", *seek, *source,
+        "-map", "0:V:0", "-frames:v", "1", "-vf",
+        "scale=1600:1600:force_original_aspect_ratio=decrease", "-c:v", "mjpeg",
+        "-f", "image2pipe", "pipe:1"], capture_output=True, timeout=25, check=True)
+    if not frame.stdout:
+        raise ValueError
+    return mime, frame.stdout
 
 
 def assess(photo, grade):
@@ -180,22 +238,44 @@ def snapshot(db, owner):
     return dict(day=day, records=records, limit=DAILY_LIMIT, totals=totals(db,owner))
 
 
-def submit(db, owner, grade, data):
+def submit(db, owner, grade, data, *, video_upload=None):
     day = today()
     with _lock:
         if owner in _grading:
             return 409, {"error":"此账号的作业正在评分，请稍后查看。"}
         _grading.add(owner)
+    files = ExitStack()
+    video_path = None
     try:
         full = 429, {"error":f"今天已完成 {DAILY_LIMIT} 次作业打卡，明天再来吧。"}
         quota_sql = "SELECT COUNT(*) FROM homework_checkins WHERE owner=? AND day=?"
         if db.execute(quota_sql,(owner,day)).fetchone()[0] >= DAILY_LIMIT:
             return full
         try:
-            photo, fingerprint = prepare_photo(data.get("photo"))
+            if video_upload is not None or "video" in data:
+                if video_upload is None:
+                    encoded = data["video"]
+                    if not isinstance(encoded, str) or len(encoded) > LEGACY_VIDEO_JSON_LIMIT:
+                        raise ValueError
+                    raw = base64.b64decode(encoded, validate=True)
+                    video_upload = io.BytesIO(raw), len(raw)
+                folder = files.enter_context(tempfile.TemporaryDirectory())
+                video_path = Path(folder) / "clip"
+                fingerprint = stage_video(*video_upload, video_path)
+                mime, photo = prepare_video(video_path)
+                media = b""
+            else:
+                photo, fingerprint = prepare_photo(data.get("photo"))
+                media, mime = photo, "image/jpeg"
+        except FileNotFoundError:
+            return 503, {"error":"主机缺少 FFmpeg 或 ffprobe，请联系管理员。"}
         except ImportError:
             return 503, {"error":"主机缺少作业图片处理组件 Pillow，请联系管理员。"}
-        except (ValueError, OSError, SyntaxError):
+        except (ValueError, OSError, SyntaxError, subprocess.SubprocessError) as err:
+            if isinstance(err, OSError) and err.errno == errno.ENOSPC:
+                return 507, {"error":"主机存储空间不足，请释放空间后重试。"}
+            if video_upload is not None or "video" in data:
+                return 400, {"error":"无法读取视频，请选择可播放的 MP4、MOV 或 WebM 视频。"}
             return 400, {"error":"无法读取照片，请重新拍照或选择图片。"}
         duplicate = "这份作业内容已经打过卡，请选择不同的作业。"
         if db.execute("SELECT 1 FROM homework_checkins WHERE owner=? AND fingerprint=?", (owner,fingerprint)).fetchone():
@@ -221,14 +301,20 @@ def submit(db, owner, grade, data):
             current_id, = db.execute(latest_sql,(owner,)).fetchone()
             if current_id > last_id and seen_since(db,owner,fingerprint,items,last_id,current_id):
                 return 409, {"error":duplicate}
-            cursor = db.execute("""INSERT INTO homework_checkins(owner,day,slot,grade,fingerprint,photo,score,feedback,stars,content)
-                       VALUES(?,?,?,?,?,?,?,?,?,?)""",
-                       (owner,day,count+1,grade,fingerprint,photo,score,feedback,award(score),json.dumps(items,ensure_ascii=False)))
+            cursor = db.execute("""INSERT INTO homework_checkins(owner,day,slot,grade,fingerprint,photo,score,feedback,stars,content,media_type)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                       (owner,day,count+1,grade,fingerprint,media,score,feedback,award(score),json.dumps(items,ensure_ascii=False),mime))
+            if video_path:
+                with video_path.open("rb") as stream:
+                    db.executemany("INSERT INTO homework_video_chunks VALUES (?,?,?)",
+                        ((cursor.lastrowid, part, block) for part, block in
+                         enumerate(iter(lambda: stream.read(VIDEO_CHUNK), b""))))
             saved = admin_console.rows(db,f"SELECT {FIELDS} FROM homework_checkins WHERE id=?",(cursor.lastrowid,))[0]
         return 200,saved
     finally:
         with _lock:
             _grading.remove(owner)
+        files.close()
 
 
 def correct(db, actor, data):

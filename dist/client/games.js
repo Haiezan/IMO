@@ -1,16 +1,27 @@
 /* The LAN service owns game state, hidden moves and point transactions. */
 const parkNames = {pairs:"翻牌配对",maze:"伙伴迷宫",ai:"AI 陪练",challenge:"每日试炼",friend:"好友对决",lesson:"伙伴对决教学",expedition:"伙伴远征"};
 const parkApps = {
-  skyline:{name:"摩天之城",group:"建造",tags:["休闲"],difficulty:"渐进挑战",description:"看准吊钩，放稳每层楼，让河畔街区慢慢长高。"},
+  skyline:{name:"摩天之城",group:"建造",tags:["休闲"],difficulty:"两种玩法",description:"经营河畔街区，或在摩天大楼挑战单塔高度。"},
   flight:{name:"纸翼穿风",group:"反应",tags:["休闲"],difficulty:"渐进挑战",description:"轻点抬升纸飞机，在彩纸门之间找到飞行节奏。"},
   pairs:{name:"翻牌配对",group:"记忆",difficulty:"三级可选",description:"记住翻开的伙伴，找齐每一对相同的图案。"},
-  maze:{name:"伙伴迷宫",group:"益智",difficulty:"入门",description:"观察岔路，拿到钥匙，再带伙伴走向出口。"},
+  maze:{name:"伙伴迷宫",group:"益智",difficulty:"两条路线",description:"带伙伴取钥匙出迷宫，也可以挑战双目标，比较先走哪一站更省步。"},
   duel:{name:"伙伴对决",group:"策略",difficulty:"两档陪练",description:"观察对手的招式，和伙伴轮流进攻与守护。"},
   expedition:{name:"伙伴远征",group:"策略",difficulty:"四章进阶",description:"与 AI 或好友并肩出发，合作穿过镜谷与高塔。"}
 };
 const moveNames = {attack:"进攻",guard:"守护",skill:"专属技能"};
+const duelBadges = {
+  riposte:["守后反攻","成功挡住至少 2 点伤害，下回合进攻或出技能使对方受到至少 3 点伤害。"],
+  pierce:["穿盾手","在对手实际举盾的一回合使用破盾突击。"],
+  reader:["读招手","一局内两次用预测型专属技能猜中对手的招式。"]
+};
+const lessonTips = [
+  "对手先攻。试试守护，观察自己的生命和能量。",
+  "对手举盾。普通进攻会被挡住 2 点，也可以保留专属技能，用一次破盾突击。",
+  "对手准备释放专属技能。比较血量，决定守住这次伤害，还是抢攻。"
+];
 const duelFormatNames={standard:"标准局",endurance:"持久战"};
-const pairLevels={easy:"入门 · 4 对",normal:"标准 · 6 对",hard:"挑战 · 10 对"};
+const pairTitles={easy:"入门",normal:"标准",hard:"挑战"};
+const mazeContracts={classic:"经典寻钥",survey:"双目标寻迹"};
 const terrains={
   ember:["焰火场","普通进攻伤害 +1"],
   stone:["岩壁场","有格挡的招式抵挡量 +1"],
@@ -28,6 +39,16 @@ const tacticNames={heal:"应急治疗",finisher:"终结一击",fortress:"壁垒�
 function roundMove(g,round,i){
   return tacticNames[g.tactics?.[round]?.[i]]||moveNames[g.history[round][i]];
 }
+function duelExchange(g,round,i){
+  const detail=g.turnDetails?.[round]?.[i];
+  if(!detail)return "";
+  const facts=[];
+  if(detail.blocked)facts.push("挡住 "+detail.blocked+" 点");
+  if(detail.counter)facts.push("反击 "+detail.counter+" 点");
+  if(detail.pierced)facts.push("穿过 "+detail.pierced+" 点格挡");
+  if(typeof detail.prediction==="boolean")facts.push(detail.prediction?"预测命中":"预测落空");
+  return facts.join("，");
+}
 const mechanics = {a:"造成 4 点伤害",g:"抵挡 3 点伤害，成功抵挡后反击 2 点",p:"猜中对方招式造成 5 点伤害，猜错造成 1 点"};
 let parkAssets, parkPoll, parkPriceTimer, parkEpoch=0, releasePark;
 window.leaveGamePark = () => {
@@ -40,7 +61,7 @@ window.leaveGamePark = () => {
 async function parkRequest(level, data) {
   let res;
   try{
-    res=await fetch("/api/game",{method:"POST",keepalive:["skyClock","parkStop"].includes(data.op),headers:{"Content-Type":"application/json"},
+    res=await fetch("/api/game",{method:"POST",keepalive:["skyClock","parkStop"].includes(data.op)||data.action==="plan",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({...data,grade:level,owner})});
   }catch{throw Error("暂时连不上家庭主机，连接后可重试。");}
   if(res.status===401)throw Error("账号登录已过期，请刷新页面并重新登录。");
@@ -60,9 +81,10 @@ async function gamePage() {
   const clockNote=$("park-clock"), parkClient=uniqueId();
   const requestGame=payload=>parkRequest(level,{...payload,parkClient});
   let cards,skills,byCard,data,busy=false, route=[];
-  let lastClockActive=false, clockBusy=false;
+  let lastClockActive=false, lastClockActivity, clockBusy=false;
   let hubRecords=null, hubPending=false, hubFailed=false, category="全部";
   let releaseMiniGame;
+  let waitingForAssets=false;
   function showClock(clock){
     if(!clock)return;
     const mins=Math.floor(clock.usedSeconds/60);
@@ -81,13 +103,20 @@ async function gamePage() {
     }
     clockNote.hidden=false;
   }
+  function clockActivity(){
+    if(data?.game?.phase==="play")return data.game.id;
+    if(box.querySelector(".flight-stage"))return "flight";
+    const skyline=box.querySelector(".sky-game");
+    if(skyline)return skyline.dataset.skyMode?"skyline-"+skyline.dataset.skyMode:"skyline";
+  }
   async function syncPlayClock(){
     if(!live()||clockBusy)return;
-    const active=!document.hidden && (data?.game?.phase==="play" || Boolean(box.querySelector('.sky-game[data-playing="true"],.flight-pause:not([hidden])')));
+    const active=!document.hidden && ((data?.game?.phase==="play" && !data.game.paused) || Boolean(box.querySelector('.sky-game[data-playing="true"],.flight-pause:not([hidden])')));
     if(!active&&!lastClockActive)return;
+    if(active)lastClockActivity=clockActivity();
     clockBusy=true;lastClockActive=active;
     try{
-      const value=await requestGame({op:active?"parkPulse":"parkStop"});
+      const value=await requestGame({op:active?"parkPulse":"parkStop",clockActivity:lastClockActivity});
       if(live()&&data){data.playTime=value;showClock(value);}
     }catch{/* The host enforces the limit again at the next game action. */}
     finally{clockBusy=false;}
@@ -95,17 +124,24 @@ async function gamePage() {
   const meterTimer=setInterval(syncPlayClock,8000);
   const stopClock=()=>{
     if(lastClockActive||data?.game?.phase==="play"||box.querySelector('.sky-game[data-playing="true"],.flight-pause:not([hidden])')){
-      lastClockActive=false;requestGame({op:"parkStop"}).catch(()=>{});
+      lastClockActive=false;requestGame({op:"parkStop",clockActivity:clockActivity()||lastClockActivity}).catch(()=>{});
     }
   };
   function onVisibility(){
-    if(document.hidden){clearTimeout(parkPoll);clearTimeout(parkPriceTimer);stopClock();}
+    if(document.hidden){clearTimeout(parkPoll);clearTimeout(parkPriceTimer);pauseSoloOnExit();stopClock();}
+    else if(inField(data?.game)){act({op:"field",id:data.game.id});}
     else{schedule();syncPlayClock();}
+  }
+  function pauseSoloOnExit(){
+    const game=data?.game;
+    if(inField(game) && game.solo && !game.expedition.field.planning){
+      requestGame({op:"play",id:game.id,action:"plan",value:true,battle:game.expedition.field.battle}).catch(()=>{});
+    }
   }
   document.addEventListener("visibilitychange",onVisibility);
   window.addEventListener("pagehide",stopClock);
   releasePark=()=>{
-    clearInterval(meterTimer);stopClock();fieldView?.stop();releaseMiniGame?.();
+    clearInterval(meterTimer);pauseSoloOnExit();stopClock();fieldView?.stop();releaseMiniGame?.();
     document.removeEventListener("visibilitychange",onVisibility);
     window.removeEventListener("pagehide",stopClock);
   };
@@ -113,18 +149,21 @@ async function gamePage() {
   let fieldView=null, queuedOrder=null;
   const inField=g=>g?.phase==="play" && g.expedition?.screen==="battle" && Boolean(g.expedition.field);
   function fieldOrder(order){
-    if(!live()||!inField(data?.game)||data.game.paused)return;
+    if(!live()||!inField(data?.game)||(data.game.paused&&!data.game.expedition.field.planning))return;
     const payload={op:"play",id:data.game.id,...order};
     if(busy)queuedOrder=payload;
     else act(payload);
   }
-  let mazeMode="direct", pairMessage="", pendingMove="";
+  let mazeMode="direct", mazeNotice="", pairMessage="", pendingMove="";
+  const routeLimit=()=>data?.puzzleRules?.routeLimit??48;
+  const previewSteps=()=>data?.puzzleRules?.previewSteps??2;
   const moveIcons={attack:"⚡",guard:"🛡",skill:"✦"};
   const mazeDraftKey=cacheKey+":maze-controls:"+level;
   function saveMazeControls(g){sessionStorage.setItem(mazeDraftKey,JSON.stringify({id:g.id,pos:g.pos,mode:mazeMode,route}));}
   const arrows={up:"↑",down:"↓",left:"←",right:"→"};
   const dismissed=cacheKey+":game-result:"+level;
   const screenKey=cacheKey+":park-app:"+level;
+  const skylineModeKey=cacheKey+":skyline-mode:"+level;
   const roomDraftKey=cacheKey+":friend-room-draft:"+level;
   let screen=sessionStorage.getItem(screenKey);
   const selected=()=>cacheKey+":game-card:"+level+":"+screen;
@@ -153,12 +192,12 @@ async function gamePage() {
   function fee(kind){return data.prices?.[kind]??(kind==="lesson"?0:kind==="maze"?5:3);}
   function priceLabel(kind){return fee(kind)===0?(data.entertainmentMode?"免费":"今日免费"):fee(kind)+" 积分";}
   function schedule() {
-    if(!live()||document.hidden)return;
+    if(!live()||document.hidden||waitingForAssets)return;
     clearTimeout(parkPriceTimer);
     if(data?.freeUntil) parkPriceTimer=setTimeout(()=>act({op:"status"}),Math.max(1000,data.freeUntil*1000-Date.now()+100));
     clearTimeout(parkPoll);
     if((data?.game?.kind==="expedition" && data.game.phase!=="done") || (data?.game?.kind==="friend" && (data.game.phase!=="done" || localStorage.getItem(dismissed)!==data.game.id)))
-      parkPoll=inField(data.game)?setTimeout(()=>act({op:"field",id:data.game.id}),350):setTimeout(()=>act({op:"status"}),2000);
+      parkPoll=inField(data.game)?setTimeout(()=>act({op:"field",id:data.game.id}),data.game.expedition.field.planning?2000:350):setTimeout(()=>act({op:"status"}),2000);
   }
   async function act(payload) {
     if(busy || !live()) return;
@@ -199,12 +238,17 @@ async function gamePage() {
         }
         if(current?.kind==="maze"){
           if(!previous){
-            const draft=JSON.parse(sessionStorage.getItem(mazeDraftKey)||"null");
-            if(draft?.id===current.id){
-              mazeMode=draft.mode;
-              if(draft.pos===current.pos)route=draft.route;
-            }
+            try{
+              const draft=JSON.parse(sessionStorage.getItem(mazeDraftKey)||"null");
+              if(draft?.id===current.id){
+                mazeMode=draft.mode==="plan"?"plan":"direct";
+                if(draft.pos===current.pos && Array.isArray(draft.route) && draft.route.length<=routeLimit() &&
+                    draft.route.every(d=>Object.hasOwn(arrows,d)))route=draft.route;
+              }
+            }catch{sessionStorage.removeItem(mazeDraftKey);}
           }
+          if(payload.op==="play"&&!payload.preview)mazeNotice=current.phase==="play" && data.walked?.length<payload.steps?.length?
+            "走了 "+data.walked.length+" 步后遇到墙，伙伴已停在最后一个可达格。":"";
           if(current.phase==="done")sessionStorage.removeItem(mazeDraftKey);else saveMazeControls(current);
         }
         if(payload.op==="status" && ["friend","expedition"].includes(current?.kind) && previous && JSON.stringify(current)===JSON.stringify(previous)) return;
@@ -216,14 +260,11 @@ async function gamePage() {
           if(!live())return;
         }
         if(current?.kind==="pairs" && payload.op==="play"){
-          pairMessage=current.open.length?"记住这张图片，再翻一张。":current.last.length?"两张不同，记住它们的位置。":"配对成功！";
+          pairMessage=current.open.length?"记住这张图片，再翻一张。":current.last.length?"两张不同。记好位置，选下一张时收牌。":
+            current.recall?.chain?"回想命中！连续 "+current.recall.chain+" 对。":"配对成功！";
         }
         if(payload.op==="start" && current?.kind==="pairs")pairMessage="";
-        paint(finale,payload.op==="play" && current?.kind==="pairs" && current.last.length>0);
-        if(payload.op==="play" && current?.kind==="pairs" && current.last.length){
-          await new Promise(resolve=>setTimeout(resolve,900));
-          if(live()){pairMessage="再选两张图片。";paint();}
-        }
+        paint(finale);
         if(resolved && box.querySelector(".battlefield")) await animateDuel(previous,current);
         if(finale && live()) {
           const panel=box.querySelector(".duel-result");
@@ -243,7 +284,7 @@ async function gamePage() {
       pollResponse=null;busy=false;box.removeAttribute("aria-busy");
       const order=queuedOrder;queuedOrder=null;
       if(order && live() && inField(data?.game) && order.id===data.game.id &&
-         order.battle===data.game.expedition.field.battle && !data.game.paused)act(order);
+         order.battle===data.game.expedition.field.battle && (!data.game.paused||data.game.expedition.field.planning))act(order);
       else schedule();
     }
   }
@@ -319,14 +360,13 @@ async function gamePage() {
       const library=Object.entries(parkApps);
       const groups=["全部",...new Set(library.flatMap(([,item])=>[item.group,...(item.tags||[])]))];
       const pairs=Object.entries(data.pairBests||{}).filter(([,score])=>score);
-      const pairNames={easy:"入门",normal:"标准",hard:"挑战"};
       const best={
-        pairs:pairs.map(([key,n])=>pairNames[key]+"最佳 "+n+" 次配对").join(" · "),
+        pairs:pairs.map(([key,n])=>pairTitles[key]+"最佳 "+n+" 次配对").join(" · "),
         flight:hubRecords?.flight!=null?"个人最佳 "+hubRecords.flight+" 分":flightBest?"本机最佳 "+flightBest+" 分":"",
-        skyline:hubRecords?.height?"最高 "+hubRecords.height+" 米 · "+hubRecords.badges+" 枚徽章":"",
+        skyline:[hubRecords?.population?"街区 "+hubRecords.population+" 人":"",hubRecords?.towerHeight?"单塔 "+hubRecords.towerHeight+" 米":""].filter(Boolean).join(" · "),
         expedition:data.expeditionCards?.length?"已获 "+data.expeditionCards.length+" 张章节纪念卡":"",
         duel:hubRecords?.best.duel?"最快胜局 "+hubRecords.best.duel+" 回合":"",
-        maze:hubRecords?.best.maze?"最短通关 "+hubRecords.best.maze+" 步":""
+        maze:[hubRecords?.best.maze?"经典最短 "+hubRecords.best.maze+" 步":"",data.puzzleBests?.maze?.survey?"寻迹最佳效率 "+data.puzzleBests.maze.survey+"%":""].filter(Boolean).join(" · ")
       };
       const dateLabel=stamp=>new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",month:"short",day:"numeric"}).format(new Date(stamp*1000));
       const items=library.filter(([,item])=>category==="全部"||category===item.group||item.tags?.includes(category));
@@ -357,11 +397,11 @@ async function gamePage() {
         const owned=new Set(Object.entries(ownedStickers()).filter(([k])=>k.startsWith("draw:"+level+":")).map(([,v])=>v));
         releaseMiniGame=mountSkyline(box, cards.filter(c=>owned.has(c.id)), async payload=>{
           const result=await requestGame(payload);
-          if(live() && payload.op!=="skyClock"){
+          if(live() && Number.isFinite(result.balance) && Number.isFinite(result.spent)){
             data.balance=result.balance; data.spent=result.spent; updateWallet();
           }
           return result;
-        });
+        },skylineModeKey);
       }
       return;
     }
@@ -396,14 +436,17 @@ async function gamePage() {
       app.name+'</h2><p>'+app.description+'</p></div></div>'+balance;
     if(screen==="expedition")html+=expeditionHistoryMarkup();
     if(screen==="pairs") {
-      box.innerHTML=html+'<label>难度 <select id="pair-level">'+Object.entries(pairLevels).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("")+
-        '</select></label><p id="pair-best"></p>'+ticket("pairs");
+      const counts=data.puzzleRules?.pairCounts||{};
+      box.innerHTML=html+'<label>难度 <select id="pair-level">'+Object.entries(pairTitles).map(([key,title])=>
+        '<option value="'+key+'">'+title+(counts[key]?' · '+counts[key]+' 对':'')+'</option>').join("")+
+        '</select></label><p>第二张配中以前翻过的位置，算一次回想命中。用方向键选牌、回车翻牌，也可以直接点牌。</p><p id="pair-best"></p>'+ticket("pairs");
       const select=$("pair-level");
       select.value=localStorage.getItem(cacheKey+":pair-level")||"normal";
       const update=()=>{
         localStorage.setItem(cacheKey+":pair-level",select.value);
         const best=data.pairBests?.[select.value]||(select.value==="normal"&&data.best);
-        $("pair-best").textContent=best?"本难度最佳 · "+best+" 次配对":"本难度尚无通关记录";
+        const chain=data.puzzleBests?.pairs?.[select.value];
+        $("pair-best").textContent=(best?"本难度最佳 · "+best+" 次配对":"本难度尚无通关记录")+(chain?" · 最长回想连击 "+chain+" 对":"");
       };
       select.onchange=update;update();
       return;
@@ -436,7 +479,12 @@ async function gamePage() {
       '<button type="submit" class="outline" data-park="join" '+(roomDisabled?'disabled':'')+'>加入房间</button>'+
       '<p id="park-join-note" role="status">'+(rest?'今天的游戏时间已用完。':!data.unlocked?'完成今日每日练习后即可加入。':!chosen?'请先收藏本年级的出场伙伴。':
         (fee(roomKind)>0 && data.balance<fee(roomKind))?'当前积分不足。':'输入好友的 6 位房间码，按回车或点「加入房间」。')+'</p></form>';
-    if(screen==="maze") html+=ticket("maze",true);
+    if(screen==="maze"){
+      html+='<label>路线 <select id="maze-contract">'+Object.entries(mazeContracts).map(([key,name])=>
+        '<option value="'+key+'">'+name+'</option>').join("")+'</select></label><p>经典路线取钥匙通关。寻迹路线需要取钥匙、点亮信标，先去哪一站由你决定。路线效率等于本图最短步数除以实走步数。</p>';
+      const best=data.puzzleBests?.maze||{};
+      html+=Object.keys(mazeContracts).filter(key=>best[key]!=null).map(key=>'<small class="park-price">'+mazeContracts[key]+'最佳路线效率 '+best[key]+'%</small>').join("")+ticket("maze",true);
+    }
     else if(screen==="expedition"){
       const ai=aiOptions.find(c=>c.id===localStorage.getItem(selected()+":ai"))||
         aiOptions.find(c=>c.id!==chosen?.id)||aiOptions[0];
@@ -448,11 +496,13 @@ async function gamePage() {
         '<section><h3>好友组队</h3>'+roomControls+'</section></div>'+
         (data.expeditionCards||(data.expeditionCard?[data.expeditionCard]:[])).map(card=>expeditionBadge(card,portrait)).join("");
     }
-    else html+='<div class="park-list"><section><h3>AI 陪练</h3><label>陪练难度 <select id="park-level"><option value="easy">入门 · 可见意图</option><option value="hard">挑战 · 根据历史出招</option></select></label> '+ticket("ai",true)+
+    else html+='<div class="park-list"><section><h3>AI 陪练</h3><label>陪练难度 <select id="park-level"><option value="easy">入门 · 可见意图</option><option value="hard">挑战 · 研判近三回合</option></select></label> '+ticket("ai",true)+
       (!data.lessonUsed?btn("免费教学 · 借用皮卡丘","start-lesson",rest||!data.unlocked):"")+'</section>'+
       (data.challenge?'<section><h3>'+data.challenge.title+'</h3><p>'+portrait(data.challenge.card)+escapeHtml(byCard.get(data.challenge.card)?.name)+'</p><p>'+
       data.challenge.hint+' 能量不足时改为守护。</p>'+(data.challenge.cleared?'<p>今日已通关 ✓</p>':'')+ticket("challenge",true)+'</section>':'')+
-      '<section><h3>好友对战</h3>'+roomControls+'</section></div>'+
+      '<section><h3>好友对战</h3><label><input type="checkbox" id="duel-equal-ranks"> 同阶友谊场</label>'+
+      '<p>建房时勾选，双方关闭品质额外招式与被动，保留各自的专属技能、战术与接力。</p>'+roomControls+'</section></div>'+
+      (data.duelBadges?'<details><summary>对决徽记 · '+data.duelBadges.length+' / '+Object.keys(duelBadges).length+'</summary><ul>'+Object.entries(duelBadges).map(([key,[name,rule]])=>'<li>'+name+'（'+(data.duelBadges.includes(key)?'已获得':'待解锁')+'） · '+rule+'</li>').join('')+'</ul><p>完整打完一局后保存，可在胜、平、负局中取得。</p></details>':'')+
       '<details><summary>对决规则</summary><p>标准局每方 '+(data.duelRules?.maxHp??12)+' 点生命，最多 '+(data.duelRules?.maxRounds??6)+' 回合。到达上限时，剩余生命较多的一方获胜，同值平局。进攻造成 3 点伤害，守护抵挡 2 点并回复 1 能量，专属技能消耗 2 能量。双方同时选招。R 解锁副技能，每队两次。SR 解锁半血回能，SSR 解锁消耗 2 能量的奥义，UR 可在能量不足时免费释放专属技能。这三项每队各一次。</p></details>';
     box.innerHTML=html;
     const historyPanel=box.querySelector(".exp-history");
@@ -513,7 +563,7 @@ async function gamePage() {
         updateReserve(localStorage.getItem(reserveKey));
         localStorage.setItem(selected(),id);
         const entry=skills[byCard.get(id).name];
-        const ability=screen==="maze"?"探路 · 每局可预览路线的前两步":screen==="expedition"?entry[0]+" · "+expeditionSkillText[entry[1]]:skill(id);
+        const ability=screen==="maze"?"探路 · 每局可预览路线的前 "+previewSteps()+" 步":screen==="expedition"?entry[0]+" · "+expeditionSkillText[entry[1]]:skill(id);
         const card=byCard.get(id);
         $("park-skill").textContent=card.name+" · "+card.tier+" · "+card.role+" ｜ "+ability+(screen==="duel"?" ｜ "+characterAbilities(card).slice(1).join(" ｜ "):"");
         if(field)previewPartner(field,id,play);
@@ -557,21 +607,24 @@ async function gamePage() {
     const terrain=g.terrain?.[round];
     const basics=command("attack","⚡","进攻","造成 "+(terrain==="ember"?4:3)+" 点伤害")+
       command("guard","⬡","守护","挡 "+(terrain==="stone"?3:2)+" 点 · 回 1 能量");
-    const primary=type==="p"?'<div class="duel-prediction"><strong>'+escapeHtml(name)+'</strong><small>'+energyHint+' · 点选你预测的招式</small>'+
+    const primary=type==="p"?'<div class="duel-prediction"><strong>'+escapeHtml(name)+'</strong><small>'+energyHint+' · 点选预测，猜中 5 点，猜错 1 点</small>'+
       '<div>'+Object.keys(moveNames).map(k=>command("predict-"+k,moveIcons[k],"猜"+moveNames[k],"",skillUnavailable)).join("")+'</div></div>':
-      command("skill","✦",name,energyHint,skillUnavailable);
-    const secondary=g.expandedSkills&&(!g.rankedSkills||rank>=2)?command("secondary","✧",second[0],remaining?"副技能 · 剩 "+remaining+" 次":"本局次数已用完",!remaining):"";
+      command("skill","✦",name,mechanics[type]+" · "+energyHint,skillUnavailable);
+    const secondary=g.expandedSkills&&(!g.rankedSkills||rank>=2)?command("secondary","✧",second[0],remaining?second[1]+" 剩 "+remaining+" 次":"本局次数已用完",!remaining):"";
     const ultimate=g.rankedSkills&&rank>=4?command("ultimate","★",characterRoles[card.role][1],me.ultimateUsed?"本局已释放":characterRoles[card.role][2]+" · 2 能量",me.ultimateUsed||me.energy<2):"";
     const relay=command("relay","⇄","换人",me.relayed?"本局已换人":me.reserve?byCard.get(me.reserve).name+" 接力":"未选替补伙伴",me.relayed||!me.reserve);
     const tactics=data.challenge?'<details class="battle-tactics"><summary>'+(me.tacticUsed?'战术已使用':'更多战术 · 本局任选一次')+'</summary><div class="tactic-options">'+
       btn("破盾突击 · 穿透护盾造成 2 点伤害","pierce",disabled||me.tacticUsed)+
       btn("凝神蓄能 · 抵挡 1 点并获得 2 能量","focus",disabled||me.tacticUsed)+'</div></details>':'';
     const actions='<section class="battle-controls duel-deck" aria-label="本回合行动">'+basics+primary+secondary+ultimate+relay+tactics+'</section>';
-    return terrainStrip(g,round)+'<div class="battlefield" data-terrain="'+(g.terrain?.[round]||"")+'"><div class="battle-round">第 '+round+' / '+(g.rules?.maxRounds??6)+' 回合 · '+stateLabel+'</div>'+
+    return terrainStrip(g,round)+'<div class="battlefield" data-terrain="'+(g.terrain?.[round]||"")+'"><div class="battle-round">第 '+round+' / '+(g.rules?.maxRounds??6)+' 回合'+(g.equalRanks?' · 同阶友谊场':'')+' · '+stateLabel+'</div>'+
       '<div class="battle-sides">'+fighter(g.me)+fighter(1-g.me)+'</div>'+
-      (g.intent&&g.phase==="play"?'<span class="battle-intent">对方准备 '+moveIcons[g.intent]+' '+moveNames[g.intent]+'</span>':'')+
-      '</div>'+(g.phase==="play"?actions:'')+
-      (g.history.length?'<details class="battle-review"><summary>回合回顾</summary><ol>'+g.history.map((h,r)=>'<li>'+(g.terrain?.[r+1]?terrains[g.terrain[r+1]][0]+' · ':'')+'你使用' +roundMove(g,r,g.me)+'，对方使用'+roundMove(g,r,1-g.me)+'。你失去 '+h[2+g.me]+' 点生命，对方失去 '+h[3-g.me]+' 点。</li>').join("")+'</ol></details>':'');
+      (g.intent&&g.phase==="play"?'<span class="battle-intent">对方准备 '+moveIcons[g.intent]+' '+(tacticNames[g.intentTactic]||(g.intent==="skill"?escapeHtml(skills[byCard.get(g.players[1-g.me].card).name][0]):moveNames[g.intent]))+'</span>':'')+
+      '</div>'+(g.phase==="play"&&g.lessonOpening&&lessonTips[round-1]?'<p class="duel-guide">'+lessonTips[round-1]+'</p>':'')+(g.phase==="play"?actions:'')+
+      (g.history.length?'<details class="battle-review"><summary>回合回顾</summary><ol>'+g.history.map((h,r)=>{
+        const facts=duelExchange(g,r,g.me),enemyFacts=duelExchange(g,r,1-g.me);
+        return '<li>'+(g.terrain?.[r+1]?terrains[g.terrain[r+1]][0]+' · ':'')+'你使用'+roundMove(g,r,g.me)+(facts?'（'+facts+'）':'')+'，对方使用'+roundMove(g,r,1-g.me)+(enemyFacts?'（'+enemyFacts+'）':'')+'。你受到 '+h[2+g.me]+' 点伤害，对方受到 '+h[3-g.me]+' 点。</li>';
+      }).join("")+'</ol></details>':'');
   }
   async function animateDuel(previous,g) {
     const field=box.querySelector(".battlefield"), h=g.history.at(-1);
@@ -614,8 +667,12 @@ async function gamePage() {
       }
       if(tactic){effect.classList.add("effect-"+tactic);effect.textContent=({feint:"❯❯",bastion:"⬢",disrupt:"ϟ",relay:"↔",focus:"✧"})[tactic]||"➤";}
       if(action==="skill" && !secondary && type==="p" && i===g.me){
-        const guess=sessionStorage.getItem("park-guess:"+g.id+":"+(g.history.length-1));
-        if(guess) tag.textContent+=" · "+(guess===h[1-i]?"猜中":"猜错");
+        const prediction=g.turnDetails?.[g.history.length-1]?.[i]?.prediction;
+        if(typeof prediction==="boolean") tag.textContent+=" · "+(prediction?"猜中":"猜错");
+        else {
+          const guess=sessionStorage.getItem("park-guess:"+g.id+":"+(g.history.length-1));
+          if(guess) tag.textContent+=" · "+(guess===h[1-i]?"猜中":"猜错");
+        }
       }
       const popup=document.createElement("b");
       popup.className="battle-damage";popup.textContent=damage?"−"+damage:"−0";actor.append(popup);
@@ -650,19 +707,23 @@ async function gamePage() {
     const portraits=(outcome==="draw"?[me,rival]:[outcome==="win"?me:rival]).map(p=>portrait(p.card)).join("");
     return '<section role="status" class="duel-result result-'+outcome+'" '+(pending?'hidden':'')+'>'+
       '<div class="result-sparks" aria-hidden="true">'+Array.from({length:10},(_,i)=>'<i style="--i:'+i+'"></i>').join("")+'</div>'+
-      '<div class="result-portraits">'+portraits+'</div><div><strong>'+title+'</strong><p>'+g.history.length+' 回合 · 剩余生命 '+me.hp+' ∶ '+rival.hp+'</p></div></section>';
+      '<div class="result-portraits">'+portraits+'</div><div><strong>'+title+'</strong><p>'+g.history.length+' 回合 · '+(Math.min(me.hp,rival.hp)===0?'生命耗尽':'达到回合上限')+' · 剩余生命 '+me.hp+' ∶ '+rival.hp+'</p>'+
+      (me.bestWinRounds?'<p>同规则最快胜局 · '+me.bestWinRounds+' 回合</p>':'')+
+      (me.newBadges?.length?'<p>新徽记 · '+me.newBadges.map(key=>duelBadges[key]?.[0]).filter(Boolean).join('、')+'</p>':'')+'</div></section>';
   }
-  function pairBoard(g,showMiss){
+  function pairBoard(g){
     const level=g.pairLevel||"normal";
     const faces=g.tiles.map((value,j)=>{
       // Old games stored numeric symbols; give them stable artwork across reloads.
       const card=typeof value==="number"?cards[value]:byCard.get(value);
-      const matched=g.matched.includes(j), visible=card&&(matched||g.open.includes(j)||(showMiss&&g.last.includes(j)));
-      const label=visible?card.name+(matched?"，已配对":""):"翻第 "+(j+1)+" 张";
+      const matched=g.matched.includes(j), visible=card&&(matched||g.open.includes(j)||g.last.includes(j));
+      const label=visible?card.name+(matched?"，已配对":g.last.includes(j)?"，可作为下一对的第一张":""):"翻第 "+(j+1)+" 张";
       return '<button class="pair-tile '+(visible?'face-up ':'')+(matched?'matched':'')+'" data-park="tile-'+j+'" aria-label="'+escapeHtml(label)+'" '+
-        (visible||showMiss||g.phase==="done"?'disabled':'')+'>'+(visible?'<img alt="" src="stickers/'+encodeURIComponent(card.id)+'.webp">':'<b aria-hidden="true">✦</b>')+'</button>';
+        (matched||g.open.includes(j)||g.phase==="done"?'disabled':'')+'>'+(visible?'<img alt="" src="stickers/'+encodeURIComponent(card.id)+'.webp">':'<b aria-hidden="true">✦</b>')+'</button>';
     }).join("");
-    return '<p>'+pairLevels[level]+' · 已配对 '+g.matched.length/2+'/'+g.tiles.length/2+' · 已翻 '+g.turns+' 对</p><p class="pair-feedback" role="status">'+(pairMessage||(g.open.length?'再翻一张，寻找相同的伙伴。':'任选一张图片开始。'))+'</p><div class="park-pairs pairs-'+level+'">'+faces+'</div>';
+    const feedback=g.phase==="done"?"":'<p class="pair-feedback" role="status">'+(pairMessage||(g.open.length?'再翻一张，寻找相同的伙伴。':g.last.length?'记好刚才两张的位置，再任选一张。':'任选一张图片开始。'))+'</p>';
+    const memory=g.recall?' · 回想命中 '+g.recall.hits+' 对 · 最长连击 '+g.recall.best+' 对':'';
+    return '<p>'+pairTitles[level]+' · 已配对 '+g.matched.length/2+'/'+g.tiles.length/2+' · 已翻 '+g.turns+' 对'+memory+'</p>'+feedback+'<div class="park-pairs pairs-'+level+'">'+faces+'</div>';
   }
   const mazeDirections={up:[0,-1,"上"],down:[0,1,"下"],left:[-1,0,"左"],right:[1,0,"右"]};
   function mazeNeighbor(g,d){
@@ -672,7 +733,7 @@ async function gamePage() {
   }
   function mazeStep(g,d){
     if(mazeMode==="plan"){
-      if(route.length<48){route.push(d);saveMazeControls(g);paint();}
+      if(route.length<routeLimit()){route.push(d);saveMazeControls(g);paint();}
     }else if(mazeNeighbor(g,d)>=0){
       act({op:"play",id:g.id,version:g.version,steps:[d]});
     }
@@ -682,51 +743,71 @@ async function gamePage() {
     const neighbors=new Map(Object.keys(mazeDirections).map(d=>[mazeNeighbor(g,d),d]));
     const cells=Array.from({length:49},(_,j)=>{
       const d=neighbors.get(j),canTap=playing&&direct&&Boolean(d);
-      const inside=(j===48?'<b class="maze-item" aria-label="出口">🏁</b>':!g.held&&j===g.key?'<b class="maze-item" aria-label="钥匙">🔑</b>':'')+
+      const inside=(j===48?'<b class="maze-item" aria-label="出口">🏁</b>':!g.held&&j===g.key?'<b class="maze-item" aria-label="钥匙">🔑</b>':
+        !g.marked&&j===g.marker?'<b class="maze-item" aria-label="信标">📡</b>':'')+
         (g.pos===j?'<img class="maze-pawn" alt="'+escapeHtml(byCard.get(g.players[0].card)?.name)+'" src="stickers/'+encodeURIComponent(g.players[0].card)+'.webp">':'');
       const classes='maze-cell '+(g.walls.includes(j)?"wall":g.hint?.includes(j)?"trail":"");
-      return canTap?'<button type="button" class="'+classes+' reachable" data-park="walk-'+d+'" aria-label="向'+mazeDirections[d][2]+'走一格">'+(inside||arrows[d])+'</button>':
+      const landmark=j===48?'，出口':j===g.key&&!g.held?'，钥匙':j===g.marker&&!g.marked?'，信标':'';
+      return canTap?'<button type="button" class="'+classes+' reachable" data-park="walk-'+d+'" aria-label="向'+mazeDirections[d][2]+'走一格'+landmark+'">'+(inside||arrows[d])+'</button>':
         '<span class="'+classes+'">'+inside+'</span>';
     }).join("");
-    let html='<p class="maze-message">'+(g.held?'已拿到钥匙，前往出口。':'先拿钥匙，再前往出口。')+'</p>';
+    const needsMarker=g.marker!=null&&!g.marked;
+    const objective=needsMarker?(g.held?'已拿钥匙，点亮信标 📡 后前往出口。':'收集钥匙 🔑、点亮信标 📡，顺序不限。'):
+      g.held?'目标已齐，前往出口 🏁。':'先拿钥匙 🔑，再前往出口 🏁。';
+    let html='<p class="maze-message">'+(playing?objective:mazeContracts[g.mazeMode||"classic"])+'</p>';
+    if(g.par)html+='<p>已走 '+g.steps+' 步 · 本图最短 '+g.par+' 步'+(g.efficiency!=null?' · 路线效率 '+g.efficiency+'%'+(g.steps===g.par?' · 达成最短路线！':' · 多走 '+(g.steps-g.par)+' 步'):'')+'</p>';
+    if(playing&&mazeNotice)html+='<p role="status">'+mazeNotice+'</p>';
     if(playing)html+='<div class="maze-modes" role="group" aria-label="移动方式">'+
       [["direct","点格移动"],["plan","规划路线"]].map(([mode,label])=>'<button type="button" data-park="mode-'+mode+'" aria-pressed="'+(mazeMode===mode)+'">'+label+'</button>').join("")+'</div>';
     html+='<div class="park-maze" tabindex="0" aria-label="迷宫，使用方向键移动或规划路线">'+cells+'</div>';
     if(!playing)return html;
     html+='<p class="maze-instruction">'+(direct?'点伙伴旁带箭头的格子，或用方向键走一步。':'按顺序选方向，再点「沿路线前进」。')+'</p>'+
       '<div class="maze-pad" role="group" aria-label="方向">'+Object.keys(mazeDirections).map(d=>
-        '<button class="outline pad-'+d+'" aria-label="向'+mazeDirections[d][2]+'" data-park="walk-'+d+'" '+((direct?mazeNeighbor(g,d)<0:route.length>=48)?'disabled':'')+'>'+arrows[d]+'</button>').join("")+'</div>';
+        '<button class="outline pad-'+d+'" aria-label="向'+mazeDirections[d][2]+'" data-park="walk-'+d+'" '+((direct?mazeNeighbor(g,d)<0:route.length>=routeLimit())?'disabled':'')+'>'+arrows[d]+'</button>').join("")+'</div>';
     if(!direct)html+='<p>计划 '+route.length+' 步 · '+(route.map(d=>arrows[d]).join(" ")||"尚未选择")+'</p>'+
-      btn("撤销一步","undo",!route.length)+btn("沿路线前进","travel",!route.length)+btn("预览前两步","preview",!route.length||g.hint!==null);
+      btn("撤销一步","undo",!route.length)+btn("沿路线前进","travel",!route.length)+btn("预览前 "+previewSteps()+" 步","preview",!route.length||g.hint!==null);
     if(g.hint!==null)html+='<p>'+(g.hint.length?'淡黄色格子是探路时可到达的位置。':'探路结果：第一步就会遇到墙。')+'</p>';
     return html;
   }
   async function walkMaze(previous,current,path){
     const board=box.querySelector(".park-maze"), pawn=board?.querySelector(".maze-pawn");
     if(!pawn)return;
-    const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let held=previous.held;
+    if(matchMedia("(prefers-reduced-motion: reduce)").matches || path.length===1 || typeof pawn.animate!=="function")return;
+    const duration=Math.min(120,800/path.length);
+    let held=previous.held,marked=previous.marked;
     for(const step of path){
       if(!board.isConnected || document.hidden)break;
       const cell=board.children[step];
-      if(!reduced){
-        const from=pawn.parentElement.getBoundingClientRect(),to=cell.getBoundingClientRect();
-        const dx=to.x-from.x,dy=to.y-from.y;
-        await pawn.animate([{transform:"none"},{transform:"translate("+dx/2+"px,"+(dy/2-4)+"px)"},
-          {transform:"translate("+dx+"px,"+dy+"px)"}],{duration:145,easing:"ease-in-out"}).finished.catch(()=>{});
-      }
+      const from=pawn.parentElement.getBoundingClientRect(),to=cell.getBoundingClientRect();
+      const dx=to.x-from.x,dy=to.y-from.y;
+      await pawn.animate([{transform:"none"},{transform:"translate("+dx+"px,"+dy+"px)"}],{duration,easing:"ease-out"}).finished.catch(()=>{});
       cell.append(pawn);
-      if(step===current.key&&!held){
-        held=true;cell.querySelector(".maze-item")?.remove();
-        const msg=box.querySelector(".maze-message");if(msg)msg.textContent="拿到钥匙了！前往出口。";
-        if(!reduced)await pawn.animate([{transform:"scale(1)"},{transform:"scale(1.35) rotate(-8deg)"},{transform:"scale(1)"}],{duration:370}).finished.catch(()=>{});
+      if((step===current.key&&!held)||(step===current.marker&&!marked)){
+        const foundKey=step===current.key;
+        if(foundKey)held=true;else marked=true;
+        cell.querySelector(".maze-item")?.remove();
+        const msg=box.querySelector(".maze-message");if(msg)msg.textContent=foundKey?"拿到钥匙了！":"信标点亮了！";
       }
-      if(step===48 && held && !reduced)await pawn.animate([{transform:"none"},{transform:"translateY(-9px) scale(1.18)"},{transform:"none"}],{duration:420}).finished.catch(()=>{});
     }
   }
-  function paint(pendingFinale=false,showMiss=false) {
+  let paintVersion=0;
+  function paint(pendingFinale=false) {
+    const version=++paintVersion;
     const g=data.game;
     const isDuel=g && ["friend","ai","lesson","challenge"].includes(g.kind);
+    const showRoom=g && (g.phase!=="done"||localStorage.getItem(dismissed)!==g.id);
+    const app=showRoom?(isDuel?"duel":g.kind):screen;
+    waitingForAssets=typeof parkAppFiles!=="undefined"&&Object.hasOwn(parkAppFiles,app)&&!readyParkApps.has(app);
+    if(waitingForAssets){
+      box.innerHTML='<p role="status">正在准备'+parkApps[app].name+'…</p>';
+      loadParkApp(app).then(()=>{
+        if(live()&&version===paintVersion){paint(pendingFinale);schedule();}
+      }).catch(()=>{
+        if(!live()||version!==paintVersion)return;
+        box.innerHTML='<p role="alert">游戏资源暂时无法读取。连接家庭主机后可重试。</p>'+btn("重新加载","retry-app")+(showRoom?"":btn("返回游戏乐园","home"));
+      });
+      return;
+    }
     duelAudio.scene(Boolean(isDuel && g.phase==="play"),Boolean(isDuel && g.players.some(p=>p.hp<=4)));
     const activeDuel=isDuel && g.phase==="play";
     const toolsOpen=activeDuel && box.classList.contains("duel-tools-open");
@@ -736,7 +817,7 @@ async function gamePage() {
     let html='<h2>'+parkNames[g.kind]+'</h2>';
     if(activeDuel)html+='<p class="duel-time-note" role="status" hidden></p>';
     if(isDuel)html+=duelAudio.controls();
-    if(g.phase==="wait" && g.kind==="friend")html+='<p><strong>'+duelFormatNames[g.format||"standard"]+'</strong> · 最多 '+(g.rules?.maxRounds??6)+' 回合，每方 '+(g.rules?.maxHp??12)+' 点生命</p>';
+    if(g.phase==="wait" && g.kind==="friend")html+='<p><strong>'+duelFormatNames[g.format||"standard"]+'</strong> · 最多 '+(g.rules?.maxRounds??6)+' 回合，每方 '+(g.rules?.maxHp??12)+' 点生命'+(g.equalRanks?' · 同阶友谊场，双方均关闭品质额外招式与被动':'')+'</p>';
     if(g.phase==="wait" && g.terrain)html+='<p>元素竞技场</p>'+terrainStrip(g,1);
     if(g.challenge) html+='<p>'+g.challenge.title+' · '+g.challenge.hint+' 能量不足时改为守护。</p>';
     if(g.phase==="wait") {
@@ -749,7 +830,7 @@ async function gamePage() {
     } else if(g.kind==="expedition") {
       html+=expeditionBoard(g,data,btn,portrait,byCard,skills);
     } else if(g.kind==="pairs") {
-      html+=pairBoard(g,showMiss);
+      html+=pairBoard(g);
     } else if(g.kind==="maze") {
       html+=mazeBoard(g);
     } else if(g.players.length===2) html+=duel(g);
@@ -758,9 +839,20 @@ async function gamePage() {
         (g.history.length>=(g.rules?.maxRounds??6) || g.players.some(p=>p.hp===0));
       html+=completed?resultPanel(g,pendingFinale):'<h3>'+escapeHtml(g.result)+'</h3>';
       html+='<div data-after-duel '+(pendingFinale?'hidden':'')+'>';
+      if(g.kind==="ai" || (g.kind==="challenge"&&g.challenge.day===data.challenge?.day)){
+        const blocked=!data.unlocked || data.balance<fee(g.kind) || data.playTime?.remainingSeconds===0;
+        html+=btn("同规则再战 · "+priceLabel(g.kind),"repeat-duel",blocked);
+      }
       if(g.kind==="friend" && g.players.length===2) html+='<p>'+g.players.filter(p=>p.cheer).map(p=>escapeHtml(p.name)+"："+p.cheer).join(" · ")+'</p>'+btn("好招！","cheer-good")+
         (g.players[g.me].rematchFee===fee("friend")?btn("等待好友确认 · 取消邀请","cancelRematch"):
         btn((g.players[1-g.me].rematchFee===fee("friend")?"接受再战":"再来一局")+" · "+priceLabel("friend"),"rematch",data.playTime?.remainingSeconds===0));
+      if(g.kind==="pairs"||g.kind==="maze"){
+        const variant=g.kind==="pairs"?g.pairLevel||"normal":g.mazeMode||"classic";
+        const record=data.puzzleBests?.[g.kind]?.[variant];
+        if(g.kind==="pairs"&&data.pairBests?.[variant])html+='<p>本难度最少 '+data.pairBests[variant]+' 对'+(record?' · 最长回想连击 '+record+' 对':'')+'</p>';
+        if(g.kind==="maze"&&record!=null)html+='<p>本路线最佳效率 '+record+'%</p>';
+        html+=btn("再挑战一局 · "+priceLabel(g.kind),"puzzle-again",data.playTime?.remainingSeconds===0||!data.unlocked||(fee(g.kind)>0&&data.balance<fee(g.kind)));
+      }
       html+=btn("回到乐园","dismiss")+'</div>';
     }
     else if(g.expedition?.screen!=="checkpoint") html+='<p>'+btn(g.phase==="wait"?"离开房间":g.expedition?.chapter>1?"收队结算":"结束本局","leave")+'</p>';
@@ -815,6 +907,22 @@ async function gamePage() {
   }
   box.onkeydown=e=>{
     const d={ArrowUp:"up",ArrowDown:"down",ArrowLeft:"left",ArrowRight:"right"}[e.key];
+    const tile=e.target.closest(".pair-tile");
+    if(d&&tile&&data?.game?.kind==="pairs"){
+      e.preventDefault();
+      const grid=tile.parentElement, cols=getComputedStyle(grid).gridTemplateColumns.split(" ").length;
+      const [dx,dy]=mazeDirections[d];
+      let index=Number(tile.dataset.park.slice(5));
+      while(true){
+        const x=index%cols+dx;
+        if(x<0||x>=cols)break;
+        index+=dx+dy*cols;
+        const next=grid.children[index];
+        if(!next)break;
+        if(!next.disabled){next.focus({preventScroll:true});break;}
+      }
+      return;
+    }
     if(!d||!e.target.closest(".park-maze,.maze-pad")||data?.game?.kind!=="maze"||data.game.phase!=="play")return;
     e.preventDefault();
     if(!busy&&!e.repeat)mazeStep(data.game,d);
@@ -843,10 +951,19 @@ async function gamePage() {
       }
     }
     if(!cmd||busy) return;
+    if(cmd==="retry-app"){paint();return;}
     if(cmd==="retry-hub"){hubFailed=false;lobby();return;}
     const g=data.game;
-    if(cmd.startsWith("open-")){screen=cmd.slice(5);sessionStorage.setItem(screenKey,screen);paint();return;}
-    if(cmd==="home"){stopClock();releaseMiniGame?.();releaseMiniGame=null;screen=null;hubRecords=null;sessionStorage.removeItem(screenKey);paint();return;}
+    if(cmd.startsWith("open-")){
+      screen=cmd.slice(5);
+      if(screen==="skyline")sessionStorage.removeItem(skylineModeKey);
+      sessionStorage.setItem(screenKey,screen);paint();return;
+    }
+    if(cmd==="home"){
+      stopClock();releaseMiniGame?.();releaseMiniGame=null;
+      if(screen==="skyline")sessionStorage.removeItem(skylineModeKey);
+      screen=null;hubRecords=null;sessionStorage.removeItem(screenKey);paint();return;
+    }
     if(cmd.startsWith("exp-")){
       const [,action,value]=cmd.split("-");
       act({op:"play",id:g.id,step:g.expedition.step,action,value});return;
@@ -859,8 +976,21 @@ async function gamePage() {
     if(cmd.startsWith("mode-")){mazeMode=cmd.slice(5);saveMazeControls(g);paint();return;}
     if(cmd.startsWith("walk-")){mazeStep(g,cmd.slice(5));return;}
     if(cmd==="undo"){route.pop();saveMazeControls(g);paint();return;}
+    if(cmd==="puzzle-again"){
+      mazeMode="direct";mazeNotice="";route=[];
+      act({op:"start",kind:g.kind,fee:fee(g.kind),token:uniqueId(),card:g.players[g.me].card,
+        pairLevel:g.pairLevel||"normal",mazeMode:g.mazeMode||"classic"});return;
+    }
     if(cmd==="travel"||cmd==="preview"){
       act({op:"play",id:g.id,version:g.version,steps:[...route],preview:cmd==="preview"});return;
+    }
+    if(cmd==="repeat-duel"){
+      const player=g.players[g.me];
+      pendingMove="";
+      act({op:"start",kind:g.kind,level:g.level,format:g.format||"standard",elemental:Boolean(g.terrain),
+        card:player.relayed?player.reserve:player.card,reserve:player.relayed?player.card:player.reserve,
+        fee:fee(g.kind),token:uniqueId()});
+      return;
     }
     if(cmd==="rematch"||cmd==="cancelRematch"){act({op:cmd,id:g.id,fee:fee("friend")});return;}
     if(cmd==="dismiss" && g.players[g.me].rematchFee!=null){
@@ -875,9 +1005,9 @@ async function gamePage() {
       return;
     }
     if(cmd.startsWith("start-")) {
-      pendingMove="";mazeMode="direct";route=[];
-      act({op:"start",format:$("duel-format")?.value||"standard",elemental:$("elemental-mode")?.checked||false,reserve:box.querySelector(".reserve-picker")?.dataset.chosen||null,kind:cmd.slice(6),fee:fee(cmd.slice(6)),card:box.querySelector('input[name="park-partner"]:checked')?.value,
-        level:$("park-level")?.value,pairLevel:$("pair-level")?.value,token:uniqueId()});return;
+      pendingMove="";mazeMode="direct";mazeNotice="";route=[];
+      act({op:"start",format:$("duel-format")?.value||"standard",elemental:$("elemental-mode")?.checked||false,equalRanks:$("duel-equal-ranks")?.checked||false,reserve:box.querySelector(".reserve-picker")?.dataset.chosen||null,kind:cmd.slice(6),fee:fee(cmd.slice(6)),card:box.querySelector('input[name="park-partner"]:checked')?.value,
+        level:$("park-level")?.value,pairLevel:$("pair-level")?.value,mazeMode:$("maze-contract")?.value,token:uniqueId()});return;
     }
     if(cmd.startsWith("cheer-")) {act({op:"cheer",id:g.id,cheer:cmd==="cheer-good"?"好招！":"再来一局！"});return;}
     if(cmd==="leave"){

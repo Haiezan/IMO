@@ -14,6 +14,9 @@ CREATE TABLE IF NOT EXISTS park_time_days(
  owner TEXT NOT NULL, day TEXT NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY(owner,day));
 CREATE TABLE IF NOT EXISTS park_presence(
  owner TEXT PRIMARY KEY, client TEXT NOT NULL, since INTEGER NOT NULL, until INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS park_clock_sources(
+ owner TEXT NOT NULL, client TEXT NOT NULL, grade INTEGER NOT NULL, activity TEXT NOT NULL,
+ touched INTEGER NOT NULL, PRIMARY KEY(owner,client));
 CREATE TABLE IF NOT EXISTS park_visits(
  owner TEXT NOT NULL, grade INTEGER NOT NULL, app TEXT NOT NULL,
  stamp INTEGER NOT NULL, PRIMARY KEY(owner,grade,app));
@@ -51,16 +54,63 @@ def status(db, owner, now=None):
                 remainingSeconds=max(0, limit*60-used) if limit is not None else None)
 
 
-def pulse(db, owner, client, stop=False):
+def clock_source(db, owner, client):
+    row = db.execute("SELECT grade,activity FROM park_clock_sources WHERE owner=? AND client=?", (owner, client)).fetchone()
+    return tuple(row) if row else None
+
+
+def heartbeat(db, owner, grade, client, activity, stop):
+    require(isinstance(client, str) and 1 <= len(client) <= 80, "请重新进入游戏乐园。")
+    require(activity is None or (isinstance(activity, str) and 1 <= len(activity) <= 80), "请重新进入游戏乐园。")
+    if stop:
+        pulse(db, owner, client, stop=True, source=(grade, activity) if activity else None)
+        return
+
+    # Older clients sent only a tab identifier. Their last host-accepted game
+    # action distinguishes a flight or a construction site from a paused room.
+    if activity is None:
+        known = clock_source(db, owner, client)
+        if known and known[0] == grade:
+            activity = known[1]
+    if activity in ("skyline-district", "skyline-tower"):
+        # A late pulse from the previous mode must not take over this tab's current clock.
+        if clock_source(db, owner, client) != (grade, activity):
+            return
+    elif activity not in ("flight", "skyline"):
+        room = db.execute("""SELECT m.game,json_extract(g.state,'$.phase'),
+                       json_extract(g.state,'$.expedition.field.planning')
+                       FROM game_members m JOIN games g ON g.id=m.game
+                       WHERE m.owner=? AND m.grade=?""", (owner,grade)).fetchone()
+        if activity not in (None, "park") and (not room or room[0] != activity or room[1] != "play"):
+            return
+        if room and room[1] == "play":
+            if room[2]:
+                return
+            activity = room[0]
+    pulse(db, owner, client, source=(grade, activity or "park"))
+
+
+def pulse(db, owner, client, stop=False, *, source=None, stop_room=False):
     now = int(time.time())
     require(isinstance(client, str) and 1 <= len(client) <= 80, "请重新进入游戏乐园。")
     previous = _presence(db, owner)
-    # An older tab may close after another device has taken over the clock.
-    if stop and (not previous or previous[0] != client):
-        return
-    if previous:
-        if not stop and previous[0] == client and now <= previous[2] - LEASE//2:
+    active_source = clock_source(db, owner, previous[0]) if previous else None
+    if stop:
+        if not previous:
             return
+        # A room-wide tactical pause stops its lease even when issued from a
+        # second device. Leaving a tab must still stop only that tab's clock.
+        if source and active_source and active_source != source:
+            return
+        if previous[0] != client and not (stop_room and source == active_source):
+            return
+    elif previous and previous[0] == client and active_source == source and now <= previous[2] - LEASE//2:
+        return
+    elif source:
+        db.execute("INSERT OR REPLACE INTO park_clock_sources VALUES(?,?,?,?,?)",
+                   (owner, client, *source, now))
+        db.execute("DELETE FROM park_clock_sources WHERE owner=? AND touched<?", (owner, now - 86400))
+    if previous:
         for day, seconds in intervals(previous[1], min(now, previous[2])):
             db.execute("""INSERT INTO park_time_days VALUES(?,?,?) ON CONFLICT(owner,day)
                           DO UPDATE SET seconds=seconds+excluded.seconds""", (owner, day, seconds))
@@ -82,7 +132,7 @@ def visit(db, owner, grade, app):
 
 def finish(db, game):
     kind = game["kind"]
-    if kind == "maze" and game["held"] and game["pos"] == 48 and "steps" in game:
+    if kind == "maze" and game.get("mazeMode", "classic") == "classic" and game["held"] and game["pos"] == 48 and "steps" in game:
         winner, app, score = game["players"][0], "maze", game["steps"]
     elif kind in ("ai", "friend", "challenge", "lesson") and len(game["players"]) == 2:
         first, second = game["players"]
@@ -104,10 +154,25 @@ def hub(db, owner, grade):
     best = dict(db.execute("""SELECT app,min(score) FROM park_finishes
                               WHERE owner=? AND grade=? GROUP BY app""", args))
     flight = db.execute("SELECT score FROM flight_records WHERE owner=? AND grade=?", args).fetchone()
-    sky = db.execute("""SELECT json_extract(state,'$.peak'), json_extract(state,'$.badges') FROM skyline_cities
-                        WHERE owner=? AND grade=?""", args).fetchone()
+    sky = db.execute("""SELECT json_extract(c.state,'$.peak'), json_extract(c.state,'$.badges'), p.population,
+                               CASE WHEN p.population IS NULL THEN json_extract(c.state,'$.plots') END,
+                               json_extract(c.state,'$.towerPeak'),
+                               CASE WHEN json_extract(c.state,'$.towerPeak') IS NULL THEN c.state END
+                        FROM skyline_cities c LEFT JOIN skyline_population p USING(owner,grade)
+                        WHERE c.owner=? AND c.grade=?""", args).fetchone()
+    population = sky[2] if sky else None
+    tower_height = sky[4] if sky else None
+    if sky and tower_height is None:
+        from skyline import tower_peak
+        tower_height = tower_peak(json.loads(sky[5]))
+    if sky and population is None and sky[3]:
+        # A returning family can see its original district before anyone opens the city ranking.
+        from skyline import district_windows
+        from skyline_district import population as count_residents
+        population = count_residents(*(district_windows(plot["floors"]) for plot in json.loads(sky[3])))
     return dict(recent=recent, best=best, flight=flight[0] if flight else None,
-                height=sky[0] if sky else None, badges=len(json.loads(sky[1] or "{}")) if sky else 0)
+                height=sky[0] if sky else None, badges=len(json.loads(sky[1] or "{}")) if sky else 0,
+                population=population, towerHeight=tower_height)
 
 
 def read(db, owner):

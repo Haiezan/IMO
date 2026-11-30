@@ -10,7 +10,10 @@ import paper_flight
 import skyline
 import expedition_field
 import expedition_combo
+import duel_strategy
 import game_time
+import park_puzzles
+from park_puzzles import PAIR_COUNTS, maze_board
 from park_rules import Rule, require
 
 ASSETS = Path(__file__).parent / "dist/client"
@@ -19,7 +22,6 @@ ROOM_KINDS = ("friend", "expedition")
 DUEL_RULES={"maxHp":16,"maxRounds":8}
 DUEL_FORMATS={"standard":DUEL_RULES,"endurance":{"maxHp":24,"maxRounds":12}}
 LEGACY_DUEL_RULES={"maxHp":12,"maxRounds":6}
-PAIR_COUNTS={"easy":4,"normal":6,"hard":10}
 BEIJING = timezone(timedelta(hours=8))
 FREE_DAY = date(2026, 11, 26)
 
@@ -29,13 +31,14 @@ def game_prices(now=None):
     return dict.fromkeys(PRICE, 0) if day == FREE_DAY else dict(PRICE)
 
 
-SCHEMA = skyline.SCHEMA + paper_flight.SCHEMA + game_time.SCHEMA + """
+SCHEMA = skyline.SCHEMA + paper_flight.SCHEMA + game_time.SCHEMA + park_puzzles.SCHEMA + """
 CREATE TABLE IF NOT EXISTS park_settings(id INTEGER PRIMARY KEY CHECK(id=1), entertainment INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS games(id TEXT PRIMARY KEY, state TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS game_members(owner TEXT, grade INTEGER, game TEXT,
  PRIMARY KEY(owner,grade));
 CREATE TABLE IF NOT EXISTS game_bests(owner TEXT, grade INTEGER, turns INTEGER, PRIMARY KEY(owner,grade));
 CREATE TABLE IF NOT EXISTS pair_records(owner TEXT,grade INTEGER,level TEXT,turns INTEGER,PRIMARY KEY(owner,grade,level));
+CREATE TABLE IF NOT EXISTS duel_badges(owner TEXT,grade INTEGER,badge TEXT,PRIMARY KEY(owner,grade,badge));
 CREATE TABLE IF NOT EXISTS expedition_keepsakes(owner TEXT,grade INTEGER,card TEXT,PRIMARY KEY(owner,grade));
 CREATE TABLE IF NOT EXISTS game_requests(owner TEXT, token TEXT, game TEXT,
  PRIMARY KEY(owner,token));
@@ -105,25 +108,6 @@ def eligibility(db, owner, grade, wallet):
     return count >= (int(target[0]) if target else 5), balance
 
 
-def maze_board():
-    walls = set(range(49))
-    walls.remove(0)
-    stack = [0]
-    while stack:
-        pos = stack[-1]
-        y, x = divmod(pos, 7)
-        choices = [(x+dx,y+dy) for dx,dy in ((2,0),(-2,0),(0,2),(0,-2))
-                   if 0 <= x+dx < 7 and 0 <= y+dy < 7 and (y+dy)*7+x+dx in walls]
-        if not choices:
-            stack.pop()
-            continue
-        nx, ny = secrets.choice(choices)
-        dest = ny*7+nx
-        walls.difference_update((dest,(dest+pos)//2))
-        stack.append(dest)
-    return dict(walls=sorted(walls), pos=0, key=secrets.choice(sorted(set(range(1,48))-walls)), held=False, hint=None)
-
-
 def fighter(g, owner, name, grade, card, reserve=None):
     return dict(owner=owner, name=name, grade=grade, card=card, reserve=reserve, hp=g.get("rules",LEGACY_DUEL_RULES)["maxHp"], energy=2, ready=False, seen=time.time())
 
@@ -172,13 +156,17 @@ CHALLENGES = (
     ("变招试炼", ("skill","guard","attack"), "对手按技能、守护、进攻的顺序出招。"),
 )
 TACTIC_BASE = {"pierce":"attack", "focus":"guard"}
+LESSON_OPENING = ("attack", "guard", "skill")
 
 
 def daily_challenge(day):
     index = day.toordinal()
     title, _, hint = CHALLENGES[index % len(CHALLENGES)]
     cards = sorted(roster())
-    return dict(day=day.isoformat(),card=cards[index % len(cards)],style=index % len(CHALLENGES),
+    card = cards[index % len(cards)]
+    if roster()[card][1] == "p":
+        hint += "预测技能会猜你上一回合的招式，首回合猜进攻。"
+    return dict(day=day.isoformat(),card=card,style=index % len(CHALLENGES),
                 title=title,hint=hint)
 
 
@@ -211,6 +199,19 @@ def can_overcast(g,p):
     return g.get("expandedSkills") and has_rank(g,p,5) and not p.get("overcastUsed") and p["energy"]<2
 
 
+def sparring_options(g, player, guess):
+    moves = [["attack", guess], ["guard", guess]]
+    if player["energy"] >= 2 or can_overcast(g, player):
+        moves.append(["skill", guess])
+    if g.get("expandedSkills") and has_rank(g, player, 2) and player.get("secondUsed", 0) < 2:
+        moves.append(["skill", guess, secondary_move(g, player)])
+    if g.get("rankedSkills") and has_rank(g, player, 4) and player["energy"] >= 2 and not player.get("ultimateUsed"):
+        moves.append(["skill", guess, ULTIMATES[character_profiles()[player["card"]][1]]])
+    if not player.get("tacticUsed"):
+        moves.extend([[action, guess, tactic] for tactic, action in TACTIC_BASE.items()])
+    return moves
+
+
 def ai_move(g):
     bot = g["players"][1]
     history = g["history"]
@@ -220,15 +221,26 @@ def ai_move(g):
         if action=="skill" and bot["energy"]<2:
             action="guard"
         return [action, history[-1][0] if history else "attack"]
+    if g.get("lessonOpening") and len(history) < len(LESSON_OPENING):
+        return [LESSON_OPENING[len(history)], "attack"]
     if bot.get("reserve") and not bot.get("relayed") and len(history)>=2 and bot["energy"]<2:
         return ["guard","attack","relay"]
-    guess = secrets.choice(history)[0] if history and g["level"] == "hard" else secrets.choice(["attack","guard","skill"])
+    if g["level"] == "hard" and g.get("duelVersion",1) >= 2:
+        likely = []
+        for index in (0, 1):
+            weights = duel_strategy.action_weights(history, index)
+            likely.append(secrets.choice([a for a, weight in weights.items() if weight == max(weights.values())]))
+        options = sparring_options(g, bot, likely[0])
+        responses = sparring_options(g, g["players"][0], likely[1])
+        return duel_strategy.choose(g, responses, options, apply_duel_round, secrets.choice)
+    # Legacy hard rooms finish with the sparring policy active when their ticket was paid.
+    guess = secrets.choice(history)[0] if history and g["level"]=="hard" else secrets.choice(["attack","guard","skill"])
     action = secrets.choice(["attack","guard"] + (["skill"] if bot["energy"] >= 2 else []))
-    if g["level"] == "hard" and history:
-        if guess == "attack" and bot["energy"] < 2:
-            action = "guard"
-        elif guess == "guard" and bot["energy"] >= 2:
-            action = "skill"
+    if history and g["level"]=="hard":
+        if guess=="attack" and bot["energy"]<2:
+            action="guard"
+        elif guess=="guard" and bot["energy"]>=2:
+            action="skill"
     if g.get("expandedSkills") and history:
         if g.get("rankedSkills") and has_rank(g,bot,4) and not bot.get("ultimateUsed") and bot["energy"]>=2 and secrets.randbelow(4)==0:
             return ["skill",guess,ULTIMATES[character_profiles()[bot["card"]][1]]]
@@ -239,10 +251,11 @@ def ai_move(g):
     return [action,guess]
 
 
-def resolve(db,g):
-    players, moves = g["players"], g["moves"]
+def apply_duel_round(g, players, moves):
+    """Resolve a simultaneous exchange on the supplied fighters without storing a turn."""
     terrain=g.get("terrain",{}).get(str(len(g["history"])+1))
     hits, shields, counters = [], [], []
+    details = [{}, {}]
     for i,p in enumerate(players):
         action, guess = moves[i][:2]
         tactic = moves[i][2] if len(moves[i])>2 else None
@@ -250,6 +263,8 @@ def resolve(db,g):
         ultimate=tactic in ULTIMATES.values()
         primary=action=="skill" and not second and not ultimate
         skill = roster()[p["card"]][1] if primary else ""
+        if skill == "p":
+            details[i]["prediction"] = guess == moves[1-i][0]
         hits.append(3 if action == "attack" else 4 if skill == "a" else
                     (5 if guess == moves[1-i][0] else 1) if skill == "p" else 0)
         if tactic=="pierce":
@@ -262,7 +277,7 @@ def resolve(db,g):
             hits[-1],shields[-1]={"finisher":(6,0),"fortress":(2,5),"balance":(4,2),"restore":(0,0)}[tactic]
             p["ultimateUsed"]=True
         if tactic in ("heal","restore"):
-            p["hp"]=min(g["rules"]["maxHp"],p["hp"]+(3 if tactic=="heal" else 5))
+            p["hp"]=min(g.get("rules",LEGACY_DUEL_RULES)["maxHp"],p["hp"]+(3 if tactic=="heal" else 5))
         if terrain=="ember" and action=="attack" and not tactic:
             hits[-1]+=1
         if terrain=="stone" and shields[-1]:
@@ -276,28 +291,94 @@ def resolve(db,g):
         if tactic=="relay":
             p["card"],p["reserve"]=p["reserve"],p["card"]
             p["relayed"]=True
-        if tactic:
-            if tactic in TACTIC_BASE:
-                p["tacticUsed"]=True
-            g.setdefault("tactics",{}).setdefault(str(len(g["history"])),{})[str(i)]=tactic
-    damage=[]
+        if tactic in TACTIC_BASE:
+            p["tacticUsed"]=True
+    damage = [0, 0]
     for i in range(2):
         incoming=moves[1-i]
         piercing=len(incoming)>2 and incoming[2]=="pierce"
-        landed=max(0,hits[1-i]-(0 if piercing else shields[i]))
+        blocked = 0 if piercing else min(hits[1-i], shields[i])
+        landed = hits[1-i] - blocked
+        if blocked:
+            details[i]["blocked"] = blocked
+        if piercing and shields[i]:
+            details[1-i]["pierced"] = min(hits[1-i], shields[i])
+        # Preserve the old piercing/counter interaction until an existing room ends.
+        if counters[i] and (blocked or (g.get("duelVersion",1) < 2 and hits[1-i])):
+            damage[1-i] += 2
+            details[i]["counter"] = 2
         if landed and len(incoming)>2 and incoming[2]=="disrupt":
             players[i]["energy"]=max(0,players[i]["energy"]-1)
-        damage.append(landed+2*int(counters[1-i] and hits[i]>0))
+        damage[i] += landed
     for p,d in zip(players,damage):
         p["hp"] = max(0,p["hp"]-d)
         if (g.get("rankedSkills") and has_rank(g,p,3) and not p.get("passiveUsed")
                 and 0<p["hp"]<=g.get("rules",LEGACY_DUEL_RULES)["maxHp"]//2 and p["energy"]<3):
             p["energy"]+=1
             p["passiveUsed"]=True
+    return damage, details
+
+
+def award_duel_badges(db, g):
+    details = g["turnDetails"]
+    for i, player in enumerate(g["players"]):
+        if not player.get("owner"):
+            continue
+        earned = set()
+        reads = 0
+        for r, turn in enumerate(g["history"]):
+            own = details.get(str(r), [{}, {}])[i]
+            reads += own.get("prediction", False)
+            if own.get("pierced"):
+                earned.add("pierce")
+            if (own.get("blocked", 0) >= 2 and r+1 < len(g["history"])
+                    and g["history"][r+1][2+1-i] >= 3 and g["history"][r+1][i] in ("attack", "skill")):
+                earned.add("riposte")
+        if reads >= 2:
+            earned.add("reader")
+        for badge in sorted(earned):
+            inserted = db.execute("INSERT OR IGNORE INTO duel_badges VALUES(?,?,?)", (player["owner"], player["grade"], badge))
+            if inserted.rowcount:
+                player.setdefault("newBadges", []).append(badge)
+
+
+def prior_duel_best(db, g, player):
+    # Existing victory receipts point at their original room. Match the rule set
+    # without copying, deleting or reclassifying historical scores.
+    return db.execute("""
+        SELECT min(f.score) FROM park_finishes f JOIN games r ON r.id=f.run
+        WHERE f.owner=? AND f.grade=? AND f.app='duel'
+          AND json_extract(r.state,'$.kind')=?
+          AND coalesce(json_extract(r.state,'$.duelVersion'),1)=?
+          AND coalesce(json_extract(r.state,'$.rules.maxRounds'),6)=?
+          AND coalesce(json_extract(r.state,'$.equalRanks'),0)=?
+          AND (json_type(r.state,'$.terrain') IS NOT NULL)=?
+          AND (? != 'ai' OR json_extract(r.state,'$.level')=?)
+          AND (? != 'challenge' OR json_extract(r.state,'$.challenge.day')=?)
+        """, (player["owner"], player["grade"], g["kind"], g.get("duelVersion",1),
+              g.get("rules", LEGACY_DUEL_RULES)["maxRounds"], bool(g.get("equalRanks")), bool(g.get("terrain")),
+              g["kind"], g["level"], g["kind"], g.get("challenge",{}).get("day"))).fetchone()[0]
+
+
+def resolve(db,g):
+    players, moves = g["players"], g["moves"]
+    damage, details = apply_duel_round(g, players, moves)
+    turn = str(len(g["history"]))
+    g.setdefault("turnDetails", {})[turn] = details
+    for i, move in enumerate(moves):
+        if len(move) > 2 and move[2]:
+            g.setdefault("tactics", {}).setdefault(turn, {})[str(i)] = move[2]
     g["history"].append([moves[0][0],moves[1][0],*damage])
     g["moves"] = [None,None]
     a,b = players
     if min(a["hp"],b["hp"]) == 0 or len(g["history"]) >= g.get("rules",LEGACY_DUEL_RULES)["maxRounds"]:
+        award_duel_badges(db, g)
+        for i, p in enumerate(players):
+            if p.get("owner"):
+                best = prior_duel_best(db, g, p)
+                if p["hp"] > players[1-i]["hp"]:
+                    best = min(best or len(g["history"]), len(g["history"]))
+                p["bestWinRounds"] = best
         if g["kind"]=="challenge" and a["hp"]>b["hp"]:
             key=f"duelchallenge:{a['grade']}:{g['challenge']['day']}"
             db.execute("INSERT OR IGNORE INTO progress VALUES(?,?,?,?)",(a["owner"],key,str(time.time_ns()),"1"))
@@ -316,7 +397,9 @@ def play(db,g,i,d):
         if len(g["open"]) == 2:
             a,b = g["open"]
             g["turns"] += 1
-            if g["deck"][a] == g["deck"][b]:
+            matched = g["deck"][a] == g["deck"][b]
+            park_puzzles.recall_turn(g, a, b, matched)
+            if matched:
                 g["matched"] += [a,b]
             else:
                 g["last"] = [a,b]
@@ -330,42 +413,50 @@ def play(db,g,i,d):
             else:
                 db.execute("""INSERT INTO pair_records VALUES(?,?,?,?) ON CONFLICT(owner,grade,level)
                     DO UPDATE SET turns=min(turns,excluded.turns)""",(p["owner"],p["grade"],difficulty,g["turns"]))
+            if "recall" in g:
+                park_puzzles.remember(db, g, difficulty, g["recall"]["best"])
             finish(db,g,f"全部配对！共翻了 {g['turns']} 对。")
     elif kind == "maze":
-        directions = {"up":(0,-1),"down":(0,1),"left":(-1,0),"right":(1,0)}
+        directions = park_puzzles.DIRECTIONS
         steps = d.get("steps", [d.get("dir")])
-        require(isinstance(steps,list) and 1<=len(steps)<=48 and all(
-            isinstance(step,str) and step in directions for step in steps),"请选择路线（最多 48 步）。")
+        require(isinstance(steps,list) and 1<=len(steps)<=park_puzzles.ROUTE_LIMIT and all(
+            isinstance(step,str) and step in directions for step in steps),f"请选择路线（最多 {park_puzzles.ROUTE_LIMIT} 步）。")
         preview = d.get("preview")
         if preview:
             require(g["hint"] is None,"本局已探路。")
-            steps = steps[:2]
+            steps = steps[:park_puzzles.PREVIEW_STEPS]
         pos, path = g["pos"], []
         for step in steps:
-            dx,dy = directions[step]
-            x,y = pos%7+dx,pos//7+dy
-            if not (0<=x<7 and 0<=y<7) or y*7+x in g["walls"]:
+            dest = park_puzzles.neighbor(pos, directions[step])
+            if dest < 0 or dest in g["walls"]:
                 if not preview:
                     require(path,"前方是墙，请换个方向。")
                 break
-            pos = y*7+x
+            pos = dest
             path.append(pos)
             if not preview:
                 g["pos"] = pos
+                if "steps" in g:
+                    g["steps"] += 1
                 g["held"] |= pos == g["key"]
-                if g["held"] and pos == 48:
-                    finish(db,g,"伙伴带着钥匙到达出口！")
+                if pos == g.get("marker"):
+                    g["marked"] = True
+                if g["held"] and g.get("marked", True) and pos == park_puzzles.EXIT:
+                    message = "伙伴已完成寻迹，抵达出口！" if "marker" in g else "伙伴带着钥匙到达出口！"
+                    if "par" in g:
+                        g["efficiency"] = 100 * g["par"] // g["steps"]
+                        park_puzzles.remember(db, g, g["mazeMode"], g["efficiency"])
+                    finish(db,g,message)
                     break
         if preview:
             g["hint"] = path
         else:
-            if "steps" in g:
-                g["steps"] += len(path)
             return path
     else:
         action = d.get("move")
         require(d.get("round") == len(g["history"]) and not g["moves"][i],"本回合已经锁定。")
         require(isinstance(action,str),"请选择招式。")
+        require(not g.get("equalRanks") or action not in ("secondary","ultimate"),"同阶友谊场只使用基础招式、专属技能、战术和接力。")
         tactic = action if action in TACTIC_BASE else None
         if action=="secondary":
             p=g["players"][i]
@@ -398,19 +489,23 @@ def load_game(db,code):
 
 
 def public(g,i):
-    data = {k:v for k,v in g.items() if k not in ("deck","moves","players")}
+    data = {k:v for k,v in g.items() if k not in ("deck","moves","players","seenTiles")}
     data["players"] = [{k:v for k,v in p.items() if k not in ("owner","seen")} for p in g["players"]]
     data["me"] = i
     data["paused"] = g["kind"] in ROOM_KINDS and not g.get("solo") and len(g["players"])==2 and time.time()-g["players"][1-i]["seen"]>60
     if g.get("combatMode")=="realtime" and g["phase"]=="play" and g["expedition"]["screen"]=="battle":
         data["paused"] = g["expedition"]["field"]["paused"]
+        data["inStrikeZone"] = expedition_field.in_strike_zone(g["expedition"], i)
     if "deck" in g:
         visible = g["open"]+g["matched"]+g["last"]
         data["tiles"] = [v if j in visible else None for j,v in enumerate(g["deck"])]
     if "moves" in g:
         data["locked"] = bool(g["moves"][i])
         if g["kind"] != "friend" and g["level"] != "hard" and g["moves"][1]:
-            data["intent"] = g["moves"][1][0]
+            bot_move = g["moves"][1]
+            data["intent"] = bot_move[0]
+            if g.get("duelVersion",1) >= 2 and len(bot_move) > 2 and bot_move[2]:
+                data["intentTactic"] = bot_move[2]
     return data
 
 
@@ -418,19 +513,26 @@ def elemental_rounds():
     return dict(zip(("2","4","6"),secrets.SystemRandom().sample(["ember","stone","spring"],3)))
 
 
-def new_game(db,kind,level,duel_format="standard"):
+def new_game(db,kind,level,duel_format="standard",equal_ranks=False):
     require(isinstance(duel_format,str) and duel_format in DUEL_FORMATS,"请选择有效的对局时长。")
     code=secrets.token_hex(3).upper()
     while db.execute("SELECT 1 FROM games WHERE id=?",(code,)).fetchone():
         code=secrets.token_hex(3).upper()
     game=dict(id=code,kind=kind,phase="wait",version=0,players=[],history=[],level=level,
               expandedSkills=kind in ("friend","ai","challenge","lesson"))
+    if kind == "lesson":
+        game.update(level="easy", lessonOpening=True)
+    if kind == "ai":
+        require(level in ("easy", "hard"), "请选择有效的陪练难度。")
     if kind=="expedition":
         game["combatMode"]="realtime"
     if game["expandedSkills"]:
+        game["duelVersion"]=2
         game["rankedSkills"]=True
         game["format"]=duel_format
         game["rules"]=DUEL_FORMATS[duel_format].copy()
+    if kind=="friend" and equal_ranks:
+        game.update(equalRanks=True, rankedSkills=False, expandedSkills=False)
     return game
 
 
@@ -444,7 +546,7 @@ def rematch(db,g,i,fee,wallet):
     players[i]["rematchFee"]=fee
     if not all(p.get("rematchFee")==fee for p in players):
         return g
-    match=new_game(db,"friend",g["level"],g.get("format","standard"))
+    match=new_game(db,"friend",g["level"],g.get("format","standard"),g.get("equalRanks",False))
     if g.get("terrain"):
         match["terrain"]=elemental_rounds()
     match["previous"]=g["id"]
@@ -465,6 +567,9 @@ def command(db,account,d,wallet):
     grade, op = d.get("grade"),d.get("op")
     require(type(grade) is int and 1<=grade<=8,"年级无效。")
     require(isinstance(op,str),"请选择有效的游戏操作。")
+    if op in ("skyName", "skyRename"):
+        require(len(account)<4 or grade==account[3], "请选择账号所属年级。")
+        return skyline.skyline_plaques.command(db, (uid, grade), d, skyline.district_windows, skyline.grade_offset)
     if op == "expeditionHistory":
         return expedition.boss_history_page(db, uid, grade, d.get("chapter"), d.get("before"))
     if op in ("hub", "flightBoards", "flightResume"):
@@ -480,7 +585,7 @@ def command(db,account,d,wallet):
         db.execute("BEGIN IMMEDIATE")
         client = d.get("parkClient", "legacy")
         if op in ("parkPulse", "parkStop"):
-            game_time.pulse(db, uid, client, stop=op == "parkStop")
+            game_time.heartbeat(db, uid, grade, client, d.get("clockActivity"), op=="parkStop")
             return game_time.status(db, uid)
         if op == "skyClock":
             require(len(account)<4 or grade==account[3], "请选择账号所属年级。")
@@ -489,24 +594,20 @@ def command(db,account,d,wallet):
             require(len(account)<4 or grade==account[3], "请选择账号所属年级。")
             result = paper_flight.command(db,uid,grade,d,wallet,eligibility,revive_flight,sticker_spent)
             if op == "flightStart" or (op == "flightContinue" and result.get("paid")):
-                game_time.pulse(db, uid, client)
+                game_time.pulse(db, uid, client, source=(grade,"flight"))
             elif op == "flightSettle":
-                game_time.pulse(db, uid, client, stop=True)
+                game_time.pulse(db, uid, client, stop=True, source=(grade,"flight"))
             return result
         if op == "flightRevive":
             return revive_flight(db, uid, grade, d.get("token"), wallet)
         entertainment = entertainment_enabled(db)
         prices = dict.fromkeys(PRICE, 0) if entertainment else game_prices()
-        if op in ("skyStatus","skyStart","skyResume","skyDrop","skySupply","skySeal","skyLeave","skyPin","skyLight",
+        if op in ("skyStatus","skyDistrict","skyBuyLot","skyStart","skyResume","skyDrop","skySupply","skySeal","skyLeave","skyPin","skyLight",
                   "skyVoyageStart","skyVoyageResume","skyVoyageDock"):
             require(len(account)<4 or grade==account[3], "请选择账号所属年级。")
             unlocked, balance = eligibility(db,uid,grade,wallet)
             previous_spent = spent(db,uid,grade)
             result = skyline.command(db,uid,grade,d,prices["ai"],unlocked,balance,owns_card)
-            if op in ("skyStart","skyResume","skyDrop","skyVoyageStart","skyVoyageResume","skyVoyageDock"):
-                game_time.pulse(db, uid, client)
-            elif op in ("skySeal","skyLeave"):
-                game_time.pulse(db, uid, client, stop=True)
             result["spent"] = spent(db,uid,grade)
             result["balance"] = balance + previous_spent - result["spent"]
             return result
@@ -534,7 +635,7 @@ def command(db,account,d,wallet):
                     kind = d.get("kind")
                     require(isinstance(kind,str) and kind in PRICE,"游戏不存在。")
                     duel_format=d.get("format","standard") if kind in ("ai","friend") else "standard"
-                    g = new_game(db,kind,d.get("level","easy"),duel_format)
+                    g = new_game(db,kind,d.get("level","easy"),duel_format,d.get("equalRanks") is True)
                     if kind=="expedition":
                         require(d.get("mode","party") in ("party","solo"),"请选择远征模式。")
                         if d.get("mode")=="solo":
@@ -556,15 +657,17 @@ def command(db,account,d,wallet):
                     deck=secrets.SystemRandom().sample(sorted(roster()),PAIR_COUNTS[difficulty])*2
                     g["pairLevel"]=difficulty
                     secrets.SystemRandom().shuffle(deck)
-                    g.update(deck=deck,open=[],matched=[],last=[],turns=0)
+                    g.update(deck=deck,open=[],matched=[],last=[],turns=0,seenTiles=0,
+                             recall=dict(hits=0,chain=0,best=0))
                 elif kind=="maze":
-                    g.update(maze_board())
-                    g["steps"] = 0
+                    g.update(maze_board(d.get("mazeMode","classic")))
                 elif kind in ("ai","lesson","challenge"):
                     if kind=="challenge":
                         g["challenge"]=daily_challenge(date.today())
                         g["level"]="hard"
                         bot=fighter(g,None,"试炼伙伴",grade,g["challenge"]["card"])
+                    elif kind=="lesson":
+                        bot=fighter(g,None,"教学伙伴",grade,"pokemon-25")
                     else:
                         bot=fighter(g,None,"陪练伙伴",grade,secrets.choice(list(roster())))
                     if p.get("reserve") and kind=="ai" and g["level"]=="hard":
@@ -602,9 +705,10 @@ def command(db,account,d,wallet):
             e=g.get("expedition",{})
             if g["phase"]=="play" and e.get("screen")=="battle" and "field" in e:
                 expedition_field.advance(db,g,now,lambda card: roster()[card][1],expedition.victory,expedition.resolve)
-                e["field"]["paused"]=not g.get("solo") and now-g["players"][1-i]["seen"]>expedition_field.PRESENCE
+                e["field"]["paused"] = bool(e["field"].get("planning") or
+                    (not g.get("solo") and now-g["players"][1-i]["seen"]>expedition_field.PRESENCE))
                 if e["screen"]!="battle" or g["phase"]!="play":
-                    if (op=="play" and d.get("action")=="order") or (op=="leave" and g["phase"]=="done"):
+                    if (op=="play" and d.get("action") in ("order","plan","signal")) or (op=="leave" and g["phase"]=="done"):
                         op="status"
             g["players"][i]["seen"] = now
             room_fee = prices[g["kind"]]
@@ -635,6 +739,8 @@ def command(db,account,d,wallet):
                 if g["kind"] in ROOM_KINDS and not g.get("solo") and g.get("expedition",{}).get("screen")!="checkpoint":
                     require(time.time()-g["players"][1-i]["seen"]<=60,"等待好友重新连接。")
                 if g["kind"]=="expedition":
+                    if e.get("field", {}).get("planning") and d.get("action")=="plan" and d.get("value") is False:
+                        game_time.allow_next(db, uid)
                     if e.get("screen") != "battle" and (d.get("action") == "confirm" or d.get("value") == "continue"):
                         for player in g["players"]:
                             if player["owner"]:
@@ -665,9 +771,10 @@ def command(db,account,d,wallet):
                 expedition.save_boss_history(db, g, roster(), int(now))
             if not already_done and g["phase"] == "done":
                 game_time.finish(db, g)
-                game_time.pulse(db, uid, client, stop=True)
+                game_time.pulse(db, uid, client, stop=True, source=(grade,g["id"]))
             elif g["phase"] == "play" and (op in ("play","ready","rematch") or d.get("op") == "start"):
-                game_time.pulse(db, uid, client)
+                planning = bool(e.get("field", {}).get("planning"))
+                game_time.pulse(db, uid, client, stop=planning, source=(grade,g["id"]), stop_room=planning)
             db.execute("INSERT OR REPLACE INTO games VALUES(?,?)",(g["id"],json.dumps(g)))
             if field_poll and g["phase"]=="play" and e.get("screen")=="battle":
                 return dict(game=public(g,i))
@@ -682,7 +789,9 @@ def command(db,account,d,wallet):
         pair_bests["normal"]=best
         album=expedition.keepsakes(db,uid,grade)
         return dict(duelFormats=DUEL_FORMATS,duelRules=DUEL_RULES,pairBests=pair_bests,walked=walked,expandedSkills=True,elementalEnabled=True,relayEnabled=True,entertainmentMode=entertainment,prices=prices,freeUntil=int(datetime(2026,11,27,tzinfo=BEIJING).timestamp()) if not entertainment and prices["ai"]==0 else None,
+                    puzzleBests=park_puzzles.records(db,uid,grade),puzzleRules=park_puzzles.PUBLIC_RULES,
                     skylineEnabled=True,challenge=challenge,game=public(g,i) if g else None, unlocked=unlocked,balance=balance,
+                    duelBadges=[r[0] for r in db.execute("SELECT badge FROM duel_badges WHERE owner=? AND grade=? ORDER BY badge",(uid,grade))],
                     lessonUsed=bool(db.execute("SELECT 1 FROM progress WHERE owner=? AND name=?",(uid,f"lesson:{grade}")).fetchone()),
                     expeditionCard=album[0] if album else None,expeditionCards=album,expeditionBoons=expedition.BOON_DESCRIPTIONS,
                     expeditionCombos=expedition_combo.RULES,best=best,

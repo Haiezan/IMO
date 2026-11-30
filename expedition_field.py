@@ -10,17 +10,30 @@ WIDTH, HEIGHT = 900, 440
 PULSE = 55                 # 100 ms ticks
 PRESENCE = 6               # seconds without a heartbeat pauses the battlefield
 REACH, AID, BLAST = 195, 145, 80
+LOCK_TICKS = 18
+DODGE_NAMES = {"cone":"扇击", "charge":"直线冲锋", "outward":"突进", "return":"折返", "ring":"雷环"}
 
 
 def new_field(step, now):
     units = [dict(x=265, y=y, goal=[265,y], order="guard", ready=0) for y in (170,265)]
-    return dict(battle=step, clock=now, tick=0, impact=PULSE, units=units,
+    return dict(battle=step, clock=now, tick=0, impact=PULSE, pulse=PULSE, lockTicks=LOCK_TICKS, units=units,
                 enemy=[600,212], aim=None, strikes=[None,None], barrier=0, chip=0, dealt=0,
                 events=[], seq=0, reach=REACH, aid=AID, radius=BLAST, paused=False)
 
 
 def distance(unit, point):
     return math.hypot(unit["x"]-point[0], unit["y"]-point[1])
+
+
+def in_strike_zone(e, seat):
+    """None until an actual damaging strike locks. Use the collision geometry for the HUD too."""
+    f = e["field"]
+    if f["aim"] is None or not e["intent"]["damage"]:
+        return None
+    u = f["units"][seat]
+    if f.get("shape"):
+        return expedition_mirror.threatens(f["shape"], u["x"], u["y"])
+    return seat == e["intent"]["target"] and distance(u, f["aim"]) <= f["radius"]
 
 
 def walk(unit, point, stop):
@@ -41,7 +54,8 @@ def order(g, i, d):
     e, team = g["expedition"], g["players"]
     f, move = e["field"], d.get("value")
     require(d.get("battle")==f["battle"] and d.get("action")=="order","战场已更新。")
-    require(not f["paused"] and team[i]["hp"]>0,"等待队友重连或救援。")
+    require((not f["paused"] or (g.get("solo") and f.get("planning"))) and team[i]["hp"]>0,
+            "等待队友重连或救援。")
     require(move in ("move","attack","guard","cover","skill","combo","revive"),"无效的战场指令。")
     unit = f["units"][i]
     if move == "move":
@@ -148,11 +162,12 @@ def tick(db, g, skill_type, victory, resolve):
     pattern = e["intent"].get("pattern")
     if pattern == "band":
         expedition_tower.advance_band(e, PULSE)
-    if pattern == "return" or left <= 18:
+    if pattern == "return" or left <= LOCK_TICKS:
         if f["aim"] is None:
             f["aim"] = [units[target]["x"],units[target]["y"]]
-            if pattern in ("cone", "charge", "outward", "return", "ring"):
+            if pattern in DODGE_NAMES:
                 f["shape"] = expedition_mirror.lock_shape(f, pattern, f["aim"])
+                f["dodgeOpportunity"] = all(p["hp"] for p in team) and any(in_strike_zone(e,i) for i in (0,1))
     else:
         # Enemies track the marked partner, then stop to telegraph the impact.
         foe = dict(x=f["enemy"][0],y=f["enemy"][1])
@@ -203,8 +218,7 @@ def tick(db, g, skill_type, victory, resolve):
         moves.append(move)
     e["choices"] = moves
     shape = f.get("shape")
-    threatened = (expedition_mirror.threatens(shape, units[target]["x"], units[target]["y"]) if shape
-                  else distance(units[target],f["aim"])<=BLAST)
+    threatened = in_strike_zone(e, target)
     incoming = e["intent"]["damage"] if threatened else 0
     if shape and pattern in ("charge", "outward", "return"):
         f["enemy"] = list(shape["end"])
@@ -221,12 +235,17 @@ def tick(db, g, skill_type, victory, resolve):
             u["order"] = "attack"
     f.update(impact=f["tick"]+PULSE,aim=None,strikes=[None,None],chip=0,barrier=0,dealt=0)
     f.pop("shape", None)
+    f.pop("dodgeOpportunity", None)
     f.pop("band", None)
 
 
 def advance(db, g, now, skill_type, victory, resolve):
     e = g["expedition"]
     f = e["field"]
+    # Planning may span a reload. Discard this wall time before the resume order.
+    if f.get("planning"):
+        f["clock"] = now - f.get("planRemainder", 0)
+        return
     # Only human participants need to send heartbeats.
     until = min(now, min(p["seen"] for p in g["players"] if p["owner"] is not None)+PRESENCE)
     steps = min(PRESENCE*10,max(0,int((until-f["clock"])*10+1e-6)))

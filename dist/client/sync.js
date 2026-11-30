@@ -28,7 +28,7 @@ function importHistory(old) {
   for (const [k,v] of Object.entries(old.plans || {})) queueRow("plan:"+k,v,"0");
   if (!lan && old.grade) queueRow("grade",old.grade,"0");
 }
-function applyRows(remote, accountGrade, homework, oralStars) {
+function applyRows(remote, accountGrade, homework, oralStars, familyPoints) {
   const rows = new Map(remote.map(r => [r.name,r]));
   for (const r of pendingRows()) {
     const prev = rows.get(r.name);
@@ -37,6 +37,7 @@ function applyRows(remote, accountGrade, homework, oralStars) {
   const next = {draws:{...read().draws, ...state.draws},logs:[],plans:{},dailyTargets:{},reports:read().reports || {}};
   const slotOwners = new Map();
   next.exchanges = {};
+  if (lan && familyPoints) next.familyPoints = familyPoints;
   if (lan && homework) next.homework = homework;
   if (lan && oralStars) next.oralStars = oralStars;
   next.gameSpent = {};
@@ -87,10 +88,27 @@ async function progressRequest(options) {
   if (!res.ok) throw Error("network");
   return res.json();
 }
+function reloadPracticeRules() {
+  // A failed deferred script does not block subsequent scripts from running.
+  return new Promise(resolve => {
+    const script = document.createElement("script");
+    script.src = "practice-rewards.js";
+    script.onload = script.onerror = () => {
+      script.remove();
+      resolve(typeof globalThis.replayPractice === "function");
+    };
+    document.head.append(script);
+  });
+}
 async function synchronize() {
   if (syncing || !cloud) return;
   syncing = true;
   try {
+    if (typeof globalThis.replayPractice !== "function" && !await reloadPracticeRules()) {
+      statusText("练习规则加载失败 · 点击重试");
+      if (!mounted) main.textContent = "请检查网络，再点击上方的重试按钮加载练习规则。";
+      return;
+    }
     let snapshot = await progressRequest();
     if (owner && owner !== snapshot.owner) throw Error("account");
     if (!owner) {
@@ -135,7 +153,8 @@ async function synchronize() {
         if (localStorage.getItem(key) === JSON.stringify(r)) localStorage.removeItem(key);
       }
     }
-    const changed = applyRows(snapshot.rows, snapshot.grade, snapshot.homework, snapshot.oralStars);
+    const changed = applyRows(snapshot.rows, snapshot.grade, snapshot.homework, snapshot.oralStars, snapshot.familyPoints);
+    if (changed && lan) AtlasCenter.clearCache();
     if (mounted && lan && grade !== snapshot.grade) { location.reload(); return; }
     if (!mounted) {
       grade = Number(state.grade) || 3;
@@ -143,7 +162,7 @@ async function synchronize() {
       if (lan) $("grade").title = "所在年级由管理员修改";
       startApp();
       mounted = true;
-    } else if (changed && !document.querySelector("#answerform :focus, #answerform input:checked, #ink-pad[data-started], main .voice-settings[open], main .sky-stage, main form :focus, main select:focus, main textarea:focus") && !$("dialog").open && !reportBusy) {
+    } else if (changed && !document.querySelector("#answerform :focus, #answerform input:checked, #ink-pad[data-started], main .voice-settings[open], main .sky-game, main form :focus, main select:focus, main textarea:focus") && !$("dialog").open && !reportBusy) {
       if (page === "daily" && session) session = {...daily(),index:session.index};
       render();
     }

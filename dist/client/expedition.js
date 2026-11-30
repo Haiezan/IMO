@@ -15,7 +15,7 @@ function expeditionBadge(card, portrait, title="首通纪念卡") {
   return '<article class="exp-keepsake"><strong>'+chapter.label+' · '+chapter.name+' · '+title+'</strong><div>'+
     card.team.map(p=>portrait(p.card)+escapeHtml(p.name)).join(" ＋ ")+'</div><small>'+
     expeditionRoutes[card.route]+' · '+(card.realtime?'敌方出招 '+card.rounds+' 次':card.rounds+' 回合')+' · 护援 '+card.covers+' 次 · '+
-    feat+' 次 · 合击 '+card.combos+' 次</small></article>';
+    feat+' 次 · 合击 '+card.combos+' 次'+(card.dodges?.length?' · 协同闪避 '+card.dodges.map(escapeHtml).join('、'):'')+'</small></article>';
 }
 
 function expeditionComboReport(e, name, includeTotal=false) {
@@ -60,7 +60,8 @@ function mountExpeditionHistory(root, fetchPage) {
       for(const item of page.reports){
         const date=item.ended?new Date(item.ended*1000).toLocaleString("zh-CN",{hour12:false}):"早期远征";
         const heading=escapeHtml(date)+' · '+(item.solo?"单人":"双人")+' · '+escapeHtml(item.outcome)+' · 房间 '+escapeHtml(item.room);
-        list.insertAdjacentHTML("beforeend",'<article><h4>'+heading+'</h4>'+
+        const dodges=item.dodges?.length?'<p>本章协同闪避 · '+item.dodges.map(escapeHtml).join('、')+'</p>':'';
+        list.insertAdjacentHTML("beforeend",'<article><h4>'+heading+'</h4>'+dodges+
           expeditionComboReport({comboReports:[item.battle]},expeditionComboName(item.team))+'</article>');
       }
       cursor=page.nextCursor;
@@ -170,6 +171,6 @@ function expeditionBoard(g, data, btn, portrait, cardInfo, skills) {
       (g.solo?'':mateHint)+(me===0?btn(routes?"确认路线":"领取强化","exp-confirm-"+chosen,!chosen||g.paused):'<small>等待队长确认</small>')+report;
   }
   const battleReport=["reward","checkpoint"].includes(e.screen)?expeditionComboReport(e,comboName):"";
-  return map+battleReport+story+(g.paused?'<p class="park-notice">'+(e.screen==="checkpoint"?"队友暂时离线。你仍可选择收队。":"等待队友重新连接。刷新后可继续当前远征。")+'</p>':'')+body+
+  return map+battleReport+story+(g.paused&&!e.field?.planning?'<p class="park-notice">'+(e.screen==="checkpoint"?"队友暂时离线。你仍可选择收队。":"等待队友重新连接。刷新后可继续当前远征。")+'</p>':'')+body+
     (e.boons.length?'<p>队伍强化 · '+e.boons.map(k=>boons[k][0]).join("、")+'</p>':'');
 }

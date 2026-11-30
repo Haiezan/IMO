@@ -44,7 +44,7 @@ def check(browser, base, password):
         adult.get_by_role("button",name="分配给这个孩子").click()
         expect(adult.get_by_text("复习手边的书",exact=True)).to_be_visible()
         adult.get_by_label("奖励名称").fill("选择周末家庭活动")
-        adult.get_by_label("所需家庭积分").fill("3")
+        adult.get_by_label("所需积分").fill("3")
         adult.get_by_role("button",name="添加奖励").click()
         expect(adult.get_by_text("选择周末家庭活动",exact=True)).to_be_visible()
 
@@ -76,6 +76,10 @@ def check(browser, base, password):
         expect(adult.get_by_text("已兑现",exact=False)).to_be_visible()
         child.reload()
         expect(child.get_by_text("已兑现",exact=False)).to_be_visible()
+        child.get_by_role("button",name="成长徽章",exact=True).click()
+        expect(child.get_by_role("heading",name="迈出第一步")).to_be_visible()
+        child.get_by_role("button",name="里程碑",exact=True).click()
+        expect(child.get_by_role("heading",name="里程碑",exact=True)).to_be_visible()
         snapshot = student.request.get(base+"/api/family").json()
         assert (snapshot["summary"]["points"],snapshot["summary"]["xp"]) == (0,3)
         assert snapshot["ledgerTotal"] == 2 and snapshot["achievements"][0]["unlockedOn"]

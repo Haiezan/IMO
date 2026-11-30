@@ -7,6 +7,7 @@ import sqlite3
 
 from admin_console import audit, rows
 from homework import today
+from reward_wallet import available_points
 
 
 POINTS = (3, 5, 8, 12, 15)
@@ -58,6 +59,17 @@ CREATE TABLE IF NOT EXISTS family_receipts(
 
 def initialize(db):
     db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + "\nCOMMIT;")
+
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if "grade" not in {r[1] for r in db.execute("PRAGMA table_info(family_ledger)")}:
+            db.execute("ALTER TABLE family_ledger ADD COLUMN grade INTEGER NOT NULL DEFAULT 3")
+            db.execute("UPDATE family_ledger SET grade=(SELECT grade FROM users WHERE id=family_ledger.owner)")
+
+
+def current_grade(db, owner):
+    return db.execute("SELECT grade FROM users WHERE id=?", (owner,)).fetchone()[0]
+
 
 
 class Invalid(ValueError):
@@ -125,8 +137,8 @@ def student_owner(db, account, data):
 
 
 def wallet(db, owner):
-    return db.execute("""SELECT coalesce(sum(points),0),coalesce(sum(xp),0)
-        FROM family_ledger WHERE owner=?""", (owner,)).fetchone()
+    xp, = db.execute("SELECT coalesce(sum(xp),0) FROM family_ledger WHERE owner=?", (owner,)).fetchone()
+    return available_points(db, owner, current_grade(db, owner)), xp
 
 
 def task_row(db, owner, task):
@@ -183,9 +195,9 @@ def archive_task(db, owner, actor, data, day):
     return f"任务 #{task['id']} · {day}"
 
 
-def ledger(db, owner, actor, day, title, reason, points, xp=0, task=None, task_day=None, redemption=None):
-    db.execute("""INSERT INTO family_ledger(owner,actor,day,title,reason,points,xp,task,taskDay,redemption)
-        VALUES(?,?,?,?,?,?,?,?,?,?)""", (owner,actor,day,title,reason,points,xp,task,task_day,redemption))
+def ledger(db, owner, actor, day, title, reason, points, grade, xp=0, task=None, task_day=None, redemption=None):
+    db.execute("""INSERT INTO family_ledger(owner,actor,day,title,reason,points,grade,xp,task,taskDay,redemption)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)""", (owner,actor,day,title,reason,points,grade,xp,task,task_day,redemption))
 
 
 def change_task(db, owner, actor, data, day):
@@ -197,6 +209,7 @@ def change_task(db, owner, actor, data, day):
     state, note, version = old or ("open", "", 0)
     if action in STUDENT_ACTIONS and "version" in data:
         require(integer(data,"version",0) == version, "任务状态已更新，请刷新后重试。", 409)
+    grade = current_grade(db, owner)
     delta = 0
     if action == "checkin":
         require(target == day and scheduled(task, day), "只能打卡今天已安排的任务。", 409)
@@ -208,7 +221,8 @@ def change_task(db, owner, actor, data, day):
         require(target == day and state in ("approved", "pending"), "只能撤销今天已提交的任务。", 409)
         if state == "approved":
             delta = -task["points"]
-            require(wallet(db,owner)[0] >= -delta, "积分已用于兑换，请先取消待审核的兑换。", 409)
+            grade, = db.execute("SELECT grade FROM family_ledger WHERE task=? AND taskDay=? AND points>0 ORDER BY id DESC LIMIT 1", (task["id"],target)).fetchone()
+            require(available_points(db,owner,grade) >= -delta, "积分已用于兑换，请先取消待审核的兑换。", 409)
         state = "undone"
     else:
         require(state == "pending" and integer(data, "version") == version, "此记录已更新，请刷新后审核。", 409)
@@ -221,7 +235,7 @@ def change_task(db, owner, actor, data, day):
         (task["id"],target,state,note,version+1,day if state == "approved" else None))
     if delta:
         ledger(db,owner,actor,day,task["title"],"任务完成" if delta > 0 else "撤销打卡",
-               delta,delta,task=task["id"],task_day=target)
+               delta,grade,delta,task=task["id"],task_day=target)
     return f"任务 #{task['id']} · {target} · {state}"
 
 
@@ -246,9 +260,10 @@ def change_reward(db, owner, actor, data, day):
         return f"奖励 #{reward}"
     pending = db.execute("SELECT 1 FROM family_redemptions WHERE reward=? AND status='pending'", (reward,)).fetchone()
     require(not pending, "已申请这项奖励，正在等家长确认。", 409)
-    require(wallet(db,owner)[0] >= cost, "家庭积分还不够。", 409)
+    grade = current_grade(db,owner)
+    require(available_points(db,owner,grade) >= cost, "本年级可用积分不足。", 409)
     record = db.execute("INSERT INTO family_redemptions(reward,day,status) VALUES(?,?,'pending')",(reward,day))
-    ledger(db,owner,actor,day,title,"申请兑换",-cost,redemption=record.lastrowid)
+    ledger(db,owner,actor,day,title,"申请兑换",-cost,grade,redemption=record.lastrowid)
 
 
 def resolve_reward(db, owner, actor, data, day):
@@ -262,7 +277,8 @@ def resolve_reward(db, owner, actor, data, day):
               else choice(data,"decision",("fulfilled","rejected")))
     db.execute("UPDATE family_redemptions SET status=? WHERE id=?", (status,redemption))
     if status != "fulfilled":
-        ledger(db,owner,actor,day,title,"取消兑换" if status == "cancelled" else "兑换退回",cost,redemption=redemption)
+        grade, = db.execute("SELECT grade FROM family_ledger WHERE redemption=? AND points<0", (redemption,)).fetchone()
+        ledger(db,owner,actor,day,title,"取消兑换" if status == "cancelled" else "兑换退回",cost,grade,redemption=redemption)
     return f"兑换 #{redemption} · {status}"
 
 

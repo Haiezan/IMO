@@ -1,3 +1,4 @@
+import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
@@ -52,6 +53,29 @@ class FamilyGrowthTests(unittest.TestCase):
                       minutes=5,startDay=self.day,repeat="daily",review=False)
         self.command(self.adult,"createTask",**{**fields,**values})
         return self.db.execute("SELECT max(id) FROM family_tasks").fetchone()[0]
+
+    def test_shared_points_exchange_and_refund_to_original_grade(self):
+        task = self.task()
+        self.command(self.child,"checkin",task=task,day=self.day)
+        with self.db:
+            self.db.execute("INSERT INTO progress VALUES('child','exchange:3:1','1','1')")
+        self.assertEqual(lan.grade_wallet(self.db,"child",3)["redeemed"],1)
+        self.assertEqual(self.snapshot()["summary"]["points"],0)
+        self.command(self.child,"redeem",409,reward=self.reward(cost=5))
+        self.command(self.child,"undo",409,task=task,day=self.day)
+        qid = next(q for q,(g,_) in lan.reward_assets()[0].items() if g==3)
+        record = dict(id=qid,grade=3,day=self.day,key="daily",ok=True,tryNo=1)
+        with self.db:
+            self.db.execute("INSERT INTO progress VALUES('child','attempt:1','2',?)",(json.dumps(record),))
+        self.assertEqual(self.snapshot()["summary"]["points"],10)
+        self.command(self.child,"redeem",reward=self.reward(cost=10))
+        self.assertEqual(self.snapshot()["summary"]["points"],0)
+        redemption = self.snapshot()["redemptions"][0]["id"]
+        with self.db:
+            self.db.execute("UPDATE users SET grade=4 WHERE id='child'")
+        self.command(self.child,"cancelReward",redemption=redemption)
+        self.assertEqual(self.snapshot()["summary"]["points"],0)
+        self.assertEqual(family.available_points(self.db,"child",3),10)
 
     def test_family_point_scale_is_scoped_and_prices_only_future_assignments(self):
         before = self.task()

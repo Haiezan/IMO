@@ -19,7 +19,7 @@ function scoreAttempts(records) {
     }
   });
 }
-function walletFor(records, exchanged, homeworkStars = 0, oralStars = 0) {
+function walletFor(records, exchanged, homeworkStars = 0, oralStars = 0, familyPoints = {}) {
   const facts = {points:0,originals:0,basic:0,practiceStars:0,days:0};
   replayPractice(records, (entry, first) => {
     const q = questionById(entry.id);
@@ -29,9 +29,11 @@ function walletFor(records, exchanged, homeworkStars = 0, oralStars = 0) {
     facts.points += q.basic ? 1 : 10;
   });
   facts.days = new Set(records.map(a => a.day)).size;
+  const pointBalance = facts.points + (familyPoints.net || 0);
+  facts.points += familyPoints.earned || 0;
   const bonus = Object.values(growthRules).flat().filter(([,metric,n]) => facts[metric] >= n).length * 5;
-  const redeemed = Math.min(exchanged || 0,Math.floor(facts.points / 5));
-  return {...facts, bonus, redeemed, homeworkStars, oralStars, available:facts.points - redeemed*5, stars:facts.practiceStars + bonus + redeemed + homeworkStars + oralStars};
+  const redeemed = Math.min(exchanged || 0,Math.floor(pointBalance / 5));
+  return {...facts, bonus, redeemed, homeworkStars, oralStars, available:pointBalance - redeemed*5, stars:facts.practiceStars + bonus + redeemed + homeworkStars + oralStars};
 }
 function activeTitle(s) {
   return growthRules["称号"].filter(([,metric,n])=>s[metric]>=n).pop()?.[0] || "见习探索者";

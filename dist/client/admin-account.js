@@ -1,20 +1,20 @@
-function renderRewards(host,rows,selected,draws,exchanges,catalog,homeworkStars,oralStars){
+function renderRewards(host,rows,selected,draws,exchanges,catalog,homeworkStars,oralStars,familyPoints){
   const el=id=>host.querySelector("#"+id);
   const boxes=draws.filter(d=>!selected || String(d.grade)===selected);
   let stars=0, available=0;
   for(let g=1;g<=8;g++){
     if(selected && String(g)!==selected) continue;
-    const earned=walletFor(rows.filter(a=>a.grade===g),exchanges[g],homeworkStars?.[g],oralStars?.[g]).stars;
+    const earned=walletFor(rows.filter(a=>a.grade===g),exchanges[g],homeworkStars?.[g],oralStars?.[g],familyPoints?.[g]).stars;
     stars+=earned;
     available+=Math.max(0,earned-boxes.filter(d=>d.grade===g).length*10);
   }
   el("wallet").textContent="累计获星 "+stars+" 颗 · 已用 "+boxes.length*10+" 颗 · 可用 "+available+" 颗";
-  const grades=selected?[Number(selected)]:[...new Set(rows.map(a=>a.grade))].sort((a,b)=>a-b);
+  const grades=selected?[Number(selected)]:[...new Set([...rows.map(a=>a.grade), ...Object.keys(familyPoints||{}).map(Number)])].sort((a,b)=>a-b);
   const list=el("milestones");
   list.replaceChildren();
   if(!grades.length)list.textContent="尚未获得勋章";
   for(const g of grades){
-    const wallet=walletFor(rows.filter(a=>a.grade===g),exchanges[g]);
+    const wallet=walletFor(rows.filter(a=>a.grade===g),exchanges[g],0,0,familyPoints?.[g]);
     const unlocked=growthRules["里程碑"].filter(([,m,n])=>wallet[m]>=n);
     list.append(node("h3",g+" 年级 · "+activeTitle(wallet)));
     const badges=node("div"); badges.className="badges";
@@ -97,9 +97,11 @@ function manageAccount(a){
   showDrawer("管理账号 · "+a.name,box);
 }
 function reviewHomework(row){
-  const box=node("div"), photo=node("img"), form=node("form",null,"toolbar");
+  const isVideo=row.media_type?.startsWith("video/");
+  const box=node("div"), photo=node(isVideo?"video":"img"), form=node("form",null,"toolbar");
   photo.src="/api/admin/homework-photo?id="+encodeURIComponent(row.id);
-  photo.alt=row.day+" 提交的作业照片";
+  if(isVideo){photo.controls=true;photo.playsInline=true;}
+  else photo.alt=row.day+" 提交的作业照片";
   photo.style.maxWidth="100%";
   const stars=field(form,"本次奖励","stars",[[0,"0 颗星"],[1,"1 颗星"],[2,"2 颗星"]],row.stars);
   const save=node("button","保存星数","primary");
@@ -171,11 +173,11 @@ async function accountView(view,p){
   if(tab==="rewards"){
     const [rewards,cards]=await Promise.all([api("/api/admin/rewards"+q),api("/stickers/catalog.json")]);
     const content=node("div");content.innerHTML='<p id="wallet"></p><div id="milestones"></div><h3>贴图收藏</h3><div id="collection" class="collection"></div>';
-    box.append(content);renderRewards(content,records,p.level,rewards.draws,rewards.exchanges,new Map(cards.map(c=>[c.id,c])),rewards.homeworkStars,rewards.oralStars);return;
+    box.append(content);renderRewards(content,records,p.level,rewards.draws,rewards.exchanges,new Map(cards.map(c=>[c.id,c])),rewards.homeworkStars,rewards.oralStars,rewards.familyPoints);return;
   }
   const right=records.filter(r=>r.ok).length;
   view.append(metrics([["作答次数",records.length],["答对次数",right],["正确率",records.length?Math.round(100*right/records.length)+"%":"—"],
-    ["累计积分",walletFor(records,0).points]]));
+    ["练习所得积分",walletFor(records,0).points]]));
   const detail=panel("各科学习情况");
   detail.append(table(["科目","作答次数","答对次数","基础练习首答正确"],Object.entries(subjectNames).map(([k,v])=>{
     const group=records.filter(r=>subjectOf(questionById(r.id))===k),first=group.filter(r=>questionById(r.id).basic&&(r.tryNo||1)===1);

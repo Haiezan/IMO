@@ -1,9 +1,10 @@
 """Regression checks for charging and simultaneous room moves."""
 import json
+import io
 import sqlite3
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import date, datetime
@@ -13,6 +14,24 @@ import games
 import lan
 import expedition_mirror
 from test_expedition_mirror import field_order
+
+
+class ResponseTests(unittest.TestCase):
+    def test_abandoned_game_response_closes_connection(self):
+        handler = object.__new__(lan.Handler)
+        handler.send_response = Mock()
+        handler.send_header = Mock()
+        handler.end_headers = Mock()
+        handler.wfile = Mock()
+        for send in (lambda: handler.reply(200, {"paused":True}),
+                     lambda: handler.copyfile(io.BytesIO(b"game asset"), handler.wfile)):
+            handler.close_connection = False
+            handler.wfile.write.side_effect = ConnectionAbortedError()
+            send()
+            self.assertTrue(handler.close_connection)
+            handler.wfile.write.side_effect = OSError("unrelated output error")
+            with self.assertRaises(OSError):
+                send()
 
 
 class RoomTests(unittest.TestCase):
@@ -144,6 +163,48 @@ class RoomTests(unittest.TestCase):
             clock.return_value+=.5
             self.assertEqual(state()["expedition"]["field"]["tick"],frozen+5)
 
+    def test_solo_planning_freezes_time_and_keeps_the_selected_order(self):
+        today = datetime.combine(date.today(),datetime.min.time()).timestamp() + 36000
+        with patch("time.time",return_value=today) as clock:
+            g = self.call("A","start",kind="expedition",mode="solo",token="planning",
+                          card="pokemon-25",aiCard="pokemon-25")["game"]
+            room, battle = g["id"], g["expedition"]["field"]["battle"]
+            def command(action, value, **extra):
+                return self.call("A","play",id=room,battle=battle,action=action,value=value,**extra)
+            clock.return_value += 1.05
+            paused = command("plan", True)
+            f = paused["game"]["expedition"]["field"]
+            self.assertTrue(paused["game"]["paused"])
+            self.assertEqual(f["tick"], 10)
+            clock.return_value += 100
+            command("plan", True)
+            draft = command("order","move",x=100,y=100)
+            command("signal","留技能")
+            self.assertEqual(draft["playTime"]["usedSeconds"], paused["playTime"]["usedSeconds"])
+            saved = self.call("A","status")["game"]["expedition"]
+            self.assertEqual(saved["field"]["tick"], f["tick"])
+            self.assertEqual(saved["field"]["units"][0]["x"], f["units"][0]["x"])
+            self.assertEqual(saved["field"]["units"][0]["goal"], [100,100])
+            self.assertEqual(saved["signals"][0], "留技能")
+            with closing(lan.connect(self.path)) as db, db:
+                db.execute("INSERT INTO park_limits VALUES('A',0)")
+            with self.assertRaises(games.Rule):
+                command("plan", False)
+            with closing(lan.connect(self.path)) as db, db:
+                db.execute("DELETE FROM park_limits WHERE owner='A'")
+            self.assertFalse(command("plan",False)["game"]["paused"])
+            clock.return_value += .051
+            advanced = self.call("A","field",id=room)["game"]["expedition"]["field"]
+            self.assertEqual(advanced["tick"], 11)
+            self.assertLess(advanced["units"][0]["x"], f["units"][0]["x"])
+
+    def test_multiplayer_field_keeps_its_shared_clock(self):
+        room = self.expedition_room("shared-clock",realtime=True)
+        f = self.call("A","field",id=room)["game"]["expedition"]["field"]
+        with self.assertRaises(games.Rule):
+            self.call("A","play",id=room,battle=f["battle"],action="plan",value=True)
+        self.assertFalse(self.call("B","field",id=room)["game"]["paused"])
+
     def test_realtime_four_chapters_using_only_live_orders(self):
         self.check_live_campaign(solo=False)
 
@@ -221,6 +282,8 @@ class RoomTests(unittest.TestCase):
                     record, = page["reports"]
                     self.assertEqual((record["room"], record["outcome"], record["battle"]), (code, "通关", battle))
                     self.assertEqual(record["solo"], solo)
+                    stamp = g["expedition"]["stamps"][battle["chapter"]-1]
+                    self.assertEqual(record.get("dodges",[]), stamp.get("dodges",[]))
                     self.assertIsNone(page["nextCursor"])
                 if solo:
                     self.assertEqual(self.call("B", "expeditionHistory", chapter=battle["chapter"])["reports"], [])
@@ -851,6 +914,30 @@ class RoomTests(unittest.TestCase):
             g=self.call("A","start",kind=kind,token=kind+choice,card="pokemon-25",format=choice)["game"]
             self.assertEqual([p["hp"] for p in g["players"]],[hp,hp])
             self.call("A","leave",id=g["id"])
+
+    def test_equal_rank_room_ignores_guest_settings_and_preserves_rematch_rules(self):
+        code=self.call("A","start",kind="friend",token="fair",card="pokemon-25",equalRanks=True)["game"]["id"]
+        g=self.call("B","join",code=code,token="guest",card="pokemon-25",equalRanks=False)["game"]
+        self.assertTrue(g["equalRanks"])
+        for uid in ("A","B"):
+            self.call(uid,"ready",id=code)
+        for move in ("secondary","ultimate"):
+            with self.assertRaises(games.Rule):
+                self.call("A","play",id=code,round=0,move=move)
+        self.call("A","play",id=code,round=0,move="skill")
+        self.call("B","play",id=code,round=0,move="skill")
+        with self.assertRaises(games.Rule):
+            self.call("A","play",id=code,round=1,move="skill")
+        for r in range(1,5):
+            self.call("A","play",id=code,round=r,move="attack")
+            g=self.call("B","play",id=code,round=r,move="attack")["game"]
+        self.assertEqual(g["phase"],"done")
+        self.assertTrue(all(p["energy"]==0 and not p.get("passiveUsed") for p in g["players"]))
+        self.call("A","rematch",id=code,fee=3)
+        replay=self.call("B","rematch",id=code,fee=3)["game"]
+        self.assertTrue(replay["equalRanks"])
+        self.assertFalse(replay["expandedSkills"])
+        self.assertFalse(replay["rankedSkills"])
 
     def test_duplicate_open(self):
         with ThreadPoolExecutor(2) as pool:

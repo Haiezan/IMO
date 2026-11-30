@@ -67,7 +67,7 @@ const AtlasCenter = (function () {
       <p class="atlas-number">${points.reduce((n,p)=>n+p.count,0)} <small>次作答</small></p>${chart(points,"次作答")}</section></div>
       <div class="atlas-homegrid"><section class="atlas-panel">${sectionHead("我的成长",navbutton("查看档案","profile"))}
       ${lan?'<div id="atlas-summary">正在读取家庭成长记录…</div>':`<strong>${activeTitle(s)}</strong><p class="meta">累计学习 ${s.days} 天 · 已获得 ${s.points} 练习积分</p>`}
-      </section><section class="atlas-panel">${sectionHead("自由探索")}${lan?routeRow("compass","游戏乐园","查看游戏和个人纪录","games","sky"):""}${routeRow("award",lan?"家庭奖励商店":"成长奖励",lan?"看看可以用家庭积分兑换什么":"查看角色、里程碑与称号",lan?"shop":"rewards","amber")}</section></div>`;
+      </section><section class="atlas-panel">${sectionHead("自由探索")}${lan?routeRow("compass","游戏乐园","查看游戏和个人纪录","games","sky"):""}${routeRow("award","成长奖励",lan?"兑换奖励，查看徽章和角色收藏":"查看角色、里程碑与称号","rewards","amber")}</section></div>`;
     if (!lan) return;
     const host=$("atlas-family-today"), summary=$("atlas-summary");
     getData().then(data=>{
@@ -77,7 +77,7 @@ const AtlasCenter = (function () {
       host.innerHTML=routeRow("calendar","学习与习惯打卡",describe(other),"tasks","sky")+routeRow("home","家务劳动",describe(chores),"tasks","amber");
       const a=data.summary, latest=data.achievements.filter(x=>x.unlockedOn).sort((a,b)=>b.unlockedOn.localeCompare(a.unlockedOn))[0];
       summary.innerHTML=`<div class="atlas-info"><b>Lv. ${a.level}</b><span>${a.xp} XP · 家庭任务经验</span></div>${track("当前等级经验",a.xp-a.levelStart,a.nextLevel-a.levelStart)}
-      <p class="meta">家庭积分 ${a.points} 分 · 连续完成任务 ${a.streak} 天</p>${latest?`<p>${icon("award")} 最近解锁 · ${esc(latest.title)}</p>`:""}`;
+      <p class="meta">积分 ${a.points} 分 · 连续完成任务 ${a.streak} 天</p>${latest?`<p>${icon("award")} 最近解锁 · ${esc(latest.title)}</p>`:""}`;
     }).catch(()=>{if(host.isConnected){failure(host);summary.textContent="家庭成长数据暂不可用";}});
   }
   function taskRows(data) {
@@ -90,7 +90,7 @@ const AtlasCenter = (function () {
       <label>排序 <select id="atlas-task-order"><option value="date">按日期</option><option value="minutes" ${taskOrder==="minutes"?"selected":""}>用时从短到长</option></select></label></div>`;
     const rows=list.slice((taskPage-1)*taskPageSize,taskPage*taskPageSize).map(t=>{
       const day=t.day===data.today, check=day&&["open","undone","rejected"].includes(t.status), undo=day&&["pending","approved"].includes(t.status);
-      return `<article class="atlas-task" data-task="${t.id}" data-day="${esc(t.day)}"><div class="atlas-task-main"><small>${esc(t.day)} · ${category[t.category]||"任务"} · 难度 ${t.difficulty}</small><h3>${esc(t.title)}</h3><p>${esc(t.condition)}</p><small>约 ${t.minutes} 分钟 · ${t.points} 家庭积分${t.review?" · 家长审核":""}</small>${t.note?`<p class="atlas-note">我的记录 · ${esc(t.note)}</p>`:""}</div><div class="atlas-actions"><span class="atlas-status" data-status="${t.status}">${labels[t.status]||"待完成"}</span>
+      return `<article class="atlas-task" data-task="${t.id}" data-day="${esc(t.day)}"><div class="atlas-task-main"><small>${esc(t.day)} · ${category[t.category]||"任务"} · 难度 ${t.difficulty}</small><h3>${esc(t.title)}</h3><p>${esc(t.condition)}</p><small>约 ${t.minutes} 分钟 · ${t.points} 积分${t.review?" · 家长审核":""}</small>${t.note?`<p class="atlas-note">我的记录 · ${esc(t.note)}</p>`:""}</div><div class="atlas-actions"><span class="atlas-status" data-status="${t.status}">${labels[t.status]||"待完成"}</span>
       ${check?`${button("打卡","checkin","primary")}${button("写记录","note","textbtn")}`:""}${undo?button("撤销","undo","textbtn"):""}</div></article>`;
     }).join("");
     return inputs+(rows||'<p class="atlas-empty">这个类别还没有任务。</p>')+(pages>1?`<div class="atlas-pager">${taskPage>1?button("上一页任务","prevTask"):""}第 ${taskPage} / ${pages} 页${taskPage<pages?button("下一页任务","nextTask"):""}</div>`:"");
@@ -102,21 +102,23 @@ const AtlasCenter = (function () {
   }
   function shop(data) {
     const pending=new Set(data.redemptions.filter(r=>r.status==="pending").map(r=>r.reward));
-    return `<div class="atlas-balance"><div><small>可兑换的家庭积分</small><strong>${data.summary.points} <small>分</small></strong></div><span>累计经验 ${data.summary.xp} XP</span></div>
-      <section class="atlas-panel">${sectionHead("家庭奖励")}${data.rewards.map(r=>`<div class="atlas-line"><div><b>${esc(r.title)}</b><small>${r.cost} 家庭积分</small></div><button class="outline" data-reward="${r.id}" ${(data.summary.points<r.cost||pending.has(r.id))?"disabled":""}>${pending.has(r.id)?"等待确认":data.summary.points<r.cost?"积分不足":"申请兑换"}</button></div>`).join("")||'<p class="atlas-empty">商店还没有奖励。家长可以在后台添加一次家庭活动或其他约定。</p>'}</section>
+    return `<div class="atlas-balance"><div><small>本年级可用积分</small><strong>${data.summary.points} <small>分</small></strong></div><span>累计经验 ${data.summary.xp} XP</span></div>
+      <section class="atlas-panel">${sectionHead("家庭奖励")}${data.rewards.map(r=>`<div class="atlas-line"><div><b>${esc(r.title)}</b><small>${r.cost} 积分</small></div><button class="outline" data-reward="${r.id}" ${(data.summary.points<r.cost||pending.has(r.id))?"disabled":""}>${pending.has(r.id)?"等待确认":data.summary.points<r.cost?"积分不足":"申请兑换"}</button></div>`).join("")||'<p class="atlas-empty">商店还没有奖励。家长可以在后台添加一次家庭活动或其他约定。</p>'}</section>
       <section class="atlas-panel">${sectionHead("兑换记录")}${data.redemptions.map(r=>`<div class="atlas-line"><div><b>${esc(r.title)}</b><small>${esc(r.day)} · ${r.cost} 分 · ${labels[r.status]||esc(r.status)}</small></div>${r.status==="pending"?`<button class="textbtn" data-cancel-reward="${r.id}">取消申请</button>`:""}</div>`).join("")||'<p class="atlas-empty">还没有兑换记录。</p>'}<div class="atlas-pager">${redemptionPage>1?button('上一页兑换','earlierRewards'):''}${redemptionPage*25<data.redemptionTotal?button('下一页兑换','moreRewards'):''}</div></section>
-      <section class="atlas-panel">${sectionHead("家庭积分流水")} ${data.ledger.map(l=>`<div class="atlas-line"><div><b>${esc(l.title)}</b><small>${esc(l.day)} · ${esc(l.reason)}</small></div><strong>${l.points>0?"+":""}${l.points} 分</strong></div>`).join("")||'<p class="atlas-empty">完成第一次家庭任务后，就能在这里查看积分。</p>'}
+      <section class="atlas-panel">${sectionHead("家庭任务与兑换流水")} ${data.ledger.map(l=>`<div class="atlas-line"><div><b>${esc(l.title)}</b><small>${esc(l.day)} · ${esc(l.reason)}</small></div><strong>${l.points>0?"+":""}${l.points} 分</strong></div>`).join("")||'<p class="atlas-empty">完成第一次家庭任务后，就能在这里查看积分。</p>'}
       <div class="atlas-pager">${ledgerPage>1?button("上一页","previous"):""}${data.ledgerTotal>0?`第 ${ledgerPage} 页 · 共 ${data.ledgerTotal} 条`:""}${data.ledger.length>0 && (ledgerPage-1)*(data.pageSize||25)+data.ledger.length<data.ledgerTotal?button("下一页","next"):""}</div></section>`;
   }
   function badges(data) {
     const groups=[...new Set(data.achievements.map(a=>a.category))], shown=data.achievements.filter(a=>!badgeGroup||a.category===badgeGroup);
-    return `<div class="atlas-section"><p>已解锁 ${data.achievements.filter(a=>a.unlockedOn).length} / ${data.achievements.length} 枚</p><label>分类 <select id="atlas-badge-filter"><option value="">全部</option>${groups.map(g=>`<option value="${esc(g)}"${g===badgeGroup?" selected":""}>${esc(category[g]||g)}</option>`).join("")}</select></label></div><div class="atlas-badges">${shown.map(a=>`<article class="atlas-panel"><span class="atlas-medal ${a.unlockedOn?"earned":""}">${icon("award")}</span><h2>${esc(a.title)}</h2><p>${esc(a.condition)}</p>${track(a.title,a.progress,a.target)}<small>${a.unlockedOn?"获得于 "+esc(a.unlockedOn):`${Math.min(a.progress,a.target)} / ${a.target}`}</small></article>`).join("")}</div>${routeRow("award","练习成就与角色收藏","查看原题练习里程碑、称号和陈列柜","rewards")}`;
+    return `<div class="atlas-section"><p>已解锁 ${data.achievements.filter(a=>a.unlockedOn).length} / ${data.achievements.length} 枚</p><label>分类 <select id="atlas-badge-filter"><option value="">全部</option>${groups.map(g=>`<option value="${esc(g)}"${g===badgeGroup?" selected":""}>${esc(category[g]||g)}</option>`).join("")}</select></label></div><div class="atlas-badges">${shown.map(a=>`<article class="atlas-panel"><span class="atlas-medal ${a.unlockedOn?"earned":""}">${icon("award")}</span><h2>${esc(a.title)}</h2><p>${esc(a.condition)}</p>${track(a.title,a.progress,a.target)}<small>${a.unlockedOn?"获得于 "+esc(a.unlockedOn):`${Math.min(a.progress,a.target)} / ${a.target}`}</small></article>`).join("")}</div>`;
   }
   async function familyPage() {
-    const current=page, titles={tasks:"家庭打卡",shop:"奖励商店",badges:"成长徽章"};
-    main.innerHTML=head(titles[current],current==="tasks"?"按约定完成学习、家务和生活小事。":current==="shop"?"兑换由家长确认，进度可在兑换记录中查看。":"回顾每一次值得记住的进步。")+
+    const current=page==="tasks"?"tasks":rewardView.section==="奖励商店"?"shop":"badges";
+    const parent=current==="tasks"?main:$("family-reward-section");
+    if (!parent) return;
+    parent.innerHTML=(current==="tasks"?head("家庭打卡","按约定完成学习、家务和生活小事。"):"")+
       '<p id="atlas-feedback" class="atlas-feedback" role="status"></p><div class="atlas-family" aria-busy="true"><p>正在读取…</p></div>';
-    const host=main.querySelector(".atlas-family");
+    const host=parent.querySelector(".atlas-family");
     $("atlas-feedback").textContent=notice; notice="";
     try {
       const data=await getData(current==="tasks"?period:"today",current==="shop"?ledgerPage:1);
@@ -145,6 +147,7 @@ const AtlasCenter = (function () {
       }
       sessionStorage.removeItem(slot);
       cache.clear();
+      await synchronize();
       if(page===origin){notice=message;await familyPage();}
     } catch(e) {if(status?.isConnected)status.textContent=e instanceof TypeError?"连接中断。请重试刚才的操作以确认结果。":e.message; }
     finally { trigger.disabled=false; }
@@ -159,7 +162,7 @@ const AtlasCenter = (function () {
     if(action==="previous"||action==="next"){ledgerPage+=action==="next"?1:-1;return familyPage();}
     if(b.dataset.reward){
       const r=data.rewards.find(r=>r.id===Number(b.dataset.reward));
-      if(r&&confirm(`申请「${r.title}」将扣除 ${r.cost} 家庭积分，等待家长确认。继续吗？`))mutate({action:"redeem",reward:r.id},b,"已提交兑换申请。");
+      if(r&&confirm(`申请「${r.title}」将扣除 ${r.cost} 积分，等待家长确认。继续吗？`))mutate({action:"redeem",reward:r.id},b,"已提交兑换申请。");
       return;
     }
     if(b.dataset.cancelReward){
@@ -169,7 +172,7 @@ const AtlasCenter = (function () {
     const row=b.closest("[data-task]"); if(!row)return;
     const t=data.tasks.find(t=>t.id===Number(row.dataset.task)&&t.day===row.dataset.day);
     if(!t)return;
-    const check={action:"checkin",task:t.id,day:t.day,version:t.version}, success=t.review?"打卡已提交，等待家长审核。":"打卡完成，家庭积分和经验已记录。";
+    const check={action:"checkin",task:t.id,day:t.day,version:t.version}, success=t.review?"打卡已提交，等待家长审核。":"打卡完成，积分和经验已记录。";
     if(action==="checkin")mutate(check,b,success);
     if(action==="undo"&&confirm("撤销这次打卡并冲回对应奖励？"))mutate({...check,action:"undo"},b,"已撤销这次打卡。");
     if(action==="note"){
@@ -182,18 +185,18 @@ const AtlasCenter = (function () {
     const s=stats();
     main.innerHTML=head("我的档案",($("account-name").textContent||"本机学习空间").replace(/[&<>"']/g,c=>esc(c))+" · "+cn[grade]+"年级")+
       `<section class="atlas-panel">${sectionHead("学习足迹")}<div class="atlas-info"><b>${activeTitle(s)}</b><span>${s.days} 天学习记录</span></div>${week()}
-      ${routeRow("award","练习成长奖励",`累计 ${s.points} 练习积分 · 可用 ${s.available} 分`,"rewards","amber")}${routeRow("chart","学习报告","查看学科分布、正确率与投入时间","report","sky")}
-      ${lan?routeRow("star","家庭成长徽章","查看家庭任务进度和获得日期","badges"):""}</section>
+      ${routeRow("award","成长奖励",`累计 ${s.points} 积分 · 可用 ${s.available} 分`,"rewards","amber")}${routeRow("chart","学习报告","查看学科分布、正确率与投入时间","report","sky")}
+      </section>
       <section class="atlas-panel"><h2>显示偏好</h2><div class="atlas-line"><label for="atlas-theme">网站外观</label><select id="atlas-theme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></div>
       <div class="atlas-line"><label for="atlas-motion">界面动画</label><select id="atlas-motion"><option value="system">跟随系统</option><option value="reduce">减少动态效果</option></select></div></section>`;
     for(const k of ["theme","motion"]){const el=$("atlas-"+k);el.value=atlasPreferences.get(k,"system");el.onchange=()=>atlasPreferences.set(k,el.value);}
   }
   async function refreshVisible() {
     const active=page;
-    if(!lan || !owner || document.hidden || refreshing || !["tasks","shop","badges"].includes(active) || $("dialog").open || main.querySelector("select:focus,textarea:focus")) return;
+    if(!lan || !owner || document.hidden || refreshing || !(active==="tasks" || $("family-reward-section")) || $("dialog").open || main.querySelector("select:focus,textarea:focus")) return;
     refreshing=true;
     try {
-      const fresh=await getData(active==="tasks"?period:"today",active==="shop"?ledgerPage:1);
+      const fresh=await getData(active==="tasks"?period:"today",active==="rewards" && rewardView.section==="奖励商店"?ledgerPage:1);
       if(active===page && !document.hidden && !$("dialog").open && visibleData!==JSON.stringify(fresh)) familyPage();
     } catch { /* Keep the last successful view. The next visible-page refresh retries. */ }
     finally {refreshing=false;}
@@ -201,5 +204,5 @@ const AtlasCenter = (function () {
   document.addEventListener("visibilitychange",refreshVisible);
   window.addEventListener("online",refreshVisible);
   window.setInterval(refreshVisible,30000);
-  return {home, mobileNav, familyPage, profile};
+  return {home, mobileNav, familyPage, profile, clearCache:()=>cache.clear()};
 })();

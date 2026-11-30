@@ -69,7 +69,8 @@ const paperFleet = [
   ["日冕凤凰","#ffd367","#c94465","corona",[[-27,-17],[-13,-12],[-17,-19],[3,-10],[12,-13],[11,-7],[29,-3],[12,2],[-9,18],[-8,9],[-25,17],[-16,6],[-27,10],[-17,0]]]
 ].map(([name,body,accent,effect,hull],i)=>({name,body,accent,effect,hull,points:i*50}));
 
-function flightStarOffset(seed,gate,gap){
+function flightStarOffset(seed,gate,gap,version=2){
+  if(version===1)return gate>=3 && (gate+seed)%3===0?0:null;
   let word=(seed+Math.imul(gate+1,0x9e3779b9))>>>0;
   word=Math.imul(word^(word>>>16),0x85ebca6b);
   word=Math.imul(word^(word>>>13),0xc2b2ae35);
@@ -139,7 +140,8 @@ function mountPaperFlight(box, recordKey, request) {
   const ctx = canvas.getContext("2d"), panel = stage.querySelector(".flight-panel");
   const action = panel.querySelector("button"), pause = stage.querySelector(".flight-pause");
   const counter = stage.querySelector(".flight-score"), height = 480, step = 1/120;
-  let mode, y, velocity, score, gates, distance, flagTime, crashTime, previousBest;
+  let mode, y, velocity, score, distance, flagTime, crashTime, previousBest, rules;
+  let precisionStreak=0, throughCenter=false, starVersion=2;
   let worldWidth = 760, x = 180, last = 0, accumulated = 0, clock = 0;
   let frameId=0, idleTimer=0, detached=false;
   const sound = flightSound(stage.querySelector(".flight-sound"), recordKey+":audio");
@@ -157,12 +159,13 @@ function mountPaperFlight(box, recordKey, request) {
   const verifiedBest=()=>boards?.grade.mine?.score || 0;
   const midpoint=i=>240+(i>=3 ? wave(i) : Math.trunc(wave(i)*i/6));
   const wave=i=>Math.abs((i*39+seed)%260-130)-65;
-  const hasStar=i=>collected.size<limit && flightStarOffset(seed,i,1)!==null && !collected.has(i);
+  const gap=i=>Math.max(rules.minGap,rules.gap-Math.max(0,i-2)*rules.gapStep);
+  const hasStar=i=>collected.size<limit && flightStarOffset(seed,i,1,starVersion)!==null && !collected.has(i);
   function checkpoint(){
     if(storageFailed||!["play","paused","revived","crash","settling","settleError","buying"].includes(mode))return;
     try{
       sessionStorage.setItem(checkpointKey,JSON.stringify({run,segment,ticks,flaps,seed,score,offset,y,
-        velocity,distance,previousBest,model,found:[...collected],mode}));
+        velocity,distance,previousBest,model,found:[...collected],mode,precisionStreak,throughCenter}));
     }catch{
       storageFailed=true;notice.textContent="此标签页暂时无法保存飞行进度。";
     }
@@ -187,8 +190,10 @@ function mountPaperFlight(box, recordKey, request) {
       if(!stage.isConnected)return;
       if(server.seed!==item.seed || (server.segment!==item.segment && server.segment!==item.segment+1))throw Error("存档已更新，可放弃本机存档后重新起飞。");
       boards=rank;rankAtStart=rank;renderDock();seed=server.seed;run=item.run;segment=server.segment;limit=server.limit;
+      rules=server.rules;starVersion=server.starVersion;
       model=models[item.model]?item.model:0;previousBest=item.previousBest;
       const revived=segment!==item.segment;
+      precisionStreak=revived?0:(item.precisionStreak||0);throughCenter=!revived && item.throughCenter===true;
       score=revived||server.done?server.score:item.score;
       ticks=revived?0:item.ticks;flaps=revived?[]:item.flaps;
       collected=new Set(revived||server.done?server.collected:item.found);
@@ -198,7 +203,8 @@ function mountPaperFlight(box, recordKey, request) {
         await settle();return;
       }
       mode="play";dock.hidden=panel.hidden=true;pause.hidden=counter.hidden=loot.hidden=false;
-      sound.unlock();canvas.focus({preventScroll:true});wake();
+      if(document.hidden)setPaused();
+      else {sound.unlock();canvas.focus({preventScroll:true});wake();}
     }catch(error){
       mode="restoreReady";saved=item;discard.hidden=false;show("飞行进度待恢复",error.message,"重试恢复");
     }finally{action.disabled=discard.disabled=false;}
@@ -211,7 +217,7 @@ function mountPaperFlight(box, recordKey, request) {
   function renderDock(){
     if(!boards) return;
     const list=boards[boardType], best=verifiedBest();
-    dock.querySelector(".flight-personal").textContent=boards.grade.mine?"个人最佳 · "+best+" 分":"穿过第一道门，就能留下自己的第一份飞行纪录。";
+    dock.querySelector(".flight-personal").textContent=boards.grade.mine?"个人最佳 · "+best+" 分 · 连续穿心 "+(boards.grade.bestPrecision||0)+" 门":"穿过第一道门，就能留下自己的第一份飞行纪录。";
     dock.querySelectorAll("[data-board]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.board===boardType)));
     const oldRank=rankAtStart?.[boardType]?.mine?.rank;
     dock.querySelector(".flight-standing").textContent=(list.mine?
@@ -241,7 +247,7 @@ function mountPaperFlight(box, recordKey, request) {
     else return;
     renderDock();
   };
-  function updateLoot(){loot.textContent="★ "+collected.size+" / "+limit;}
+  function updateLoot(){loot.textContent="★ "+collected.size+" / "+limit+(precisionStreak?" · 连续穿心 "+precisionStreak+" 门":"");}
   async function loadBoards(){
     try {const initial=await request({op:"flightBoards"});if(mode==="ready"){boards=initial;renderDock();model=Number(picker.value);}}
     catch {if(mode==="ready")dock.querySelector(".flight-standing").textContent="榜单暂未载入，起飞时重试";}
@@ -261,7 +267,7 @@ function mountPaperFlight(box, recordKey, request) {
       const receipt = await request({op:"flightContinue",run,segment});
       if (!stage.isConnected) return;
       if (!receipt.paid) { mode="over";clearCheckpoint();offer(receipt.stars); return; }
-      segment++; ticks=0; flaps=[]; offset=155; gates=[];
+      segment++; ticks=0; flaps=[]; offset=155; precisionStreak=0;throughCenter=false;updateLoot();
       y=midpoint(score); velocity=-145;
       mode = "revived"; checkpoint();sound.revive();
       show("已复活", "保留 "+score+" 分 · 剩余 "+receipt.stars+" 颗星星", "继续飞行");
@@ -281,9 +287,10 @@ function mountPaperFlight(box, recordKey, request) {
     action.textContent = label;
   }
   function reset() {
-    mode = "ready"; y = height*.57; velocity = 0; gates = []; score = distance = flagTime = 0;
-    pause.hidden = counter.hidden = true;
-    show("纸翼穿风", "点击或轻触抬升，穿过彩纸门", "轻点起飞");
+    mode = "ready"; y = height*.57; velocity = 0; score = distance = flagTime = 0;
+    precisionStreak=0;throughCenter=false;rules=null;
+    pause.hidden = counter.hidden = loot.hidden = true;
+    show("纸翼穿风", "点按或按空格抬升。每过一门得 1 分，瞄准门心的虚线环可挑战连续穿心。", "轻点起飞");
   }
   async function fly() {
     if (mode === "ready" || mode === "over" || mode === "startError") {
@@ -295,16 +302,17 @@ function mountPaperFlight(box, recordKey, request) {
         if(!stage.isConnected)return;
         if(start.starVersion!==2)throw Error("请从最新版乐园入口起飞。");
         reset();boards=start.boards;rankAtStart=boards;renderDock();model=Number(picker.value);
-        previousBest=verifiedBest();seed=start.seed;limit=start.limit;segment=ticks=0;flaps=[];
+        previousBest=verifiedBest();seed=start.seed;limit=start.limit;rules=start.rules;starVersion=start.starVersion;segment=ticks=0;flaps=[];
         collected=new Set(); offset=250;notice.textContent="";spark=null;
-        mode="play";dock.hidden=panel.hidden=true;pause.hidden=counter.hidden=loot.hidden=false;wake();
-        counter.textContent="0";updateLoot(); velocity=-220;checkpoint();
+        mode="play";dock.hidden=panel.hidden=true;pause.hidden=counter.hidden=loot.hidden=false;
+        counter.textContent="0";updateLoot(); velocity=rules.flapVelocity;checkpoint();
+        if(document.hidden)setPaused();else wake();
       }catch(error){mode="startError";show("起飞准备中",error.message,"重试起飞");return;}
       finally{action.disabled=false;}
     }
     if (mode === "play") {
       if(flaps.at(-1)!==ticks)flaps.push(ticks);
-      sound.unlock();sound.flap();velocity=-220;
+      sound.unlock();sound.flap();velocity=rules.flapVelocity;
     }
     canvas.focus({preventScroll:true});
   }
@@ -341,7 +349,10 @@ function mountPaperFlight(box, recordKey, request) {
       const title=score>result.previousBest?"新个人纪录！":"飞行结束";
       const unlocked=models.filter(m=>m.points>result.previousBest && m.points<=score);
       if(unlocked.length)localStorage.setItem(recordKey+":fleet50",String(models.indexOf(unlocked.at(-1))));
-      show(title,"本局 "+score+" 分 · 个人最佳 "+verifiedBest()+" 分 · 入账 "+result.award+" 颗星星"+(unlocked.length?" · 下局换装"+unlocked.at(-1).name:""),"再飞一次");
+      const stats=result.precision;
+      const tips={ceiling:"触到上边界，稍晚一点再抬升。",ground:"落到地面，下次提前轻点。",upperGate:"碰到门洞上沿，过门前留一点下滑空间。",lowerGate:"碰到门洞下沿，过门前稍早抬升。"};
+      const review=stats?"　本段穿心 "+stats.precise+" 门，最长连穿 "+stats.best+" 门。"+tips[stats.crash]:"";
+      show(title,"本局 "+score+" 分 · 个人最佳 "+verifiedBest()+" 分 · 入账 "+result.award+" 颗星星"+(unlocked.length?" · 下局换装"+unlocked.at(-1).name:"")+review,"再飞一次");
       renderDock();offer(result.stars);action.focus({preventScroll:true});
     }catch(error){mode="settleError";show("成绩待结算",error.message,"重试结算");}
     finally{action.disabled=home.disabled=false;}
@@ -358,27 +369,25 @@ function mountPaperFlight(box, recordKey, request) {
     if (mode !== "play") return;
     sound.music();
     ticks++;
-    offset-=(140+Math.min(52,score*2))*dt;
-    distance+=(140+Math.min(52,score*2))*dt;
-    velocity+=635*dt;y+=velocity*dt;flagTime=Math.max(0,flagTime-dt);
-    const center=midpoint(score),gap=i=>Math.max(127,177-Math.max(0,i-2)*3);
+    const travel=(rules.speed+Math.min(rules.speedGain,score*rules.speedStep))*dt,prevOffset=offset;
+    offset-=travel;distance+=travel;
+    velocity+=rules.gravity*dt;y+=velocity*dt;flagTime=Math.max(0,flagTime-dt);
+    const center=midpoint(score);
     const hit=y<=6 || y>=474 || (offset<12 && offset+46>-12 && Math.abs(y-center)>gap(score)/2-6);
     if(hit){sound.crash();mode="crash";crashTime=.32;pause.hidden=true;checkpoint();return;}
-    const starY=center+(flightStarOffset(seed,score,gap(score)) ?? 0);
+    if(prevOffset > -23 && offset <= -23)throughCenter=Math.abs(y-center)<=gap(score)*rules.precisionFraction;
+    const starY=center+(flightStarOffset(seed,score,gap(score),starVersion) ?? 0);
     if(hasStar(score) && (offset+23)**2+(y-starY)**2<=22**2){
       collected.add(score);sound.pickup();spark={x:x+offset+23,y:starY,time:clock};updateLoot();
     }
     if(offset+46 < -23){
-      score++;offset+=226;sound.score();counter.textContent=String(score);flagTime=.24;
+      precisionStreak=throughCenter?precisionStreak+1:0;throughCenter=false;updateLoot();
+      score++;offset+=rules.spacing;sound.score();counter.textContent=String(score);flagTime=.24;
       const messages=[];
       if(score===previousBest+1){messages.push(previousBest?"新个人纪录！":"第一次穿过纸门！");sound.record();}
       const upgrade=models.find(m=>m.points===score && score>previousBest);
       if(upgrade)messages.push("解锁"+upgrade.name);
       if(messages.length)announce(messages.join(" · "));
-    }
-    gates=[];
-    for(let i=score-1;i<=score+Math.ceil(worldWidth/226)+1;i++){
-      if(i>=0)gates.push({x:x+offset+(i-score)*226,index:i,center:midpoint(i),gap:gap(i),passed:i<score});
     }
     if(ticks%120===0)checkpoint();
   }
@@ -410,14 +419,19 @@ function mountPaperFlight(box, recordKey, request) {
         poly(layer?"#b4d0b9":"#cee1cd",[[bx,floor],[bx+span*.38,floor-39],[bx+span*.38,height],[bx,height]]);
       }
     }
-    for(const g of gates){
+    for(let i=Math.max(0,score-1);rules && i<=score+Math.ceil(worldWidth/rules.spacing)+1;i++){
+      const g={x:x+offset+(i-score)*rules.spacing,index:i,center:midpoint(i),gap:gap(i),passed:i<score};
       for(const top of [true,false]){
         const edge=g.center+(top?-1:1)*g.gap/2, end=top?0:height, fold=edge+(top?-12:12);
         poly("#e77855",[[g.x,end],[g.x+46,end],[g.x+46,edge],[g.x,edge]]);
         poly("#c45c48",[[g.x+31,end],[g.x+46,end],[g.x+46,edge],[g.x+31,fold]]);
         poly("#ffb17e",[[g.x,edge],[g.x+46,edge],[g.x+31,fold],[g.x,fold]]);
       }
-      if(hasStar(g.index) && !g.passed)drawStar(g.x+23,g.center+flightStarOffset(seed,g.index,g.gap),10+Math.sin(clock*4));
+      if(!g.passed){
+        ctx.save();ctx.strokeStyle="#22646b";ctx.lineWidth=2;ctx.setLineDash([4,4]);ctx.beginPath();
+        ctx.ellipse(g.x+23,g.center,8,g.gap*rules.precisionFraction,0,0,2*Math.PI);ctx.stroke();ctx.restore();
+        if(hasStar(i))drawStar(g.x+23,g.center+flightStarOffset(seed,i,g.gap,starVersion),10+Math.sin(clock*4));
+      }
       const fy=g.center-g.gap/2-18;
       poly("#fff1c2",[[g.x+46,fy],[g.x+62,fy+(g.passed?-7:5)],[g.x+46,fy+10]]);
     }
@@ -438,10 +452,10 @@ function mountPaperFlight(box, recordKey, request) {
       const ratio=Math.min(2,window.devicePixelRatio||1), width=Math.round(w*ratio), pixels=Math.round(h*ratio);
       if(canvas.width!==width || canvas.height!==pixels){canvas.width=width;canvas.height=pixels;}
       worldWidth=w/h*height;
-      const nextX=Math.min(185,worldWidth*.28);
-      for(const g of gates) g.x+=nextX-x;
-      x=nextX;ctx.setTransform(pixels/height,0,0,pixels/height,0,0);
-      accumulated+=Math.min(.05,(now-(last||now))/1000);
+      x=Math.min(185,worldWidth*.28);ctx.setTransform(pixels/height,0,0,pixels/height,0,0);
+      const delta=(now-(last||now))/1000;
+      if(mode==="play" && delta>.4)setPaused();
+      accumulated+=mode==="play"?delta:Math.min(delta,.05);
       while(accumulated>=step){advance(step);accumulated-=step;}
       draw();
     }

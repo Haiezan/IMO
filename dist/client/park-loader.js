@@ -1,10 +1,13 @@
 "use strict";
 const parkResources = new Map();
-const parkFiles = [
-  "game-hub.css","paper-flight.css","skyline.css","duel-effects.js","expedition-story.js",
-  "expedition-effects.js","expedition-preview.js","expedition-field.js","expedition.js",
-  "paper-flight.js","skyline-scenery.js","skyline-art.js","skyline-voyage.js","skyline.js","games.js"
-];
+const parkFiles = ["game-hub.css","games.js"];
+const parkAppFiles = {
+  duel:["duel-effects.js"],
+  expedition:["duel-effects.js","expedition-story.js","expedition-effects.js","expedition-preview.js","expedition-field.js","expedition.js"],
+  flight:["paper-flight.css","paper-flight.js"],
+  skyline:["skyline.css","skyline-scenery.js","skyline-art.js","skyline-voyage.js","skyline-map.js","skyline.js"]
+};
+const readyParkApps = new Set();
 function parkResource(file) {
   if (!parkResources.has(file)) {
     parkResources.set(file, new Promise((resolve, reject) => {
@@ -18,6 +21,11 @@ function parkResource(file) {
     }));
   }
   return parkResources.get(file);
+}
+async function loadParkApp(app) {
+  // Some scripts use earlier drawing and effect modules. Retry starts at the failed file.
+  for (const file of parkAppFiles[app]) await parkResource(file);
+  readyParkApps.add(app);
 }
 let parkLoadEpoch = 0;
 async function loadGamePark() {

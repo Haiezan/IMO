@@ -188,7 +188,11 @@ def save_boss_history(db, g, roster, ended=None):
             known_zero = stamps.get(chapter, {}).get("combos") == 0 or e.get("combos") == 0
             battle = dict(enemy=name, casts=0, fractureDamage=0, shieldBlocked=0, healed=0, partial=not known_zero)
         outcome = "通关" if won else "战败" if all(p["hp"] == 0 for p in g["players"]) else "收队"
-        snapshot = json.dumps(dict(battle=battle, team=team, outcome=outcome, solo=bool(g.get("solo"))), ensure_ascii=False)
+        record = dict(battle=battle, team=team, outcome=outcome, solo=bool(g.get("solo")))
+        dodges = stamps.get(chapter, {}).get("dodges") or (e.get("chapterDodges") if current else None)
+        if dodges:
+            record["dodges"] = dodges
+        snapshot = json.dumps(record, ensure_ascii=False)
         for p in g["players"]:
             if p["owner"] is not None:
                 db.execute("""INSERT INTO expedition_boss_history(owner,grade,chapter,room,ended,snapshot)
@@ -231,6 +235,7 @@ def victory(db, g):
         reinforced = expedition_mirror.next_wave(e, expedition_field.PULSE)
     if reinforced:
         e["field"].pop("shape", None)
+        e["field"].pop("dodgeOpportunity", None)
         telegraph(g)
         return
     e["cleared"] = e["stage"]
@@ -243,6 +248,8 @@ def victory(db, g):
                 team=[dict(card=p["card"], name=p["name"]) for p in g["players"]])
     if g.get("combatMode")=="realtime":
         card["realtime"] = True
+        if e.get("chapterDodges"):
+            card["dodges"] = list(e["chapterDodges"])
     if chapter == 3:
         card["sealsOpened"] = e["sealsOpened"]
     elif chapter == 4:
@@ -317,8 +324,16 @@ def resolve(db, g, skill_type, *, field=None, incoming=None):
     pattern = e["intent"].get("pattern")
     shape = field.get("shape") if field else None
     other = 1-target
-    other_hit = bool(shape and team[other]["hp"] and expedition_mirror.threatens(shape, field["units"][other]["x"], field["units"][other]["y"]))
+    other_hit = bool(shape and team[other]["hp"] and expedition_field.in_strike_zone(e, other))
     missed = not enemy_damage and not other_hit
+    if shape and field.get("dodgeOpportunity") and missed and all(p["hp"] for p in team):
+        dodges = e.setdefault("chapterDodges", [])
+        move_name = expedition_field.DODGE_NAMES[shape["kind"]]
+        if move_name not in dodges:
+            dodges.append(move_name)
+            notes.append("协同闪避 · " + move_name)
+    elif field and e["intent"]["damage"] and missed:
+        notes.append(team[target]["name"] + "已避开攻击")
     contact = field["strikes"] if field and not combo else hits
     weak_hit = e["exposed"] and all(contact)
     if e["exposed"] and (not field or combo):
@@ -421,6 +436,16 @@ def resolve(db, g, skill_type, *, field=None, incoming=None):
 def play(db, g, i, d, skill_type):
     e, team = g["expedition"], g["players"]
     if e["screen"]=="battle" and "field" in e:
+        if d.get("action") == "plan":
+            field = e["field"]
+            require(g.get("solo") and d.get("battle") == field["battle"] and type(d.get("value")) is bool,
+                    "只有当前单人战场可以切换战术暂停。")
+            if d["value"] and not field.get("planning"):
+                field["planRemainder"] = max(0, min(0.1, time.time() - field["clock"]))
+            elif not d["value"]:
+                field.pop("planRemainder", None)
+            field["planning"] = field["paused"] = d["value"]
+            return
         if d.get("action")=="signal":
             require(d.get("battle")==e["field"]["battle"] and d.get("value") in SIGNALS,"请选择当前战场的队伍提示。")
             e["signals"][i]=d["value"]
@@ -439,6 +464,7 @@ def play(db, g, i, d, skill_type):
             if g.get("solo") or e["choices"] == ["continue", "continue"]:
                 e.update(chapter=chapter + 1, stage=1, cleared=0, route=None,
                          report=CHAPTERS[chapter + 1]["arrival"])
+                e.pop("chapterDodges", None)
                 if chapter == 1:
                     e["interrupts"] = 0
                 advance(e, "route")

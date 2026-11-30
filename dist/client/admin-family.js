@@ -134,12 +134,12 @@ function familyRewardEditor(owner,data){
   const box=panel("家庭奖励"),form=node("form",null,"family-form");
   box.append(node("p","可约定一次共同活动、选择周末去处或一件纪念装饰。","muted"));
   familyField(form,"奖励名称","title",null,"",{required:true,maxLength:60,wide:true});
-  familyField(form,"所需家庭积分","cost",null,5,{type:"number",min:1,max:9999,required:true});
+  familyField(form,"所需积分","cost",null,5,{type:"number",min:1,max:9999,required:true});
   familySubmit(form,"添加奖励",async(item,send)=>{
     await send({...item,cost:Number(item.cost),action:"createReward"});await renderRoute();
   },owner);
   box.append(form,familyList(data.rewards,(li,r)=>{
-    li.append(node("strong",r.title),node("p",r.cost+" 家庭积分"),
+    li.append(node("strong",r.title),node("p",r.cost+" 积分"),
       familyAction("下架",owner,{action:"archiveReward",reward:r.id},"下架这项奖励？已申请的兑换仍可处理。"));
   },"还没有可兑换的家庭奖励。"));
   return box;
@@ -185,7 +185,7 @@ async function familyView(view,p){
   const owner=p.owner,params=new URLSearchParams(p);
   const [account,data]=await Promise.all([query("accounts",{id:owner}),api("/api/admin/family?"+params)]);
   view.append(link("← 选择其他孩子",routeUrl("family")),node("h2",account.items[0]?.name||"孩子的计划"),
-    metrics([["家庭积分",data.summary.points],["累计经验",data.summary.xp],
+    metrics([["积分",data.summary.points],["累计经验",data.summary.xp],
              ["今日已完成",data.summary.completedToday+" / "+data.summary.plannedToday],["待审核打卡",data.reviewTotal]]));
   const columns=node("div",null,"family-columns"),plans=panel("当前计划");
   plans.append(familyList(data.plans,(li,t)=>{
@@ -203,7 +203,7 @@ async function familyView(view,p){
   },"暂无兑换申请。"),familyPager("redemptionPage",data.redemptionPage,data.redemptionTotal,p));
   columns.append(familyTaskEditor(owner,data),familyApprovals(owner,data,p),plans,familyRewardEditor(owner,data),history);
   view.append(columns,familyScaleEditor(owner,data.pointScale),familyTrends(data,p));
-  const ledger=panel("家庭积分流水");
+  const ledger=panel("家庭任务与兑换流水");
   ledger.append(table(["日期","项目","原因","积分变化","经验变化"],data.ledger.map(e=>[e.day,e.title,e.reason,e.points,e.xp])),
                 familyPager("ledgerPage",data.ledgerPage,data.ledgerTotal,p));
   view.append(ledger);

@@ -3,7 +3,6 @@ import argparse
 import admin_console
 import family_growth
 from datetime import date, timedelta
-from functools import lru_cache
 from itertools import groupby
 import games
 import hashlib
@@ -13,7 +12,7 @@ import oral
 import host_speech
 import review_cards
 import model_usage
-from practice_rewards import awarded_attempts
+from reward_wallet import family_balances, grade_wallet, practice_totals, question_assets, reward_assets
 from progress_validation import validated
 from explanation import explain
 from ink_recognition import recognize_ink
@@ -112,59 +111,6 @@ def digest(password, salt):
     return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600000)
 
 
-@lru_cache(maxsize=1)
-def question_assets():
-    bank = (ROOT / "bank.js").read_text(encoding="utf8").strip()
-    questions = json.loads(bank.removeprefix("window.BANK=").removesuffix(";"))
-    return ({q["id"]: (q["grade"], q["difficulty"]) for q in questions},
-            {q["id"]: (q["grade"], q["answer"]) for q in questions})
-
-
-@lru_cache(maxsize=1)
-def reward_assets():
-    cards = json.loads((ROOT / "stickers/catalog.json").read_text(encoding="utf8"))
-    return question_assets()[0], cards
-
-
-@lru_cache(maxsize=1)
-def growth_rules():
-    script = (ROOT / "growth-data.js").read_text(encoding="utf8").strip()
-    return json.loads(script.split("=", 1)[1].strip().removesuffix(";"))
-
-
-def practice_totals(rows, grade, exchanged):
-    questions, _ = reward_assets()
-    facts = dict(originals=0, basic=0, points=0, practiceStars=0, days=len({a["day"] for a in rows}))
-    for a, first in awarded_attempts(rows):
-        q = a["id"]
-        if q in questions and questions[q][0] == grade:
-            facts["points"] += 10
-            facts["practiceStars"] += questions[q][1]
-            facts["originals"] += first
-        elif (re.fullmatch(rf"basic-\d{{4}}-\d{{2}}-\d{{2}}-{grade}-(?:[1-9]|1\d|20)",q)
-              or re.fullmatch(rf"basic-(?:en|zh|life)-{grade}-[a-z]+[0-9]+",q)):
-            facts["points"] += 1
-            facts["basic"] += first
-    bonus = sum(5 for group in growth_rules().values() for _,metric,n in group if facts[metric] >= n)
-    redeemed = min(facts["points"]//5, exchanged)
-    return dict(points=facts["points"], stars=facts["practiceStars"] + bonus + redeemed,
-                redeemed=redeemed, attempts=len(rows), correct=sum(bool(a.get("ok")) for a in rows))
-
-
-def grade_wallet(db, owner, grade):
-    rows = [json.loads(row[0]) for row in db.execute(
-        """SELECT value FROM progress WHERE owner=? AND name LIKE 'attempt:%'
-           AND json_extract(value,'$.grade')=? ORDER BY stamp,name""", (owner,grade))]
-    exchanged = max((int(r[0].rsplit(":",1)[1]) for r in db.execute(
-        "SELECT name FROM progress WHERE owner=? AND name LIKE ?", (owner,f"exchange:{grade}:%"))), default=0)
-    wallet = practice_totals(rows, grade, exchanged)
-    homework_stars, = db.execute("SELECT COALESCE(SUM(stars),0) FROM homework_checkins WHERE owner=? AND grade=?",
-                                 (owner,grade)).fetchone()
-    wallet["stars"] += games.paper_flight.rewards(db,owner,grade) + homework_stars + oral.totals(db,owner).get(grade,0)
-    wallet["revivalSpent"] = games.revival_spent(db, owner, grade)
-    return wallet
-
-
 def draw_reward(db, owner, grade, slot, choice=None, box="basic", count=1):
     if (type(grade) is not int or not 1 <= grade <= 8 or type(slot) is not int or slot < 1
             or type(count) is not int or count not in (1,10) or box not in ("basic","middle","advanced")):
@@ -203,6 +149,8 @@ def account_overview(db):
         SELECT owner, substr(name,10,1), max(CAST(substr(name,12) AS INTEGER))
         FROM progress WHERE name LIKE 'exchange:_:%' AND substr(name,10,1) BETWEEN '1' AND '8'
         GROUP BY owner, substr(name,10,1)""")}
+    family = {(uid, g): {"net":n, "earned":xp} for uid, g, n, xp in db.execute(
+        "SELECT owner,grade,sum(points),sum(xp) FROM family_ledger GROUP BY owner,grade")}
     # Match grade_wallet's per-grade submission order while retaining only one group in memory.
     attempts = db.execute("""SELECT owner,json_extract(value,'$.grade') AS grade,value FROM progress
         WHERE name LIKE 'attempt:%' AND json_extract(value,'$.grade') BETWEEN 1 AND 8
@@ -210,9 +158,14 @@ def account_overview(db):
     for (uid, grade), records in groupby(attempts, key=lambda record: (record[0], record[1])):
         if uid in users and grade in range(1,9):
             rows = [json.loads(record[2]) for record in records]
-            totals = practice_totals(rows, int(grade), exchanges.get((uid, grade), 0))
+            totals = practice_totals(rows, int(grade), exchanges.get((uid, grade), 0), family.pop((uid, grade), None))
             for key in ("points", "stars", "attempts", "correct"):
-                users[uid][key] += totals[key]
+                users[uid][key] += totals["earnedPoints" if key=="points" else key]
+    for (uid, grade), points in family.items():
+        if uid in users:
+            totals = practice_totals([], grade, exchanges.get((uid, grade), 0), points)
+            users[uid]["points"] += totals["earnedPoints"]
+            users[uid]["stars"] += totals["stars"]
     # These are earned stars, which include awards for students without a practice attempt.
     for uid, stars in db.execute("""
         SELECT owner,sum(stars) FROM homework_checkins WHERE grade BETWEEN 1 AND 8 GROUP BY owner
@@ -233,6 +186,13 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
+    def copyfile(self, source, outputfile):
+        try:
+            super().copyfile(source, outputfile)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # A navigation can cancel an in-flight game asset.
+            self.close_connection = True
+
     def end_headers(self):
         asset = urlsplit(self.path).path
         static = not asset.startswith("/api/") and asset.endswith((".js", ".css", ".webp", ".svg", ".png", ".jpg", ".json", ".pdf"))
@@ -250,8 +210,12 @@ class Handler(SimpleHTTPRequestHandler):
             if isinstance(self.connection, ssl.SSLSocket):
                 cookie += "; Secure"
             self.send_header("Set-Cookie", cookie)
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # A room command has already committed when its response is written.
+            self.close_connection = True
 
     def reply(self, status, data, cookie=None):
         self.send(status, json.dumps(data).encode(), "application/json", cookie)
@@ -329,13 +293,12 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.reply(200, account_overview(db))
                 uid = parse_qs(urlsplit(self.path).query).get("id", [""])[0]
                 if path == "/api/admin/homework-photo":
-                    row = db.execute("SELECT photo FROM homework_checkins WHERE id=?", (uid,)).fetchone()
-                    return self.send(200,row[0],"image/jpeg") if row else self.reply(404,{})
+                    return self.homework_media(db, uid)
                 if path == "/api/admin/rewards":
                     draws = db.execute("SELECT name,value FROM progress WHERE owner=? AND name LIKE 'draw:%' ORDER BY name", (uid,))
                     return self.reply(200, {"draws":[{"grade": int(name.split(":")[1]), "card": json.loads(value)} for name,value in draws],
                         "homeworkStars":homework.totals(db,uid),"oralStars":oral.totals(db,uid),
-                        "exchanges":{g:grade_wallet(db,uid,g)["redeemed"] for g in range(1,9)}})
+                        "familyPoints":family_balances(db,uid), "exchanges":{g:grade_wallet(db,uid,g)["redeemed"] for g in range(1,9)}})
                 rows = db.execute("""SELECT value FROM progress WHERE owner=? AND name LIKE 'attempt:%'
                     ORDER BY stamp DESC,name DESC""",(uid,))
                 return self.reply(200,[json.loads(row[0]) for row in rows])
@@ -345,7 +308,7 @@ class Handler(SimpleHTTPRequestHandler):
                 db.execute("BEGIN")
                 rows = db.execute("SELECT name,stamp,value FROM progress WHERE owner=? AND name NOT LIKE 'draft:%' ORDER BY stamp,name", (account[0],))
                 return self.reply(200, {"owner":account[0], "username":account[1], "grade":account[3],
-                    "oralStars":oral.totals(db,account[0]), "homework":homework.snapshot(db,account[0]), "rows":[
+                    "familyPoints":family_balances(db,account[0]), "oralStars":oral.totals(db,account[0]), "homework":homework.snapshot(db,account[0]), "rows":[
                     {"name":n, "stamp":s, "value":json.loads(v)} for n,s,v in rows if n != "grade"]})
         if not account or (path == "/admin" and not account[2]):
             return self.send(200, AUTH_PAGE.read_bytes(), "text/html; charset=utf-8")
@@ -357,17 +320,103 @@ class Handler(SimpleHTTPRequestHandler):
         html = html.replace(b'<script defer src="narration.js">', b'<script defer src="host-narration.js"></script><script defer src="narration.js">', 1)
         self.send(200, html, "text/html; charset=utf-8")
 
+    def homework_media(self, db, uid):
+        row = db.execute("SELECT media_type,length(photo) FROM homework_checkins WHERE id=?", (uid,)).fetchone()
+        if not row:
+            return self.reply(404, {})
+        mime, inline_size = row
+        size = inline_size
+        if not size:
+            last = db.execute("""SELECT part,length(data) FROM homework_video_chunks
+                WHERE checkin=? ORDER BY part DESC LIMIT 1""", (uid,)).fetchone()
+            if not last:
+                return self.reply(404, {})
+            size = last[0] * homework.VIDEO_CHUNK + last[1]
+        start, end = 0, size - 1
+        requested = self.headers.get("Range")
+        if requested:
+            match = re.fullmatch(r"bytes=([0-9]{0,19})-([0-9]{0,19})", requested)
+            if match and any(match.groups()):
+                left, right = match.groups()
+                if left:
+                    start = int(left)
+                    end = min(end, int(right)) if right else end
+                else:
+                    start = max(0, size - int(right))
+            else:
+                start = size
+            if start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+        self.send_response(206 if requested else 200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if requested:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        try:
+            while start <= end:
+                part, offset = divmod(start, homework.VIDEO_CHUNK)
+                count = min(homework.VIDEO_CHUNK - offset, end - start + 1)
+                if inline_size:
+                    block, = db.execute("SELECT substr(photo,?,?) FROM homework_checkins WHERE id=?",
+                                        (start + 1, count, uid)).fetchone()
+                else:
+                    block, = db.execute("SELECT substr(data,?,?) FROM homework_video_chunks WHERE checkin=? AND part=?",
+                                        (offset + 1, count, uid, part)).fetchone()
+                self.wfile.write(block)
+                start += count
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self.close_connection = True
+
+    def upload_homework_video(self):
+        if self.headers.get_content_type() != "application/octet-stream":
+            return self.reply(415, {})
+        try:
+            size = int(self.headers["Content-Length"])
+            if size <= 0:
+                raise ValueError
+        except (ValueError, TypeError):
+            return self.reply(400, {"error":"视频文件为空或缺少文件长度。"})
+        with closing(connect(self.server.database)) as db:
+            account = self.account(db)
+            if not account:
+                return self.reply(401, {})
+            if account[2] or self.headers.get("X-Homework-Owner") != account[0]:
+                return self.reply(403, {})
+            with model_usage.account_scope(db,account[0],"作业打卡",track=True):
+                try:
+                    result = homework.submit(db, account[0], account[3], {}, video_upload=(self.rfile, size))
+                except sqlite3.OperationalError as err:
+                    if getattr(err, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
+                        return self.reply(507, {"error":"主机存储空间不足，请释放空间后重试。"})
+                    raise
+            return self.reply(*result)
+
     def do_POST(self):
         origin = self.headers.get("Origin")
         host = self.headers.get("Host")
         scheme = "https://" if isinstance(self.connection,ssl.SSLSocket) else "http://"
         if host not in self.server.hosts or origin != scheme + host:
             return self.reply(403, {})
+        if self.path == "/api/homework/video":
+            return self.upload_homework_video()
         if self.headers.get_content_type() != "application/json":
             return self.reply(415, {})
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 3_000_000:
+            limit = 3_000_000
+            if self.path == "/api/homework" and size > limit:
+                with closing(connect(self.server.database)) as db:
+                    account = self.account(db)
+                    if not account or account[2]:
+                        return self.reply(403, {})
+                limit = homework.LEGACY_VIDEO_JSON_LIMIT
+            if not 0 < size <= limit:
                 return self.reply(413, {})
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):

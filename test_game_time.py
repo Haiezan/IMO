@@ -67,6 +67,39 @@ class FamilyPlayTime(unittest.TestCase):
         self.assertEqual(self.call("parkStop",grade=8)["usedSeconds"],7)
         self.assertEqual(game_time.read(self.db,"child")["days"],days)
 
+    def test_pausing_on_other_device_ignores_late_room_heartbeats(self):
+        with self.db:
+            self.db.execute("INSERT INTO progress VALUES('child','draw:3:1','1',?)", (json.dumps("pokemon-25"),))
+        game = self.call("start",kind="expedition",mode="solo",token="pause",
+                         card="pokemon-25",aiCard="pokemon-25",parkClient="tablet")["game"]
+        field = dict(id=game["id"], battle=game["expedition"]["field"]["battle"], action="plan")
+        self.now.return_value += 2
+        self.call("play", **field, value=True, parkClient="desktop")
+        for client, tag in (("tablet", {}), ("desktop", {"clockActivity":game["id"]})):
+            self.now.return_value += 10
+            self.assertEqual(self.call("parkPulse", parkClient=client, **tag)["usedSeconds"], 2)
+        resumed = self.call("play", **field, value=False, parkClient="desktop")
+        self.assertEqual(resumed["playTime"]["usedSeconds"], 2)
+        self.now.return_value += 4
+        self.assertEqual(self.call("parkStop", parkClient="desktop")["usedSeconds"], 6)
+
+    def test_room_pause_preserves_another_grade_or_mini_game_lease(self):
+        with self.db:
+            self.db.execute("INSERT INTO progress VALUES('child','draw:3:1','1',?)", (json.dumps("pokemon-25"),))
+        game = self.call("start",kind="expedition",mode="solo",token="cross-game",
+                         card="pokemon-25",aiCard="pokemon-25",parkClient="tablet")["game"]
+        field = dict(id=game["id"], battle=game["expedition"]["field"]["battle"], action="plan")
+        # A legacy flight tab still identifies itself through its accepted start.
+        self.call("flightStart", run="siblingflight",starVersion=2, parkClient="flight-tab")
+        self.call("play", **field, value=True, parkClient="tablet")
+        self.call("parkStop", parkClient="flight-tab",clockActivity=game["id"])
+        self.now.return_value += 10
+        self.assertEqual(self.call("parkPulse",parkClient="flight-tab")["usedSeconds"], 10)
+        self.call("start",grade=4,kind="pairs",token="upper",parkClient="upper-tab")
+        self.call("play", **field, value=True, parkClient="tablet")
+        self.now.return_value += 10
+        self.assertEqual(self.call("parkStop",grade=4,parkClient="upper-tab")["usedSeconds"], 20)
+
     def test_reaching_limit_blocks_new_rounds_and_allows_saved_round_to_finish(self):
         self.limit(1)
         opened=self.call("start",kind="pairs",token="start-once",pairLevel="easy")
@@ -99,6 +132,45 @@ class FamilyPlayTime(unittest.TestCase):
             self.now.return_value+=120
         self.assertEqual(game_time.status(self.db,"child")["usedSeconds"],0)
         self.assertEqual(self.call("hub")["recent"],{})
+
+    def test_hub_shows_original_residents_before_anyone_opens_the_district(self):
+        import skyline
+        city = skyline.new_city()
+        city["plots"][0].update(height=6, floors=[dict(offset=0, card="normal") for _ in range(6)])
+        with self.db:
+            self.db.execute("INSERT INTO skyline_cities VALUES(?,?,?)", ("child",3,json.dumps(city)))
+        self.assertEqual(self.call("hub")["population"], 24)
+        self.assertIsNone(self.call("hub", grade=4)["population"])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM skyline_population").fetchone()[0], 0)
+        self.assertEqual(self.call("skyStatus", client="first-visit")["district"]["population"], 24)
+        self.assertEqual(self.call("hub")["population"], 24)
+
+    def test_hub_distinguishes_a_district_roof_from_a_tower_record(self):
+        import skyline
+        city = skyline.new_city()
+        city.pop("towerPeak", None)
+        city["peak"] = 72
+        with self.db:
+            self.db.execute("INSERT INTO skyline_cities VALUES(?,?,?)", ("child",3,json.dumps(city)))
+        self.assertEqual(self.call("hub")["towerHeight"], 0)
+        city["towerRecords"] = {"floors":{"floors":8,"residents":40}}
+        with self.db:
+            self.db.execute("UPDATE skyline_cities SET state=? WHERE owner=? AND grade=?", (json.dumps(city),"child",3))
+        self.assertEqual(self.call("hub")["towerHeight"], 24)
+
+    def test_late_street_clock_cannot_stop_or_relabel_the_active_tower(self):
+        common = dict(client="game-tab", parkClient="park-tab", fee=0)
+        self.call("skyStart", mode="district", site=0, token="street", **common)
+        self.now.return_value += 5
+        self.call("skyStart", mode="tower", site=3, token="tower", **common)
+        self.now.return_value += 2
+        self.call("skyStart", mode="district", site=0, token="street", **common)
+        self.call("parkStop", parkClient="park-tab", clockActivity="skyline-district")
+        self.call("parkPulse", parkClient="park-tab", clockActivity="skyline-district")
+        self.assertEqual(game_time.clock_source(self.db, "child", "park-tab"), (3, "skyline-tower"))
+        self.now.return_value += 5
+        settled = self.call("parkStop", parkClient="park-tab", clockActivity="skyline-tower")
+        self.assertEqual(settled["usedSeconds"], 12)
 
     def test_public_flight_scores_hide_names_including_legacy_receipts(self):
         with self.db:

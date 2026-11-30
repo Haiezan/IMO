@@ -7,14 +7,19 @@ from pathlib import Path
 
 from park_rules import require
 import game_time
+import skyline_plaques
+import skyline_district
+import skyline_honors
 
-SCHEMA = """
+SCHEMA = skyline_plaques.SCHEMA + skyline_district.SCHEMA + """
 CREATE TABLE IF NOT EXISTS skyline_cities(
  owner TEXT, grade INTEGER, state TEXT NOT NULL, PRIMARY KEY(owner, grade));
 CREATE TABLE IF NOT EXISTS skyline_clocks(
  owner TEXT, grade INTEGER, elapsed INTEGER NOT NULL, stamp INTEGER NOT NULL, PRIMARY KEY(owner, grade));
 CREATE TABLE IF NOT EXISTS skyline_requests(
  owner TEXT, grade INTEGER, token TEXT, PRIMARY KEY(owner, grade, token));
+CREATE TABLE IF NOT EXISTS skyline_mode_requests(
+ owner TEXT, grade INTEGER, mode TEXT, token TEXT, PRIMARY KEY(owner, grade, mode, token));
 """
 BADGES = json.loads(Path(__file__).with_name("skyline_badges.json").read_text("utf8"))
 # Reference heights come from the Skyline Odyssey design table. IDs are album order.
@@ -71,6 +76,7 @@ SITES = (
 KINDS = ("brace", "damper")
 LANDMARK = 3
 TOWER_SITE = dict(name="摩天大楼", period=2.9)
+TOWER_WIND_FLOORS = 12
 TOWER_HOOK_TRAVEL = 1.16  # Half stroke, in floor widths.
 TROLLEY_SPEED = .26  # Floor widths per second, in foundation coordinates.
 LANDING_LIMIT = .50
@@ -104,6 +110,81 @@ def landmark_unlocked(city):
     return all("达标" in plot["stamps"] for plot in city["plots"])
 
 
+def tower_peak(city):
+    """Highest verified, stable tower roof in metres, including pre-split saves."""
+    if "towerPeak" in city:
+        return city["towerPeak"]
+    records = city.get("towerRecords") or {}
+    heights = [3 * (records.get("floors") or {}).get("floors", 0)]
+    for run in (city.get("towerRun"), city.get("run")):
+        if run and run.get("site") == LANDMARK:
+            heights.append(3 * len(run["floors"]))
+    if city.get("landmark"):
+        heights.append(3 * len(city["landmark"]["floors"]))
+    heights.extend(b.get("height", 0) for b in city.get("badges", {}).values() if b.get("site") == LANDMARK)
+    # At most 72 m can come from a street contract. Shorter shared peaks
+    # without tower evidence cannot be attributed to either game.
+    if city.get("peak", 0) > 3 * max(site["target"] for site in SITES):
+        heights.append(city["peak"])
+    return max(heights)
+
+
+def migrate_modes(city, saved):
+    if city.get("modeVersion") == 1:
+        return False
+    city["towerPeak"] = tower_peak(city)
+    old = city.get("run")
+    old_tower = old and old["site"] == LANDMARK
+    city["legacyWind"] = bool(saved and (landmark_unlocked(city) or "B08" in city["badges"] or
+                              (old_tower and (old.get("windSpeed") or old.get("strong")))))
+    if old_tower:
+        if old["phase"] == "play":
+            # Only the half-share already earned under the old contract is owed.
+            old["legacyPayout"] = old["coins"] // 2
+            old["legacyCarry"] = old.get("carry")
+            if "residents" not in old:
+                old.pop("stageEnd", None)
+                city.pop("landmark", None)
+        old.setdefault("residents", residents(old["floors"]))
+        city["towerRun"], city["run"] = old, None
+    city["lastMode"] = "tower" if old_tower else "district"
+    city["modeVersion"] = 1
+    city["districtSupplyRewards"] = [badge for badge in ("B01", "B02") if badge in city["badges"]]
+    return True
+
+
+def request_mode(city, d):
+    op = d["op"]
+    if op == "skyStart":
+        required = "tower" if d.get("site") == LANDMARK else "district"
+    elif op.startswith("skyVoyage"):
+        required = "tower"
+    elif op in ("skyDistrict", "skyBuyLot", "skyLight"):
+        required = "district"
+    else:
+        required = None
+    if "mode" in d:
+        mode = d["mode"]
+        require(mode in ("district", "tower") and (not required or required == mode), "请选择对应玩法的工地。")
+        return mode
+    if required:
+        return required
+    # Older clients identify a run only by id. Resuming or refreshing their
+    # last game still works after the other game has been started elsewhere.
+    for mode, slot in (("district", "run"), ("tower", "towerRun")):
+        if city.get(slot) and city[slot]["id"] == d.get("id"):
+            return mode
+    if op == "skyStatus":
+        active = [(mode, city[slot]) for mode, slot in (("district", "run"), ("tower", "towerRun"))
+                  if city.get(slot) and city[slot]["phase"] == "play"]
+        if len(active) == 1:
+            return active[0][0]
+        controlled = [mode for mode, run in active if run.get("client") == d.get("client")]
+        if len(controlled) == 1:
+            return controlled[0]
+    return city["lastMode"]
+
+
 def grant_badge(city, badge, **evidence):
     if badge in city["badges"]:
         return False
@@ -115,15 +196,20 @@ def grant_badge(city, badge, **evidence):
 
 
 def award(city, run, badge):
+    if badge in ("B01", "B02") and run["site"] != LANDMARK:
+        # Shared album credit can arrive in the tower first. Street card
+        # ownership follows actual street mastery, independently of the album.
+        issued = city.setdefault("districtSupplyRewards", [])
+        if badge not in issued:
+            issued.append(badge)
+            city["stock"].append("brace" if badge == "B01" else "damper")
     if not grant_badge(city, badge, site=run["site"], run=run["id"], height=len(run["floors"])*3):
         return
-    if badge in ("B01", "B02"):
-        city["stock"].append("brace" if badge == "B01" else "damper")
     run["earned"].append(badge)
 
 
 def new_run(site, client, carry, tutorial, leader):
-    run = dict(id=secrets.token_hex(10), version=0, rules=1, site=site, client=client,
+    run = dict(id=secrets.token_hex(10), version=0, rules=2, site=site, client=client,
                 phase="play", tutorial=tutorial, leader=leader, seed=secrets.randbelow(360), floors=[],
                 log=[], earned=[], inv=[carry] if carry else [], offer=[], coins=0,
                 damage=0, danger=False, chances=3, lostFloors=0, combo=0, five=False, skill=False,
@@ -206,11 +292,15 @@ def building_balance(run):
         zone = [max(zone[0],safe[0]), min(zone[1],safe[1])]
         if zone[0] > zone[1]:
             zone = None
+    # Introduce corrective landings with the wind contracts. Keep old contracts
+    # on their accepted payout rules when a family resumes an existing site.
+    if not tower and (run["site"] == 0 or run.get("rules",1) < 2):
+        zone = None
     # Reposition the trolley only if the return swing would be out of reach.
     resting_roof = position + lean + .025*gust*abs(gust)/k
     reach = TOWER_HOOK_TRAVEL + .13 + .65*amplitude
     goal = math.copysign(max(0.,abs(resting_roof)-reach),resting_roof)
-    return dict(center=center, top=position, zone=zone if tower else None, wind=gust if tower else None, safe=safe, stiffness=k,
+    return dict(center=center, top=position, zone=zone, wind=gust if tower else None, safe=safe, stiffness=k,
                 limit=LANDING_LIMIT, bias=k*lean, swing=swing,
                 phaseStep=omega/60, phaseStart=phase % math.tau,
                 phase0=(phase-run["clock"]*omega/60) % math.tau, dampingRatio=ratio,
@@ -269,10 +359,33 @@ def grade_offset(offset):
 
 
 OCCUPANCY = {"PERFECT":8, "GREAT":6, "GOOD":4, "BAD":2}
+LANDING_COINS = {"PERFECT":100, "GREAT":60, "GOOD":30, "BAD":10}
+LANDING_DAMAGE = {"PERFECT":-6, "GREAT":-4, "GOOD":0, "BAD":22}
+STEADY_VELOCITY = .60
+TARGET_COINS_PER_FLOOR = 10
 
 
 def residents(floors):
     return sum(6 if f.get("steadied") else OCCUPANCY[grade_offset(f["offset"])] for f in floors)
+
+
+def district_windows(floors):
+    return residents(floors)//2
+
+
+def district_forecast(district):
+    """Compare one new full-height lot, with every storey settled at GOOD."""
+    current = [district["homes"], district["jobs"], district["services"]]
+    forecasts = []
+    for site, contract in enumerate(SITES):
+        target = contract["target"]
+        windows = target * (OCCUPANCY["GOOD"] // 2)
+        combined = current.copy()
+        combined[site] += windows
+        forecasts.append(dict(windows=windows,
+                              gain=skyline_district.population(*combined)-district["population"],
+                              payout=target*(LANDING_COINS["GOOD"]+TARGET_COINS_PER_FLOOR)))
+    return forecasts
 
 
 def record_landing(city, run, mark, offset):
@@ -282,6 +395,8 @@ def record_landing(city, run, mark, offset):
     perfect = mark == "PERFECT"
     city["perfects"] += int(perfect)
     city["peak"] = max(city["peak"], n*3)
+    if run["site"] == LANDMARK:
+        city["towerPeak"] = max(city.get("towerPeak", 0), n*3)
     ms = city.get("sceneMs", 0)
     season = str(ms//480000 % 4)
     captured = []
@@ -320,6 +435,16 @@ def record_landing(city, run, mark, offset):
     return captured
 
 
+def contract_stamps(run):
+    site=run["site"]
+    stamps=["达标"]
+    if run["damage"]<=SITES[site]["quality"]:
+        stamps.append("质量")
+    if run["skill"] or (site==0 and sum(e["mark"]=="PERFECT" for e in run["log"])>=3):
+        stamps.append("技巧")
+    return stamps
+
+
 def settle(city, run, reason):
     run.update(phase="done", reason=reason, offer=[], payout=0)
     if reason in ("target","early"):
@@ -336,12 +461,20 @@ def settle(city, run, reason):
             best = scores.get(key)
             if not best or (score[key],score[other]) > (best[key],best[other]):
                 scores[key] = score
-        run["payout"] = run["coins"]//2
+        run["payout"] = run.get("legacyPayout", 0)
         city["coins"] += run["payout"]
         return
-    plot = city["plots"][site]
     sealed = reason in ("target", "early")
     run["payout"] = run["coins"] if sealed else run["coins"]//2
+    if "lot" in run:
+        # District deliveries reuse the crane contract, but never replace an
+        # original plot or advance the original street's contract badge gates.
+        if reason=="target":
+            run["payout"]+=n*TARGET_COINS_PER_FLOOR
+            run["stamps"]=contract_stamps(run)
+        city["coins"]+=run["payout"]
+        return
+    plot = city["plots"][site]
     if sealed:
         if reason == "early":
             award(city, run, "C07")
@@ -350,8 +483,10 @@ def settle(city, run, reason):
         if city["lastStop"] and n*3 > city["record"]:
             award(city, run, "C10")
         city["record"] = max(city["record"], n*3)
-        if n > plot["height"]:
-            if plot["height"]:
+        taller = n > plot["height"]
+        brighter = n == plot["height"] and district_windows(run["floors"]) > district_windows(plot["floors"])
+        if taller or brighter:
+            if taller and plot["height"]:
                 award(city, run, "D07")
             plot.update(height=n, floors=run["floors"], contract=run["id"], sealMs=run["sealMs"])
         if all(p["height"] for p in city["plots"]):
@@ -359,17 +494,14 @@ def settle(city, run, reason):
     city["lastStop"] = reason == "stop"
     if reason == "target":
         city["deliveries"] += 1
-        run["payout"] += n*10
-        stamps = ["达标"]
+        run["payout"] += n*TARGET_COINS_PER_FLOOR
+        stamps = contract_stamps(run)
         award(city, run, f"C0{site+1}")
-        if run["damage"] <= SITES[site]["quality"]:
-            stamps.append("质量")
+        if "质量" in stamps:
             award(city, run, f"D0{site+1}")
         marks = [e["mark"] for e in run["log"]]
-        if run["skill"] or (site == 0 and marks.count("PERFECT") >= 3):
-            stamps.append("技巧")
-            if site:
-                award(city, run, f"B0{site+2}")
+        if "技巧" in stamps and site:
+            award(city, run, f"B0{site+2}")
         if len(stamps) == 3 and not plot["stamps"]:
             award(city, run, "C12")
         plot["stamps"] = list(dict.fromkeys(plot["stamps"]+stamps))
@@ -430,26 +562,28 @@ def drop(city, run, ticks, card):
         if not run["tutorial"]:
             lose_floors(city, run, 3)
         return
-    if run["site"] == LANDMARK:
+    if not run["tutorial"]:
         zone = balance["zone"]
         if zone and zone[0] <= offset <= zone[1]:
             floor["steadied"] = run["log"][-1]["steadied"] = True
             quality = "GREAT"
+    if run["site"] == LANDMARK:
         run["residents"] += OCCUPANCY[quality]
     run["floors"].append(floor)
     n, site = len(run["floors"]), run["site"]
     if floor.get("steadied"):
-        run["v"] *= .60
+        run["v"] *= STEADY_VELOCITY
     else:
         run["v"] += .45*offset
     if site != 1 or n <= 6:
         run["age"] = 0
     if run["tutorial"]:
         return
-    run["coins"] += {"PERFECT":100, "GREAT":60, "GOOD":30, "BAD":10}[quality]
-    if run["combo"] and run["combo"] % 3 == 0:
-        run["coins"] += 30
-    run["damage"] = max(0,min(100,run["damage"]+{"PERFECT":-6,"GREAT":-4,"GOOD":0,"BAD":22}[quality]))
+    if site != LANDMARK:
+        run["coins"] += LANDING_COINS[quality]
+        if run["combo"] and run["combo"] % 3 == 0:
+            run["coins"] += 30
+    run["damage"] = max(0,min(100,run["damage"]+LANDING_DAMAGE[quality]))
     run["danger"] |= run["damage"] >= 80
     if site == 2 and n in GUSTS and run["damper"] and mark in ("GREAT", "PERFECT"):
         run["skill"] = True
@@ -469,14 +603,14 @@ def drop(city, run, ticks, card):
     if site and (gift or five or n % 10 == 0):
         available = [k for k in KINDS if run[k] < 2]
         run["offer"] = [gift] if gift in available else available
-        if not available:
+        if not available and site != LANDMARK:
             run["coins"] += 30
     return captured
 
 
 def voyage_open(city):
     # The peak also covers towers built before landmark badges were introduced.
-    return "H15" in city["badges"] or city["peak"] >= 828
+    return "H15" in city["badges"] or tower_peak(city) >= 828
 
 
 def voyage_drift(trip, station, ahead=0):
@@ -543,56 +677,89 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
     row = db.execute("SELECT state FROM skyline_cities WHERE owner=? AND grade=?", key).fetchone()
     city = json.loads(row[0]) if row else new_city()
     city["sceneMs"] = scene_clock(db,uid,grade,d.get("sceneMs"))
-    run = city["run"]
-    if run:
-        run.setdefault("lostFloors", 3-run["chances"])
     if "tutorialComplete" not in city:
+        run = city.get("run")
         city["tutorialComplete"] = bool(city["peak"] or city.get("landmark") or
             (run and run["tutorial"] and run.get("reason") == "early"))
-    if run and run["site"] == LANDMARK and "residents" not in run:
-        run["residents"] = residents(run["floors"])
-        if run["phase"] == "play":
-            run.pop("stageEnd", None)
-            city.pop("landmark", None)
+    migrated = migrate_modes(city, saved=row is not None)
+    mode = request_mode(city, d)
+    segment = d.get("segment")
+    if "segment" in d:
+        require(mode == "district" and type(segment) is int and segment >= 0, "请选择有效的街段。")
+    focus_sale = d.get("focusSale", False)
+    if "focusSale" in d:
+        require(type(focus_sale) is bool and d["op"] == "skyDistrict" and segment is not None
+                and "focusLot" not in d, "请选择一处要定位的地块。")
+    slot = "towerRun" if mode == "tower" else "run"
+    run = city.get(slot)
+    if run:
+        run.setdefault("lostFloors", 3-run["chances"])
     captured = []
     op = d["op"]
     client = d.get("client")
     require(isinstance(client,str) and 1 <= len(client) <= 80, "请重新打开街区。")
-    if op != "skyStatus":
+    reads=("skyStatus","skyDistrict")
+    if op not in reads:
         token = d.get("token")
         require(isinstance(token,str) and 1 <= len(token) <= 80, "请重试本次操作。")
-        replay = db.execute("SELECT 1 FROM skyline_requests WHERE owner=? AND grade=? AND token=?", (*key,token)).fetchone()
+        # Historical tokens were global. New tokens are scoped to one game so
+        # two simultaneously saved projects cannot consume each other's receipt.
+        replay = db.execute("""SELECT 1 FROM skyline_mode_requests WHERE owner=? AND grade=? AND mode=? AND token=?
+                         UNION ALL SELECT 1 FROM skyline_requests WHERE owner=? AND grade=? AND token=? LIMIT 1""",
+                            (*key, mode, token, *key, token)).fetchone()
         if replay:
             op = "skyStatus"
-    if op in ("skyStart", "skyDrop", "skyVoyageStart", "skyVoyageDock"):
+    if op in ("skyStart", "skyDrop", "skyVoyageStart", "skyVoyageDock", "skyBuyLot"):
         game_time.allow_next(db, uid)
         if op in ("skyStart", "skyVoyageStart"):
             game_time.visit(db, uid, grade, "skyline")
-    if op == "skyStart":
+    if op == "skyBuyLot":
+        require(unlocked,"请先完成今天的每日练习。")
+        skyline_district.purchase(db,key,city,d)
+    elif op == "skyStart":
         site, tutorial, leader = d.get("site"), d.get("tutorial") is True, d.get("leader") or ""
-        require(not run or run["phase"] == "done", "请继续已有工地。")
+        if run and run["phase"] != "done":
+            # Another tab may have opened a contract since the map last refreshed.
+            if mode == "tower":
+                name = "摩天大楼"
+            elif run["tutorial"]:
+                name = "街区吊装教学"
+            else:
+                location = f"扩建 {run['lot']} 号" if run.get("lot") else "原街"
+                name = f"{location} · {SITES[run['site']]['name']}"
+            require(False, f"{name}已在施工，请重新读取进度查看工地。")
         require(unlocked and type(site) is int and 0 <= site <= LANDMARK, "请完成每日练习并选择地块。")
         require(not tutorial or site == 0, "教学从住宅开始。")
+        if "lot" in d:
+            require(not tutorial and site!=LANDMARK,"请选择扩建地块的正式施工合同。")
+            skyline_district.check_site(db,key,d["lot"],site)
         anchor = city.get("landmark") if site == LANDMARK else None
         if site == LANDMARK:
             require("anchor" not in d, "地标工地已升级为摩天大楼，请刷新游戏。")
-            require(city["tutorialComplete"] or landmark_unlocked(city), "完成三层教学后开放摩天大楼。")
             strong = d.get("strong", False)
             speed = d.get("windSpeed", 0)
             require(type(speed) is int and abs(speed) in WIND_SPEEDS and type(strong) is bool
                     and not (strong and speed), "请选择有效风况。")
-            require(not (strong or speed) or landmark_unlocked(city), "三份街区合同达标后开放有风挑战。")
+            require(not (strong or speed) or city["legacyWind"] or city["towerPeak"] >= 3*TOWER_WIND_FLOORS,
+                    f"摩天大楼落稳第 {TOWER_WIND_FLOORS} 层后开放有风挑战。")
         else:
             require(site == 0 or "达标" in city["plots"][site-1]["stamps"], "请先完成上一份合同。")
         cost = 0 if tutorial or anchor else fee
         require(d.get("fee") == cost and (not cost or balance >= cost), "票价或积分余额已变化。")
         require(not leader or owns_card(db,uid,grade,leader), "请选择已收藏的领班。")
         carry = d.get("carry")
+        if site == LANDMARK and carry:
+            # Pre-split clients automatically attach a street card. Leave it
+            # in their warehouse and start the tower with its own supplies.
+            require("mode" not in d and carry in city["stock"], "摩天大楼使用本局工程补给。")
+            carry = None
         if carry:
             require(site and carry in city["stock"], "当前合同无法携带这张工程卡。")
             city["stock"].remove(carry)
-        run = city["run"] = new_run(site, client, carry, tutorial, leader)
+        run = city[slot] = new_run(site, client, carry, tutorial, leader)
         run["carry"] = carry
+        if "lot" in d:
+            run["lot"]=d["lot"]
         if site == LANDMARK:
             run.update(strong=strong, windSpeed=speed)
             if anchor:
@@ -624,8 +791,9 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
         else:
             require(len(city["pins"]) < 3, "最多置顶三张，请先取消一张。")
             city["pins"].append(badge)
-    elif op != "skyStatus":
-        require(run and run["phase"] == "play" and d.get("id") == run["id"] and d.get("version") == run["version"], "工地进度已更新，请重新读取。")
+    elif op not in reads:
+        require(run and run["phase"] == "play" and d.get("id") == run["id"] and
+                type(d.get("version")) is int and d["version"] == run["version"], "工地进度已更新，请重新读取。")
         if op == "skyResume":
             run["client"] = client
         else:
@@ -635,11 +803,11 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
                 if run.get("inherited"):
                     city.pop("landmark", None)
             elif op == "skySupply":
-                kind, slot = d.get("kind"), d.get("slot")
+                kind, replacement = d.get("kind"), d.get("slot")
                 require(run["offer"] and (kind is None or kind in run["offer"]), "请选择本次补给。")
                 if kind and len(run["inv"]) == 3:
-                    require(type(slot) is int and 0 <= slot < 3, "请选择要替换的工程卡。")
-                    run["inv"][slot] = kind
+                    require(type(replacement) is int and 0 <= replacement < 3, "请选择要替换的工程卡。")
+                    run["inv"][replacement] = kind
                 elif kind:
                     run["inv"].append(kind)
                 run["offer"] = []
@@ -651,8 +819,9 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
             elif op == "skyLeave":
                 if not run["log"]:
                     db.execute("DELETE FROM progress WHERE owner=? AND name=?", (uid,f"gamecost:{grade}:sky-{run['id']}"))
-                    if run["carry"]:
-                        city["stock"].append(run["carry"])
+                    returned_card = run.get("legacyCarry") if mode == "tower" else run.get("carry")
+                    if returned_card:
+                        city["stock"].append(returned_card)
                     settle(city, run, "cancel")
                 else:
                     settle(city, run, "abandon")
@@ -660,9 +829,44 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
                 require(False, "未知施工操作。")
         run["version"] += 1
         run["ready"] = time.time()
-    if op != "skyStatus":
-        db.execute("INSERT INTO skyline_requests VALUES(?,?,?)", (*key,token))
+    newly_done=op in ("skyDrop","skySeal","skyLeave") and run and run["phase"]=="done"
+    district=None
+    delivered=None
+    legacy_town = "mode" not in d and op == "skyStatus"
+    if legacy_town or (mode == "district" and (op in (*reads,"skyBuyLot") or newly_done)):
+        delivered=run if newly_done and not run["tutorial"] and run["reason"] in ("target","early") else None
+        focus=None
+        if d["op"]=="skyDistrict" and "focusLot" in d:
+            focus=d["focusLot"]
+            require(type(focus) is int,"请输入有效的已购地号。")
+        elif d["op"]=="skyBuyLot":
+            focus=d.get("lot")
+        elif d["op"] in ("skyDrop","skySeal","skyLeave") and run and d.get("id")==run["id"] and run["phase"]=="done":
+            focus=run.get("lot")
+            if focus is None and segment is not None:
+                segment = 0
+        district=skyline_district.summary(db,key,city,district_windows,d.get("page",0),focus,delivered,
+                                          segment=segment,focus_sale=focus_sale)
+        district["forecast"]=district_forecast(district)
+    honors_changed = district is not None and skyline_honors.record(city, district["population"], delivered)
+    # Replayed receipts became reads above. Only an accepted action can change
+    # which mode is using this tab's family play-time allowance.
+    if op in ("skyStart","skyResume","skyDrop","skySeal","skyLeave","skyVoyageStart","skyVoyageResume","skyVoyageDock"):
+        activity = "skyline-" + mode if "mode" in d else "skyline"
+        project = city["voyage"] if op.startswith("skyVoyage") else run
+        game_time.pulse(db, uid, d.get("parkClient","legacy"), stop=project["phase"] != "play", source=(grade, activity))
+    if op not in reads:
+        if op in ("skyStart","skyResume","skyDrop","skySupply","skySeal","skyLeave") or op.startswith("skyVoyage"):
+            city["lastMode"] = mode
+        db.execute("INSERT INTO skyline_mode_requests VALUES(?,?,?,?)", (*key,mode,token))
+    if op not in reads or honors_changed or (row and migrated):
         db.execute("INSERT OR REPLACE INTO skyline_cities VALUES(?,?,?)", (*key,json.dumps(city,ensure_ascii=False)))
+    # Keep the trusted client and ready timestamp in each saved slot. Only
+    # project the selected slot for the existing renderer and older clients.
+    if mode == "district" and segment is not None:
+        skyline_plaques.attach(db, key, city, district, district_windows, grade_offset)
+    city.pop("towerRun", None)
+    city["run"] = run
     if run:
         run["control"] = run.pop("client") == client
         run.pop("ready",None)
@@ -670,6 +874,8 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
             run["balance"] = building_balance(run)
         else:
             run["practiceLanding"] = dict(safe=safe_landing_range(run["floors"]), limit=LANDING_LIMIT)
+    if mode == "district" and "mode" in d:
+        city.pop("voyage", None)
     trip = city.get("voyage")
     if trip:
         trip["control"] = trip.pop("client") == client
@@ -679,8 +885,10 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
             trip["drift"] = voyage_drift(trip,station)
             if "H24" in city["badges"]:
                 trip["nextDrift"] = voyage_drift(trip,station,1)
-    landmark_open = landmark_unlocked(city)
-    catalog = {**BADGES, "B08":WIND_BADGE} if landmark_open else BADGES
-    return dict(city=city, voyageOpen=voyage_open(city), mountains=MOUNTAINS, voyageStations=VOYAGE_STATIONS, catalog=catalog, captured=captured, landmarks=LANDMARKS, sites=SITES, towerSite={**TOWER_SITE,
-                "open":city["tutorialComplete"] or landmark_open, "strongOpen":landmark_open},
+    wind_open = city["legacyWind"] or city["towerPeak"] >= 3*TOWER_WIND_FLOORS
+    catalog = {**BADGES, **skyline_honors.CATALOG}
+    if wind_open:
+        catalog["B08"] = WIND_BADGE
+    return dict(mode=mode, city=city, district=district, voyageOpen=voyage_open(city), mountains=MOUNTAINS, voyageStations=VOYAGE_STATIONS, catalog=catalog, captured=captured, landmarks=LANDMARKS, sites=SITES, towerSite={**TOWER_SITE,
+                "open":True, "strongOpen":wind_open, "windFloors":TOWER_WIND_FLOORS},
                 fee=fee, unlocked=unlocked)

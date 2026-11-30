@@ -1,7 +1,12 @@
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from http.client import HTTPConnection
+import hashlib
 import io
+import json
+import shutil
+import subprocess
 from pathlib import Path
 import tempfile
 import threading
@@ -33,6 +38,57 @@ class HomeworkTests(unittest.TestCase):
 
     def submit(self, grade=3):
         return homework.submit(self.db,"student",grade,self.data)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
+    def test_large_video_upload_and_range_playback(self):
+        path = self.path.with_suffix(".mp4")
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=blue:s=160x100:d=1",
+                        "-c:v", "mpeg4", str(path)], check=True)
+        # A valid MP4 free-space box exercises large transfers without a costly encode.
+        with path.open("ab") as stream:
+            size = 32 * 1024 * 1024
+            stream.write((size + 8).to_bytes(4, "big") + b"free")
+            for part in range(32):
+                stream.write(bytes([part]) * (1024 * 1024))
+        size = path.stat().st_size
+        with self.db:
+            self.db.execute("INSERT INTO administrators VALUES('admin')")
+            for account in ("student", "admin"):
+                token = hashlib.sha256(account.encode()).hexdigest()
+                self.db.execute("INSERT INTO sessions VALUES(?,?,4102444800)", (token, account))
+        server = lan.ThreadingHTTPServer(("127.0.0.1", 0), lan.Handler)
+        host = "127.0.0.1:" + str(server.server_port)
+        server.hosts, server.database = {host}, self.path
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        conn = HTTPConnection(host, timeout=30)
+        self.addCleanup(conn.close)
+        headers = {"Origin":"http://" + host, "Content-Type":"application/octet-stream",
+                   "Cookie":lan.COOKIE+"_student=student", "X-Homework-Owner":"student", "Content-Length":str(size)}
+        with path.open("rb") as stream, patch.object(homework, "assess", return_value=(True,90,"完成",["18+24"])) as model:
+            conn.request("POST", "/api/homework/video", stream, headers)
+            response = conn.getresponse()
+            result = json.load(response)
+            self.assertEqual(response.status, 200, result)
+            self.assertTrue(model.call_args.args[0].startswith(bytes.fromhex("ffd8")))
+        url = "/api/admin/homework-photo?id=" + str(result["id"])
+        headers = {"Cookie":lan.COOKIE+"_admin=admin"}
+        with path.open("rb") as stream:
+            conn.request("GET", url, headers=headers)
+            response = conn.getresponse()
+            self.assertEqual(response.status, 200)
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                self.assertEqual(response.read(len(block)), block)
+            self.assertEqual(response.read(), b"")
+            for requested, start, count in [("1048574-1048579",1048574,6), ("-16",size-16,16)]:
+                conn.request("GET", url, headers={**headers, "Range":"bytes="+requested})
+                response = conn.getresponse()
+                self.assertEqual(response.status, 206)
+                stream.seek(start)
+                self.assertEqual(response.read(), stream.read(count))
+            conn.request("GET", url, headers={**headers, "Range":f"bytes={size}-"})
+            self.assertEqual(conn.getresponse().status, 416)
 
     def test_thresholds_and_untrusted_client_award(self):
         for score,stars in ((0,0),(59,0),(60,1),(89,1),(90,2),(100,2)):

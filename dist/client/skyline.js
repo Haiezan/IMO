@@ -61,7 +61,7 @@ function skyPreferredSupply(site,available){
   return available.includes(preferred)?preferred:available[0];
 }
 function skyStreet(canvas,plots,ms=0) {
-  const W=canvas.clientWidth,H=174,ctx=skyCanvas(canvas,W,H);
+  const W=canvas.clientWidth,H=canvas.clientHeight||174,ctx=skyCanvas(canvas,W,H);
   skySceneBackground(ctx,W,H,0,0,ms);
   ctx.fillStyle="#37595c";ctx.fillRect(0,H-14,W,14);
   const slot=W/plots.length;
@@ -81,23 +81,57 @@ function skyStreet(canvas,plots,ms=0) {
   });
 }
 
-function mountSkyline(box, partners, request) {
+function mountSkyline(box, partners, request, modeStorageKey) {
   box.innerHTML='<section class="sky-game" aria-label="摩天之城"></section>';
   const root=box.firstElementChild, client=uniqueId(), esc=escapeHtml;
-  let data,view="town",site=0,card="normal",paused=false,busy=false,frame=0,tick=0;
+  let mode="",modeEpoch=0,data,view="modes",site=0,card="normal",paused=false,busy=false,frame=0,tick=0;
   let release=null,step=null,last=0,retry=null,filter="全部",focusBadge="",error="";
+  let compatibility="";
   let stationIndex=0,voyageTick=0;
   let transition=null,lotIndex=0,level=0,observer=null;
+  let district=null,selectedLot=0,buySite=0,buyQuote=null,inspectExpansion=false;
+  const segmentKey=modeStorageKey&&modeStorageKey+":segment";
+  let lastSegment=0;
+  try{
+    const stored=segmentKey&&sessionStorage.getItem(segmentKey);
+    if(stored&&/^(0|[1-9]\d*)$/.test(stored)&&Number.isSafeInteger(Number(stored)))lastSegment=Number(stored);
+  }catch{}
+  let mapPanel="",mapSpots=[],recentBought=0,mapPhase="";
+  let nameDraft=null,nameMessage=null,storyOpen="";
+  const nameJobs=new Map(),recentNames=new Map(),nameCooldown=new Map();
   let sceneMs=0,sceneLoaded=false,clockBusy=false,lastBeat=0,lastPaint=0,lastFrame=performance.now();
-  let clockFrame=0, detached=false;
+  let clockFrame=0, districtTimer=0, detached=false;
   let recordNotice="",holdSky=false,arrivalSky=null;
   const sceneLabel=ms=>{const s=skySceneTime(ms);return skySeasons[s.season]+"季 · "+s.phase;};
+  const homeView=()=>mode==="tower"?"tower":"town";
+  const streetPosition=()=>mode==="district"?{segment:lastSegment}:{};
+  const homeName=()=>mode==="tower"?"返回摩天大楼":"返回街区";
+  function rememberMode(value){
+    if(!modeStorageKey)return;
+    try{
+      if(value)sessionStorage.setItem(modeStorageKey,value);
+      else sessionStorage.removeItem(modeStorageKey);
+    }catch{} // Storage may be disabled. The current page still works.
+  }
+  function chooseMode(value){
+    syncClock();
+    mode=value;modeEpoch++;rememberMode(mode);
+    busy=false;root.removeAttribute("aria-busy");
+    view=mode?homeView():"modes";data=null;district=null;sceneLoaded=false;sceneMs=0;
+    error="";compatibility="";retry=null;recordNotice="";buyQuote=null;mapPanel="";focusBadge="";filter="全部";
+    mapSpots=[];selectedLot=0;recentBought=0;buySite=0;stationIndex=0;arrivalSky=null;
+    release=null;transition=null;paused=false;
+    nameDraft=null;nameMessage=null;storyOpen="";nameJobs.clear();recentNames.clear();nameCooldown.clear();
+    render();
+    if(mode)send("skyStatus",{},view);
+  }
   const clockBadge=()=>'<small data-sky-time>'+sceneLabel(arrivalSky??sceneMs)+'</small>';
   function syncClock(){
-    if(!sceneLoaded || clockBusy)return;
+    if(!mode || !sceneLoaded || clockBusy)return;
     clockBusy=true;
-    request({op:"skyClock",sceneMs:Math.floor(sceneMs)}).then(r=>{
-      if(!busy)sceneMs=Math.max(sceneMs,r.sceneMs??0);
+    const origin=mode;
+    request({op:"skyClock",mode:origin,...streetPosition(),sceneMs:Math.floor(sceneMs)}).then(r=>{
+      if(mode===origin&&!busy)sceneMs=Math.max(sceneMs,r.sceneMs??0);
     }).catch(()=>{}).finally(()=>{clockBusy=false;});
   }
   function visibility(){
@@ -121,14 +155,20 @@ function mountSkyline(box, partners, request) {
         if(label && label.textContent!==sceneLabel(sceneMs))label.textContent=sceneLabel(sceneMs);
         const streetCanvas=root.querySelector(".sky-street");
         if(streetCanvas)skyStreet(streetCanvas,skyStreetPlots(data.city),sceneMs);
+        const map=root.querySelector("[data-city-map]");
+        if(map&&sceneLabel(sceneMs)!==mapPhase)paintCityMap(map);
         if(view==="inspect")drawDetail();
       }
     }
-    lastFrame=now;clockFrame=requestAnimationFrame(sceneFrame);
+    lastFrame=now;
+    // Parcel previews only change on delivery or resize. Keep the foreground
+    // scenery clock advancing without waking every display frame on these lists.
+    if(["town","tower","modes","compatibility"].includes(view))districtTimer=setTimeout(()=>{clockFrame=requestAnimationFrame(sceneFrame);},500);
+    else clockFrame=requestAnimationFrame(sceneFrame);
   }
   function dispose(){
     if(detached)return;
-    detached=true;cancelAnimationFrame(frame);cancelAnimationFrame(clockFrame);observer?.disconnect();
+    detached=true;modeEpoch++;cancelAnimationFrame(frame);cancelAnimationFrame(clockFrame);clearTimeout(districtTimer);observer?.disconnect();
     document.removeEventListener("visibilitychange",visibility);window.removeEventListener("pagehide",syncClock);syncClock();
   }
   clockFrame=requestAnimationFrame(sceneFrame);
@@ -139,9 +179,13 @@ function mountSkyline(box, partners, request) {
   const goals=["至少 3 次正中","起风前装好加强层","阵风前已有减震层，阵风层达到精准"];
   const hints={A03:"让两条中心线几乎重合。",A09:"两次落空后也有翻盘的机会。",A11:"在中线两侧连续精准落座。",C08:"有时收工需要勇气。",C10:"停工之后，再超越自己。"};
   const btn=(cmd,title,disabled=false,primary=false)=>'<button type="button" class="'+(primary?"sky-primary":"outline")+'" data-sky="'+cmd+'" '+(disabled?'disabled':'')+'>'+esc(title)+'</button>';
-  const nav=()=>'<div class="sky-nav"><button class="outline" data-park="home">‹ 游戏乐园</button>'+btn("town","街区")+btn("album","成就图鉴")+'</div>';
-  const currency=()=>data.city.coins+" 金币 · "+data.balance+" 学习积分";
+  const nav=()=>'<div class="sky-nav">'+btn("town","‹ "+homeName())+(view==="album"?"":btn("album","成就图鉴"))+'</div>';
   const siteInfo=i=>i===3?(data.towerSite||data.landmarkSite):data.sites[i];
+  const runName=r=>r.tutorial?"吊装教学":r.lot?siteInfo(r.site).name+" · 扩建 "+r.lot+" 号":(r.site===3?"":"原街 · ")+siteInfo(r.site).name;
+  const sameProject=(a,b)=>a.site===b.site&&(a.lot??null)===(b.lot??null)&&Boolean(a.tutorial)===Boolean(b.tutorial);
+  const resumeName=r=>"继续"+runName(r)+" · 第 "+(r.floors.length+1)+" 层";
+  const resumeButton=(r,label=resumeName(r))=>'<button type="button" class="sky-primary" data-sky="resume" data-project-id="'+esc(r.id)+'">'+esc(label)+'</button>';
+  const findLot=id=>district?.lots.find(p=>p.lot===id);
   const roofTarget=r=>r.site===3?Infinity:r.tutorial?3:data.sites[r.site].target;
   const banner=()=>'<p class="sky-error" role="alert">'+esc(error)+' '+btn("refresh","读取最新进度")+(retry?btn("retry","重试上次请求"):"")+'</p>';
   function playSequence(canvas,duration,draw){
@@ -179,7 +223,7 @@ function mountSkyline(box, partners, request) {
     const started=release.started+350,already=Math.max(0,performance.now()-started);
     const impact=release.impact={mark:entry.mark,offset:entry.offset,steadied:entry.steadied,reduced,progress:0};
     duelAudio.cue(cue);
-    root.querySelector(".sky-feedback").textContent=entry.steadied?"稳楼！余摆减轻，入住 6 人。":entry.mark==="PERFECT"?"完美安装！":
+    root.querySelector(".sky-feedback").textContent=entry.steadied?(run.site===3?"稳楼！余摆减轻，入住 6 人。":"稳楼！余摆减轻，获得 60 金币。"):entry.mark==="PERFECT"?"完美安装！":
       entry.mark==="MISS"?"没接住，楼层掉落":marks[entry.mark]+" · 楼层已落座";
     await playSequence(canvas,Math.max(0,duration-already),elapsed=>{
       impact.progress=Math.min(1,(already+elapsed)/duration);
@@ -228,17 +272,51 @@ function mountSkyline(box, partners, request) {
       });
     }finally{root.classList.remove("sky-ceremony");}
   }
+  function acceptReceipt(reply,op,expected){
+    const run=reply?.city?.run;
+    const present=run===null||Boolean(run?.id)&&["play","done"].includes(run.phase)&&Array.isArray(run.floors);
+    const validSite=mode==="tower"?run?.site===3&&run.lot==null&&!run.tutorial:
+      [0,1,2].includes(run?.site)&&(run.lot==null||Number.isSafeInteger(run.lot)&&run.lot>0)&&(!run.tutorial||run.site===0&&run.lot==null);
+    const matched=!expected||(run&&sameProject(run,expected)&&(op==="skyStart"||run.id===expected.id));
+    const d=reply?.district,needsSegment=mode==="district"&&(d!=null||["skyStatus","skyDistrict","skyBuyLot"].includes(op));
+    const supported=!needsSegment||(d&&["segment","segments","firstLot","lastLot","saleSegment"].every(k=>Number.isSafeInteger(d[k]))&&Array.isArray(d.lots));
+    if(reply?.mode===mode&&present&&(!run||validSite)&&matched&&supported)return true;
+    // An older host silently ignored mode and returned its one shared run.
+    // Expose only a read-only status retry until the selected slot is proven.
+    compatibility=!reply?.mode||(reply.mode===mode&&!supported)?"家庭主机需要更新":"家庭主机返回的工地与当前玩法或所选地块不符。";
+    view="compatibility";data=null;district=null;sceneLoaded=false;retry=null;error="";
+    release=null;transition=null;paused=true;buyQuote=null;mapPanel="";
+    return false;
+  }
   async function send(op,extra={},next=view,lessonCamera=null) {
-    if(busy)return;
+    if(busy||!mode||(!data&&op!=="skyStatus"))return;
     busy=true;error="";const r=data?.city.run;
-    const payload={op,client,id:r?.id,version:r?.version,token:uniqueId(),sceneMs:Math.floor(sceneMs),...extra};
+    const epoch=modeEpoch;
+    const payload={op,mode,...streetPosition(),client,id:r?.id,version:r?.version,token:uniqueId(),sceneMs:Math.floor(sceneMs),...extra};
     async function attempt(){
       busy=true;
+      root.setAttribute("aria-busy","true");
+      if(view==="work"){
+        for(const control of root.querySelectorAll("button[data-sky],select"))control.disabled=true;
+      }
+      if(op==="skyBuyLot"){
+        for(const control of root.querySelectorAll(".sky-parcel-shop button,.sky-parcel-shop select"))control.disabled=true;
+        const paying=root.querySelector('[data-sky="confirm-buy"]');
+        if(paying)paying.textContent="正在购地…";
+      }
       holdSky=op==="skySeal" || (op==="skyDrop" && r && r.floors.length+1===roofTarget(r));
       let finishLesson=false;
       try{
         let result=await request(payload);
-        if(!root.isConnected)return;
+        if(!root.isConnected||modeEpoch!==epoch)return;
+        const expected=op==="skyStart"?extra:["skyResume","skyDrop","skySeal","skyLeave","skySupply"].includes(op)?r:null;
+        if(!acceptReceipt(result,op,expected))return;
+        if(result.district){
+          district=result.district;
+          lastSegment=district.segment;
+          try{if(segmentKey)sessionStorage.setItem(segmentKey,String(lastSegment));}catch{}
+          if(mapPanel==="map-buy"&&district.segment!==district.saleSegment){mapPanel="";buyQuote=null;}
+        }
         sceneMs=Math.max(sceneMs,result.city.sceneMs??0);
         sceneLoaded=true;lastFrame=performance.now();
         const run=result.city.run;
@@ -247,12 +325,14 @@ function mountSkyline(box, partners, request) {
           const n=run.floors.length,names=result.landmarks.filter(m=>result.captured.includes(m.id)).map(m=>m.name);
           if(names.length)recordNotice=(names.length>1?"双城合影 · ":"")+names.join("、")+" · "+n*3+" 米 · 已收入风景图鉴";
           else if(result.captured.length)recordNotice=result.catalog[result.captured[0]][0]+" · 已收入风景图鉴";
-          if(result.voyageOpen && !data.voyageOpen)recordNotice+=(recordNotice?" · ":"")+"屋顶启航已永久开放";
+          if(mode==="tower"&&result.voyageOpen && !data.voyageOpen)recordNotice+=(recordNotice?" · ":"")+"屋顶启航已永久开放";
+          if(mode==="tower"&&result.towerSite.strongOpen&&!data.towerSite.strongOpen)recordNotice+=(recordNotice?" · ":"")+"已解锁风况，下次开工可选风向与风力";
         }else if(["skyStart","skyResume","skyStatus"].includes(op))recordNotice="";
         let gift=null;
         const active=next==="work"&&run?.phase==="play"&&run.control;
-        if(active && run.offer.length)gift=skyPreferredSupply(run.site,run.offer);
-        const supply=gift?request({op:"skySupply",client,id:run.id,version:run.version,
+        // Only accept automatically when no choice or replacement is involved.
+        if(active && run.offer.length===1 && run.inv.length<3)gift=run.offer[0];
+        const supply=gift?request({op:"skySupply",mode,...streetPosition(),client,id:run.id,version:run.version,
           token:"supply-"+run.id+"-"+run.version,kind:gift,slot:Math.max(0,run.inv.indexOf(gift))}):result;
         let landing;
         if(op==="skyDrop" && release && run?.id===r.id && run.log.length===r.log.length+1){
@@ -273,7 +353,8 @@ function mountSkyline(box, partners, request) {
         if(ack.status==="rejected")throw ack.reason;
         if(animation.status==="rejected")throw animation.reason;
         result=ack.value;
-        if(!root.isConnected)return;
+        if(!root.isConnected||modeEpoch!==epoch)return;
+        if(gift&&!acceptReceipt(result,"skySupply",run))return;
         transition=null;
         if(active && landing && !matchMedia("(prefers-reduced-motion: reduce)").matches){
           transition={from:skyFloorOffsets(r.floors),rig:r.balance,started:performance.now(),ribbons:animation.value};
@@ -283,22 +364,42 @@ function mountSkyline(box, partners, request) {
           (settled.reason==="target" || settled.reason==="early");
         if(sealed){
           const tip=op==="skySeal" && !lessonCamera && step?step(tick).x:settled.x;
-          await playSeal(lessonCamera||r,settled,tip,result.city.plots[settled.site].light);
+          const light=settled.lot?(findLot(settled.lot)?.light||""):result.city.plots[settled.site].light;
+          await playSeal(lessonCamera||r,settled,tip,light);
           arrivalSky=settled.sealMs??sceneMs;
           if(!root.isConnected)return;
         }
         if(op==="skyVoyageStart" || op==="skyVoyageResume" || op==="skyVoyageDock"){
           stationIndex=result.city.voyage.station;voyageTick=0;
         }
-        data=result; view=sealed?"town":next; error="";retry=null;
+        data=result; view=sealed?(settled.lot?"result":"town"):next; error="";retry=null;
+        if(sealed){
+          site=settled.site;recordNotice="";mapPanel=settled.tutorial||settled.lot?"":"plot-"+site;
+        }
+        if(op==="skyBuyLot"){
+          selectedLot=payload.lot;recentBought=selectedLot;mapPanel="lot-"+selectedLot;buyQuote=null;
+          recordNotice="已购入 "+payload.lot+" 号地，用于建造"+data.sites[payload.site].name+"。";
+        }
+        if(settled?.lot && view==="result")selectedLot=settled.lot;
+        if(op==="skyDistrict"&&next==="town"&&payload.focusLot){
+          selectedLot=payload.focusLot;mapPanel=findLot(selectedLot)?"lot-"+selectedLot:"";
+        }
+        if(op==="skyDistrict"&&next==="town"&&payload.focusSale)mapPanel="map-buy";
         if(view==="work" && settled?.phase==="done")view="result";
         finishLesson=op==="skyDrop" && settled?.tutorial && settled.phase==="play" && settled.floors.length===3 && settled.control;
         if(view==="work"){
-          tick=0;card=gift||skyPreferredSupply(settled.site,settled.inv)||"normal";paused=false;
+          tick=0;
+          if(op==="skySupply")card=extra.kind||"normal";
+          else if(op==="skyStart"||op==="skyResume")card=skyPreferredSupply(settled.site,settled.inv)||"normal";
+          else if(gift)card=gift;
+          else if(!settled.inv.includes(card))card="normal";
+          paused=document.hidden;
         }
-      }catch(err){error=err.message;retry=attempt;paused=true;release=null;}
+      }catch(err){if(modeEpoch===epoch){error=err.message;retry=attempt;paused=true;release=null;}}
       finally{
+        if(modeEpoch!==epoch)return;
         busy=false;holdSky=false;
+        root.removeAttribute("aria-busy");
         if(root.isConnected && finishLesson)await send("skySeal",{},"result",r);
         else if(root.isConnected)render();
       }
@@ -306,14 +407,16 @@ function mountSkyline(box, partners, request) {
     await attempt();
   }
   const lotName=i=>data.sites[i]?.name||"教学样楼";
+  const building=()=>inspectExpansion?findLot(selectedLot):skyStreetPlots(data.city)[lotIndex];
+  const buildingName=()=>inspectExpansion?(building().identity?.name||data.sites[building().site].name):lotName(lotIndex);
   function street(){
     const plots=skyStreetPlots(data.city);
     return '<div class="sky-street-view"><canvas class="sky-street" aria-label="我的街区建筑"></canvas><div class="sky-lots">'+
       plots.map((p,i)=>p.height?'<button type="button" data-sky="inspect-'+i+'" aria-label="近看'+esc(lotName(i))+'"><span>'+esc(lotName(i))+' ›</span></button>':'<span></span>').join("")+'</div></div>';
   }
   function inspect(){
-    const p=skyStreetPlots(data.city)[lotIndex];
-    return '<div class="sky-head"><h2>'+esc(lotName(lotIndex))+'</h2>'+btn("town","返回街区")+'</div>'+
+    const p=building();
+    return '<div class="sky-head"><h2>'+esc(buildingName())+'</h2>'+btn(inspectExpansion?"lot-"+selectedLot:"town",inspectExpansion?"返回地块":"返回街区")+'</div>'+
       '<div class="sky-hud">'+p.height+' 层 · '+p.height*3+' 米</div><canvas class="sky-stage sky-detail" aria-label="建筑近景"></canvas>'+
       '<p class="sky-feedback" role="status"></p><div class="sky-inspect-tools">'+
       '<label>查看楼层 <input type="range" min="0" max="'+p.height+'" value="'+level+'" step="1" data-level></label>'+
@@ -322,9 +425,9 @@ function mountSkyline(box, partners, request) {
   function drawDetail(){
     const canvas=root.querySelector(".sky-detail");
     if(!canvas || busy)return;
-    const p=skyStreetPlots(data.city)[lotIndex],offsets=skyFloorOffsets(p.floors);
+    const p=building(),offsets=skyFloorOffsets(p.floors);
     const W=canvas.clientWidth,H=canvas.clientHeight,w=Math.min(260,W/1.88,H*.78);
-    const floor=p.floors[level-1],lamps=floor?skyLampCount(floor.offset):0;
+    const floor=p.floors[level-1],lamps=floor?skyFloorLamps(floor):0;
     const floorName=level===p.height?(floor?.card==="normal"?"屋顶层":"屋顶层 · "+types[floor?.card]):types[floor?.card];
     const desc=floor?level+' 层 · '+floorName+' · '+["","偏载","接稳","精准","正中"][lamps]+' · '+lamps+'/4 扇窗亮灯':"三维底座";
     const pose={w,x:W/2-offsets[level]*w,y:level?H*.53+(level-.5)*w*.32:H-w*.40-10};
@@ -332,17 +435,17 @@ function mountSkyline(box, partners, request) {
     skySceneBackground(ctx,W,H,0,level,sceneMs);skyGround(ctx,W,H,pose);
     skyBuilding(ctx,pose,p.floors,offsets,0,p.site??lotIndex,p.height,p.light,0,true);
     root.querySelector(".sky-feedback").textContent=desc;
-    canvas.setAttribute("aria-label",lotName(lotIndex)+"近景，"+desc);
+    canvas.setAttribute("aria-label",buildingName()+"近景，"+desc);
     const slider=root.querySelector("[data-level]");
     slider.value=level;slider.setAttribute("aria-valuetext",desc);
     root.querySelector('[data-sky="lower"]').disabled=level===0;
     root.querySelector('[data-sky="higher"]').disabled=level===p.height;
   }
   async function replay(){
-    const p=skyStreetPlots(data.city)[lotIndex];
+    const p=building();
     busy=true;holdSky=true;
     try{
-      const tutorial=lotIndex>=data.sites.length,site=p.site??lotIndex;
+      const tutorial=!inspectExpansion&&lotIndex>=data.sites.length,site=p.site??lotIndex;
       const reason=!tutorial && p.height<data.sites[site].target?"early":"target";
       await playSeal({floors:p.floors.slice(0,-1)},{site,floors:p.floors,tutorial,reason,sealMs:p.sealMs},0,p.light);
     }finally{
@@ -350,50 +453,292 @@ function mountSkyline(box, partners, request) {
       if(root.isConnected){render();root.querySelector('[data-sky="replay"]').focus({preventScroll:true});}
     }
   }
-  function town(){
-    const c=data.city,r=c.run;
-    return nav()+'<div class="sky-head"><div><small>征服天际线 · Skyline Odyssey</small><h2>摩天之城</h2></div><strong>'+currency()+'</strong></div>'+clockBadge()+street()+(recordNotice?'<p class="sky-milestone">'+esc(recordNotice)+'</p>':'')+
-      (r?.phase==="play"?'<p>'+btn("resume","继续"+(r.tutorial?"教学":siteInfo(r.site).name)+" · 第 "+(r.floors.length+1)+" 层",false,true)+'</p>':'<p>'+btn("teach","三层吊装教学 · 免费",!data.unlocked)+'</p>')+
-      (r?.phase==="done"?((r.reason==="target"||r.reason==="early")?
-        '<p>'+(r.tutorial?"右侧练习场 · 三层教学样楼":data.sites[r.site].name+'已按 '+r.floors.length+' 层封顶 · 本次到账 '+r.payout+' 金币')+'</p>':"")+btn("receipt","查看上次结算"):"")+
-      (!data.unlocked?'<p>完成本年级今日每日练习后即可开工。</p>':'')+
-      '<div class="sky-plots">'+data.sites.map((s,i)=>{
-        const p=c.plots[i],locked=i>0&&!c.plots[i-1].stamps.includes("达标");
-        return '<article><h3>'+s.name+'</h3><p>'+s.target+' 层合同 · '+winds[i]+'</p><p>'+p.height+' 层 · '+p.height*s.capacity+' '+s.unit+'</p><small>'+esc(p.stamps.join(" · ")||"尚无施工章")+'</small><div>'+btn("plot-"+i,locked?"查看地块":"查看合同")+'</div></article>';
-      }).join("")+'</div>'+towerPanel()+'<p>最高落座 '+c.peak+' 米 · 最高封顶 '+c.record+' 米 · 图鉴 '+Object.keys(c.badges).length+'/'+Object.keys(data.catalog).length+'</p>';
+  const landUse=["住宅","办公","观景"];
+  function contribution(site,windows){
+    if(site===0)return windows+" 扇亮窗 · "+(windows*2)+" 个床位";
+    return windows+" 扇亮窗 · "+windows+(site===1?" 个岗位":" 份生活配套");
   }
-  function towerPanel(){
-    const s=data.towerSite;
-    if(!s)return '<p>摩天大楼需要家庭主机加载新版服务。</p>';
-    const c=data.city,r=c.run,playing=r?.phase==="play",legacy=c.landmark;
-    const fee=legacy?0:data.fee;
-    let content;
-    if(!s.open)content='<p>完成三层吊装教学，即可开始平风挑战。</p>';
-    else if(playing && r.site===3)content='<p>已建 '+r.floors.length+' 层 · 已入住 '+r.residents+' 人 · 累计损失 '+r.lostFloors+' 层</p>';
-    else{
-      const label=legacy?'接续旧楼 · 从第 '+(legacy.floors.length+1)+' 层开始':r?.site===3?'再挑战一次':'开始挑战';
-      content='<p>'+(legacy?'旧楼本次免费接续。':'')+'单层偏差超过 50% 掉一层，最近三层净偏移超过 50% 垮三层。累计损失满 3 层结束。</p>'+
-        (s.strongOpen?'<label>风况 <select data-tower-wind><option value="0">无风</option>'+
-          [5,10,15].flatMap((speed,i)=>[-1,1].map(dir=>'<option value="'+dir*speed+'">'+['微风','中风','强风'][i]+' '+(dir<0?'向左 ←':'向右 →')+' '+speed+' m/s</option>')).join("")+
-          '<option value="strong">第 36～40 层持续右强风</option></select></label> ':'')+
-        btn("tower-start",label+(fee?' · '+fee+' 积分':' · 免费'),playing||!data.unlocked||data.balance<fee,true)+
-        (playing?'<small>先结束当前施工，再开新局。</small>':'');
+  function populationChange(gain){
+    if(gain===0)return "常住人口持平";
+    return "常住人口"+(gain<0?"减少 ":"增加 ")+Math.abs(gain)+" 人";
+  }
+  function citySummary(){
+    const d=district;
+    if(!d)return "";
+    const jobs=Math.max(0,Math.ceil(d.homes/2)-d.jobs),services=Math.max(0,Math.floor(d.homes/2)-d.services);
+    const gaps=[jobs?"缺 "+jobs+" 个岗位":"",services?"缺 "+services+" 份生活配套":""].filter(Boolean);
+    return '<p>'+d.beds+' 个床位 · '+d.jobs+' 个岗位 · '+d.services+' 份生活配套</p><p>'+
+      (!d.homes?'封顶住宅，亮起的窗户会迎来住户。':gaps.length?gaps.join("，")+'即可住满。':'床位已住满，可以扩建住宅。')+'</p>'+
+      (d.nextTitle?'<p>再入住 '+Math.max(0,d.nextTitle.population-d.population)+' 人晋升「'+esc(d.nextTitle.title)+'」。</p>':'')+
+      '<details><summary>入住规则</summary>每扇住宅亮窗提供两个床位，一位居民直接入住。其余床位一半匹配岗位，一半匹配配套，奇数时岗位多一个。</details>';
+  }
+  function ranking(){
+    const board=district.board;
+    const entry=row=>'<li'+(row.me?' class="sky-my-city"':'')+'><span>'+row.rank+'</span><strong>'+esc(row.me?'我的街区':row.name)+'</strong><span>'+row.population+' 人</span></li>';
+    return '<div class="sky-rank">'+(board.entries.length?'<ol aria-label="匿名城市排名">'+board.entries.map(entry).join("")+'</ol>':'')+
+      (!board.mine?.rank?'<p>首位居民入住后上榜。</p>':'')+
+      (board.mine?.rank&&!board.entries.some(row=>row.me)?'<ol aria-label="我的城市排名">'+entry(board.mine)+'</ol>':'')+'</div>';
+  }
+  function lotPreview(p){
+    return '<canvas class="sky-lot-preview" data-lot-preview="'+p.lot+'" aria-label="扩建 '+p.lot+' 号，'+esc(data.sites[p.site].name)+'，'+(p.height?p.height+' 层':'空地')+'"></canvas>';
+  }
+  function landEstimate(site){
+    const estimate=district.forecast?.[site];
+    if(!estimate)return "";
+    return "全楼接稳交付可新增 "+estimate.gain+" 位居民，获得 "+estimate.payout+" 金币。"+(!estimate.gain&&site>0?"新增"+(site===1?"岗位":"配套")+"可供未来住宅使用。":"");
+  }
+  function purchasePanel(){
+    const d=district,c=data.city;
+    if(!d.open)return '<p>地价 '+d.nextCost+' 金币。河畔住宅达到 '+data.sites[0].target+' 层并交付后可购地。</p>'+btn("plot-0","查看河畔住宅");
+    if(!d.templates.includes(buySite))buySite=d.templates[0]??0;
+    if(buyQuote){
+      const q=buyQuote;
+      return '<div class="sky-purchase-confirm"><p>支付 '+q.cost+' 金币，剩余 '+Math.max(0,c.coins-q.cost)+' 金币。地块用途固定为'+landUse[q.site]+'。</p>'+
+        (error&&retry?'<p>请重试原请求或读取最新进度。</p>':btn("cancel-buy","返回选择")+btn("confirm-buy","确认支付 "+q.cost+" 金币",false,true))+'</div>';
     }
-    const records=c.towerRecords;
-    const pair=v=>v.floors*3+' 米（'+v.floors+' 层） · '+v.residents+' 人';
-    const best=records?'<p>最高楼纪录　'+pair(records.floors)+'<br>最多住户纪录　'+pair(records.residents)+'</p>':'';
-    return '<section class="sky-landmark"><div><h3>摩天大楼</h3>'+content+best+(data.voyageOpen?btn("launch","屋顶启航 · 科幻航图"):"")+'</div></section>';
+    return '<div class="sky-parcel-shop"><label>地块用途 <select data-buy-site>'+d.templates.map(i=>'<option value="'+i+'" '+(i===buySite?'selected':'')+'>'+landUse[i]+'</option>').join("")+'</select></label>'+
+      btn("buy-lot","购地 · "+d.nextCost+" 金币",!data.unlocked||c.coins<d.nextCost,true)+'</div>'+
+      '<p class="sky-lot-forecast" role="status">'+landEstimate(buySite)+'</p>'+
+      (!data.unlocked?'<small>完成今日练习后可购买。</small>':c.coins<d.nextCost?'<small>还差 '+(d.nextCost-c.coins)+' 金币。</small>':'');
+  }
+  function findPanel(){
+    return '<form class="sky-lot-find"><label>地号 <input type="text" data-find-lot inputmode="numeric" enterkeyhint="search" autocomplete="off" aria-describedby="sky-lot-find-note"></label>'+
+      '<button type="submit" class="sky-primary" data-sky="find-lot">定位</button><small id="sky-lot-find-note" data-lot-find-note role="status">可查 1 至 '+district.totalLots+' 号</small></form>';
+  }
+  function parcelPanel(p){
+    const s=data.sites[p.site],r=data.city.run;
+    return '<p>'+(p.height?'已封顶 '+p.height+' 层 · '+contribution(p.site,p.windows):'待开工 · '+s.minimum+' 层可封顶，'+s.target+' 层交付')+'</p>'+
+      '<div class="sky-contract-actions">'+(p.height?btn("inspect-lot","逐层近看"):'')+
+      (r?.phase==="play"?districtWorkAction(r,p):
+        loadout(p.site)+btn("start-lot",(p.height?"重建":"开工")+' · '+ticket(),!data.unlocked||data.balance<data.fee,true))+'</div>'+
+      '<details><summary>施工规则</summary>'+winds[p.site]+'。'+s.minimum+' 层可封顶，'+s.target+' 层达标。重建保留亮窗更多的一栋，同等亮窗保留更高的一栋。</details>';
+  }
+  function districtWorkAction(r,target){
+    if(sameProject(r,target))return resumeButton(r);
+    return '<span class="sky-contract-busy">交付或结束当前工地后可开新工地。</span>'+btn("locate-work","查看"+runName(r));
+  }
+  const ticket=()=>data.fee?data.fee+" 学习积分":"免费";
+  function loadout(index){
+    const partner=partners.length?'<label>领班 <select data-leader><option value="">普通工人</option>'+partners.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join("")+'</select></label>':"";
+    return partner+carryPicker(index);
+  }
+  let nameEditor=null, nameNotice="";
+  const naming=new Set(), triedNames=new Set();
+  function plaqueTarget(){
+    if(mode!=="district"||!data)return null;
+    if(view==="result"){
+      const r=data.city.run;
+      if(!r||r.tutorial||!["target","early"].includes(r.reason))return null;
+      return r.lot?{site:r.site,lot:r.lot}:{site:r.site};
+    }
+    if(view!=="town")return null;
+    if(mapPanel.startsWith("plot-"))return {site:Number(mapPanel.slice(5))};
+    if(mapPanel.startsWith("lot-")){
+      const lot=findLot(Number(mapPanel.slice(4)));
+      if(lot)return {site:lot.site,lot:lot.lot};
+    }
+    return null;
+  }
+  const placeKey=t=>t?(t.lot?"lot-"+t.lot:"plot-"+t.site):"";
+  const namedPlot=t=>t&&(t.lot?findLot(t.lot):data?.city.plots[t.site]);
+  function plaquePanel(){
+    const t=plaqueTarget(), id=namedPlot(t)?.identity;
+    if(!id)return "";
+    const key=placeKey(t), editing=nameEditor?.key===key, working=naming.has(key);
+    const source=id.source==="custom"?"我的命名":id.source==="ai"?"AI 起名":"街坊起名";
+    let actions=btn("edit-name","改楼名");
+    if(editing){
+      actions='<form data-name-form><label>新楼名 <input data-name-input value="'+esc(nameEditor.value)+'" required autocomplete="off"></label>'+
+        '<button type="submit" class="sky-primary" '+(nameEditor.saving?'disabled':'')+'>保存楼名</button>'+btn("cancel-name","取消",nameEditor.saving)+'</form>';
+    }else if(id.source==="local"&&!working)actions+=btn("ai-name","请 AI 起名");
+    const egg=id.egg, icon={cat:"🐈",cloud:"☁️",pigeon:"🕊️"};
+    const surprise=egg?'<details class="sky-rooftop" data-rooftop="'+key+'"><summary>'+icon[egg.id]+' 屋顶有动静</summary><strong>'+esc(egg.title)+'</strong><p>'+esc(egg.text)+'</p></details>':"";
+    return '<div class="sky-plaque"><small>'+source+'</small><strong>'+esc(id.name)+'</strong><div>'+actions+'</div>'+
+      '<span role="status">'+esc(working?"AI 正在想楼名…":nameNotice)+'</span>'+surprise+'</div>';
+  }
+  async function changePlaque(t,custom=false){
+    const key=placeKey(t), id=namedPlot(t)?.identity, epoch=modeEpoch;
+    if(!id||(!custom&&naming.has(key)))return;
+    const edit=nameEditor;
+    if(custom){
+      if(!edit||edit.saving)return;
+      edit.saving=true;
+    }else{
+      naming.add(key);triedNames.add(key);
+      if(triedNames.size>128)triedNames.delete(triedNames.values().next().value);
+    }
+    nameNotice="";
+    if(!nameEditor||custom)render();
+    try{
+      const reply=await request({op:custom?"skyRename":"skyName",mode:"district",...t,
+        nameVersion:custom?edit.version:id.version,...(custom?{name:edit.value}:{})});
+      if(epoch!==modeEpoch||!root.isConnected||reply.mode!=="district"||reply.site!==t.site||(reply.lot??null)!==(t.lot??null))return;
+      const plot=namedPlot(t), latest=reply.identity;
+      if(plot&&latest&&(!plot.identity||latest.version>=plot.identity.version))plot.identity=latest;
+      if(key===placeKey(plaqueTarget())){
+        if(reply.conflict&&custom&&nameEditor===edit){edit.version=latest.version;nameNotice="门牌刚在别处改过。已保留你的输入，可再确认保存。";}
+        else if(custom&&nameEditor===edit){nameEditor=null;nameNotice="新门牌挂好了。";}
+        else if(latest.source==="local")nameNotice=latest.retryIn>0?"街坊的门牌已挂好。"+latest.retryIn+" 秒后可再请 AI 试试。":"街坊的门牌已挂好，可以再请 AI 试试。";
+      }
+    }catch(err){if(epoch===modeEpoch&&key===placeKey(plaqueTarget()))nameNotice=err.message;}
+    finally{
+      if(custom)edit.saving=false;else naming.delete(key);
+      if(root.isConnected&&epoch===modeEpoch&&key===placeKey(plaqueTarget())&&(!nameEditor||custom))render();
+    }
+  }
+  function doorLabel(p,base){
+    if(!p.identity)return base;
+    const letters=Array.from(p.identity.name);
+    return letters.slice(0,4).join("")+(letters.length>4?"…":"");
+  }
+  function cityPlots(){
+    const c=data.city,r=c.run,d=district;
+    const plots=d.segment!==0?[]:c.plots.map((p,i)=>{
+      const locked=i>0&&!c.plots[i-1].stamps.includes("达标"),active=r?.phase==="play"&&!r.lot&&!r.tutorial&&r.site===i;
+      const draw=active&&r.floors.length?r:p;
+      return {id:"plot-"+i,site:i,stableSlot:i,height:draw.floors.length,floors:draw.floors,light:p.light,active,
+        state:locked?"locked":draw.floors.length?"built":"empty",label:doorLabel(p,data.sites[i].name),name:(p.identity?p.identity.name+" · ":"")+data.sites[i].name+(locked?" · 查看开放条件":" · 查看合同")};
+    });
+    // Three original contracts occupy the first street's first three plots.
+    // An unbought lot keeps the same physical plot when the purchase settles.
+    const slot=lot=>lot-d.firstLot+(d.segment===0?c.plots.length:0);
+    for(const p of d.lots){
+      const active=r?.phase==="play"&&r.lot===p.lot,draw=active&&r.floors.length?r:p;
+      plots.push({id:"lot-"+p.lot,lot:p.lot,site:p.site,stableSlot:slot(p.lot),height:draw.floors.length,floors:draw.floors,light:p.light,active,
+        state:draw.floors.length?"built":"empty",label:doorLabel(p,p.lot+"号"),name:(p.identity?p.identity.name+" · ":"")+data.sites[p.site].name+" · "+p.lot+" 号地",isNew:recentBought===p.lot});
+    }
+    if(d.segment===d.saleSegment){
+      plots.push({id:"map-buy",lot:d.nextLot,site:buySite,stableSlot:slot(d.nextLot),height:0,state:d.open?"buy":"locked",previewSite:d.open&&mapPanel==="map-buy"?buySite:null,
+        label:d.nextLot+"号待售",name:"待售 "+d.nextLot+" 号地 · "+d.nextCost+" 金币 · "+(d.open?"选择用途购地":"查看开放条件")});
+    }
+    return plots;
+  }
+  function selectionPanel(){
+    if(!mapPanel)return "";
+    let title,body;
+    if(mapPanel.startsWith("lot-")){
+      const p=findLot(selectedLot);
+      if(!p)return "";
+      title=data.sites[p.site].name+" · 扩建 "+p.lot+" 号";body=parcelPanel(p);
+    }else if(mapPanel.startsWith("plot-")){title=data.sites[site].name;body=plot();}
+    else if(mapPanel==="map-lesson"&&data.city.run?.tutorial&&data.city.run.phase==="play"){
+      const r=data.city.run;
+      title="吊装教学";body='<p>教学样楼 · 已接 '+r.floors.length+' / 3 层 · 免费</p>'+districtWorkAction(r,{site:0,tutorial:true});
+    }
+    else if(mapPanel==="map-buy"){title="待售 "+district.nextLot+" 号地";body=purchasePanel();}
+    else if(mapPanel==="map-find"){title="查找地块";body=findPanel();}
+    else if(mapPanel==="map-rank"){title="同年级人口榜";body=ranking();}
+    else if(mapPanel==="map-census"){title=district.title;body=citySummary();}
+    else return "";
+    return '<section class="sky-map-panel" id="sky-selection" aria-labelledby="sky-selection-name"><div class="sky-panel-head"><h3 id="sky-selection-name" tabindex="-1">'+esc(title)+'</h3>'+
+      '<button type="button" class="sky-panel-close" data-sky="close-panel" aria-label="关闭面板">×</button></div>'+plaquePanel()+body+'</section>';
+  }
+  function paintCityMap(canvas){
+    const time=arrivalSky??sceneMs;
+    const key=[canvas.clientWidth,canvas.clientHeight,window.devicePixelRatio||1,district.segment,mapPanel,buySite,sceneLabel(time)].join("/");
+    if(canvas.dataset.paintKey===key)return;
+    const spots=skyDistrictMap(canvas,{area:"street",segment:district.segment,plots:cityPlots(),selectedId:mapPanel,sceneMs:time});
+    canvas.dataset.paintKey=key;
+    arrivalSky=null;mapPhase=sceneLabel(time);
+    mapSpots=spots;
+    for(const spot of spots){
+      const button=root.querySelector('[data-map-id="'+CSS.escape(spot.id)+'"]');
+      if(!button)continue;
+      button.style.left=spot.x+"px";button.style.top=spot.y+"px";
+    }
+  }
+  function town(){
+    const c=data.city,r=c.run,d=district,plots=cityPlots();
+    const symbol=id=>'<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="/action-icons.svg#'+id+'"></use></svg>';
+    const panelButton=(key,label)=>'<button type="button" class="outline" data-sky="'+key+'" aria-expanded="'+(mapPanel===key)+'">'+label+'</button>';
+    const mapHotspots=plots.map(p=>'<button type="button" class="sky-map-spot" data-map-id="'+p.id+'" data-sky="'+p.id+'" data-state="'+p.state+'" aria-pressed="'+(mapPanel===p.id)+'" aria-label="'+esc(p.name)+'"><span>'+esc(p.label)+'</span></button>').join("");
+    const honors=(r?.earned||[]).filter(code=>/^P\d+$/.test(code)).map(code=>data.catalog[code]?.[0]).filter(Boolean);
+    let status=recordNotice;
+    const here=r?.lot?r.lot>=d.firstLot&&r.lot<=d.lastLot:d.segment===0;
+    if(!status&&here&&r?.phase==="done"&&(r.reason==="target"||r.reason==="early")){
+      status=r.tutorial?"教学样楼已封顶":runName(r)+" · "+r.floors.length+" 层封顶 · +"+r.payout+" 金币"+
+        (typeof r.populationGain==="number"?" · "+populationChange(r.populationGain):"")+(honors.length?' · 新人口徽章「'+honors.join('」「')+'」':'');
+    }
+    if(!status&&!data.unlocked)status="完成今日练习后可开工。";
+    return '<div class="sky-atlas"><div class="sky-atlas-head"><div class="sky-atlas-top"><button type="button" data-sky="modes" class="sky-park-return">'+symbol("back")+'切换玩法</button>'+
+      '<div class="sky-atlas-tools">'+(d?panelButton("map-rank","人口榜"):"")+btn("album","成就图鉴")+'</div></div>'+
+      '<div class="sky-atlas-heading"><div><h2>街区经营</h2>'+(d?'<span class="sky-title">'+esc(d.title)+'</span>':'')+'</div>'+
+      '<div class="sky-census">'+(d?'<button type="button" data-sky="map-census" aria-expanded="'+(mapPanel==="map-census")+'" aria-label="常住人口 '+d.population+' 人，查看人口详情"><small>常住人口</small><strong>'+d.population.toLocaleString()+'</strong></button>':'')+
+      '<span><small>城市金币</small><strong>'+c.coins.toLocaleString()+'</strong></span></div></div></div>'+
+      '<div class="sky-atlas-scene"><div class="sky-map-bar"><div class="sky-street-pager" role="group" aria-label="相邻街段">'+
+      (d.segments>1?'<button type="button" data-sky="lots-prev" aria-label="上一街段" aria-describedby="sky-street-addresses" '+(d.segment===0?'disabled':'')+'>‹</button>':'')+
+      '<div class="sky-segment-name" id="sky-street-addresses"><strong>第 '+(d.segment+1)+' 街段</strong><small>'+(d.segment===0?'原街 · ':'')+d.firstLot+'–'+d.lastLot+' 号地</small></div>'+
+      (d.segments>1?'<button type="button" data-sky="lots-next" aria-label="下一街段" aria-describedby="sky-street-addresses" '+(d.segment+1>=d.segments?'disabled':'')+'>›</button>':'')+'</div>'+
+      '<div class="sky-page-tools">'+(d.segment!==d.saleSegment?btn("find-sale","去待售地"):"")+(d.totalLots?panelButton("map-find","查地号"):'')+'</div></div>'+
+      '<div class="sky-city-map" data-map-area="street" data-street-segment="'+d.segment+'"><canvas data-city-map aria-hidden="true"></canvas><div class="sky-map-spots" role="group" aria-label="街段地块">'+mapHotspots+'</div></div>'+
+      '<div class="sky-atlas-dock"><div class="sky-dock-actions">'+(r?.phase==="play"?(mapPanel?"":resumeButton(r)):btn("teach","吊装教学 · 免费",!data.unlocked))+
+      (r?.phase==="done"?btn("receipt","上次结算"):'')+(r?.tutorial&&r.reason==="early"?btn("inspect-3","查看样楼"):'')+'</div>'+
+      '<small>'+c.plots.filter(p=>p.height>0).length+' / 3 栋原街已封顶'+(d.totalLots?' · 已购 '+d.totalLots+' 块地':'')+'</small></div></div>'+
+      (status?'<p class="sky-map-status" role="status">'+esc(status)+'</p>':'')+selectionPanel()+'</div>';
+  }
+  function modes(){
+    const door=(id,title,action)=>'<button type="button" class="sky-door" data-sky="mode-'+id+'"><canvas aria-hidden="true" data-door-art="'+id+'"></canvas>'+
+      '<span class="sky-door-caption"><span><strong>'+title+'</strong><small>'+action+'</small></span><span aria-hidden="true" class="sky-door-arrow">↗</span></span></button>';
+    return '<div class="sky-atlas sky-mode-picker"><div class="sky-atlas-top"><button type="button" data-park="home" class="sky-park-return">‹ 返回乐园</button></div>'+
+      '<h2>摩天之城</h2><div class="sky-doors">'+door("district","街区经营","造楼亮灯，让居民安家")+door("tower","摩天大楼","瞄准中线，挑战更高一层")+'</div></div>';
+  }
+  function paintTower(canvas,preview){
+    const W=canvas.clientWidth,H=canvas.clientHeight,ctx=skyCanvas(canvas,W,H);
+    const full=preview?null:data.city.landmark?.floors||data.city.run?.floors;
+    // Show the upper storeys at a readable scale even for a skyscraper hundreds of floors high.
+    const n=full?full.length:7,shown=Math.min(n,9);
+    const floors=full?full.slice(-shown):Array.from({length:shown},()=>({offset:0,card:"normal"}));
+    const ms=preview?85000:sceneMs;
+    skySceneBackground(ctx,W,H,1,n,ms,preview?[]:data.landmarks);
+    const w=Math.min(W*.38,(H-66)/(.32*Math.max(shown,4)+.95)),h=w*.32;
+    const base=n>shown?H+h*.85:H-w*.21,pose={x:W*.51,y:base,w};
+    skyGround(ctx,W,H,pose);
+    skyBuilding(ctx,pose,floors,skyFloorOffsets(floors),0,3,shown,"work");
+    const nextX=pose.x+w*.24,nextY=Math.max(56,base-shown*h-h*1.95);
+    skyHook(ctx,nextX,nextY-13);
+    ctx.strokeStyle="#39515b";ctx.lineWidth=1.7;ctx.beginPath();ctx.moveTo(nextX-w*.36,nextY);ctx.lineTo(nextX,nextY-11);ctx.lineTo(nextX+w*.36,nextY);ctx.stroke();
+    skyFloor(ctx,nextX,nextY,w,h,3,"normal","work",n,4);
+  }
+  function tower(){
+    const c=data.city,r=c.run,playing=r?.phase==="play",legacy=c.landmark,s=data.towerSite;
+    const fee=legacy?0:data.fee,peak=c.towerPeak??0,record=c.towerRecords;
+    const label=legacy?'接续旧楼 · 从第 '+(legacy.floors.length+1)+' 层开始':r?'再次开工':'开始吊装';
+    const weather=r?.strong?"第 36～40 层右强风":r?.windSpeed?(r.windSpeed>0?"向右 ":"向左 ")+Math.abs(r.windSpeed)+" m/s":"无风";
+    let rig;
+    if(playing)rig='<span>本局风况 · '+weather+'</span>'+resumeButton(r);
+    else rig='<label>风况 <select data-tower-wind><option value="0">无风</option>'+
+      (s.strongOpen?[5,10,15].flatMap((speed,i)=>[-1,1].map(dir=>'<option value="'+dir*speed+'">'+['微风','中风','强风'][i]+' '+(dir<0?'向左 ←':'向右 →')+' '+speed+' m/s</option>')).join("")+'<option value="strong">第 36～40 层持续右强风</option>':'')+'</select></label>'+
+      btn("tower-start",label+(fee?' · '+fee+' 学习积分':' · 免费'),!data.unlocked||data.balance<fee,true);
+    const gate=!playing&&(!data.unlocked?"完成本年级今日练习后可开工。":data.balance<fee?"开工需要 "+fee+" 学习积分，目前有 "+data.balance+" 积分。":"");
+    return '<div class="sky-atlas sky-tower-home"><div class="sky-atlas-top">'+btn("modes","‹ 切换玩法")+btn("album","成就图鉴")+'</div>'+
+      '<div class="sky-atlas-heading"><div><h2>摩天大楼</h2></div><div class="sky-census"><span><small>历史最高</small><strong>'+peak+' 米</strong></span></div></div>'+
+      '<section class="sky-atlas-scene"><div class="sky-tower-frame"><canvas class="sky-tower-preview" data-tower-art aria-label="塔吊、待安装构件与摩天大楼工地"></canvas>'+
+      (!r&&!legacy?'<small class="sky-art-caption">吊装预览</small>':'')+'</div>'+
+      '<div class="sky-tower-rig">'+rig+'</div></section>'+
+      '<p class="sky-map-status" role="status">'+(gate||(!s.strongOpen?'落稳第 '+s.windFloors+' 层（'+s.windFloors*3+' 米）解锁风况选择。':'对准屋顶中线，越准入住越多。'))+'</p>'+
+      '<div class="sky-tower-links">'+btn("launch",data.voyageOpen?"屋顶启航 · 科幻航图":"科幻航图 · 第 276 层开放",!data.voyageOpen)+(r?.phase==="done"?btn("receipt","上次结算"):"")+'</div>'+
+      '<details class="sky-tower-notes"><summary>吊装规则与挑战纪录</summary><p>单层偏差超过半个楼宽会掉一层。最近三层净偏移超过半个楼宽会垮三层，累计损失三层结束。</p>'+
+      (record?.floors?'<p>最高完工纪录 · '+record.floors.floors+' 层 / '+record.floors.residents+' 人　最多入住 · '+record.residents.residents+' 人 / '+record.residents.floors+' 层</p>':'')+'</details></div>';
+  }
+  function carryPicker(site){
+    const stock=data.city.stock;
+    if(!site || !stock.length)return "";
+    const preferred=skyPreferredSupply(site,stock);
+    return '<label>开工携带 <select data-carry><option value="">留在仓库</option>'+
+      [...new Set(stock)].map(k=>'<option value="'+k+'" '+(k===preferred?'selected':'')+'>'+types[k]+'</option>').join("")+'</select></label> ';
   }
   function plot(){
     const c=data.city,s=data.sites[site],p=c.plots[site],r=c.run;
     const locked=site>0&&!c.plots[site-1].stamps.includes("达标");
-    return nav()+'<h2>'+s.name+'</h2><p>'+winds[site]+'。达到 '+s.minimum+' 层可提前封顶，'+s.target+' 层达标交付。单层偏差超过 50% 掉一层，最近三层净偏移超过 50% 垮三层，累计损失满 3 层停工。</p><p>质量章 · 损伤不超过 '+s.quality+'　技巧章 · '+goals[site]+'。</p>'+
-      (p.height?'<p>街区纪录 '+p.height+' 层 · 工程层 '+(p.floors.map((f,i)=>f.card==="normal"?"":(i+1)+"F "+types[f.card]).filter(Boolean).join("、")||"无")+'</p>':'')+
-      (p.height&&!p.light?'<label>窗灯 <select data-light><option value="amber">琥珀金</option><option value="aqua">薄荷绿</option><option value="rose">玫瑰粉</option></select></label>'+btn("light","安装窗灯 · 200 金币",c.coins<200):"")+
-      '<div class="sky-form"><label>工地领班 <select data-leader><option value="">普通工人</option>'+partners.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join("")+'</select></label>'+
-      (site&&c.stock.length?'<small>开工自动携带'+types[skyPreferredSupply(site,c.stock)]+'</small>':'')+'</div>'+
-      (locked?'<p>完成'+data.sites[site-1].name+'后开放。</p>':'')+
-      (r?.phase==="play"?btn("resume","返回进行中的工地"):btn("start","确认开工 · "+data.fee+" 积分",locked||!data.unlocked||data.balance<data.fee,true))+'<p>'+currency()+'</p>';
+    if(locked)return '<p>先交付'+esc(data.sites[site-1].name)+'，即可开放这块地。</p>'+btn("plot-"+(site-1),"查看前一份合同")+
+      (r?.phase==="play"?'<div class="sky-contract-actions">'+districtWorkAction(r,{site})+'</div>':'');
+    const light=p.height&&!p.light?'<label>窗灯 <select data-light><option value="amber">琥珀金</option><option value="aqua">薄荷绿</option><option value="rose">玫瑰粉</option></select></label>'+btn("light","安装 · 200 金币",c.coins<200):'';
+    return '<p>'+(p.height?'已封顶 '+p.height+' 层'+(district?' · '+contribution(site,district.originalWindows[site]):''):'空地 · '+s.minimum+' 层可封顶，'+s.target+' 层交付')+'</p>'+
+      '<div class="sky-contract-actions">'+(p.height?btn("inspect-"+site,"逐层近看"):'')+
+      (r?.phase==="play"?districtWorkAction(r,{site}):loadout(site)+btn("start",(p.height?'重建':'开工')+" · "+ticket(),!data.unlocked||data.balance<data.fee,true))+'</div>'+
+      '<details><summary>合同与施工章</summary><p>'+winds[site]+'。'+s.minimum+' 层可封顶，'+s.target+' 层达标。质量章要求损伤不超过 '+s.quality+'，技巧章要求'+goals[site]+'。</p>'+
+      (p.stamps.length?'<p>施工章 · '+p.stamps.map(esc).join(' · ')+'</p>':'')+
+      (district?'<p>原街优先保留更高的楼，同高保留亮窗更多的楼。楼更高、亮窗更少时人口可能减少。</p>':'')+light+'</details>';
   }
   const altitude=mm=>(mm/1000).toLocaleString("zh-CN",{maximumFractionDigits:3});
   function voyage(){
@@ -402,7 +747,6 @@ function mountSkyline(box, partners, request) {
     const owned=!!c.badges[s.id],canDock=here?.phase==="play" && here.control;
     const modules=here?.modules??(owned?8:0),start=stationIndex?stations[stationIndex-1].mm:828000;
     const scale=here?.scaleMm??(owned?s.mm:start);
-    const ticket=data.fee?data.fee+" 积分":"免费";
     const sky=!!s.drift,groupSize=data.mountains.length;
     const completed=stations.filter(m=>c.badges[m.id]).length;
     const peaks=stations.map((m,i)=>{
@@ -417,14 +761,14 @@ function mountSkyline(box, partners, request) {
     if(canDock)action=btn("dock","对接"+(sky?skyAirModules:skyObservationModules)[modules]+" · "+(modules+1)+"/8",false,true);
     else if(here?.phase==="play")action=btn("voyage-resume","接续对接 · 免费",false,true);
     else{
-      action=btn("voyage-start",(here?.phase==="failed"?"重试本航段":owned?"重玩本航段":"开工对接")+" · "+ticket,
+      action=btn("voyage-start",(here?.phase==="failed"?"重试本航段":owned?"重玩本航段":"开工对接")+" · "+ticket(),
         active||!data.unlocked||data.balance<data.fee,!owned);
       if(owned && stationIndex+1<stations.length)action+=btn("station-"+(stationIndex+1),"前往"+stations[stationIndex+1].name,false,true);
     }
     const marks={PERFECT:"正中锁定",GREAT:"精准锁定",GOOD:"模块已锁定",BAD:"偏位锁定",MISS:"错过接驳口"};
     const feedback=here?.phase==="delivered"?"观测站已交付 · "+s.id+"「"+s.title+"」":here?.phase==="failed"?"三次错过接驳口，本次航段结束。":
       here?.mark?marks[here.mark]:!canDock && !data.unlocked?"完成本年级今日每日练习后可开工。":
-      !canDock && data.balance<data.fee?"本航段开工需要 "+data.fee+" 积分。":sky?"留意气流预告，点按对接将模块送入空中平台。":"让吊舱下方的指针对准青色接驳区，再点按对接。";
+      !canDock && data.balance<data.fee?"本航段开工需要 "+ticket()+"。":sky?"留意气流预告，点按对接将模块送入空中平台。":"让吊舱下方的指针对准青色接驳区，再点按对接。";
     const windLabel=v=>(v>0?"向右 → ":"向左 ← ")+Math.abs(v)+"% 舱宽";
     const forecast=canDock && sky?'<div class="sky-air-forecast"><strong>本钩气流　'+windLabel(here.drift)+'</strong><span>'+
       (here.drift>0?"向左":"向右")+'预留偏移，让金色落点进入青色接驳区。</span>'+
@@ -436,7 +780,7 @@ function mountSkyline(box, partners, request) {
       '<canvas class="sky-voyage-scene" data-sky="'+(canDock?'dock':'panorama')+'" aria-label="'+s.name+'观测站与缆索接驳口"></canvas>'+
       '<div class="sky-hud"><strong>已对接 '+modules+' / 8</strong><span>线路等效尺度 '+altitude(scale)+' 米</span>'+
       (here?'<span>失误 '+here.misses+' / 3</span>':'')+'</div><p class="sky-feedback" role="status">'+feedback+lastContact+(here?.phase==="delivered" && s.id==="H24"?" · 已解锁气流观测舱外观":"")+'</p><div class="sky-actions">'+action+'</div></section>'+
-      '<div class="sky-actions">'+(c.run?.site===3 && c.run.phase==="play"?btn("resume","返回摩天大楼 · 第 "+(c.run.floors.length+1)+" 层"):"")+btn("town","返回街区")+btn("album","成就图鉴")+'</div>'+
+      '<div class="sky-actions">'+(c.run?.phase==="play"?resumeButton(c.run):"")+btn("town","返回摩天大楼")+btn("album","成就图鉴")+'</div>'+
       '<small>已交付 '+completed+' / '+stations.length+' 站'+(c.run?.site===3?' · 地面楼高 '+c.run.floors.length*3+' 米 · 入住 '+c.run.residents+' 人':'')+'</small>';
   }
   function drawVoyage(){
@@ -463,21 +807,26 @@ function mountSkyline(box, partners, request) {
     return photo.shared?data.city.badges[photo.shared].views[season]:photo;
   }
   function album(){
-    const c=data.city,ids=Object.keys(data.catalog),p=c.points;
-    const items=ids.filter(i=>filter==="全部"||(filter==="已得"?c.badges[i]:filter==="隐藏"?hints[i]:!c.badges[i]));
-    return nav()+'<h2>征服天际线</h2><p>'+Object.keys(c.badges).length+' / '+ids.length+' 项 · '+p+' 图鉴点</p>'+
-      '<p>置顶展位 · '+(c.pins.map(i=>data.catalog[i][0]).join("、")||"选择已获得的徽章置顶")+'</p>'+
-      (p>=30?'<div class="sky-exhibit">双剪影展位　住宅 '+c.plots[0].height*3+' m　｜　观景楼 '+c.plots[2].height*3+' m</div>':'')+
-      (p>=100?'<div class="sky-exhibit">街区纪念墙　'+c.plots.map((v,i)=>data.sites[i].name+" "+v.height+"F").join("　")+'</div>':'')+
-      (p>=300?'<div class="sky-exhibit">航图相框　✧　'+c.record+' m　✧</div>':'')+
-      '<div class="sky-nav">'+["全部","已得","可挑战","隐藏"].map(f=>btn("filter-"+f,f,filter===f)).join("")+'</div><div class="sky-album">'+items.map(i=>{
+    const c=data.city,p=c.points;
+    // General crane skills and the first four skyline photos are earned in either mode.
+    const ids=Object.keys(data.catalog).filter(i=>mode==="tower"
+      ? i.startsWith("A")||i.startsWith("H")||i==="C09"||(i.startsWith("B")&&!["B03","B04"].includes(i))
+      : i!=="B08"&&(!i.startsWith("H")||Number(i.slice(1))<=4));
+    const items=ids.filter(i=>filter==="全部"||(filter==="人口"?i.startsWith("P"):filter==="已得"?c.badges[i]:filter==="隐藏"?hints[i]:!c.badges[i]));
+    const pins=c.pins.filter(i=>ids.includes(i)),filters=["全部","已得","可挑战",...(mode==="district"?["人口"]:[]),"隐藏"];
+    return nav()+'<h2>'+(mode==="tower"?"大楼":"街区")+'成就图鉴</h2><p>'+ids.filter(i=>c.badges[i]).length+' / '+ids.length+' 项 · 共享图鉴点 '+p+'</p>'+
+      '<p>置顶展位 · '+(pins.map(i=>data.catalog[i][0]).join("、")||"本页暂无置顶")+(c.pins.length>pins.length?' · 其他玩法已占 '+(c.pins.length-pins.length)+' / 3 席':'')+'</p>'+
+      (mode==="district"&&p>=30?'<div class="sky-exhibit">双剪影展位　住宅 '+c.plots[0].height*3+' m　｜　观景楼 '+c.plots[2].height*3+' m</div>':'')+
+      (mode==="district"&&p>=100?'<div class="sky-exhibit">街区纪念墙　'+c.plots.map((v,i)=>data.sites[i].name+" "+v.height+"F").join("　")+'</div>':'')+
+      (mode==="tower"&&p>=300?'<div class="sky-exhibit">航图相框　✧　'+c.towerPeak+' m　✧</div>':'')+
+      '<div class="sky-nav">'+filters.map(f=>btn("filter-"+f,f,filter===f)).join("")+'</div><div class="sky-album">'+items.map(i=>{
         const b=c.badges[i],hidden=hints[i]&&!b,selected=focusBadge===i;
         return '<article class="'+(b?"sky-earned":"")+'">'+btn("badge-"+i,(b?"◆ ":"◇ ")+(hidden?"隐藏成就":data.catalog[i][0]))+'<small>'+(b?(b.value===25?"金章":b.value===10?"银章":"铜章")+" · ":"")+esc(hidden?hints[i]:data.catalog[i][1])+'</small>'+
           (selected && b && b.station==null && /^H\d{2}$/.test(i) && !b.views?'<p>下次抵达这一高度时，可收录本季风景。</p>':"")+
           (selected&&b?.views?Object.keys(b.views).map(season=>{
             const photo=heightPhoto(i,season);return '<figure class="sky-view-card"><canvas data-sky-photo="'+i+'" data-season="'+season+'" aria-label="'+esc(data.catalog[i][0]+' '+sceneLabel(photo.ms))+'"></canvas><figcaption>'+sceneLabel(photo.ms)+' · '+(photo.height??photo.floors.length)*3+' 米'+(photo.height===200?' · 双城合影':'')+'</figcaption></figure>'}).join(""):"")+
           (selected&&b?.station!=null?'<canvas class="sky-mountain-photo" data-peak="'+b.station+'" aria-label="'+data.voyageStations[b.station].name+'观测站"></canvas>':"")+
-          (selected&&b?'<p>'+(b.station!=null?data.voyageStations[b.station].name+' · '+b.modules+' 个模块 · 海拔 '+altitude(b.scaleMm)+' 米（游戏等效 '+Math.ceil(b.scaleMm/3000)+' 层）':siteInfo(b.site).name+' · '+b.height+' m')+' · '+new Date(b.at*1000).toLocaleDateString()+' · +'+b.value+' 图鉴点</p>'+btn("pin-"+i,c.pins.includes(i)?"取消置顶":"置顶",!c.pins.includes(i)&&c.pins.length>=3):"")+'</article>';
+          (selected&&b?'<p>'+(b.population!=null?'首次记录时 '+b.population+' 位居民'+(b.stars?' · 最高 '+b.stars+' 星':''):b.station!=null?data.voyageStations[b.station].name+' · '+b.modules+' 个模块 · 海拔 '+altitude(b.scaleMm)+' 米（游戏等效 '+Math.ceil(b.scaleMm/3000)+' 层）':siteInfo(b.site).name+' · '+b.height+' m')+' · '+new Date(b.at*1000).toLocaleDateString()+' · +'+b.value+' 图鉴点</p>'+btn("pin-"+i,c.pins.includes(i)?"取消置顶":"置顶",!c.pins.includes(i)&&c.pins.length>=3):"")+'</article>';
       }).join("")+'</div>';
   }
   function seamName(i){return i?'第 '+i+' 层顶接缝':'地基接缝';}
@@ -508,33 +857,57 @@ function mountSkyline(box, partners, request) {
     const wind=r.balance?.wind,landing=r.balance??r.practiceLanding;
     const weather=wind?(wind>0?"向右 → ":"向左 ← ")+Math.abs(wind)+" m/s":r.strong&&n<35?"第 36 层起强风":r.site===1&&n>=6?"持续右风 → 8 m/s":r.site===2&&[9,15,21].includes(n+1)?"阵风 "+(n===14?"←":"→")+" 12 m/s":r.site===2&&[8,14,20].includes(n+1)?"下一层起阵风":r.site===1&&n===5?"下一层起持续右风":"静风";
     const advice=r.tutorial&&n===3?"练习完成，点封顶亮灯":r.tutorial&&n===0?"等吊钩对准中线，点一下放楼层":landing?safeLandingLabel(landing.safe):weather;
-    return '<div class="sky-head"><div><small>'+esc(r.leader?(partners.find(p=>p.id===r.leader)?.name||"伙伴")+"领班":"普通工人领班")+'</small><h2>'+(r.tutorial?"吊装教学":s.name)+'</h2>'+clockBadge()+'</div>'+btn("pause",paused?"继续施工":"暂停")+'</div>'+
+    const offer=r.offer.length?'<div class="sky-actions" role="group" aria-label="选择工程补给"><strong>选择工程补给</strong>'+
+      (r.inv.length===3?'<label>满仓，替换 <select data-replace>'+r.inv.map((k,i)=>'<option value="'+i+'">'+(i+1)+' 号 '+types[k]+'</option>').join("")+'</select></label>':'')+
+      r.offer.map(k=>btn("supply-"+k,types[k]+" · "+cardHelp[k])).join("")+btn("supply-skip","保留现有库存")+'</div>':"";
+    const inventory=!r.offer.length && r.inv.length?'<label>本钩构件 <select data-rig><option value="normal">普通层 · 保留补给</option>'+
+      [...new Set(r.inv)].map(k=>'<option value="'+k+'" '+(card===k?'selected':'')+'>'+types[k]+' × '+r.inv.filter(v=>v===k).length+'</option>').join("")+'</select></label>':"";
+    return '<div class="sky-head sky-work-head"><div><h2 data-sky-context>'+(landmark?'摩天大楼':'街区经营 · '+esc(runName(r)))+'</h2>'+
+      '<div class="sky-work-meta">'+(!landmark&&r.leader?'<small>'+esc((partners.find(p=>p.id===r.leader)?.name||"伙伴")+"领班")+'</small>':"")+clockBadge()+'</div></div>'+
+      '<div class="sky-work-nav">'+btn("pause",paused?"继续施工":"暂停")+btn("town",landmark?"暂存并回大楼":"暂存并回街区图")+'</div></div>'+
       '<div class="sky-hud"><strong>'+(landmark?'第 '+(n+1)+' 层待吊装':n+' / '+t+' 层')+'</strong><span>'+n*3+' m</span>'+(landmark?'<span>入住 '+(r.residents??0)+' 人</span>':'')+'<span>'+weather+'</span>'+
       (r.balance?'<span>'+balanceLabel+'</span>':'')+
       (r.balance?.top!=null?'<span>楼顶'+(Math.abs(r.balance.top)<.005?'居中':(r.balance.top>0?'右偏 ':'左偏 ')+Math.abs(r.balance.top).toFixed(2)+' 楼宽')+'</span>':'')+
       (r.tutorial?'<span>教学可重试</span>':'<span>已损失 '+r.lostFloors+' 层 · 满 3 层结束</span>')+'<span>'+(r.damage>=80?'损伤预警 ':'损伤 ')+r.damage+'</span></div>'+
       '<canvas class="sky-stage" tabindex="0" aria-label="吊装工地。点按或按空格放楼层"></canvas><div class="sky-readout"><strong>'+advice+'</strong><span>'+[occupancyNote,heightNote].filter(Boolean).join(' · ')+'</span></div>'+
-      '<p class="sky-feedback" role="status">'+(previous?.collapsed?seamName(previous.support)+'断开 · 垮塌 '+previous.collapsed+' 层':previous?(previous.steadied?"稳楼 · 入住 6 人":marks[previous.mark])+' · '+(previous.offset>=0?"右":"左")+'偏 '+(Math.abs(previous.offset)*100).toFixed(1)+'% 楼宽 · 连击 '+r.combo:"对准屋顶中线，点按工地或按空格放下楼层。")+'</p>'+
+      '<p class="sky-feedback" role="status">'+(previous?.collapsed?seamName(previous.support)+'断开 · 垮塌 '+previous.collapsed+' 层':previous?(previous.steadied?(landmark?"稳楼 · 入住 6 人":"稳楼 · 60 金币"):marks[previous.mark])+' · '+(previous.offset>=0?"右":"左")+'偏 '+(Math.abs(previous.offset)*100).toFixed(1)+'% 楼宽 · 连击 '+r.combo:"对准屋顶中线，点按工地或按空格放下楼层。")+'</p>'+
+      (landing?.zone?'<small>落在绿色「稳楼」标记可减轻余摆，按精准发奖。安全区内正中落座可延续连击。</small>':'')+offer+
       milestoneNote+
-      '<div class="sky-actions">'+btn("drop",n+1===roofTarget(r)?"吊装屋顶层":card==="normal"?"放楼层":"放"+types[card],paused||!!r.offer.length||n>=t,true)+
+      '<div class="sky-actions">'+inventory+btn("drop",n+1===roofTarget(r)?"吊装屋顶层":card==="normal"?"放楼层":"放"+types[card],paused||!!r.offer.length||n>=t,true)+
       (landmark && data.voyageOpen?btn("launch","屋顶启航 · 科幻航图"):"")+
       (card==="normal"?"":'<span>工程补给已挂钩 · '+(landmark?(card==='brace'?'减小摆动中心偏移':'减小楼顶摆幅'):cardHelp[card])+'</span>')+'</div>'+
-      '<div class="sky-actions">'+(landmark?"":btn("seal",r.tutorial?"封顶亮灯":"按 "+n+" 层封顶 · "+n*s.capacity+" "+s.unit+" / "+r.coins+" 金币",n<(r.tutorial?3:s.minimum)))+
-      (paused?btn("town","暂存并回街区")+btn("leave",r.log.length?"放弃本局":"取消开工并退票")+duelAudio.controls(true):"")+'</div>';
+      '<div class="sky-actions">'+(landmark?"":btn("seal",r.tutorial?"封顶亮灯":"按 "+n+" 层封顶 · 本楼 "+r.floors.reduce((sum,f)=>sum+skyFloorLamps(f),0)+" 扇亮窗 / "+r.coins+" 金币",n<(r.tutorial?3:s.minimum)))+
+      (paused?btn("leave",r.log.length?(landmark?"结束本次挑战":r.tutorial?"结束教学":"放弃本局"):r.tutorial||r.inherited?"取消免费开工":"取消开工，退回已付积分")+duelAudio.controls(true):"")+'</div>';
   }
   function result(){
     const r=data.city.run,c=data.city;
     if(r.site===3){
       const title=r.stageEnd?'旧地标工地记录':r.reason==="stop"?"累计损失 "+r.lostFloors+" 层 · 挑战结束":r.reason==="cancel"?"已取消挑战":"挑战已结束";
+      let streak=0,longest=0;
+      for(const drop of r.log){
+        streak=drop.mark==="PERFECT"&&!drop.collapsed?streak+1:0;
+        longest=Math.max(longest,streak);
+      }
+      const end=r.log.at(-1),fee=c.landmark?0:data.fee;
+      const advice=r.reason!=="stop"?"":end?.collapsed?seamName(end.support)+"断开。下一局在青色安全区落座，抵消前两层偏移。":end?.mark==="MISS"?"末钩偏离楼顶中线 "+(Math.abs(end.offset)*100).toFixed(1)+"% 楼宽，超过半个楼宽会掉落。":"";
       return nav()+'<h2>'+title+'</h2><dl class="sky-tower-score"><div><dt>楼高</dt><dd>'+r.floors.length*3+' 米 <small>'+r.floors.length+' 层</small></dd></div>'+
-        '<div><dt>入住人数</dt><dd>'+(r.residents??0)+' 人</dd></div><div><dt>累计损失</dt><dd>'+r.lostFloors+' 层</dd></div></dl>'+(r.payout?'<p>本次到账 '+r.payout+' 金币</p>':'')+towerPanel();
+        '<div><dt>本楼入住</dt><dd>'+(r.residents??0)+' 人</dd></div><div><dt>正中最长连击</dt><dd>'+longest+' 钩</dd></div><div><dt>累计损失</dt><dd>'+r.lostFloors+' 层</dd></div></dl>'+(advice?'<p>'+advice+'</p>':'')+
+        '<p>历史最高 '+c.towerPeak+' 米'+(r.earned?.length?' · 新成就 '+r.earned.map(i=>esc(data.catalog[i][0])).join("、"):'')+'</p>'+
+        (r.payout&&r.legacyPayout?'<p>旧局施工结余 '+r.payout+' 金币已结清。</p>':'')+btn("tower-start","再挑战 · 同风况 · "+(fee?fee+" 学习积分":"免费"),!data.unlocked||data.balance<fee,true);
     }
     const most=r.log.filter(e=>e.mark!=="MISS"&&!e.collapsed).sort((a,b)=>Math.abs(b.offset)-Math.abs(a.offset))[0];
-    return nav()+'<h2>'+({target:"合同达标",early:"封顶亮灯",stop:"工程停工",cancel:"已取消开工",abandon:"本次施工已结束"}[r.reason])+'</h2>'+street()+'<p>'+r.floors.length+' 层 · '+r.floors.length*3+' 米 · 本次到账 '+r.payout+' 金币</p>'+
-      (r.tutorial?"":'<p>累计损失 '+r.lostFloors+' 层 · 剩余容量 '+r.floors.length*data.sites[r.site].capacity+' '+data.sites[r.site].unit+'</p>')+
+    const saved=r.lot?findLot(r.lot):null;
+    const developed=r.reason==="target"||r.reason==="early";
+    const growth=district&&typeof r.populationGain==="number"?'<p class="sky-city-settlement">全城现有 '+district.population+' 位居民 · 本次'+populationChange(r.populationGain)+'</p>':'';
+    return nav()+'<h2>'+({target:"合同达标",early:"封顶亮灯",stop:"工程停工",cancel:"已取消开工",abandon:"本次施工已结束"}[r.reason])+'</h2>'+plaquePanel()+
+      (r.lot?'<h3>'+esc(runName(r))+'</h3>'+(saved?lotPreview(saved)+'<p>地块现存 '+saved.height+' 层 · '+contribution(saved.site,saved.windows)+'</p>':'')+
+        (developed&&r.improvedLot===false?'<p>本次交付已结算金币，地块保留此前更优的楼体。</p>':''):street())+growth+
+      '<p>'+r.floors.length+' 层 · '+r.floors.length*3+' 米 · 本次到账 '+r.payout+' 金币</p>'+
+      (r.tutorial?"":'<p>累计损失 '+r.lostFloors+' 层</p>')+
+      (!r.tutorial&&!r.lot&&developed&&district?'<p>原街区现存楼体 · '+contribution(r.site,district.originalWindows[r.site])+'</p>':'')+
       (r.stamps?'<p>施工章　'+r.stamps.join(" · ")+'</p>':'')+(most?'<p>最偏的一次落座　'+(most.offset>=0?"向右":"向左")+' '+(Math.abs(most.offset)*100).toFixed(1)+'% 楼宽</p>':'')+
       (r.earned.length?'<p>新成就　'+r.earned.map(i=>data.catalog[i][0]).join(" · ")+'</p>':'')+
-      btn("town","查看街区",false,true)+'<p>街区余额 '+c.coins+' 金币</p>';
+      (r.lot?btn("lot-"+r.lot,"返回 "+r.lot+" 号地",false,true):btn("town","查看街区",false,true))+'<p>街区余额 '+c.coins+' 金币</p>';
   }
   function animate(){
     const canvas=root.querySelector(".sky-stage");
@@ -543,7 +916,7 @@ function mountSkyline(box, partners, request) {
     function draw(now){
       if(!canvas.isConnected)return;
       if(document.hidden || now-last>1500){if(!release&&!paused){paused=true;render();return;}}
-      if(!release && !paused && !busy && !data.city.run.offer.length)elapsed+=Math.min(now-last,100)*.06;
+      if(!release && !paused && !busy && !data.city.run.offer.length)elapsed+=(now-last)*.06;
       if(release)elapsed=release.tick+Math.max(0,now-release.started)*.06;
       last=now;tick=Math.min(release?release.tick+21:3600,Math.floor(elapsed));
       // Contact follows the same fixed-step simulation as the host. Start the
@@ -567,18 +940,31 @@ function mountSkyline(box, partners, request) {
       const run=data.city.run;
       skyConstruction(canvas,run,step(tick),card,tick,release,transition,roofTarget(run),sceneMs,data.landmarks);
       if(tick===3600&&!paused&&!release){paused=true;render();return;}
-      if(!paused || release)frame=requestAnimationFrame(draw);
+      if((!paused && !data.city.run.offer.length) || release)frame=requestAnimationFrame(draw);
     }
     draw(last);
   }
   function render(){
+    const openRoof=root.querySelector(".sky-rooftop[open]")?.dataset.rooftop;
     cancelAnimationFrame(frame);
     observer?.disconnect();observer=null;
-    if(!data){root.innerHTML=error?banner():"读取街区…";return;}
-    if(view==="work"&&!data.city.run?.control)view="town";
+    if(view==="work"&&!data?.city.run?.control)view=homeView();
+    const fromView=root.dataset.skyView,wasLoading=root.dataset.loading==="true";
+    root.dataset.loading=String(!data&&!!mode&&view!=="compatibility");
+    root.dataset.skyMode=mode;
+    root.dataset.skyView=view;
     root.dataset.playing=String((view==="work"&&!paused) ||
-      (view==="voyage"&&data.city.voyage?.control&&data.city.voyage?.phase==="play"));
-    const markup=(error?banner():"")+({town,plot,album,work,result,inspect,voyage}[view]||town)();
+      (view==="voyage"&&data?.city.voyage?.control&&data.city.voyage?.phase==="play"));
+    if(view==="compatibility"){
+      root.innerHTML=btn("modes","‹ 切换玩法")+'<div class="sky-host-notice" role="alert"><h2 tabindex="-1">'+esc(compatibility)+'</h2><p>'+
+        (compatibility==="家庭主机需要更新"?'请更新并重启家庭主机的数学习径服务，再读取这份存档。':'请重新读取当前玩法的存档，确认后再开工。')+'</p>'+
+        (error?'<p>'+esc(error)+'</p>':'')+btn("refresh","重新读取进度",false,true)+'</div>';
+      (fromView===view?root.querySelector('[data-sky="refresh"]'):root.querySelector("h2")).focus({preventScroll:true});return;
+    }
+    if(!data&&mode){
+      root.innerHTML=btn("modes","‹ 切换玩法")+(error?banner():'<p role="status">正在读取'+(mode==="tower"?'大楼':'街区')+'…</p>');return;
+    }
+    const markup=(error?banner():"")+({modes,tower,town,album,work,result,inspect,voyage}[view])();
     const stage=view==="work"&&root.querySelector(".sky-stage:not(.sky-detail)");
     const hadWorkFocus=stage && root.contains(document.activeElement);
     if(stage){
@@ -589,10 +975,20 @@ function mountSkyline(box, partners, request) {
       while(marker.previousSibling)stage.before(template.content.firstChild);
       while(marker.nextSibling)stage.after(template.content.lastChild);
     }else root.innerHTML=markup;
-    const canvases=root.querySelectorAll(".sky-street,.sky-detail,[data-sky-photo],[data-peak]");
+    const canvases=root.querySelectorAll(".sky-street,.sky-detail,[data-sky-photo],[data-peak],[data-lot-preview],[data-city-map],[data-door-art],[data-tower-art]");
     if(canvases.length){
       const paint=canvas=>{
-        if(canvas.matches(".sky-detail"))drawDetail();
+        if(!canvas.isConnected||!canvas.clientWidth)return;
+        if(canvas.dataset.doorArt==="district"){
+          const plots=[6,9,4].map((height,site)=>({id:"sample-"+site,site,height,state:"built",light:"amber",
+            floors:Array.from({length:height},()=>({card:"normal",offset:0}))}));
+          skyDistrictMap(canvas,{area:"original",plots,sceneMs:32000});
+        }else if(canvas.dataset.doorArt==="tower"||canvas.hasAttribute("data-tower-art"))paintTower(canvas,!!canvas.dataset.doorArt);
+        else if(canvas.hasAttribute("data-city-map"))paintCityMap(canvas);
+        else if(canvas.dataset.lotPreview){
+          const p=findLot(Number(canvas.dataset.lotPreview));
+          if(p)skyStreet(canvas,[p],p.sealMs??sceneMs);
+        }else if(canvas.matches(".sky-detail"))drawDetail();
         else if(canvas.dataset.peak!=null){
           const i=Number(canvas.dataset.peak),b=data.city.badges[data.voyageStations[i].id];
           skyVoyageFrame(canvas,i,8,b.sceneMs);
@@ -615,11 +1011,20 @@ function mountSkyline(box, partners, request) {
         observer.observe(canvas);
       }
     }
+    const roof=root.querySelector(".sky-rooftop");
+    if(roof&&openRoof===roof.dataset.rooftop)roof.open=true;
+    const target=plaqueTarget(), plaque=namedPlot(target)?.identity;
+    if(plaque?.autoName&&!triedNames.has(placeKey(target)))queueMicrotask(()=>{
+      if(root.isConnected&&placeKey(plaqueTarget())===placeKey(target)&&!triedNames.has(placeKey(target)))changePlaque(target);
+    });
     if(view==="voyage")drawVoyage();
     if(view==="work"){
       step=skyStepper(data.city.run,siteInfo(data.city.run.site).period);release=null;
       animate();
       if(!stage || (hadWorkFocus && document.activeElement===document.body))root.querySelector(".sky-stage").focus({preventScroll:true});
+    }else if((wasLoading||fromView&&fromView!==view)&&view!=="inspect"){
+      const heading=root.querySelector("h2");
+      if(heading){heading.tabIndex=-1;heading.focus();}
     }
   }
   function drop(){
@@ -628,23 +1033,176 @@ function mountSkyline(box, partners, request) {
     const m=step(tick);release={tick,hook:m.hook,velocity:m.velocity,started:performance.now()};
     send("skyDrop",{ticks:tick,card},"work");
   }
+  function openMapPanel(cmd){
+    if(mode!=="district"||!district||!data)return;
+    if(retry&&buyQuote&&cmd!=="map-buy"){
+      buyQuote=null;retry=null;error="";
+      send("skyDistrict",{},"town").then(()=>{if(!error&&root.isConnected&&view==="town")openMapPanel(cmd);});
+      return;
+    }
+    if((cmd.startsWith("plot-")||cmd==="map-lesson")&&district.segment!==0){
+      mapPanel="";
+      send("skyDistrict",{segment:0},"town").then(()=>{
+        if(!error&&root.isConnected&&view==="town"&&district?.segment===0)openMapPanel(cmd);
+      });return;
+    }
+    if(cmd.startsWith("plot-"))site=Number(cmd.slice(5));
+    if(cmd.startsWith("lot-")){
+      const id=Number(cmd.slice(4));
+      if(!findLot(id)){
+        mapPanel="";
+        send("skyDistrict",{focusLot:id},"town").then(()=>{
+          if(!error&&root.isConnected&&view==="town"&&findLot(id))openMapPanel(cmd);
+        });return;
+      }
+      selectedLot=id;
+    }
+    view="town";
+    if(mapPanel!=="map-buy"||cmd!=="map-buy")buyQuote=null;
+    mapPanel=cmd;render();
+    const panel=root.querySelector(".sky-map-panel"),target=cmd==="map-find"?panel?.querySelector("input"):panel?.querySelector("h3");
+    target?.focus({preventScroll:true});
+    if(panel&&panel.getBoundingClientRect().top>innerHeight-100)panel.scrollIntoView({block:"nearest"});
+  }
+  function locateWork(){
+    const r=data.city.run;
+    if(mode!=="district"||r?.phase!=="play")return;
+    openMapPanel(r.tutorial?"map-lesson":r.lot?"lot-"+r.lot:"plot-"+r.site);
+  }
+  function closeMapPanel(){
+    const trigger=mapPanel;
+    const restore=()=>{
+      const control=root.querySelector('[data-sky="'+CSS.escape(trigger)+'"]')||root.querySelector('[data-sky="find-sale"],[data-sky="resume"]');
+      if(!control)return;
+      control.focus({preventScroll:true});
+      const rect=control.getBoundingClientRect(),nav=document.getElementById("mobile-nav");
+      const bottom=nav?.clientHeight?Math.min(innerHeight,nav.getBoundingClientRect().top):innerHeight;
+      if(rect.top<0||rect.bottom>bottom)control.scrollIntoView({block:"nearest"});
+    };
+    if(retry&&buyQuote){
+      mapPanel="";buyQuote=null;retry=null;error="";send("skyDistrict",{},"town").then(restore);
+      return;
+    }
+    mapPanel="";buyQuote=null;render();
+    restore();
+  }
+  function hitMap(e){
+    const rect=e.target.getBoundingClientRect();
+    return skyDistrictHit(mapSpots,e.clientX-rect.left,e.clientY-rect.top);
+  }
+  root.onpointermove=e=>{
+    if(e.pointerType==="mouse"&&e.target.matches("[data-city-map]"))e.target.style.cursor=hitMap(e)?"pointer":"default";
+  };
   root.addEventListener("keydown",e=>{
+    if(view==="town"&&mapPanel&&e.key==="Escape"&&!busy){e.preventDefault();closeMapPanel();return;}
     if(view!=="work" || e.repeat)return;
     if(e.code==="Space"&&e.target.matches("canvas")){e.preventDefault();drop();}
     if(e.key==="Escape"&&!busy){paused=!paused;render();}
   });
   root.oninput=e=>{
+    if(e.target.matches("[data-name-input]")&&nameEditor){nameEditor.value=e.target.value;return;}
     if(!busy && view==="inspect" && e.target.matches("[data-level]")){level=Number(e.target.value);drawDetail();}
+    if(view==="town" && e.target.matches("[data-find-lot][aria-invalid]")){
+      e.target.removeAttribute("aria-invalid");
+      root.querySelector("[data-lot-find-note]").textContent="可查地号 1 至 "+district.totalLots;
+    }
+  };
+  root.onsubmit=e=>{
+    if(e.target.matches("[data-name-form]")){
+      e.preventDefault(); const t=plaqueTarget();
+      if(t&&nameEditor?.key===placeKey(t))changePlaque(t,true);
+      return;
+    }
+    if(!e.target.matches(".sky-lot-find"))return;
+    e.preventDefault();
+    if(busy||view!=="town")return;
+    const input=e.target.querySelector("[data-find-lot]"),value=input.value.trim().normalize("NFKC"),id=Number(value);
+    if(!/^\d+$/.test(value)||!Number.isSafeInteger(id)||id<1||id>district.totalLots){
+      input.setAttribute("aria-invalid","true");input.focus();
+      e.target.querySelector("[data-lot-find-note]").textContent="请输入 1 至 "+district.totalLots+" 之间的整数地号。";
+      return;
+    }
+    selectedLot=id;buyQuote=null;recordNotice="";
+    send("skyDistrict",{focusLot:id},"town").then(()=>{
+      if(!error&&root.isConnected)root.querySelector(".sky-map-panel h3")?.focus();
+    });
+  };
+  root.onchange=e=>{
+    if(!busy && view==="town" && e.target.matches("[data-buy-site]")){
+      buySite=Number(e.target.value);
+      root.querySelector(".sky-lot-forecast").textContent=landEstimate(buySite);
+      paintCityMap(root.querySelector("[data-city-map]"));
+    }
+    if(!busy && view==="work" && e.target.matches("[data-rig]")){
+      card=e.target.value;render();root.querySelector(".sky-stage").focus({preventScroll:true});
+    }
   };
   root.onclick=e=>{
-    const cmd=e.target.closest("[data-sky]")?.dataset.sky;
-    if(busy)return;
+    if(e.target.closest('[data-park="home"]')){rememberMode("");return;}
+    const cmd=e.target.matches("[data-city-map]")?hitMap(e):e.target.closest("[data-sky]")?.dataset.sky;
+    if(busy&&!(cmd==="modes"&&!data))return;
     if(view==="work"&&(e.target.matches(".sky-stage")||cmd==="drop")){drop();return;}
     if(!cmd)return;
-    if(["resume","teach","start","tower-start"].includes(cmd))duelAudio.unlock();
+    if(cmd==="edit-name"||cmd==="cancel-name"||cmd==="ai-name"){
+      const t=plaqueTarget(), id=namedPlot(t)?.identity;
+      if(!id)return;
+      if(cmd==="ai-name"){changePlaque(t);return;}
+      nameNotice="";
+      nameEditor=cmd==="edit-name"?{key:placeKey(t),value:id.name,version:id.version}:null;
+      render();root.querySelector("[data-name-input]")?.select();return;
+    }
+    nameNotice="";nameEditor=null;
+    if(cmd==="modes"){chooseMode("");root.querySelector('[data-sky="mode-district"]')?.focus();return;}
+    if(view==="modes"&&(cmd==="mode-tower"||cmd==="mode-district")){chooseMode(cmd.slice(5));return;}
+    if(["resume","teach","start","tower-start","start-lot"].includes(cmd))duelAudio.unlock();
     if(cmd==="retry"&&retry){retry();return;}
-    if(cmd==="refresh"){error="";retry=null;send("skyStatus",{},"town");return;}
+    if(cmd==="refresh"){
+      error="";retry=null;buyQuote=null;
+      if(view==="town"&&district)send("skyDistrict",{},"town");
+      else send("skyStatus",{},homeView());
+      return;
+    }
+    if(!data)return;
     const r=data.city.run;
+    if(cmd==="locate-work"){locateWork();return;}
+    if(cmd==="close-panel"){closeMapPanel();return;}
+    if(["map-find","map-rank","map-census","map-buy"].includes(cmd)){openMapPanel(cmd);return;}
+    if(cmd==="find-sale"||cmd==="lots-next"||cmd==="lots-prev"){
+      recordNotice="";buyQuote=null;mapPanel="";
+      const change=cmd==="lots-next"?1:cmd==="lots-prev"?-1:0;
+      send("skyDistrict",change?{segment:Math.max(0,district.segment+change)}:{focusSale:true},"town").then(()=>{
+        if(view!=="town"||error||!root.isConnected)return;
+        if(change)(root.querySelector('[data-sky="'+cmd+'"]:enabled')||root.querySelector("[data-map-id]"))?.focus();
+        else openMapPanel("map-buy");
+      });return;
+    }
+    if(cmd==="buy-lot"&&district?.open){
+      buyQuote={lot:district.nextLot,site:buySite,cost:district.nextCost};
+      recordNotice="";render();root.querySelector('[data-sky="cancel-buy"]').focus();return;
+    }
+    if(cmd==="cancel-buy"){
+      buyQuote=null;render();root.querySelector('[data-sky="buy-lot"]').focus();return;
+    }
+    if(cmd==="confirm-buy"&&buyQuote){
+      const quote=buyQuote;
+      send("skyBuyLot",quote,"town").then(()=>{
+        if(!error&&root.isConnected)root.querySelector('[data-sky="lot-'+quote.lot+'"]')?.focus();
+      });return;
+    }
+    if(cmd.startsWith("lot-")||cmd.startsWith("plot-")){openMapPanel(cmd);return;}
+    if(cmd==="inspect-lot"){
+      inspectExpansion=true;level=0;view="inspect";render();root.querySelector("[data-level]").focus({preventScroll:true});return;
+    }
+    if(cmd==="start-lot"){
+      const p=findLot(selectedLot);
+      if(p)send("skyStart",{site:p.site,lot:p.lot,fee:data.fee,carry:root.querySelector("[data-carry]")?.value||null,
+        leader:root.querySelector("[data-leader]")?.value||""},"work");
+      return;
+    }
+    if(cmd.startsWith("supply-") && view==="work" && r.offer.length){
+      const kind=cmd.slice(7);
+      send("skySupply",{kind:kind==="skip"?null:kind,slot:Number(root.querySelector("[data-replace]")?.value||0)},"work");return;
+    }
     const trip=data.city.voyage;
     const voyageFields={tripId:trip?.id,tripVersion:trip?.version};
     if(cmd==="launch" || cmd==="voyage-resume"){
@@ -661,30 +1219,50 @@ function mountSkyline(box, partners, request) {
     if(cmd==="dock" && trip?.phase==="play" && trip.control){
       send("skyVoyageDock",{...voyageFields,ticks:voyageTick},"voyage");return;
     }
-    if(cmd==="town"||cmd==="album"){recordNotice="";view=cmd;render();return;}
-    if(cmd==="receipt"){view="result";render();return;}
+    if(cmd==="town"||cmd==="album"){
+      recordNotice="";mapPanel="";
+      if(cmd==="town"&&view==="work"&&mode==="district"&&!retry){
+        paused=true;locateWork();return;
+      }
+      if(cmd==="town"&&view==="result"&&mode==="district"&&!r.tutorial&&!retry){
+        openMapPanel(r.lot?"lot-"+r.lot:"plot-"+r.site);return;
+      }
+      const dest=cmd==="town"?homeView():"album";
+      if(retry){buyQuote=null;retry=null;error="";send("skyStatus",{},dest);}
+      else {buyQuote=null;view=dest;render();}
+      return;
+    }
+    if(cmd==="receipt"){
+      if(r.lot&&district&&!findLot(r.lot))send("skyDistrict",{focusLot:r.lot},"result");
+      else {view="result";render();}
+      return;
+    }
     if(cmd.startsWith("inspect-")){
-      lotIndex=Number(cmd.slice(8));level=0;view="inspect";render();root.querySelector("[data-level]").focus({preventScroll:true});return;
+      inspectExpansion=false;lotIndex=Number(cmd.slice(8));level=0;view="inspect";render();root.querySelector("[data-level]").focus({preventScroll:true});return;
     }
     if(cmd==="higher"||cmd==="lower"){level+=cmd==="higher"?1:-1;drawDetail();return;}
     if(cmd==="replay"){replay();return;}
-    if(cmd.startsWith("plot-")){site=Number(cmd.slice(5));view="plot";render();return;}
-    if(cmd==="resume"){send("skyResume",{},"work");return;}
+    if(cmd==="resume"){
+      if(r?.phase==="play"&&e.target.closest("[data-project-id]")?.dataset.projectId===r.id)send("skyResume",{},"work");
+      else send("skyStatus",{},homeView());
+      return;
+    }
     if(cmd==="tower-start"){
       const anchor=data.city.landmark;
-      const carry=anchor?null:skyPreferredSupply(3,data.city.stock)||null;
-      const wind=root.querySelector("[data-tower-wind]")?.value||"0";
-      send("skyStart",{site:3,fee:anchor?0:data.fee,carry,strong:wind==="strong",windSpeed:wind==="strong"?0:Number(wind)},"work");return;
+      const wind=root.querySelector("[data-tower-wind]")?.value||(view==="result"?(r.strong?"strong":r.windSpeed):0);
+      send("skyStart",{site:3,fee:anchor?0:data.fee,strong:wind==="strong",windSpeed:wind==="strong"?0:Number(wind||0)},"work");return;
     }
-    if(cmd==="teach"||cmd==="start"){send("skyStart",{site:cmd==="teach"?0:site,tutorial:cmd==="teach",fee:cmd==="teach"?0:data.fee,carry:cmd==="start"&&site?skyPreferredSupply(site,data.city.stock)||null:null,leader:root.querySelector("[data-leader]")?.value||""},"work");return;}
+    if(cmd==="teach"||cmd==="start"){send("skyStart",{site:cmd==="teach"?0:site,tutorial:cmd==="teach",fee:cmd==="teach"?0:data.fee,carry:cmd==="start"?root.querySelector("[data-carry]")?.value||null:null,leader:root.querySelector("[data-leader]")?.value||""},"work");return;}
     if(cmd==="pause"){if(tick>=3600){send("skyResume",{},"work");return;}paused=!paused;render();return;}
     if(cmd==="seal"){send("skySeal",{},"result");return;}
-    if(cmd==="leave"){if(!r.log.length||confirm(r.site===3?"结束本局并结算楼高和入住人数？":"放弃本次施工并领取一半暂存金币？"))send("skyLeave",{},"result");return;}
+    if(cmd==="leave"){if(!r.log.length||confirm(r.site===3?"结束本局并结算楼高和入住人数？":r.tutorial?"结束这次吊装教学？":"放弃"+runName(r)+"并领取一半暂存金币？"))send("skyLeave",{},"result");return;}
     if(cmd==="light"){send("skyLight",{site,color:root.querySelector("[data-light]").value});return;}
     if(cmd.startsWith("filter-")){filter=cmd.slice(7);render();return;}
     if(cmd.startsWith("badge-")){focusBadge=cmd.slice(6);render();return;}
     if(cmd.startsWith("pin-"))send("skyPin",{badge:cmd.slice(4)});
   };
-  send("skyStatus",{},"town");
+  let saved="";
+  try{if(modeStorageKey)saved=sessionStorage.getItem(modeStorageKey);}catch{}
+  chooseMode(saved==="district"||saved==="tower"?saved:"");
   return dispose;
 }

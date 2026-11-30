@@ -11,8 +11,15 @@ CREATE TABLE IF NOT EXISTS flight_runs(owner TEXT, grade INTEGER, id TEXT, state
  PRIMARY KEY(owner,grade,id));
 CREATE TABLE IF NOT EXISTS flight_records(owner TEXT, grade INTEGER, score INTEGER,
  PRIMARY KEY(owner,grade));
+CREATE TABLE IF NOT EXISTS flight_precision(owner TEXT, grade INTEGER, streak INTEGER,
+ PRIMARY KEY(owner,grade));
 """
 ZONE = timezone(timedelta(hours=8))
+# Untagged saves were flown with these values. Keep them fixed. Future changes
+# affecting ranked scores also need a separate board before they go live.
+RULES_V1 = dict(gravity=635, flapVelocity=-220, speed=140, speedStep=2, speedGain=52,
+                gap=177, minGap=127, gapStep=3, spacing=226, precisionFraction=.12)
+RULES = RULES_V1.copy()  # Defaults copied into the authoritative row at takeoff.
 
 
 def boards(db, owner, grade):
@@ -30,7 +37,10 @@ def boards(db, owner, grade):
             if uid == owner:
                 mine = entry
         return dict(entries=entries, mine=mine)
-    return dict(grade=board(grade), overall=board())
+    local = board(grade)
+    row = db.execute("SELECT streak FROM flight_precision WHERE owner=? AND grade=?", (owner,grade)).fetchone()
+    local["bestPrecision"] = row[0] if row else 0
+    return dict(grade=local, overall=board())
 
 
 def center(seed, index):
@@ -55,30 +65,44 @@ def replay(run, ticks, flaps):
             and flaps == sorted(set(flaps)), "飞行操作记录无效。")
     require(ticks <= 120*(time.time()-run["started"]+2), "飞行计时尚未完成。")
     inputs = set(flaps)
+    rules = run.get("rules", RULES_V1)
     score, seed = run["score"], run["seed"]
     offset = 155 if run["segment"] else 250
     y = center(seed, score) if run["segment"] else 480*.57
-    v = -145 if run["segment"] else -220
+    v = -145 if run["segment"] else rules["flapVelocity"]
     collected = set(run["collected"])
+    stats = dict(precise=0, best=0)
+    streak, through_center = 0, False
     dt = 1/120
     for t in range(ticks):
         if t in inputs:
-            v = -220
-        v += 635*dt
+            v = rules["flapVelocity"]
+        v += rules["gravity"]*dt
         y += v*dt
-        offset -= (140+min(52, score*2))*dt
+        prev_offset = offset
+        offset -= (rules["speed"]+min(rules["speedGain"], score*rules["speedStep"]))*dt
         mid = center(seed, score)
-        half = max(127, 177-max(0, score-2)*3)/2
+        gap = max(rules["minGap"], rules["gap"]-max(0, score-2)*rules["gapStep"])
+        half = gap/2
         if y <= 6 or y >= 474 or (offset < 12 and offset+46 > -12 and abs(y-mid) > half-6):
             require(t == ticks-1, "飞行结束时间不匹配。")
-            return score, sorted(collected)
+            stats["crash"] = ("ceiling" if y <= 6 else "ground" if y >= 474
+                              else "upperGate" if y < mid else "lowerGate")
+            return score, sorted(collected), stats
+        # Sample once at the gate midline, then credit only a fully cleared gate.
+        if prev_offset > -23 >= offset:
+            through_center = abs(y-mid) <= gap*rules["precisionFraction"]
         star = star_offset(seed, score, half*2, run.get("starVersion",1)) if abs(offset+23)<=22 else None
         if (star is not None and len(collected)<run["limit"]
                 and (offset+23)**2 + (y-(mid+star))**2 <= 22**2):
             collected.add(score)
         if offset+46 < -23:
+            streak = streak+1 if through_center else 0
+            stats["precise"] += int(through_center)
+            stats["best"] = max(stats["best"], streak)
+            through_center = False
             score += 1
-            offset += 226
+            offset += rules["spacing"]
     require(False, "飞行尚未结束。")
 
 
@@ -101,7 +125,7 @@ def command(db, uid, grade, d, wallet, eligibility, revive_flight, sticker_spent
         require(run is not None, "主机上找不到这次飞行，可重新起飞。")
         fields = ("seed","segment","score","collected","limit","done")
         require(all(key in run for key in fields), "这份旧飞行缺少接续资料，可以重新起飞。")
-        return {key:run[key] for key in fields}
+        return dict(**{key:run[key] for key in fields}, rules=run.get("rules", RULES_V1), starVersion=run.get("starVersion",1))
     today = datetime.now(ZONE).date().isoformat()
     if op == "flightStart":
         if not run:
@@ -109,13 +133,13 @@ def command(db, uid, grade, d, wallet, eligibility, revive_flight, sticker_spent
             require(eligibility(db,uid,grade,wallet)[0], "请先完成每日练习。")
             require(d.get("starVersion")==2, "拾星规则已更新，请刷新游戏页面后起飞。")
             run = dict(segment=0, score=0, collected=[], starVersion=2, seed=secrets.randbelow(2**32), started=time.time(),
-                       limit=min(3,max(0,10-rewards(db,uid,day=today))), done=False)
+                       limit=min(3,max(0,10-rewards(db,uid,day=today))), done=False, rules=RULES.copy())
             game_time.visit(db, uid, grade, "flight")
         else:
             # Replaying an existing start receipt cannot create a new segment or reward.
             if not run["done"]:
                 game_time.allow_next(db, uid)
-        result = dict(seed=run["seed"], starVersion=run.get("starVersion",1), limit=run["limit"], boards=boards(db,uid,grade))
+        result = dict(seed=run["seed"], starVersion=run.get("starVersion",1), limit=run["limit"], boards=boards(db,uid,grade), rules=run.get("rules", RULES_V1))
     else:
         require(run is not None and type(d.get("segment")) is int and d["segment"] >= 0, "找不到这次飞行。")
         seg = d["segment"]
@@ -138,7 +162,7 @@ def command(db, uid, grade, d, wallet, eligibility, revive_flight, sticker_spent
                     if board.get("mine"):
                         board["mine"]["name"] = "我"
                 return run["receipt"]
-            score, found = replay(run,d.get("ticks"),d.get("flaps"))
+            score, found, stats = replay(run,d.get("ticks"),d.get("flaps"))
             award = min(len(found)-len(run["collected"]),max(0,10-rewards(db,uid,day=today)))
             if award:
                 db.execute("INSERT INTO progress VALUES(?,?,?,?)",(uid,f"flightstar:{grade}:{today}:{key}:{seg}",str(time.time_ns()),str(award)))
@@ -146,9 +170,12 @@ def command(db, uid, grade, d, wallet, eligibility, revive_flight, sticker_spent
             if score:
                 db.execute("""INSERT INTO flight_records VALUES(?,?,?) ON CONFLICT(owner,grade)
                               DO UPDATE SET score=max(score,excluded.score)""",(uid,grade,score))
+            if stats["best"]:
+                db.execute("""INSERT INTO flight_precision VALUES(?,?,?) ON CONFLICT(owner,grade)
+                              DO UPDATE SET streak=max(streak,excluded.streak)""",(uid,grade,stats["best"]))
             after = boards(db,uid,grade)
             funds = wallet(db,uid,grade)
-            result = dict(score=score, award=award, earned=rewards(db,uid,grade), boards=after,
+            result = dict(score=score, award=award, earned=rewards(db,uid,grade), boards=after, precision=stats,
                           previousBest=(before["grade"]["mine"] or {}).get("score",0),
                           stars=max(0,funds["stars"]-funds["revivalSpent"]-sticker_spent(db,uid,grade)),
                           records=[k for k in after if score > max((e["score"] for e in before[k]["entries"]),default=0)])

@@ -170,6 +170,30 @@ class MirrorValleyTests(unittest.TestCase):
         expedition.telegraph(game)
         self.assertNotIn("pattern", e["intent"])
 
+    def test_team_dodge_requires_a_real_threat_and_records_each_pattern_once(self):
+        game = self.game("ridge")
+        e = game["expedition"]
+        e["chapter"] = 2
+        expedition.encounter(game,"ridge")
+        e["enemyHp"] = e["enemyMax"] // 2
+        f = e["field"]
+        for starts_at_risk in (False, True, True):
+            e["exposed"] = False
+            expedition.telegraph(game)
+            self.assertIsNone(field.in_strike_zone(e,0))
+            x,y = f["enemy"]
+            f["units"][0].update(x=x+150 if starts_at_risk else x, y=y, order="guard")
+            f["units"][1].update(x=x, y=y, order="guard")
+            f["impact"] = f["tick"] + field.LOCK_TICKS + 1
+            field.tick(None, game, str, expedition.victory, expedition.resolve)
+            self.assertEqual(field.in_strike_zone(e,0), starts_at_risk)
+            self.assertFalse(field.in_strike_zone(e,1))
+            f["units"][0].update(order="move", goal=[x,y])
+            for _ in range(field.LOCK_TICKS):
+                field.tick(None, game, str, expedition.victory, expedition.resolve)
+            self.assertEqual(e.get("chapterDodges", []), ["雷环"] if starts_at_risk else [])
+            self.assertEqual([p["hp"] for p in game["players"]], [16,16])
+
     def test_tower_ring_has_two_safe_zones(self):
         g = self.game("scout")
         e = g["expedition"]

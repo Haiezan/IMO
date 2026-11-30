@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import games
 import skyline
+import skyline_honors
 
 
 class StreetContracts(unittest.TestCase):
@@ -97,11 +98,30 @@ class StreetContracts(unittest.TestCase):
         city=self.state["city"]
         street_badges = set(skyline.BADGES) - {item["id"] for item in skyline.LANDMARKS+skyline.VOYAGE_STATIONS}
         self.assertEqual(len(street_badges),43)
-        self.assertEqual(set(city["badges"]),street_badges)
+        self.assertEqual(set(city["badges"]) - skyline_honors.CATALOG.keys(), street_badges)
+        self.assertIn("P01", city["badges"])
         self.assertEqual(city["record"],72)
         self.assertEqual(city["plots"][1]["stamps"],["达标","质量","技巧"])
         self.assertEqual([p["height"] for p in city["plots"]],[10,16,24])
         self.assertEqual(city["points"],sum(b["value"] for b in city["badges"].values()))
+
+    def test_population_honors_keep_first_record_and_peak_star_without_extra_points(self):
+        city = skyline.new_city()
+        run = {"earned":[]}
+        self.assertFalse(skyline_honors.record(city, 19, run))
+        self.assertTrue(skyline_honors.record(city, 20, run))
+        self.assertEqual(run["earned"], ["P01"])
+        self.assertTrue(skyline_honors.record(city, 480, run))
+        points = city["points"]
+        self.assertEqual(points, 55)
+        self.assertEqual(city["badges"]["P01"]["population"], 20)
+        self.assertFalse(skyline_honors.record(city, 719))
+        self.assertTrue(skyline_honors.record(city, 720))
+        self.assertFalse(skyline_honors.record(city, 720, run))
+        self.assertFalse(skyline_honors.record(city, 300))
+        self.assertEqual(city["badges"]["P05"]["stars"], 1)
+        self.assertEqual(city["points"], points)
+        self.assertEqual(run["earned"], list(skyline_honors.CATALOG))
 
     def test_tutorial_retries_tickets_and_grade_isolation(self):
         self.start(0,tutorial=True)
@@ -137,8 +157,8 @@ class StreetContracts(unittest.TestCase):
         self.assertEqual(self.state["city"]["badges"],{})
 
     def test_tower_unlock_continuous_round_and_independent_records(self):
-        with self.assertRaises(games.Rule):
-            self.start(3)
+        self.assertEqual(self.start(3)["site"],3)
+        self.call("skyLeave")
         self.start(0,tutorial=True)
         for _ in range(3):
             self.place()
@@ -646,3 +666,65 @@ class StreetContracts(unittest.TestCase):
         for m in ["PERFECT"]*3+["GREAT","GOOD","GREAT","GOOD","GREAT","BAD","GOOD"]:
             r=self.place(m)
         self.assertEqual((r["damage"],r["payout"],r["stamps"]),(22,710,["达标","技巧"]))
+
+    def test_original_plot_upgrades_windows_at_equal_height_without_height_badge(self):
+        def finish(count, mark):
+            self.start(0)
+            for _ in range(count):
+                run=self.place(mark)
+            if run["phase"]=="play":
+                self.call("skySeal")
+            return self.state["city"]["plots"][0]["contract"], self.state["district"]["population"]
+
+        original,people=finish(10,"GOOD")
+        self.assertEqual(people,20)
+        self.assertEqual(finish(6,"PERFECT"),(original,20))
+        improved,people=finish(10,"PERFECT")
+        self.assertNotEqual(improved,original)
+        self.assertEqual(people,40)
+        self.assertEqual(self.state["city"]["run"]["populationGain"],20)
+        self.assertNotIn("D07",self.state["city"]["badges"])
+        self.assertEqual(finish(10,"GOOD"),(improved,40))
+
+    def test_district_finds_owned_lot_after_another_device_moves_the_page_boundary(self):
+        self.start(0)
+        for _ in range(10):
+            self.place()
+        # Populate a long user's street, then buy the boundary-crossing parcel
+        # through the real second device with coins earned in the contract.
+        with self.db:
+            self.db.executemany("INSERT INTO skyline_lots(owner,grade,lot,site) VALUES('student',3,?,0)",
+                                ((n,) for n in range(1, 10001)))
+        self.call("skyDistrict", focusLot=1)
+        stale_page = self.state["district"]["page"]
+        self.assertEqual(stale_page, 1249)
+        self.client = "tablet"
+        self.call("skyBuyLot", lot=10001, site=0, cost=600)
+        self.client = "desktop"
+        self.call("skyDistrict", page=stale_page)
+        self.assertNotIn(1, [lot["lot"] for lot in self.state["district"]["lots"]])
+        self.call("skyDistrict", page=stale_page, focusLot=1)
+        district = self.state["district"]
+        self.assertEqual((district["page"], [lot["lot"] for lot in district["lots"]]), (1250, [1]))
+        for invalid in (None, True, 0, -1, 10002, 2**100, "1", 1.5):
+            with self.subTest(invalid=invalid), self.assertRaises(games.Rule):
+                self.call("skyDistrict", focusLot=invalid)
+        with self.assertRaises(games.Rule):
+            self.call("skyDistrict", grade=4, focusLot=1)
+
+    def test_wind_contracts_reward_corrective_landing_without_perfect_combo(self):
+        for site, version in ((0,2),(1,1),(1,2),(2,2),(3,1)):
+            with self.subTest(site=site,version=version):
+                run=skyline.new_run(site,"local",None,False,"")
+                run.update(rules=version,damage=20,combo=2,ready=0,
+                           floors=[dict(offset=.25,card="normal"),dict(offset=.2,card="normal")])
+                balance=skyline.building_balance(run)
+                corrected=site==3 or (site in (1,2) and version==2)
+                self.assertEqual(balance["zone"],[-.24,-.12] if corrected else None)
+                with patch("skyline.simulate",return_value=(-.2,.1,1)):
+                    skyline.drop(skyline.new_city(),run,0,"normal")
+                self.assertEqual(run["combo"],0)
+                self.assertEqual(run["log"][-1].get("steadied",False),corrected)
+                self.assertEqual(run["damage"],16 if corrected else 20)
+                self.assertEqual(run["coins"],0 if site==3 else 60 if corrected else 30)
+                self.assertAlmostEqual(run["v"],.6 if corrected else .91)

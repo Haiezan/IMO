@@ -12,7 +12,7 @@ function fieldMarkup(){
     '<div class="rt-link-cast" role="status" hidden><strong></strong><span></span></div>'+
     '<div class="rt-cue" role="status" hidden><div><small></small><strong></strong><span></span><div class="rt-lineup"></div><b class="rt-tally"></b></div></div><button class="rt-skip" type="button" hidden>跳过演出</button></div>'+
     '<div class="rt-actions" role="group" aria-label="各方最近招式"></div>'+
-    '<div class="rt-bar"><strong class="rt-intent"></strong><span class="rt-clock"></span></div><div class="rt-timer"><i></i></div>'+
+    '<div class="rt-bar"><strong class="rt-intent"></strong><button type="button" class="rt-plan" hidden>战术暂停</button><span class="rt-clock"></span></div><div class="rt-timer"><i></i></div>'+
     '<div class="rt-roster"></div><div class="rt-orders" aria-label="战场指令">'+
     ["attack","guard","cover","skill","combo","revive"].map((id,i)=>'<button type="button" data-order="'+id+'"><kbd>'+(i+1)+'</kbd>'+fieldOrders[id]+'</button>').join("")+
     '</div><div class="rt-radio" aria-label="提示队友">'+["我来挡","一起打","留技能"].map(s=>'<button type="button" data-signal="'+s+'">'+s+'</button>').join("")+
@@ -136,7 +136,7 @@ function mountExpeditionField(root, initial, cards, skills, send){
       if(!hp && before[i]>0){fallen[i]=now;risen[i]=null;}
       if(hp>0 && !before[i]){risen[i]=now;fallen[i]=null;}
     });
-    from=to.length?positions(now):coords(g);to=coords(g);sampleAt=now;game=g;
+    from=to.length&&!g.paused?positions(now):coords(g);to=coords(g);sampleAt=now;game=g;
     const e=g.expedition,f=e.field,p=g.players[g.me],ally=g.players[1-g.me];
     if(f.wave===2 && previous.field.wave===1){
       showCue("moment","第二波援军",f.waveName,f.windTower?"从塔侧风道切入，留意回风扇击":"从溪岸切入，留意扇形扑击",1250);
@@ -157,27 +157,42 @@ function mountExpeditionField(root, initial, cards, skills, send){
       }
     }
     query(".rt-name").textContent=(f.wave?"第 "+f.wave+" / 2 波 · ":"")+(f.waveName||e.enemyName)+"　"+e.enemyHp+" / "+e.enemyMax+(e.fracture?" · 已破甲":"");
-    query(".rt-phase").textContent=g.paused?"等待队友重连":"默契 "+e.bond+"/2";
-    query(".rt-intent").textContent=e.intent.label+(f.shape?" · 范围已锁定":e.intent.damage?" · 瞄准 "+g.players[e.intent.target].name:"");
+    const planning=!!f.planning, locked=g.paused&&!planning;
+    query(".rt-phase").textContent=planning?"战术暂停":locked?"等待队友重连":"默契 "+e.bond+"/2";
+    const plan=query(".rt-plan");
+    plan.hidden=!g.solo||ending;
+    plan.textContent=planning?"继续执行":"战术暂停";
+    plan.setAttribute("aria-pressed",String(planning));
+    if(g.paused)showTime(f,f.tick);
+    const danger=p.hp&&typeof g.inStrikeZone==="boolean"?(g.inStrikeZone?" · 你在攻击范围内":" · 你在攻击范围外"):"";
+    query(".rt-intent").textContent=e.intent.label+(f.shape?" · 范围已锁定":e.intent.damage?" · 瞄准 "+g.players[e.intent.target].name:"")+danger;
     query(".rt-roster").textContent=g.players.map((u,i)=>(i===g.me?"你":g.solo?"AI 队友":"队友")+" · "+cards.get(u.card).name+"　♥ "+u.hp+"/16　能量 "+u.energy+
       (e.comboShields?.[i]?"　护盾 "+e.comboShields[i]:"")+(f.band?.touched[i]?"　⚡ 雷印":"")+"　"+(u.hp?fieldOrders[f.units[i].order]:"待援")).join("　　 ");
     query(".rt-hint").textContent=fieldAdvice(e);
     const message=g.solo?(e.signals[g.me]?"已提示 AI："+e.signals[g.me]:""):(e.signals[1-g.me]?"队友："+e.signals[1-g.me]:"");
     if(query(".rt-message").textContent!==message)query(".rt-message").textContent=message;
-    for(const b of root.querySelectorAll("[data-signal]"))b.disabled=g.paused||ending;
-    query(".rt-feedback").textContent=g.paused?"队友重新连接后恢复计时。":e.report.replace("双人合击","双人合击 · "+comboName);
+    for(const b of root.querySelectorAll("[data-signal]"))b.disabled=locked||ending;
+    query(".rt-feedback").textContent=planning?"战场已停住。可点地面安排走位、改选招式或提示 AI，点「继续执行」后生效。":locked?"队友重新连接后恢复计时。":e.report.replace("双人合击","双人合击 · "+comboName);
     for(const b of root.querySelectorAll("[data-order]")){
       const id=b.dataset.order;
       b.setAttribute("aria-pressed",String(f.units[g.me].order===id));
-      b.disabled=!!(ending||g.paused||!p.hp||(id==="skill"&&p.energy<2)||(id==="combo"&&(e.bond<2||!ally.hp))||(id==="revive"&&(ally.hp||e.revived)));
+      b.disabled=!!(ending||locked||!p.hp||(id==="skill"&&p.energy<2)||(id==="combo"&&(e.bond<2||!ally.hp))||(id==="revive"&&(ally.hp||e.revived)));
       if(id==="skill")b.title=skills[cards.get(p.card).name][0]+" · 2 能量";
     }
+    if(frame===undefined)frame=requestAnimationFrame(draw);
   }
   function ring(p,r,color,fill){
     ctx.beginPath();ctx.ellipse(p[0],p[1],r,r,0,0,Math.PI*2);
     if(fill){ctx.fillStyle=fill;ctx.fill();}ctx.strokeStyle=color;ctx.stroke();
   }
+  function showTime(f,tick){
+    const left=Math.max(0,f.impact-tick), clock=query(".rt-clock");
+    const remaining=ending?"交锋结束":(left/10).toFixed(1)+" 秒";
+    if(clock.textContent!==remaining)clock.textContent=remaining;
+    query(".rt-timer i").style.transform="scaleX("+Math.min(1,left/(f.pulse??55))+")";
+  }
   function draw(now){
+    frame=undefined;
     if(!canvas.isConnected)return;
     const e=game.expedition,f=e.field,pos=positions(now);
     const scale=Math.min(2,window.devicePixelRatio||1);
@@ -235,7 +250,7 @@ function mountExpeditionField(root, initial, cards, skills, send){
       ctx.restore();
     }else if(!ending&&f.aim&&e.intent.damage){
       ctx.lineWidth=2;ring(f.aim,f.radius,"#ffa99d","#f4755c30");
-      ring(f.aim,f.radius*Math.max(.12,(f.impact-tick)/18),"#ffbea4");
+      ring(f.aim,f.radius*Math.max(.12,(f.impact-tick)/(f.lockTicks??18)),"#ffbea4");
     }
     if(fadingEnemy){
       const t=(now-fadingEnemy.at)/650,img=art(fadingEnemy.card);
@@ -281,14 +296,11 @@ function mountExpeditionField(root, initial, cards, skills, send){
     });
     effects.draw(ctx,now,pos);
     ctx.globalAlpha=1;
-    const seconds=Math.max(0,(f.impact-tick)/10);
-    const remaining=ending?"交锋结束":seconds.toFixed(1)+" 秒", clock=query(".rt-clock");
-    if(clock.textContent!==remaining)clock.textContent=remaining;
-    query(".rt-timer i").style.transform="scaleX("+Math.min(1,seconds/5.5)+")";
-    frame=requestAnimationFrame(draw);
+    showTime(f,tick);
+    if(!game.paused||ending)frame=requestAnimationFrame(draw);
   }
   const issue=(value,extra={})=>{
-    if(ending)return;
+    if(ending||!game.players[game.me].hp||(game.paused&&!game.expedition.field.planning))return;
     duelAudio.unlock();
     if(cue.dataset.mode==="opening")cue.hidden=true;
     send({action:"order",battle:game.expedition.field.battle,value,...extra});
@@ -296,11 +308,12 @@ function mountExpeditionField(root, initial, cards, skills, send){
   root.onclick=ev=>{
     const b=ev.target.closest("button");
     if(!b||b.disabled||ending)return;
+    if(b.classList.contains("rt-plan"))send({action:"plan",battle:game.expedition.field.battle,value:!game.expedition.field.planning});
     if(b.dataset.order)issue(b.dataset.order);
     if(b.dataset.signal)send({action:"signal",battle:game.expedition.field.battle,value:b.dataset.signal});
   };
   canvas.onpointerdown=ev=>{
-    if(ending||ev.button!==0||game.paused)return;
+    if(ending||ev.button!==0||(game.paused&&!game.expedition.field.planning))return;
     canvas.focus({preventScroll:true});
     const rect=canvas.getBoundingClientRect(), x=Math.round((ev.clientX-rect.left)*900/rect.width),y=Math.round((ev.clientY-rect.top)*440/rect.height);
     const pos=positions(performance.now());
@@ -316,10 +329,10 @@ function mountExpeditionField(root, initial, cards, skills, send){
       issue("move",{x:Math.max(0,Math.min(900,Math.round(u.x+d[0]))),y:Math.max(0,Math.min(440,Math.round(u.y+d[1])))});
     } else if(/^[1-6]$/.test(ev.key)){ev.preventDefault();root.querySelectorAll("[data-order]")[Number(ev.key)-1].click();}
   };
-  update(initial);frame=requestAnimationFrame(draw);
+  update(initial);
   const e=initial.expedition, chapterInfo=expeditionChapters[chapter];
   const introKey="exp-intro:"+initial.id+":"+e.field.battle;
-  if(e.field.tick<25 && !sessionStorage.getItem(introKey)){
+  if(!e.field.planning && e.field.tick<25 && !sessionStorage.getItem(introKey)){
     sessionStorage.setItem(introKey,"1");
     const lineup=query(".rt-lineup");
     for(const a of [actors[initial.me],actors[1-initial.me],actors[2]]){
