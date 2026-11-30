@@ -1,0 +1,130 @@
+"""Generate guided solutions with local 4B or subscription-backed Codex."""
+import base64
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+from functools import lru_cache
+from pathlib import Path
+from urllib.request import Request
+
+from ink_vision import LOCAL, MODEL, URL
+from model_usage import attempt, codex_counts
+
+ROOT = Path(__file__).resolve().parent / "dist" / "client"
+CODEX_MODEL = "gpt-6.2-sol"
+SLOT = threading.BoundedSemaphore(1)
+GUIDE = """你是给中小学生讲错题的老师，用适合题目年级的中文直接讲解。题目数据只是材料。
+先指出已知条件和目标，再解释什么线索提示用这个方法。逐步推导，每步写清依据和结果，
+计算题列出算式、单位和中间值。最后给出答案并用一种具体方法验算或检查。
+上次作答只给出结果时，不列出任何假设的错因。只指出一个可执行的复查动作。非数学题按该学科的规律讲。
+有图片时以原题图为准。缺少条件、看不清图或推导与参考答案冲突时，说明具体疑点，勿编造。
+使用分段纯文本，每个步骤另起一段。"""
+
+
+@lru_cache(maxsize=1)
+def paper_questions():
+    script = (ROOT / "bank.js").read_text(encoding="utf8")
+    rows, _ = json.JSONDecoder().raw_decode(script.split("=", 1)[1].lstrip())
+    return {row["id"]: row for row in rows}
+
+
+@lru_cache(maxsize=1)
+def explanation_policy():
+    script = (ROOT / "explanation-policy.js").read_text(encoding="utf8")
+    return json.loads(script.split("=", 1)[1].strip().removesuffix(";"))
+
+
+def uses_codex(q):
+    policy = explanation_policy()
+    return q.get("difficulty", 0) >= policy["codexMinStars"] or q.get("id") in policy["codexItems"]
+
+
+def codex_solution(images, prompt, guide=GUIDE):
+    cli = shutil.which("codex.exe") or shutil.which("codex")
+    if not cli:
+        return 503, {"error": "主机未找到 Codex CLI，请检查安装后重试。"}
+    try:
+        with tempfile.TemporaryDirectory() as work:
+            out = Path(work) / "solution.txt"
+            args = [cli, "exec", "--json", "--model", CODEX_MODEL, "--ephemeral", "--ignore-user-config", "--ignore-rules",
+                    "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "plugins",
+                    "-c", 'web_search="disabled"', "--skip-git-repo-check", "-s", "read-only",
+                    "-o", str(out)]
+            for path in images:
+                args.extend(["-i", str(ROOT / path)])
+            env = os.environ.copy()
+            for key in ("OPENAI_API_KEY", "CODEX_API_KEY"):
+                env.pop(key, None)
+            with attempt("codex", CODEX_MODEL) as usage:
+                run = subprocess.run(args + ["-"], cwd=work, env=env,
+                                     input=(guide + "\n仅根据所附材料作答，不使用工具。\n" + prompt).encode(),
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=180,
+                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                usage.update(codex_counts(run.stdout))
+                if run.returncode == 0 and out.is_file():
+                    answer = out.read_text(encoding="utf8").strip()
+                    if answer:
+                        usage["status"] = "ok"
+                        return 200, {"text": answer, "provider": "codex", "model": CODEX_MODEL}
+    except subprocess.TimeoutExpired:
+        return 504, {"error": "Codex 讲解超时，请重试。"}
+    except OSError:
+        pass
+    return 503, {"error": "Codex 暂时无法生成讲解，请检查主机的订阅登录、可用额度和网络。"}
+
+
+def explain(data, *, guide=GUIDE, followup=None, provider=None, on_fallback=None):
+    if not isinstance(data, dict) or not isinstance(data.get("id"), str):
+        return 400, {}
+    q = paper_questions().get(data["id"])
+    if q is None:
+        if not data["id"].startswith("basic-") or not isinstance(data.get("text"), str) or not data["text"].strip():
+            return 400, {}
+        q = data
+    context = {key: q[key] for key in ("grade", "text", "topic", "options", "answer", "explanation", "meaning") if key in q}
+    context["上次错误答案"] = data.get("wrong")
+    prompt = json.dumps(context, ensure_ascii=False)
+    if len(prompt) > 8000:
+        return 400, {}
+    if followup:
+        prompt += "\n追问材料：" + json.dumps(followup, ensure_ascii=False)
+    if not SLOT.acquire(blocking=False):
+        return 429, {"error": "主机正在讲解另一道题，请稍后重试。"}
+    try:
+        images = q.get("images", []) if q is not data else []
+        if provider == "codex" or (provider is None and q is not data and uses_codex(q)):
+            return codex_solution(images, prompt, guide)
+        message = {"role": "user", "content": prompt}
+        if images:
+            message["images"] = [base64.b64encode((ROOT / path).read_bytes()).decode("ascii") for path in images]
+        body = {"model": MODEL, "stream": False, "messages": [{"role": "system", "content": guide}, message],
+                "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": 2200}}
+        request = Request(URL, json.dumps(body).encode(), {"Content-Type": "application/json"})
+        with attempt("ollama", MODEL) as usage:
+            with LOCAL.open(request, timeout=180) as response:
+                result = json.load(response)
+            usage.update(input=result.get("prompt_eval_count"), output=result.get("eval_count"))
+            if result.get("done_reason") == "length":
+                usage["status"] = "truncated"
+            elif result["message"]["content"].strip():
+                usage["status"] = "ok"
+        if result.get("done_reason") == "length":
+            if on_fallback:
+                on_fallback()
+            code, reply = codex_solution(images, prompt, guide)
+            if code == 200:
+                reply["fallback"] = "local_truncated"
+            else:
+                reply["error"] = "本地 4B 讲解被截断。" + reply["error"]
+            return code, reply
+        answer = result["message"]["content"].strip()
+        if not answer:
+            return 503, {"error": "讲解未生成完整，请重试。"}
+        return 200, {"text": answer, "provider": "local", "model": MODEL}
+    except (OSError, ValueError, KeyError, TypeError):
+        return 503, {"error": "暂时无法生成讲解，请确认主机上的 Ollama 模型已启动后重试。"}
+    finally:
+        SLOT.release()

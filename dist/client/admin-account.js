@@ -1,0 +1,185 @@
+function renderRewards(host,rows,selected,draws,exchanges,catalog,homeworkStars,oralStars){
+  const el=id=>host.querySelector("#"+id);
+  const boxes=draws.filter(d=>!selected || String(d.grade)===selected);
+  let stars=0, available=0;
+  for(let g=1;g<=8;g++){
+    if(selected && String(g)!==selected) continue;
+    const earned=walletFor(rows.filter(a=>a.grade===g),exchanges[g],homeworkStars?.[g],oralStars?.[g]).stars;
+    stars+=earned;
+    available+=Math.max(0,earned-boxes.filter(d=>d.grade===g).length*10);
+  }
+  el("wallet").textContent="累计获星 "+stars+" 颗 · 已用 "+boxes.length*10+" 颗 · 可用 "+available+" 颗";
+  const grades=selected?[Number(selected)]:[...new Set(rows.map(a=>a.grade))].sort((a,b)=>a-b);
+  const list=el("milestones");
+  list.replaceChildren();
+  if(!grades.length)list.textContent="尚未获得勋章";
+  for(const g of grades){
+    const wallet=walletFor(rows.filter(a=>a.grade===g),exchanges[g]);
+    const unlocked=growthRules["里程碑"].filter(([,m,n])=>wallet[m]>=n);
+    list.append(node("h3",g+" 年级 · "+activeTitle(wallet)));
+    const badges=node("div"); badges.className="badges";
+    for(const [medal] of unlocked){const badge=node("span",medal);badge.className="chip";badges.append(badge);}
+    if(!unlocked.length)badges.textContent="尚未获得勋章";
+    list.append(badges);
+  }
+  const copies=new Map();
+  for(const {card} of boxes)copies.set(card,(copies.get(card)||0)+1);
+  const shelf=el("collection");shelf.replaceChildren();
+  if(!copies.size)shelf.textContent="尚未收藏贴图";
+  for(const [id,count] of copies){
+    const card=catalog.get(id),figure=node("figure");
+    if(card){
+      const img=node("img");img.loading="lazy";img.alt="";img.src="/stickers/"+encodeURIComponent(id)+".webp";figure.append(img);
+    }
+    figure.append(node("figcaption",(card?.name||id)+" ×"+count));shelf.append(figure);
+  }
+}
+
+function attemptRow(a,openLesson){
+    const q=questionById(a.id),li=document.createElement("li");
+    const time=Number.isFinite(a.durationMs)?" · "+Math.round(a.durationMs/1000)+" 秒":"";
+    const record=node("details");record.className="attempt";
+    record.append(node("summary",[a.day,a.grade+" 年级",(q.basic?subjectNames[subjectOf(q)]+"基础练习":q.paper)+" 第 "+q.num+" 题",a.ok?"答对":"答错"].join(" · ")+time));
+    if(q.text)record.append(node("p",q.text));
+    if(q.diagram==="street")record.insertAdjacentHTML("beforeend",streetMap());
+    if(q.options)record.append(node("p","选项："+q.options.join("　/　")));
+    if(q.explanation)record.append(node("p","解析："+q.explanation));
+    if(a.actualMode==="spell")record.append(node("p","实际题型：看义默写"));
+    if(a.ink){
+      for(const [label,ink] of [["第一次书写",a.firstDraft],["提交的字",a.ink]]){
+        if(!ink)continue;
+        const canvas=node("canvas");canvas.width=canvas.height=180;canvas.className="ink-history";
+        record.append(node("p",label),canvas);inkCanvas(canvas,ink);
+      }
+      if(a.inkShape)record.append(node("p","字形："+a.inkShape),node("p","笔顺："+a.inkOrder));
+      record.append(node("p",(a.recognized && !a.inkShape?"识别为“"+a.recognized+"”。":"")+a.inkAdvice));
+    }
+    record.append(node("p","作答："+(a.input??"—")+"　参考答案："+(q.answer??"见题面")),
+      node("p",q.topic+" · "+"★".repeat(q.difficulty)+" · 本次 +"+a.points+" 积分、+"+(a.points?q.difficulty:0)+" 颗星"));
+    record.ontoggle=()=>{
+      if(!record.open || record.querySelector("img"))return;
+      for(const src of q.images||[]){
+        const img=node("img");img.src="/"+src;img.alt="第 "+q.num+" 题题面";record.append(img);
+      }
+    };
+    li.append(record);
+    record.append(action("已有讲解",()=>openLesson(a.id)));
+    return li;
+}
+
+async function accountsView(view,p){
+  view.append(node("h1","账号管理"));
+  const role=p.role??"student";
+  const box=panel();
+  const fields=[["搜索账号","search",null,p.search],["角色","role",[["all","全部角色"],...Object.entries(roleNames)],role],
+    ["账号年级","grade",gradeChoices,p.grade],["练习时间","active",[["","全部"],["1","今天有作答"]],p.active],
+    ["排序","sort",[["recent","最近练习"],["name","账号名称"],["attempts","作答次数"]],p.sort||"recent"]];
+  box.append(filterForm("accounts",p,fields));view.append(box);
+  const data=await query("accounts",{...p,role:role==="all"?"":role});
+  const back=new URLSearchParams(p).toString();
+  box.append(table(["账号","角色","年级","最近练习日期","近 7 天作答","近 7 天正确率"],data.items.map(a=>[
+    link(a.name,routeUrl("account",{id:a.id,back})),roleNames[a.role],a.grade,a.lastDay||"暂无",a.attempts,
+    a.attempts?Math.round(100*a.correct/a.attempts)+"%":"—"])),pager("accounts",p,data.total));
+}
+function manageAccount(a){
+  const box=node("div"),gradeForm=node("form",null,"toolbar"),passwordForm=node("form",null,"toolbar");
+  const grade=field(gradeForm,"账号年级","grade",gradeChoices.slice(1),a.grade);
+  gradeForm.append(node("button","保存年级","primary"));
+  gradeForm.onsubmit=async e=>{e.preventDefault();const value=Number(grade.value);
+    if(value===a.grade||!confirm(a.name+"：从 "+a.grade+" 年级调整为 "+value+" 年级？"))return;
+    try{await api("/api/admin/grade",{id:a.id,grade:value,previousGrade:a.grade});await renderRoute();}catch(err){errorAt(box,err);}};
+  const pwd=field(passwordForm,"新密码（8 至 128 位）","password",null,"","password");pwd.required=true;pwd.minLength=8;pwd.maxLength=128;pwd.autocomplete="new-password";
+  passwordForm.append(action("显示 / 隐藏",()=>{pwd.type=pwd.type==="text"?"password":"text";}),node("button","保存新密码"));
+  passwordForm.onsubmit=async e=>{e.preventDefault();if(!confirm("重设「"+a.name+"」的密码？该账号各设备需重新登录。"))return;
+    try{await api("/api/admin/password",{id:a.id,password:pwd.value});pwd.value="";box.append(node("p","密码已更新"));}catch(err){errorAt(box,err);}};
+  box.append(gradeForm,node("h3","重设密码"),passwordForm,node("h3","测试账号标记"),action(a.role==="test"?"取消测试标记":"标记为测试账号",async()=>{
+    await api("/api/admin/test-label",{id:a.id,enabled:a.role!=="test"});await renderRoute();}));
+  showDrawer("管理账号 · "+a.name,box);
+}
+function reviewHomework(row){
+  const box=node("div"), photo=node("img"), form=node("form",null,"toolbar");
+  photo.src="/api/admin/homework-photo?id="+encodeURIComponent(row.id);
+  photo.alt=row.day+" 提交的作业照片";
+  photo.style.maxWidth="100%";
+  const stars=field(form,"本次奖励","stars",[[0,"0 颗星"],[1,"1 颗星"],[2,"2 颗星"]],row.stars);
+  const save=node("button","保存星数","primary");
+  form.append(save);
+  form.onsubmit=async e=>{
+    e.preventDefault();save.disabled=true;
+    try{
+      await api("/api/admin/homework-stars",{id:row.id,stars:Number(stars.value),previous:row.stars});
+      await renderRoute();
+    }catch(err){errorAt(box,err);}finally{save.disabled=false;}
+  };
+  box.append(node("p","AI 评分 "+row.score+" 分"),node("p",row.feedback),form,photo);
+  showDrawer(row.day+" · 第 "+row.slot+" 次作业打卡",box);
+}
+async function accountView(view,p){
+  const account=(await query("accounts",{id:p.id})).items[0];
+  if(!account)throw Error("找不到此账号");
+  const a=account,tab=p.tab||"summary",base={id:a.id,back:p.back||""};
+  view.append(link("← 账号列表",routeUrl("accounts",Object.fromEntries(new URLSearchParams(p.back||"")))),node("h1",a.name),
+    node("p",roleNames[a.role]+" · "+a.grade+" 年级"+(a.lastDay?" · 最近练习 "+a.lastDay:""),"muted"));
+  if(a.role!=="admin")view.append(action("管理账号",()=>manageAccount(a)),link("家庭任务与兑换",routeUrl("family",{owner:a.id})));
+  const items=[["summary","学习概况"],["history","作答记录"],["homework","作业打卡"],["rewards","成长与奖励"],["usage","模型用量"]];
+  if(a.role!=="admin")items.push(["games","游戏时长"]);
+  view.append(tabs(items.map(([key,label])=>[key,label,routeUrl("account",{...base,tab:key})]),tab));
+  if(tab==="usage"){await usageView(view,p,true);return;}
+  const box=panel();view.append(box);
+  if(tab==="games"){
+    const clock=await query("game-time",{id:a.id});
+    box.append(node("h2","每日游戏时长"),node("p","按北京时间跨设备合计。到点后可以收尾，保存的关卡改天也能继续。"));
+    const form=node("form",null,"toolbar");
+    const input=field(form,"每日分钟数","minutes",null,clock.limitMinutes,"number");
+    input.min=0;input.max=240;input.step=1;input.placeholder="不限时";
+    const hint=node("p","留空表示不限时，0 表示暂停游戏。设置每天沿用，随时可以调整。","muted");
+    const submit=node("button","保存时长","primary"),notice=node("p");
+    notice.setAttribute("role","status");form.append(submit);
+    form.onsubmit=async e=>{
+      e.preventDefault();if(submit.disabled)return;submit.disabled=true;
+      try{
+        const minutes=input.value===""?null:input.valueAsNumber;
+        await api("/api/admin/game-time",{id:a.id,minutes});
+        notice.textContent=minutes===null?"已保存，每日不限时。":"已保存，每日 "+minutes+" 分钟。";
+      }catch(err){notice.textContent=err.message;}finally{submit.disabled=false;}
+    };
+    box.append(form,hint,notice,node("h3","近期实际游玩"),
+      table(["日期","游玩时间"],Object.entries(clock.days).sort(([a],[b])=>b.localeCompare(a)).map(([day,seconds])=>
+        [day,Math.floor(seconds/60)+" 分 "+seconds%60+" 秒"])));
+    return;
+  }
+  if(tab==="homework"){
+    box.append(filterForm("account",p,[["打卡年级","level",gradeChoices,p.level]]));
+    const data=await query("homework",p);
+    box.append(table(["日期","年级","AI 评分","奖励","操作"],data.items.map(r=>[
+      r.day+" · 第 "+r.slot+" 次",r.grade,r.score+" 分",r.stars+" 颗星",action("查看与修正",()=>reviewHomework(r))
+    ])),pager("account",p,data.total));
+    return;
+  }
+  if(tab==="history"){
+    box.append(filterForm("account",p,[["年级","level",gradeChoices,p.level],["科目","subject",[["","全部科目"],...Object.entries(subjectNames)],p.subject],
+      ["结果","result",[["","全部结果"],["1","答对"],["0","答错"]],p.result],["开始日期","from",null,p.from,"date"],["结束日期","to",null,p.to,"date"]]));
+    const result=await query("history",p),list=node("ol");list.start=((Number(p.page)||1)-1)*25+1;
+    for(const row of result.items)list.append(questionById(row.id)?attemptRow(row,id=>showLesson(a.id,id)):node("li",row.day+" · "+row.id));
+    box.append(result.total?list:node("p","当前条件下暂无作答记录"),pager("account",p,result.total));return;
+  }
+  const q="?id="+encodeURIComponent(a.id);
+  const attempts=(await api("/api/admin/history"+q)).filter(r=>r&&questionById(r.id));
+  box.append(filterForm("account",p,[["历史年级","level",gradeChoices,p.level]]));
+  // Wallet scoring replays submissions oldest first. The history API returns newest first.
+  const records=attempts.filter(r=>!p.level||String(r.grade)===p.level).reverse();
+  if(tab==="rewards"){
+    const [rewards,cards]=await Promise.all([api("/api/admin/rewards"+q),api("/stickers/catalog.json")]);
+    const content=node("div");content.innerHTML='<p id="wallet"></p><div id="milestones"></div><h3>贴图收藏</h3><div id="collection" class="collection"></div>';
+    box.append(content);renderRewards(content,records,p.level,rewards.draws,rewards.exchanges,new Map(cards.map(c=>[c.id,c])),rewards.homeworkStars,rewards.oralStars);return;
+  }
+  const right=records.filter(r=>r.ok).length;
+  view.append(metrics([["作答次数",records.length],["答对次数",right],["正确率",records.length?Math.round(100*right/records.length)+"%":"—"],
+    ["累计积分",walletFor(records,0).points]]));
+  const detail=panel("各科学习情况");
+  detail.append(table(["科目","作答次数","答对次数","基础练习首答正确"],Object.entries(subjectNames).map(([k,v])=>{
+    const group=records.filter(r=>subjectOf(questionById(r.id))===k),first=group.filter(r=>questionById(r.id).basic&&(r.tryNo||1)===1);
+    return [v,group.length,group.filter(r=>r.ok).length,first.filter(r=>r.ok).length+" / "+first.length];
+  })));view.append(detail);
+}
+

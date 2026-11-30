@@ -2,51 +2,83 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#102c36" />
-    <title>数学习径 · 奥数练习室</title>
+    <link rel="preload" href="atlas-ridge.webp" as="image" fetchpriority="high">
+    <title>数学习径 · 成长中心</title>
+    <link rel="manifest" href="/atlas.webmanifest"><link rel="icon" href="/atlas-192.png"><link rel="apple-touch-icon" href="/atlas-192.png"><link rel="stylesheet" href="/atlas-tokens.css">
+    <script src="preferences.js"></script>
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="atlas.css" />
+    <link rel="stylesheet" href="celebrations.css">
+    <link rel="stylesheet" href="sticker-reveal.css">
+    <link rel="stylesheet" href="solution-cards.css">
   </head>
   <body>
     <a href="#main" class="skip">跳至主要内容</a>
     <div class="shell">
       <aside>
         <div class="brand">
-          <span class="brandicon">✧</span>
+          <span class="brandicon" aria-hidden="true">⛰</span>
           <div><strong>数学习径</strong><small>MATH ATLAS</small></div>
         </div>
         <nav aria-label="主导航" id="nav"></nav>
-        <div class="sidebarfoot">
+        <button type="button" class="sidebarfoot" data-go="profile">
           <span class="avatar" data-profile-avatar>学</span>
-          <div><b>我的学习空间</b><small>学习记录</small></div>
-        </div>
+          <div><b>我的档案</b><small>学习记录与偏好</small></div>
+        </button>
       </aside>
       <div class="stage">
         <header><span class="avatar mobile-avatar" data-profile-avatar>学</span>
           <div>
             <span class="crumb">学习空间</span><span class="divider">/</span
-            ><b id="place">学习总览</b>
+            ><b id="place">成长中心</b>
           </div>
-          <button id="sync-status" class="textbtn" type="button" hidden></button><label for="grade">练习年级</label
+          <span class="account-strip">
+            <button id="sync-status" class="textbtn" type="button" hidden></button>
+            <b id="account-name"></b>
+            <span class="header-wallet" id="header-wallet" hidden>
+              <span title="当前积分"><b id="header-points"></b> 练习分</span>
+              <span title="可用星星"><b id="header-stars"></b> 星</span>
+              <span title="学习天数"><b id="header-days"></b> 天</span>
+            </span>
+          </span><label for="grade">练习年级</label
           ><select id="grade"></select>
         </header>
-        <main id="main" tabindex="-1"></main>
+        <main id="main" tabindex="-1" aria-busy="true"><div class="atlas-intro"><p role="status">正在读取学习记录…</p><div class="atlas-skeleton-title" aria-hidden="true"></div></div><div class="atlas-hero" aria-hidden="true"></div><div class="atlas-homegrid atlas-skeleton-panels" aria-hidden="true"><div class="atlas-panel"></div><div class="atlas-panel"></div></div></main>
+        <nav id="mobile-nav" aria-label="快捷导航"></nav>
+        <footer class="sound-preference"><button type="button" class="outline" id="site-sound" data-audio="effects" hidden></button></footer>
       </div>
     </div>
     <dialog id="dialog">
-      <button class="close" aria-label="关闭">×</button>
+      <button class="close" data-action-icon title="关闭" aria-label="关闭"><svg class="action-glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="/action-icons.svg#close"/></svg></button>
       <div id="inside"></div>
     </dialog>
-    <script src="bank.js"></script>
-    <script src="art.js"></script>
-    <script src="hints.js"></script>
-    <script src="timer.js"></script>
-    <script src="sync.js"></script>
-    <script src="basic-questions.js"></script>
-    <script src="growth-data.js"></script>
-    <script src="stickers.js"></script>
-    <script src="growth.js"></script>
-    <script src="review.js"></script>
-    <script src="app.js"></script>
+    <script defer src="bank.js"></script>
+    <script defer src="hints.js"></script>
+    <script defer src="timer.js"></script>
+    <script defer src="celebrations.js"></script>
+    <script defer src="sync.js"></script>
+    <script defer src="character-rules.js"></script>
+    <script defer src="stickers.js"></script>
+    <script defer src="sticker-reveal.js"></script>
+    <script defer src="sticker-draw.js"></script>
+    <script defer src="drafts.js"></script>
+    <script defer src="homework.js"></script>
+    <script defer src="oral.js"></script>
+    <script defer src="milestones.js"></script>
+    <script defer src="basic-questions.js"></script><script defer src="handwriting-samples.js"></script><script defer src="handwriting.js"></script><script defer src="curriculum.js"></script><script defer src="subjects.js"></script>
+    <script defer src="growth-data.js"></script>
+    <script defer src="practice-rewards.js"></script>
+    <script defer src="growth.js"></script>
+    <script defer src="explanation-policy.js"></script>
+    <script defer src="narration.js"></script>
+    <script defer src="solution-cards.js"></script>
+    <script defer src="review.js"></script>
+    <script defer src="duel-audio.js"></script>
+    <script defer src="park-loader.js"></script>
+    <script defer src="family-center.js"></script>
+    <script defer src="question-reader.js"></script>
+    <script defer src="app.js"></script>
   </body>
 </html>

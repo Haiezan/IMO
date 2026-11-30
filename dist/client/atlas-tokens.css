@@ -1,0 +1,14 @@
+/* Shared colour and scale. The original game scenes keep their illustrated palettes. */
+:root {
+  --page:#f6f7f1; --surface:#fffefa; --surface-2:#edf2e9; --ink:#203930; --muted:#52685e;
+  --brand:#1c6751; --brand-on:#fff; --accent:#ffcf70; --line:#dce4d9; --good:#256b4f;
+  --warning:#8c5919; --error:#a43830; --disabled:#748078; --focus:#bb6614;
+  --radius:.95rem; --shadow:0 4px 18px #19322408; --gap:clamp(16px,2vw,26px);
+  --font:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;
+  color-scheme:light;
+}
+:root[data-theme=dark] {
+  color-scheme:dark;--page:#16231f;--surface:#1f302a;--surface-2:#293e34;--ink:#edf4e9;
+  --muted:#bad0bd;--brand:#8dd7b8;--brand-on:#153329;--line:#405348;--good:#91d7ac;
+  --warning:#f6c983;--error:#ffaea3;--disabled:#a3aca1;--focus:#ffcb74;--shadow:none;
+}

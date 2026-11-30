@@ -1,0 +1,544 @@
+/* Clay diorama in oblique projection. Sprites are shaded once; the collider spans one tile width. */
+const skyFloorSprites=new Map();
+const skyScenery=new WeakMap();
+
+function skyGradient(ctx,x0,y0,x1,y1,colors){
+  const g=ctx.createLinearGradient(x0,y0,x1,y1);
+  colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color));
+  return g;
+}
+function skyBox(ctx,x,y,w,h,r,fill){
+  ctx.fillStyle=fill;
+  ctx.beginPath();ctx.roundRect(x,y,w,h,Math.min(r,w/2,h/2));ctx.fill();
+}
+function skyRod(ctx,x,y,xx,yy,size,dark,mid,shine){
+  ctx.lineCap="round";
+  function line(dx,dy,width,color){
+    ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();
+    ctx.moveTo(x+dx,y+dy);ctx.lineTo(xx+dx,yy+dy);ctx.stroke();
+  }
+  line(0,1,size,dark);line(0,-size*.09,size*.81,mid);line(-size*.09,-size*.24,size*.26,shine);
+}
+function skyLampCount(offset){
+  const error=Math.abs(offset);
+  return error<=.05?4:error<=.15?3:error<=.35?2:1;
+}
+let skyClayGrain;
+function skyTileSprite(site,card,light,terracotta,lamps=4){
+  const key=[site,card,light||"amber",terracotta,light==="unlit"?0:lamps].join("/");
+  if(skyFloorSprites.has(key))return skyFloorSprites.get(key);
+  const tile=document.createElement("canvas");tile.width=256;tile.height=126;
+  const ctx=tile.getContext("2d");ctx.scale(2,2);ctx.translate(2,20);
+  const walls=[["#79b8a7","#3b9688","#266d65"],["#87c8ce","#4294a1","#245d70"],["#c2add3","#937da9","#5a557c"],["#aac9d4","#738ea3","#415e73"]];
+  const [lit,mid,shade]=terracotta?["#e4a170","#cb7850","#975638"]:walls[site];
+  const glow={aqua:"#acffdf",rose:"#ffbfcd"}[light]||"#ffdb77";
+  // Both facade planes share the near corner. Skew the windows and clay trim with their face.
+  function face(side){
+    ctx.save();
+    if(side)ctx.transform(1,.48,0,1,0,-7);
+    else ctx.transform(1,-.10,0,1,25,5);
+    const span=side?25:97;
+    skyBox(ctx,0,0,span,34,2.4,skyGradient(ctx,0,0,span,29,side?[mid,shade,"#284e51"]:[lit,mid,shade]));
+    const count=side?1:3, ww=side?15:21;
+    for(let i=0;i<count;i++){
+      const wx=(span/count)*(i+.5)-ww/2;
+      skyBox(ctx,wx-.9,6.4,ww+2.2,19.6,2.7,side?shade:lit);
+      skyBox(ctx,wx,5.8,ww,18.8,2.3,"#744b35");
+      const on=light!=="unlit" && (side?3:[2,1,4][i])<=lamps;
+      const pane=colors=>skyBox(ctx,wx+1.9,7.6,ww-3.8,15,1.1,skyGradient(ctx,wx,7,wx+12,24,colors));
+      pane(["#324b55","#627e84","#799598"]);
+      if(on){
+        ctx.save();ctx.globalAlpha=[0,.39,.60,.82,1][lamps]*(light==="work"?.70:1);
+        pane(["#ed9c47",glow,"#fff1b5"]);ctx.restore();
+      }
+      ctx.fillStyle=on?"#946b40":"#50676a";
+      ctx.fillRect(wx+ww*.49,7.6,1.3,15);ctx.fillRect(wx+2,14.9,ww-4,1.4);
+    }
+    if(card==="brace" || card==="damper"){
+      for(let j=0;j<(side?1:3);j++){
+        const a=span/(side?1:3),left=j*a+2;
+        skyRod(ctx,left,26,left+a-4,5,3.1,"#5c4637",card==="brace"?"#dd9d41":"#e97f48","#ffd383");
+        if(card==="brace")skyRod(ctx,left,5,left+a-4,26,2.8,"#79562c","#daa051","#ffda83");
+      }
+    }
+    const rim=side?["#dfc8a6","#bda185","#947961"]:["#fff0cc","#e8ceb0","#b59a7e"];
+    for(const yy of [-1,28])skyBox(ctx,-.7,yy,span+1.4,6.1,2.2,skyGradient(ctx,0,yy,0,yy+6,rim));
+    ctx.restore();
+  }
+  face(true);face(false);
+  // Rounded rhomboid roof with raised stone lip and a recessed slate inset.
+  ctx.save();ctx.transform(1,-.10,-.82,-.39,25,5);
+  skyBox(ctx,0,0,97,30,4,skyGradient(ctx,0,0,90,30,["#f5debb","#fff0cc","#c3aa8f"]));
+  skyBox(ctx,4,3,89,23,3,skyGradient(ctx,0,0,40,28,["#728287","#455f69","#344c58"]));
+  ctx.restore();
+  for(const [x,y] of [[0,-8],[97,-17],[24,3],[120,-7]]){
+    skyBox(ctx,x-1,y-1,3.6,2.3,.9,"#eed2aa");
+  }
+  // A fixed fine stipple breaks up the perfectly smooth color of the clay.
+  ctx.globalCompositeOperation="source-atop";
+  if(!skyClayGrain){
+    skyClayGrain=document.createElement("canvas");skyClayGrain.width=256;skyClayGrain.height=126;
+    const grain=skyClayGrain.getContext("2d");grain.scale(2,2);grain.translate(2,20);
+    let seed=4293;
+    for(let i=0;i<2500;i++){
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      const x=(seed&65535)/520,y=(seed>>>16)/1140-16;
+      grain.fillStyle=i%2?"#fff2d915":"#3a2e2410";grain.fillRect(x,y,.55,.5);
+    }
+  }
+  ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(skyClayGrain,0,0);
+  skyFloorSprites.set(key,tile);return tile;
+}
+function skyFloor(ctx,x,y,w,h,site,card,light,index,lamps=4){
+  // The image includes the roof above the anchor and the visible wall below it.
+  ctx.drawImage(skyTileSprite(site,card,light,site===0 && index%3===1,lamps),x-w*64/122,y-h*20/34,w*128/122,h*63/34);
+}
+const skyRoofSprites=new Map();
+function skyRoof(ctx,x,y,w,h,site){
+  if(!skyRoofSprites.has(site)){
+    const tile=document.createElement("canvas");tile.width=280;tile.height=120;
+    const brush=tile.getContext("2d");brush.scale(2,2);brush.translate(70,48);
+    const [sun,mid,dark,trim]=[
+      ["#ffc096","#c96c45","#844434","#ffe0ad"],
+      ["#b5d6d9","#537e90","#334e64","#e0e6ca"],
+      ["#a8ddd4","#538f92","#355d6d","#e4cd92"]
+    ][site];
+    const back=[-65,-8],far=[35,-18],right=[65,-5],near=[-37,6];
+    const ridgeL=[-40,-32],ridgeR=[35,-39.5];
+    const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+    function plane(points,fill){
+      brush.beginPath();brush.moveTo(...points[0]);
+      for(const point of points.slice(1))brush.lineTo(...point);
+      brush.closePath();brush.fillStyle=fill;brush.fill();
+      brush.lineWidth=.8;brush.strokeStyle=fill;brush.lineJoin="round";brush.stroke();
+    }
+    plane([back,far,ridgeR,ridgeL],dark);
+    plane([far,right,ridgeR],mid);
+    plane([back,ridgeL,near],skyGradient(brush,-63,-36,-35,5,[mid,dark]));
+    plane([ridgeL,ridgeR,right,near],skyGradient(brush,0,-39,7,5,[sun,mid,dark]));
+    for(let i=1;i<10;i++){
+      const a=mix(ridgeL,ridgeR,i/10),b=mix(near,right,i/10);
+      skyRod(brush,...a,...b,1.35,dark,mid,sun);
+    }
+    if(site===0){
+      for(const t of [.28,.54,.8]){
+        const a=mix(ridgeL,near,t),b=mix(ridgeR,right,t);
+        skyRod(brush,...a,...b,1.45,dark,mid,sun);
+      }
+    }
+    for(const [a,b] of [[back,near],[near,right],[back,ridgeL],[ridgeL,near],[ridgeR,right],[ridgeL,ridgeR]]){
+      skyRod(brush,...a,...b,2.8,dark,mid,trim);
+    }
+    skyRoofSprites.set(site,tile);
+  }
+  ctx.drawImage(skyRoofSprites.get(site),x-w*70/122,y-h*48/34,w*140/122,h*60/34);
+}
+function skyCrane(ctx,W,H){
+  const x=Math.max(22,W*.12),mast=Math.min(29,W*.047),beamY=23,end=W-15;
+  const steel=(x0,y0,x1,y1,w)=>skyRod(ctx,x0,y0,x1,y1,w,"#926024","#efa72d","#ffdc60");
+  ctx.save();
+  for(let y=beamY+8;y<H+mast;y+=mast*1.4){
+    steel(x-mast/2,y,x+mast/2,y+mast*1.35,5);
+    steel(x+mast/2,y+mast*1.35,x-mast/2,y+mast*1.4,4);
+  }
+  steel(x-mast/2,H,x-mast/2,beamY,8);steel(x+mast/2,H,x+mast/2,beamY,8);
+  const left=Math.max(4,x-41);
+  for(let a=left;a<end-10;a+=30){
+    steel(a,beamY+7,Math.min(a+15,end),beamY-7,4);
+    steel(Math.min(a+15,end),beamY-7,Math.min(a+30,end),beamY+7,4);
+  }
+  steel(left,beamY-7,end,beamY-7,6);steel(left,beamY+7,end,beamY+7,6);
+  skyBox(ctx,left-3,beamY-7,19,23,5,skyGradient(ctx,left,beamY-6,left+14,beamY+11,["#9aa6ab","#566475","#464c55"]));
+  skyBox(ctx,x-4,beamY-4,34,27,7,skyGradient(ctx,x,beamY-5,x+20,beamY+26,["#ffe17b","#efa72d","#be701b"]));
+  skyBox(ctx,x+2,beamY,21,13,3,"#95631d");
+  skyBox(ctx,x+3,beamY+.7,18.5,10.8,2.7,skyGradient(ctx,x+3,beamY,x+21,beamY+11,["#d7f2df","#91cccd","#477e91"]));
+  ctx.restore();
+}
+function skySceneBackground(ctx,W,H,craneOpacity=1,height=0,ms=0,landmarks=[],album=false){
+  skyPaintLandscape(ctx,W,H,height,ms,skySceneryMotion?.matches,landmarks,album);
+  if(craneOpacity<=0)return;
+  let crane=skyScenery.get(ctx.canvas);
+  if(!crane || crane.width!==ctx.canvas.width || crane.height!==ctx.canvas.height){
+    crane=document.createElement("canvas");crane.width=ctx.canvas.width;crane.height=ctx.canvas.height;
+    const brush=crane.getContext("2d");brush.scale(crane.width/W,crane.height/H);skyCrane(brush,W,H);
+    skyScenery.set(ctx.canvas,crane);
+  }
+  ctx.save();ctx.globalAlpha=craneOpacity;ctx.drawImage(crane,0,0,W,H);ctx.restore();
+}
+
+function skyRibbons(ctx,x,y,w,p,reduced){
+  const colors=["#ffce54","#f88371","#a4f2de","#a198fa","#fbf0d2","#49c3d0"];
+  ctx.save();ctx.globalAlpha=Math.min(1,(1-p)*3);ctx.lineCap="round";
+  for(let i=0;i<(reduced?8:30);i++){
+    const side=i%2?1:-1,spread=((i*17)%29)/29,phase=i*1.71;
+    const dx=side*w*(.28+p*(.38+spread)* (reduced ? .48 : 1.24));
+    const dy=w*(-(.8+((i*7)%19)/25)*p+1.34*p*p)*(reduced ? .32 : 1);
+    const cx=x+dx,cy=y+dy,angle=phase+p*(3+spread*4);
+    const length=(.06+spread*.078)*w,twist=Math.sin(angle+p*5);
+    ctx.save();ctx.translate(cx,cy);ctx.rotate(angle);
+    ctx.strokeStyle=colors[i%colors.length];ctx.lineWidth=Math.max(1.8,w*.023*(.65+.35*Math.abs(twist)));
+    ctx.beginPath();ctx.moveTo(-length*.5,0);
+    ctx.bezierCurveTo(-length*.18,twist*length*.72,length*.16,-twist*length*.6,length*.5,1);
+    ctx.stroke();ctx.restore();
+  }
+  ctx.restore();
+}
+
+function skyFloorLamps(floor){
+  return floor.steadied?3:skyLampCount(floor.offset);
+}
+const skyOffsetsCache=new WeakMap();
+function skyFloorOffsets(floors){
+  const cached=skyOffsetsCache.get(floors);
+  if(cached && cached.length===floors.length+1)return cached;
+  const offsets=[0];
+  for(const floor of floors)offsets.push(offsets[offsets.length-1]+floor.offset);
+  skyOffsetsCache.set(floors,offsets);
+  return offsets;
+}
+function skyWorkCamera(W,H,offsets,roofLift=false,followRoof=false,rig=null){
+  const n=offsets.length-1,top=offsets[n];
+  let left=followRoof?top-1.4:Math.min(...offsets,top-1.4),right=followRoof?top+1.4:Math.max(...offsets,top+1.4);
+  if(rig?.travel!=null){
+    left=Math.min(left,Math.min(rig.trolleyStart,rig.trolleyGoal)-rig.travel-.24);
+    right=Math.max(right,Math.max(rig.trolleyStart,rig.trolleyGoal)+rig.travel+.24);
+  }
+  const w=Math.min(154,W/(right-left+.8),H*.55),h=w*.32;
+  const clearance=roofLift?68+h*2.5:82+h*1.34;
+  return {w,x:(W-w*(left+right))/2,y:Math.max(H*.54,clearance,H*.76-n*h)+n*h};
+}
+function skyTowerBounds(offsets){
+  return {left:Math.min(-.87,...offsets.map(x=>x-.55)),right:Math.max(.87,...offsets.map(x=>x+.55)),
+    above:(offsets.length-1)*.32+.42,below:.38};
+}
+const skyFoundations=new Map();
+function skyFoundation(ctx,x,y,w,site){
+  if(!skyFoundations.has(site)){
+    const stamp=document.createElement("canvas");stamp.width=432;stamp.height=164;
+    const brush=stamp.getContext("2d");drawSkyFoundation(brush,216,66,244,site);
+    skyFoundations.set(site,stamp);
+  }
+  const unit=w/244;
+  ctx.drawImage(skyFoundations.get(site),x-216*unit,y-66*unit,432*unit,164*unit);
+}
+function drawSkyFoundation(ctx,x,y,w,site){
+  ctx.save();ctx.translate(x,y);ctx.scale(w/122,w/122);
+  ctx.fillStyle="#293f443f";ctx.beginPath();ctx.ellipse(3,36,102,9,-.035,0,Math.PI*2);ctx.fill();
+  // Three courses share the floors' front and return-face projection. Anchors sit on the bearing plate.
+  function course(span,level,height,colors,detail){
+    const side=span*.205,front=span-side,near=-span/2+side;
+    function wall(isSide){
+      const length=isSide?side:front;
+      ctx.save();ctx.translate(isSide?-span/2:near,isSide?level-side*.48:level);
+      ctx.transform(1,isSide ? .48 : -.10,0,1,0,0);
+      skyBox(ctx,0,0,length,height,1.9,skyGradient(ctx,0,0,length*.3,height,isSide?[colors[1],colors[2]]:colors));
+      if(detail){
+        const count=isSide?2:5;
+        for(let i=0;i<count;i++){
+          const rib=length*(i+.5)/count;
+          skyBox(ctx,rib-3,1,6,height-2,1.3,colors[2]);
+          skyBox(ctx,rib-2,1,4,height-3,1,colors[0]);
+        }
+      }
+      ctx.restore();
+    }
+    wall(true);wall(false);
+    ctx.save();ctx.translate(near,level);ctx.transform(1,-.10,-1,-.48,0,0);
+    skyBox(ctx,0,0,front,side,3,skyGradient(ctx,0,0,front,side,[colors[0],colors[1]]));ctx.restore();
+  }
+  course(191,29,10,["#ebd3ad","#baa181","#85765f"],false);
+  const stone=[["#84ada2","#567d75","#37595a"],["#89b5ba","#557e88","#385568"],["#afa3b9","#81758f","#534c68"],["#99b6c2","#627e8d","#384e61"]][site];
+  course(178,15,17,stone,true);
+  course(184,10,6,["#fae8c5","#d4b996","#ac9277"],false);
+  course(138,6,5,["#a6b5ad","#81968e","#516767"],false);
+  for(const [ax,ay] of [[-63,-11],[-45,5],[79,-6],[54,-19]]){
+    ctx.fillStyle="#576462";ctx.beginPath();ctx.ellipse(ax,ay,3.3,1.7,-.1,0,Math.PI*2);ctx.fill();
+    skyBox(ctx,ax-2,ay-2.1,4,2.4,1,"#ddbc7e");
+  }
+  ctx.restore();
+}
+// Tip-normalized cantilever curve. A cross-section is perpendicular to the bent centreline.
+function skyBeam(z,height,tip){
+  const s=Math.max(0,Math.min(1,z/height)),slope=1.5*s*(2-s)*tip/height;
+  const shift=tip*s*s*(3-s)/2+Math.max(0,z-height)*slope;
+  return {shift,angle:Math.atan(slope)};
+}
+function skyBentFloor(ctx,pose,site,floor,index,offset,tip,n,light){
+  const {x,y,w}=pose,h=w*.32;
+  const tile=skyTileSprite(site,floor.card,light,site===0 && index%3===1,skyFloorLamps(floor));
+  // When the change in rotation across one storey is subpixel at its edge,
+  // one tangent plane gives the same visible bend without clipping triangles.
+  if(1.5*Math.abs(tip)*w/(.32*n*n)<.65){
+    const z=(index+.5)*h,section=skyBeam(z,n*h,tip*w);
+    ctx.save();ctx.translate(x+w*offset+section.shift,y-z);ctx.rotate(section.angle);
+    ctx.drawImage(tile,-w*64/122,-h*(.5+20/34),w*128/122,h*63/34);ctx.restore();
+    return;
+  }
+  // Warp horizontal strips between rotated cross-sections. Adjacent storeys sample the same beam.
+  function section(v){
+    const z=(index+1-(63*v-20)/34)*h;
+    const {shift,angle}=skyBeam(z,n*h,tip*w);
+    const cx=x+w*offset+shift,cy=y-z,dx=w*64/122*Math.cos(angle),dy=w*64/122*Math.sin(angle);
+    return [{x:cx-dx,y:cy-dy},{x:cx+dx,y:cy+dy}];
+  }
+  function triangle(a,b,c,origin,across,down,v,span){
+    const mx=(a.x+b.x+c.x)/3,my=(a.y+b.y+c.y)/3;
+    ctx.save();ctx.beginPath();
+    for(const [i,p] of [a,b,c].entries()){
+      const dx=p.x-mx,dy=p.y-my,pad=.65/(Math.hypot(dx,dy)||1);
+      if(i===0)ctx.moveTo(p.x+dx*pad,p.y+dy*pad);else ctx.lineTo(p.x+dx*pad,p.y+dy*pad);
+    }
+    ctx.closePath();ctx.clip();
+    ctx.transform(across.x-origin.x,across.y-origin.y,down.x-origin.x,down.y-origin.y,origin.x,origin.y);
+    ctx.drawImage(tile,0,v*tile.height,tile.width,span*tile.height,0,0,1,1);
+    ctx.restore();
+  }
+  const spans=n<=4?4:2;
+  let [a,b]=section(0);
+  for(let j=0;j<spans;j++){
+    const [c,d]=section((j+1)/spans),other={x:b.x+c.x-d.x,y:b.y+c.y-d.y};
+    triangle(a,b,c,a,b,c,j/spans,1/spans);
+    triangle(d,c,b,other,b,c,j/spans,1/spans);
+    a=c;b=d;
+  }
+}
+function skyBuilding(ctx,pose,floors,offsets,tip,site,lit,light,workGlow=0,capped=false,fracture=null){
+  const {x,y,w}=pose,h=w*.32;
+  if(y-h*.6<ctx.canvas.clientHeight+1)skyFoundation(ctx,x,y,w,site);
+  const first=Math.max(0,Math.floor((y-ctx.canvas.clientHeight)/h)-3);
+  const last=Math.min(floors.length,Math.ceil(y/h)+3);
+  for(let i=first;i<last;i++){
+    if(fracture && i===Math.max(first,fracture.support)){
+      ctx.save();
+      const jointX=x+w*offsets[fracture.support],jointY=y-fracture.support*h;
+      ctx.translate(jointX+fracture.dx,jointY+fracture.dy);
+      ctx.rotate(fracture.angle);ctx.translate(-jointX,-jointY);
+    }
+    const floor=floors[i];
+    const topY=y-(i+1)*h;
+    const fraction=Math.min(1,Math.max(0,lit-i));
+    function paint(tint){
+      if(Math.abs(tip)*w>.18)skyBentFloor(ctx,pose,site,floor,i,offsets[i+1],tip,floors.length,tint);
+      else skyFloor(ctx,x+w*offsets[i+1],topY,w,h,site,floor.card,tint,i,skyFloorLamps(floor));
+    }
+    paint(fraction===1?light:workGlow===1?"work":"unlit");
+    if(workGlow>0 && workGlow<1){ctx.save();ctx.globalAlpha=workGlow;paint("work");ctx.restore();}
+    if(fraction>0 && fraction<1){ctx.save();ctx.globalAlpha=fraction;paint(light);ctx.restore();}
+  }
+  if(fracture && Math.max(first,fracture.support)<last)ctx.restore();
+  const n=floors.length;
+  if(capped && n){
+    const beam=skyBeam(n*h,n*h,tip*w);
+    ctx.save();ctx.translate(x+w*offsets[n]+beam.shift,y-n*h);ctx.rotate(beam.angle);
+    skyRoof(ctx,0,0,w,h,site);ctx.restore();
+  }
+}
+function skyGround(ctx,W,H,pose){
+  const groundY=pose.y+pose.w*.27;
+  if(groundY>=H)return;
+  ctx.fillStyle=skyGradient(ctx,0,groundY,0,H,["#abafa2","#829991","#677f79"]);
+  ctx.fillRect(0,groundY,W,H-groundY);
+  ctx.strokeStyle="#dce0c53d";ctx.lineWidth=1;ctx.beginPath();
+  const spacing=Math.max(18,pose.w*.66);
+  for(let x=(pose.x%spacing)-spacing;x<W+spacing;x+=spacing){
+    ctx.moveTo(x,groundY);ctx.lineTo(x+(H-groundY)*.8,H);
+  }
+  ctx.stroke();
+}
+function skySmooth(t){t=Math.min(1,Math.max(0,t));return t*t*(3-2*t);}
+function skyHook(ctx,x,y){
+  skyRod(ctx,x,30,x,Math.max(37,y),2.8,"#34464b","#82918e","#abb9a9");
+  skyBox(ctx,x-9,17,18,13,4,skyGradient(ctx,x,17,x,30,["#ffe073","#eea928","#9f641f"]));
+  ctx.strokeStyle="#f1ad34";ctx.lineWidth=4.2;ctx.lineCap="round";ctx.beginPath();ctx.arc(x,y+2,4.2,-1.57,2.85);ctx.stroke();
+}
+function skyHoistRoofFrame(canvas,run,offsets,tip,progress,reduced,roofLift,rig=null,ms=0){
+  const W=canvas.clientWidth,H=canvas.clientHeight,ctx=skyCanvas(canvas,W,H);
+  const pose=skyWorkCamera(W,H,offsets,roofLift,false,rig),w=pose.w,h=w*.32,n=run.floors.length;
+  const align=skySmooth(progress/.40),lower=skySmooth((progress-.40)/.30);
+  const settle=skySmooth((progress-.70)/.16),retract=skySmooth((progress-.86)/.14);
+  const bend=tip*(1-skySmooth(progress/.78)),beam=skyBeam(n*h,n*h,bend*w);
+  const topX=pose.x+offsets[n]*w+beam.shift,topY=pose.y-n*h;
+  const room=Math.max(0,topY-52-h*1.20);
+  const lift=Math.min(room,w*(reduced ? .17 : .64));
+  const side=topX>W/2?-1:1;
+  const reach=Math.min(w*.95,Math.max(0,(side===1?W-topX:topX)-w*.57));
+  const x=topX+side*reach*(1-align)*(reduced ? .22 : 1);
+  const y=topY-lift*(1-lower)*(.78+.22*align);
+  const angle=beam.angle*lower+(reduced?0:.038*Math.sin(align*Math.PI*2)*(1-lower)
+    +.023*Math.sin(settle*2*Math.PI)*(1-settle));
+  skySceneBackground(ctx,W,H,1,n,ms);skyGround(ctx,W,H,pose);
+  skyBuilding(ctx,pose,run.floors,offsets,bend,run.site,n,"work");
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);skyRoof(ctx,0,0,w,h,run.site);ctx.restore();
+  const hookY=Math.max(35,y-h*1.18-14);
+  ctx.save();ctx.globalAlpha=1-retract;
+  skyHook(ctx,x,hookY+(35-hookY)*retract);
+  for(const [dx,dy] of [[-.32*w,-.94*h],[.28*w,-1.16*h]]){
+    const endX=x+dx*Math.cos(angle)-dy*Math.sin(angle),endY=y+dx*Math.sin(angle)+dy*Math.cos(angle);
+    skyRod(ctx,x,hookY+6+(35-hookY)*retract,endX+(x-endX)*retract,endY+(41-endY)*retract,
+      2.7,"#374748","#728183","#adb3a2");
+  }
+  ctx.restore();
+}
+function skySealFrame(canvas,run,startOffsets,offsets,tip,light,zoom,lit,roofLift=startOffsets.length<offsets.length,rig=null,ms=0){
+  const W=canvas.clientWidth,H=canvas.clientHeight,ctx=skyCanvas(canvas,W,H);
+  const start=skyWorkCamera(W,H,startOffsets,roofLift,false,rig),bounds=skyTowerBounds(offsets),pad=Math.min(25,H*.075);
+  const endW=Math.min(start.w*.88,(W-2*pad)/(bounds.right-bounds.left),(H-2*pad)/(bounds.above+bounds.below));
+  const endX=(W-endW*(bounds.left+bounds.right))/2,endY=(H+endW*(bounds.above-bounds.below))/2;
+  const p=skySmooth(zoom);
+  const pose={x:start.x+(endX-start.x)*p,y:start.y+(endY-start.y)*p,w:start.w+(endW-start.w)*p};
+  skySceneBackground(ctx,W,H,Math.max(0,1-p*2.7),run.floors.length*(1-p),ms);
+  skyGround(ctx,W,H,pose);
+  skyBuilding(ctx,pose,run.floors,offsets,tip*(1-p),run.site,lit,light,Math.max(0,1-3*p),true);
+}
+function skyCollapseFrame(canvas,run,entry,tip,progress,reduced,target,ms=0,landmarks=[]){
+  const W=Math.max(260,canvas.clientWidth),H=canvas.clientHeight||320,ctx=skyCanvas(canvas,W,H);
+  const floors=[...run.floors,{card:entry.card,offset:entry.offset}];
+  const offsets=skyFloorOffsets(floors);
+  const pose=skyWorkCamera(W,H,skyFloorOffsets(run.floors),floors.length===target,run.site===3,run.balance);
+  const p=Math.max(0,(progress-.16)/.84),side=entry.side;
+  skySceneBackground(ctx,W,H,1,floors.length-entry.collapsed*p,ms,landmarks);skyGround(ctx,W,H,pose);
+  skyBuilding(ctx,pose,floors,offsets,tip,run.site,floors.length,"work",0,false,{
+    support:entry.support,dx:side*pose.w*p,dy:(H+pose.w)*p*p,angle:side*(reduced?.04:.32)*p
+  });
+}
+function skyHeightRuler(ctx,W,H,pose,n){
+  const h=pose.w*.32,top=pose.y-n*h,x=W-7;
+  ctx.save();ctx.font='600 11px system-ui, sans-serif';ctx.textAlign="right";ctx.textBaseline="middle";
+  for(let i=n;i>=0;i--){
+    const y=pose.y-i*h;
+    if(y>H-2)break;
+    const major=i===n || i%5===0;
+    ctx.fillStyle=major?"#ffe1a0":"#eceada";
+    ctx.fillRect(x-(major?10:5),y,major?10:5,major?2:1);
+    if(major){
+      const label=i*3+" m",width=Math.ceil(ctx.measureText(label).width)+9;
+      skyBox(ctx,x-12-width,y-8,width,16,4,"#21454de8");
+      ctx.fillStyle="#fff3d8";ctx.fillText(label,x-16,y+.5);
+    }
+  }
+  ctx.fillStyle="#e8e6d79e";ctx.fillRect(x,top,1,Math.max(1,Math.min(H-2,pose.y)-top+1));ctx.restore();
+}
+function skyConstruction(canvas,run,motion,card,tick,release,transition,target,ms=0,landmarks=[]){
+  const W=Math.max(260,canvas.clientWidth),H=canvas.clientHeight||320,ctx=skyCanvas(canvas,W,H);
+  const n=run.floors.length,tops=skyFloorOffsets(run.floors),top=tops[n];
+  const roofLift=n+1===target;
+  const pose=skyWorkCamera(W,H,tops,roofLift,run.site===3,run.balance);
+  let enter=1;
+  if(transition){
+    const start=skyWorkCamera(W,H,transition.from,transition.from.length===target,run.site===3,transition.rig);
+    enter=skySmooth((performance.now()-transition.started)/280);
+    for(const key of ["x","y","w"])pose[key]=start[key]+(pose[key]-start[key])*enter;
+  }
+  const cameraHeight=transition?(transition.from.length-1)*(1-enter)+n*enter:n;
+  skySceneBackground(ctx,W,H,1,cameraHeight,ms,landmarks);
+  const {w,x:baseX,y:baseY}=pose,h=w*.32,roof=baseY-n*h;
+  const roofX=baseX+w*(top+motion.x);
+  const tilt=n?skyBeam(n*h,n*h,motion.x*w).angle:0;
+  skyGround(ctx,W,H,pose);
+  if(run.balance && (run.balance.zone || Math.abs(run.balance.center)>=.15)){
+    const y=Math.max(48,roof-54);
+    const labelX=Math.max(25,Math.min(W-25,baseX));
+    ctx.save();ctx.strokeStyle="#e5f5de";ctx.lineWidth=1.5;ctx.setLineDash([3,4]);
+    ctx.beginPath();ctx.moveTo(baseX,y);ctx.lineTo(baseX,Math.min(baseY,H));ctx.stroke();
+    skyBox(ctx,labelX-24,y-15,48,16,4,"#21454de8");
+    ctx.font="11px system-ui, sans-serif";ctx.textAlign="center";ctx.fillStyle="#f5ffe8";
+    ctx.fillText(baseX<0?"← 地基":baseX>W?"地基 →":"地基中线",labelX,y-3);ctx.restore();
+  }
+  skyBuilding(ctx,pose,run.floors,tops,motion.x,run.site,n,"work",0,n===target);
+  skyHeightRuler(ctx,W,H,pose,n);
+  const landing=run.balance??run.practiceLanding;
+  if(landing?.safe && !release?.impact){
+    const [lo,hi]=landing.safe,limit=landing.limit;
+    // Use horizontal contact coordinates even when the roof is tilted.
+    ctx.save();ctx.translate(roofX,roof);ctx.transform(1,Math.tan(tilt),0,1,0,0);
+    ctx.fillStyle="#934431";ctx.fillRect(-limit*w,-7,2*limit*w,7);
+    if(lo<=hi){
+      ctx.fillStyle="#58edff";ctx.fillRect(lo*w,-7,(hi-lo)*w,7);
+      for(const x of [lo*w,hi*w]){
+        ctx.fillStyle="#093e51";ctx.fillRect(x-2,-10,4,11);
+        ctx.fillStyle="#9ef9ff";ctx.fillRect(x-1,-9,2,9);
+      }
+    }
+    ctx.restore();
+  }
+  if(run.damage>=60 && n){
+    ctx.save();ctx.translate(roofX,roof);ctx.rotate(tilt);
+    ctx.strokeStyle="#713f35";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(w*.24,0);
+    ctx.lineTo(w*.19,h*.38);ctx.lineTo(w*.23,h*.58);ctx.lineTo(w*.15,h);ctx.stroke();ctx.restore();
+  }
+  const wind=run.balance?.wind??skylineWind(run.site,n+1,run.age+tick,run.strong),flagX=W-23;
+  skyRod(ctx,flagX,53,flagX,27,3,"#4a6261","#859797","#c2c7ac");
+  ctx.fillStyle="#f48b68";ctx.beginPath();ctx.moveTo(flagX,28);
+  ctx.lineTo(flagX+(3+Math.min(1,Math.abs(wind)/8)*16)*(wind<0?-1:1),32+(1-Math.min(1,Math.abs(wind)/8))*12);
+  ctx.lineTo(flagX,38);ctx.fill();
+  ctx.strokeStyle="#1c5459";ctx.lineWidth=1.5;ctx.setLineDash([4,4]);ctx.beginPath();
+  ctx.moveTo(roofX,roof-39);ctx.lineTo(roofX,roof);ctx.stroke();ctx.setLineDash([]);
+  const zone=run.balance?.zone;
+  if(zone && !release?.impact){
+    const left=zone[0]*w,right=zone[1]*w,mid=(left+right)/2;
+    ctx.save();ctx.translate(roofX,roof);ctx.transform(1,Math.tan(tilt),0,1,0,0);
+    ctx.fillStyle="#aaffb6b5";ctx.fillRect(left,-22,right-left,14);
+    ctx.strokeStyle="#194f3c";ctx.lineWidth=2;ctx.strokeRect(left,-22,right-left,14);
+    const side=Math.sign(mid),label=side*(w*.54+18);
+    ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(mid,-22);ctx.lineTo(label-side*15,-28);ctx.stroke();
+    ctx.textAlign="center";ctx.font="bold 12px system-ui, sans-serif";
+    skyBox(ctx,label-18,-37,36,17,4,"#154b37");ctx.fillStyle="#d3ffcf";ctx.fillText("稳楼",label,-24);
+    ctx.restore();
+  }
+  const hookOrigin=run.balance?.travel!=null?baseX:baseX+w*top;
+  const hx=hookOrigin+w*motion.hook;
+  const hangingY=Math.max(roofLift?52+h*1.18:62+h*.34,roof-h-Math.max(34,H*.22))-(1-enter)*h*(roofLift ? .18 : .65);
+  const descent=release?Math.min(1,(tick-release.tick)/21):0;
+  let px=hx,py=hangingY,rotation=0,compression=1;
+  if(release){
+    px=hookOrigin+w*(release.hook+.07*descent*release.velocity);
+    py+=(roof+Math.tan(tilt)*(px-roofX)-h-hangingY)*descent*descent;
+  }
+  const impact=release?.impact;
+  if(impact){
+    const p=impact.progress;
+    px=roofX+w*impact.offset;py=roof-h+Math.tan(tilt)*w*impact.offset;
+    if(impact.mark==="MISS"){
+      const direction=Math.sign(impact.offset)||1;
+      const slide=Math.min(1,p/.40);
+      px+=direction*w*(.56*(1-(1-slide)**2)+.54*p*p);
+      const fall=Math.max(0,(p-.16)/.84);
+      py+=(H-roof+2*w)*fall*fall;
+      rotation=direction*(impact.reduced ? .2 : 1.12)*p*p;
+    }else{
+      rotation=tilt;
+      compression=1-.075*Math.sin(p*Math.PI*2)*Math.exp(-4*p);
+    }
+  }
+  if(!release || descent<1){
+    ctx.save();ctx.globalAlpha=.08+.13*descent;ctx.fillStyle="#202e2e";ctx.beginPath();
+    ctx.ellipse(roofX+(px-roofX)*.24,roof+1,w*.36,h*.095,0,0,2*Math.PI);ctx.fill();ctx.restore();
+  }
+  const hookY=Math.max(35,hangingY-h*(roofLift?1.19:.37)-11-descent*Math.min(22,hangingY*.15));
+  skyHook(ctx,hx,hookY);
+  if(run.tutorial && n>=3 && !release)return;
+  ctx.save();ctx.translate(px,py+h);ctx.rotate(rotation);ctx.scale(1,compression);
+  const seated=impact && impact.mark!=="MISS";
+  if(!seated || impact.progress<1)skyFloor(ctx,0,-h,w,h,run.site,card,"unlit",n);
+  if(seated){
+    ctx.globalAlpha=skySmooth(impact.progress);
+    skyFloor(ctx,0,-h,w,h,run.site,card,"work",n,skyFloorLamps(impact));
+  }
+  if(roofLift){
+    ctx.globalAlpha=1;
+    skyRoof(ctx,0,-h,w,h,run.site);
+  }
+  ctx.restore();
+  if(!release){
+    skyRod(ctx,hx,hookY+6,px-w*(roofLift ? .32 : .40),py-h*(roofLift ? .94 : .2),2.7,"#374748","#728183","#adb3a2");
+    skyRod(ctx,hx,hookY+6,px+w*(roofLift ? .28 : .37),py-h*(roofLift?1.16:.25),2.7,"#374748","#728183","#adb3a2");
+    if(run.tutorial?n<2:run.site===0&&n<3){
+      ctx.setLineDash([2,5]);ctx.lineWidth=1;ctx.strokeStyle="#335255";ctx.beginPath();ctx.moveTo(hx,py+h);ctx.lineTo(hx,roof);ctx.stroke();ctx.setLineDash([]);
+    }
+  }
+  if(impact?.mark==="PERFECT" && !impact.unsafe)skyRibbons(ctx,px,roof,w,impact.ribbonProgress,impact.reduced);
+  if(transition?.ribbons){
+    const p=(performance.now()-transition.ribbons)/920;
+    if(p<1)skyRibbons(ctx,baseX+w*(top+motion.x),roof+h,w,p,false);
+  }
+}

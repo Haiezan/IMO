@@ -1,0 +1,143 @@
+"""Account-wide play time, measured by the LAN host in bounded presence intervals."""
+import json
+import time
+from datetime import datetime, timedelta, timezone
+
+from park_rules import require
+
+ZONE = timezone(timedelta(hours=8))
+LEASE = 16
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS park_limits(
+ owner TEXT PRIMARY KEY, minutes INTEGER NOT NULL CHECK(minutes BETWEEN 0 AND 240));
+CREATE TABLE IF NOT EXISTS park_time_days(
+ owner TEXT NOT NULL, day TEXT NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY(owner,day));
+CREATE TABLE IF NOT EXISTS park_presence(
+ owner TEXT PRIMARY KEY, client TEXT NOT NULL, since INTEGER NOT NULL, until INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS park_visits(
+ owner TEXT NOT NULL, grade INTEGER NOT NULL, app TEXT NOT NULL,
+ stamp INTEGER NOT NULL, PRIMARY KEY(owner,grade,app));
+CREATE TABLE IF NOT EXISTS park_finishes(
+ owner TEXT NOT NULL, grade INTEGER NOT NULL, app TEXT NOT NULL, run TEXT NOT NULL,
+ score INTEGER NOT NULL, PRIMARY KEY(owner,grade,app,run));
+"""
+
+
+def intervals(start, end):
+    """Split a presence window at local midnight before aggregating it."""
+    while start < end:
+        local = datetime.fromtimestamp(start, ZONE)
+        midnight = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        stop = min(end, int(midnight.timestamp()))
+        yield local.date().isoformat(), stop - start
+        start = stop
+
+
+def _presence(db, owner):
+    return db.execute("SELECT client,since,until FROM park_presence WHERE owner=?", (owner,)).fetchone()
+
+
+def status(db, owner, now=None):
+    now = int(time.time() if now is None else now)
+    day = datetime.fromtimestamp(now, ZONE).date().isoformat()
+    row = db.execute("SELECT minutes FROM park_limits WHERE owner=?", (owner,)).fetchone()
+    limit = row[0] if row else None
+    row = db.execute("SELECT seconds FROM park_time_days WHERE owner=? AND day=?", (owner, day)).fetchone()
+    used = row[0] if row else 0
+    presence = _presence(db, owner)
+    if presence:
+        used += sum(seconds for date, seconds in intervals(presence[1], min(now, presence[2])) if date == day)
+    return dict(day=day, usedSeconds=used, limitMinutes=limit,
+                remainingSeconds=max(0, limit*60-used) if limit is not None else None)
+
+
+def pulse(db, owner, client, stop=False):
+    now = int(time.time())
+    require(isinstance(client, str) and 1 <= len(client) <= 80, "请重新进入游戏乐园。")
+    previous = _presence(db, owner)
+    # An older tab may close after another device has taken over the clock.
+    if stop and (not previous or previous[0] != client):
+        return
+    if previous:
+        if not stop and previous[0] == client and now <= previous[2] - LEASE//2:
+            return
+        for day, seconds in intervals(previous[1], min(now, previous[2])):
+            db.execute("""INSERT INTO park_time_days VALUES(?,?,?) ON CONFLICT(owner,day)
+                          DO UPDATE SET seconds=seconds+excluded.seconds""", (owner, day, seconds))
+    if stop:
+        db.execute("DELETE FROM park_presence WHERE owner=?", (owner,))
+    else:
+        db.execute("INSERT OR REPLACE INTO park_presence VALUES(?,?,?,?)", (owner, client, now, now+LEASE))
+
+
+def allow_next(db, owner):
+    clock = status(db, owner)
+    require(clock["limitMinutes"] != 0, "家长已暂停游戏，已保存的进度可以在恢复后继续。")
+    require(clock["remainingSeconds"] != 0, "今天的游戏时间已用完，进度会保留，明天可以继续。")
+
+
+def visit(db, owner, grade, app):
+    db.execute("INSERT OR REPLACE INTO park_visits VALUES(?,?,?,?)", (owner, grade, app, int(time.time())))
+
+
+def finish(db, game):
+    kind = game["kind"]
+    if kind == "maze" and game["held"] and game["pos"] == 48 and "steps" in game:
+        winner, app, score = game["players"][0], "maze", game["steps"]
+    elif kind in ("ai", "friend", "challenge", "lesson") and len(game["players"]) == 2:
+        first, second = game["players"]
+        if first["hp"] == second["hp"] or (min(first["hp"], second["hp"]) > 0 and
+                len(game["history"]) < game.get("rules", {}).get("maxRounds", 6)):
+            return
+        winner = max(game["players"], key=lambda p: p["hp"])
+        app, score = "duel", len(game["history"])
+    else:
+        return
+    if winner["owner"]:
+        db.execute("INSERT OR IGNORE INTO park_finishes VALUES(?,?,?,?,?)",
+                   (winner["owner"], winner["grade"], app, game["id"], score))
+
+
+def hub(db, owner, grade):
+    args = (owner, grade)
+    recent = dict(db.execute("SELECT app,stamp FROM park_visits WHERE owner=? AND grade=?", args))
+    best = dict(db.execute("""SELECT app,min(score) FROM park_finishes
+                              WHERE owner=? AND grade=? GROUP BY app""", args))
+    flight = db.execute("SELECT score FROM flight_records WHERE owner=? AND grade=?", args).fetchone()
+    sky = db.execute("""SELECT json_extract(state,'$.peak'), json_extract(state,'$.badges') FROM skyline_cities
+                        WHERE owner=? AND grade=?""", args).fetchone()
+    return dict(recent=recent, best=best, flight=flight[0] if flight else None,
+                height=sky[0] if sky else None, badges=len(json.loads(sky[1] or "{}")) if sky else 0)
+
+
+def read(db, owner):
+    now = int(time.time())
+    result = status(db, owner, now)
+    days = dict(db.execute("SELECT day,seconds FROM park_time_days WHERE owner=? ORDER BY day DESC LIMIT 31", (owner,)))
+    presence = _presence(db, owner)
+    if presence:
+        for day, seconds in intervals(presence[1], min(now, presence[2])):
+            days[day] = days.get(day, 0) + seconds
+    days[result["day"]] = result["usedSeconds"]
+    result["days"] = days
+    return result
+
+
+def configure(db, actor, data):
+    owner, minutes = data.get("id"), data.get("minutes")
+    if not isinstance(owner, str) or "minutes" not in data or (minutes is not None and
+            (type(minutes) is not int or not 0 <= minutes <= 240)):
+        return 400, {"error": "请选择学生，并输入 0 到 240 之间的整分钟数。"}
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("SELECT 1 FROM administrators WHERE owner=?", (actor,)).fetchone():
+            return 403, {}
+        if not db.execute("SELECT 1 FROM users WHERE id=? AND id NOT IN (SELECT owner FROM administrators)", (owner,)).fetchone():
+            return 404, {"error": "找不到这个练习账号。"}
+        if minutes is None:
+            db.execute("DELETE FROM park_limits WHERE owner=?", (owner,))
+        else:
+            db.execute("INSERT OR REPLACE INTO park_limits VALUES(?,?)", (owner, minutes))
+        from admin_console import audit
+        audit(db, actor, "每日游戏时长", owner, "不限时" if minutes is None else f"{minutes} 分钟")
+        return 200, read(db, owner)

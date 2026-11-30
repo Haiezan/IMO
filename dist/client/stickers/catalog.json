@@ -4,846 +4,1559 @@
     "name": "地鼠",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/50.png",
-    "bio": "大半个身子都藏在地底，只露出小脑袋。它钻过的地方土壤会变松，正适合植物扎根。"
+    "bio": "大半个身子都藏在地底，只露出小脑袋。它钻过的地方土壤会变松，正适合植物扎根。",
+    "tier": "N",
+    "role": "攻击型",
+    "signature": "钻地突袭"
   },
   {
     "id": "pokemon-72",
     "name": "玛瑙水母",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/72.png",
-    "bio": "半透明的身体随海浪漂动，头上有红色的晶体。水下垂着两条细细的触手。"
+    "bio": "半透明的身体随海浪漂动，头上有红色的晶体。水下垂着两条细细的触手。",
+    "tier": "N",
+    "role": "防御型",
+    "signature": "触手屏障"
   },
   {
     "id": "ninjago-lloyd",
     "name": "劳埃德",
     "series": "幻影忍者",
     "source": "https://rebrickable.com/minifigs/fig-014680/",
-    "bio": "是身穿绿色服装的忍者，掌握能量元素。他是加满都的儿子，也是年轻忍者们的导师。"
+    "bio": "是身穿绿色服装的忍者，掌握能量元素。他是加满都的儿子，也是年轻忍者们的导师。",
+    "tier": "UR",
+    "role": "攻击型",
+    "signature": "绿能旋风"
   },
   {
     "id": "db-11",
     "name": "克林",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/11",
-    "bio": "从小和悟空一起拜龟仙人为师，是悟空多年的好友。他能把气凝成像圆盘一样的气圆斩。"
+    "bio": "从小和悟空一起拜龟仙人为师，是悟空多年的好友。他能把气凝成像圆盘一样的气圆斩。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "气圆连斩"
   },
   {
     "id": "pokemon-44",
     "name": "臭臭花",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/44.png",
-    "bio": "头顶的花会散发出强烈的气味。嘴边垂下的是黏稠的花蜜。"
+    "bio": "头顶的花会散发出强烈的气味。嘴边垂下的是黏稠的花蜜。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "气味迷阵"
   },
   {
     "id": "db-3",
     "name": "比克",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/3",
-    "bio": "有绿色皮肤和尖尖的耳朵，是那美克星人。他在山野中训练悟饭，两人结下了深厚的师徒情谊。"
+    "bio": "有绿色皮肤和尖尖的耳朵，是那美克星人。他在山野中训练悟饭，两人结下了深厚的师徒情谊。",
+    "tier": "SR",
+    "role": "防御型",
+    "signature": "伸臂格挡"
   },
   {
     "id": "pokemon-25",
     "name": "皮卡丘",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/25.png",
-    "bio": "双颊各有一个红色的储电袋。闪电形的尾巴和耳朵上的黑尖，让它特别好认。"
+    "bio": "双颊各有一个红色的储电袋。闪电形的尾巴和耳朵上的黑尖，让它特别好认。",
+    "tier": "UR",
+    "role": "攻击型",
+    "signature": "电光连闪"
   },
   {
     "id": "pokemon-60",
     "name": "蚊香蝌蚪",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/60.png",
-    "bio": "摇动长尾巴在水里游动，比在地上走路更灵活。白肚皮上有一道醒目的螺旋花纹。"
+    "bio": "摇动长尾巴在水里游动，比在地上走路更灵活。白肚皮上有一道醒目的螺旋花纹。",
+    "tier": "N",
+    "role": "均衡型",
+    "signature": "漩涡迷纹"
   },
   {
     "id": "db-30",
     "name": "拉蒂兹",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/30",
-    "bio": "是悟空的哥哥，长着及腰的黑发。他来到地球时，向悟空说出了他的赛亚人身世。"
+    "bio": "是悟空的哥哥，长着及腰的黑发。他来到地球时，向悟空说出了他的赛亚人身世。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "双重冲击"
   },
   {
     "id": "db-19",
     "name": "兰琪",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/19",
-    "bio": "每当打喷嚏，头发的颜色和性格就会一起改变。她曾经和悟空、克林一起住在龟仙人的小岛上。"
+    "bio": "每当打喷嚏，头发的颜色和性格就会一起改变。她曾经和悟空、克林一起住在龟仙人的小岛上。",
+    "tier": "SR",
+    "role": "均衡型",
+    "signature": "喷嚏变招"
   },
   {
     "id": "pokemon-55",
     "name": "哥达鸭",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/55.png",
-    "bio": "手脚间有蹼，游起泳来又快又稳。它在水里十分自在，还能运用神奇的力量。"
+    "bio": "手脚间有蹼，游起泳来又快又稳。它在水里十分自在，还能运用神奇的力量。",
+    "tier": "SR",
+    "role": "均衡型",
+    "signature": "念力感知"
   },
   {
     "id": "pokemon-59",
     "name": "风速狗",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/59.png",
-    "bio": "奔跑时长长的鬃毛在风中飞扬。它以速度和威风凛凛的身姿闻名。"
+    "bio": "奔跑时长长的鬃毛在风中飞扬。它以速度和威风凛凛的身姿闻名。",
+    "tier": "SSR",
+    "role": "攻击型",
+    "signature": "神速奔袭"
+  },
+  {
+    "id": "princess-belle",
+    "name": "贝儿",
+    "series": "迪士尼公主",
+    "source": "https://www.disneyclips.com/images/images/belle-reading-a-book.png",
+    "bio": "她最爱读书，也愿意透过外表了解别人。在魔法城堡里，她渐渐发现了野兽温柔的一面。",
+    "tier": "R",
+    "role": "辅助型",
+    "signature": "书中妙计"
   },
   {
     "id": "pokemon-28",
     "name": "穿山王",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/28.png",
-    "bio": "背上覆盖着坚硬的尖刺。它用长爪掘土，遇到威胁还可以团成一颗带刺的球。"
+    "bio": "背上覆盖着坚硬的尖刺。它用长爪掘土，遇到威胁还可以团成一颗带刺的球。",
+    "tier": "SR",
+    "role": "防御型",
+    "signature": "刺甲反弹"
   },
   {
     "id": "db-28",
     "name": "人造人15号",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/28",
-    "bio": "个子小，戴着宽边帽和墨镜。他和14号一起追踪悟空，两人站在一起时很容易分辨。"
+    "bio": "个子小，戴着宽边帽和墨镜。他和14号一起追踪悟空，两人站在一起时很容易分辨。",
+    "tier": "SR",
+    "role": "均衡型",
+    "signature": "联动扫描"
   },
   {
     "id": "pokemon-30",
     "name": "尼多娜",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/30.png",
-    "bio": "是尼多兰长大后的样子。和伙伴待在一起时，它会小心收起身上的刺。"
+    "bio": "是尼多兰长大后的样子。和伙伴待在一起时，它会小心收起身上的刺。",
+    "tier": "R",
+    "role": "防御型",
+    "signature": "毒刺护体"
+  },
+  {
+    "id": "princess-aurora",
+    "name": "爱洛公主",
+    "series": "迪士尼公主",
+    "source": "https://www.disneyclips.com/images4/images/aurora-dancing.png",
+    "bio": "她在森林中由三位仙子抚养长大，曾在林间与一位陌生人共舞。",
+    "tier": "R",
+    "role": "辅助型",
+    "signature": "林中梦境"
   },
   {
     "id": "pokemon-63",
     "name": "凯西",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/63.png",
-    "bio": "一天中有很长时间都在睡觉。感知到危险时，它会立刻用瞬间移动离开原地。"
+    "bio": "一天中有很长时间都在睡觉。感知到危险时，它会立刻用瞬间移动离开原地。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "瞬移预判"
   },
   {
     "id": "pokemon-69",
     "name": "喇叭芽",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/69.png",
-    "bio": "细细的茎柔软灵活，能在风中弯曲。它会把像根一样的脚伸进土中吸收水分。"
+    "bio": "细细的茎柔软灵活，能在风中弯曲。它会把像根一样的脚伸进土中吸收水分。",
+    "tier": "N",
+    "role": "辅助型",
+    "signature": "藤鞭连舞"
   },
   {
     "id": "pokemon-10",
     "name": "绿毛虫",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/10.png",
-    "bio": "用小小的脚紧紧抓住树叶，一边爬一边吃。头上红色的触角可以用气味吓退敌人。"
+    "bio": "用小小的脚紧紧抓住树叶，一边爬一边吃。头上红色的触角可以用气味吓退敌人。",
+    "tier": "N",
+    "role": "防御型",
+    "signature": "丝网护身"
   },
   {
     "id": "db-4",
     "name": "布尔玛",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/4",
-    "bio": "是一位聪明的发明家。她用自制的龙珠雷达寻找龙珠，也因此和悟空开始了冒险。"
+    "bio": "是一位聪明的发明家。她用自制的龙珠雷达寻找龙珠，也因此和悟空开始了冒险。",
+    "tier": "SR",
+    "role": "辅助型",
+    "signature": "雷达测算"
   },
   {
     "id": "pokemon-9",
     "name": "水箭龟",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/9.png",
-    "bio": "从龟壳两侧伸出的水炮能喷出强劲的水柱。沉甸甸的身体能让它稳稳站住。"
+    "bio": "从龟壳两侧伸出的水炮能喷出强劲的水柱。沉甸甸的身体能让它稳稳站住。",
+    "tier": "SSR",
+    "role": "攻击型",
+    "signature": "双炮水流"
+  },
+  {
+    "id": "princess-moana",
+    "name": "莫阿娜",
+    "series": "迪士尼公主",
+    "source": "https://www.disneyclips.com/images5/images/moana-oar.png",
+    "bio": "她从莫图努伊岛扬帆起航，学习用星星和海浪辨认方向，为家园寻找生机。",
+    "tier": "SSR",
+    "role": "均衡型",
+    "signature": "识潮领航"
   },
   {
     "id": "pokemon-38",
     "name": "九尾",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/38.png",
-    "bio": "一身金色毛发，身后舒展着九条长尾巴。关于它的长寿和神秘力量，流传着许多故事。"
+    "bio": "一身金色毛发，身后舒展着九条长尾巴。关于它的长寿和神秘力量，流传着许多故事。",
+    "tier": "SSR",
+    "role": "均衡型",
+    "signature": "狐火幻影"
   },
   {
     "id": "pokemon-16",
     "name": "波波",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/16.png",
-    "bio": "常在林边和草地上寻找小虫。扑动翅膀扬起沙土，是它摆脱危险的办法。"
+    "bio": "常在林边和草地上寻找小虫。扑动翅膀扬起沙土，是它摆脱危险的办法。",
+    "tier": "N",
+    "role": "攻击型",
+    "signature": "疾风扑击"
   },
   {
     "id": "db-14",
     "name": "琪琪",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/14",
-    "bio": "是牛魔王的女儿，也是悟饭和悟天的妈妈。她从小学习武术，对孩子的功课也格外上心。"
+    "bio": "是牛魔王的女儿，也是悟饭和悟天的妈妈。她从小学习武术，对孩子的功课也格外上心。",
+    "tier": "SR",
+    "role": "防御型",
+    "signature": "武道格挡"
   },
   {
     "id": "pokemon-62",
     "name": "蚊香泳士",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/62.png",
-    "bio": "有结实的手臂和强健的腿。它擅长多种泳姿，在陆地上也是出色的格斗好手。"
+    "bio": "有结实的手臂和强健的腿。它擅长多种泳姿，在陆地上也是出色的格斗好手。",
+    "tier": "SSR",
+    "role": "攻击型",
+    "signature": "激流连拳"
   },
   {
     "id": "db-15",
     "name": "悟天克斯",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/15",
-    "bio": "是悟天和特兰克斯通过融合术变成的战士。他爱给自创的招式起响亮的名字。"
+    "bio": "是悟天和特兰克斯通过融合术变成的战士。他爱给自创的招式起响亮的名字。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "合体连击"
   },
   {
     "id": "pokemon-5",
     "name": "火恐龙",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/5.png",
-    "bio": "是小火龙的进化形。它用锋利的爪子攀抓，兴奋起来时，尾巴上的火焰会格外旺盛。"
+    "bio": "是小火龙的进化形。它用锋利的爪子攀抓，兴奋起来时，尾巴上的火焰会格外旺盛。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "火尾连扫"
   },
   {
     "id": "pokemon-24",
     "name": "阿柏怪",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/24.png",
-    "bio": "会张开颈部，亮出像一张大脸的花纹。不同地方的阿柏怪，身上的花纹也有区别。"
+    "bio": "会张开颈部，亮出像一张大脸的花纹。不同地方的阿柏怪，身上的花纹也有区别。",
+    "tier": "SR",
+    "role": "均衡型",
+    "signature": "花纹震慑"
+  },
+  {
+    "id": "princess-rapunzel",
+    "name": "乐佩",
+    "series": "迪士尼公主",
+    "source": "https://www.disneyclips.com/images2/images/rapunzel-standing.png",
+    "bio": "她带着变色龙帕斯卡走出高塔，踏上寻找夜空中神秘天灯的旅程。",
+    "tier": "UR",
+    "role": "辅助型",
+    "signature": "长发护盾"
   },
   {
     "id": "db-17",
     "name": "龟仙人",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/17",
-    "bio": "背着龟壳，戴着太阳眼镜，平时住在小岛上。他是悟空和克林的老师，也是龟派气功的创始人。"
+    "bio": "背着龟壳，戴着太阳眼镜，平时住在小岛上。他是悟空和克林的老师，也是龟派气功的创始人。",
+    "tier": "SR",
+    "role": "攻击型",
+    "signature": "龟派气功"
   },
   {
     "id": "pokemon-13",
     "name": "独角虫",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/13.png",
-    "bio": "身体小小的，头顶的尖针却很显眼。它会在草丛或树林里寻找喜欢吃的叶子。"
+    "bio": "身体小小的，头顶的尖针却很显眼。它会在草丛或树林里寻找喜欢吃的叶子。",
+    "tier": "N",
+    "role": "攻击型",
+    "signature": "尖角突刺"
   },
   {
     "id": "pokemon-66",
     "name": "腕力",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/66.png",
-    "bio": "虽然个头小，却特别喜欢锻炼。它会举起岩石，让自己的肌肉一天比一天结实。"
+    "bio": "虽然个头小，却特别喜欢锻炼。它会举起岩石，让自己的肌肉一天比一天结实。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "双拳连打"
   },
   {
     "id": "pokemon-14",
     "name": "铁壳蛹",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/14.png",
-    "bio": "藏在金黄色的硬壳里，静静等待进化。看起来一动不动，里面的身体却在悄悄变化。"
+    "bio": "藏在金黄色的硬壳里，静静等待进化。看起来一动不动，里面的身体却在悄悄变化。",
+    "tier": "R",
+    "role": "防御型",
+    "signature": "硬壳防御"
   },
   {
     "id": "pokemon-58",
     "name": "卡蒂狗",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/58.png",
-    "bio": "嗅觉灵敏，记住的气味过了很久也能认出来。它很忠诚，会勇敢地守护训练家。"
+    "bio": "嗅觉灵敏，记住的气味过了很久也能认出来。它很忠诚，会勇敢地守护训练家。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "火焰奔袭"
   },
   {
     "id": "db-27",
     "name": "人造人14号",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/27",
-    "bio": "身材高大，留着一条长辫子。他经常和个头矮小的15号并肩出现。"
+    "bio": "身材高大，留着一条长辫子。他经常和个头矮小的15号并肩出现。",
+    "tier": "SR",
+    "role": "防御型",
+    "signature": "钢躯反震"
   },
   {
     "id": "pokemon-2",
     "name": "妙蛙草",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/2.png",
-    "bio": "背上的花苞越来越重，四条腿也变得更结实了。花苞散发香气，就说明开花的日子近了。"
+    "bio": "背上的花苞越来越重，四条腿也变得更结实了。花苞散发香气，就说明开花的日子近了。",
+    "tier": "R",
+    "role": "防御型",
+    "signature": "藤蔓护墙"
   },
   {
     "id": "pokemon-4",
     "name": "小火龙",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/4.png",
-    "bio": "尾巴尖一直燃着一簇小火苗。观察火焰的样子，就能猜出它的精神好不好。"
+    "bio": "尾巴尖一直燃着一簇小火苗。观察火焰的样子，就能猜出它的精神好不好。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "火花连射"
   },
   {
     "id": "pokemon-65",
     "name": "胡地",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/65.png",
-    "bio": "擅长思考和记忆，两手各握着一把汤匙。强大的精神力量能帮它移动物体。"
+    "bio": "擅长思考和记忆，两手各握着一把汤匙。强大的精神力量能帮它移动物体。",
+    "tier": "UR",
+    "role": "均衡型",
+    "signature": "双匙预知"
   },
   {
     "id": "pokemon-74",
     "name": "小拳石",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/74.png",
-    "bio": "远看像路边的一块石头，却长着两条有力的手臂。它靠双手在山路上攀爬前进。"
+    "bio": "远看像路边的一块石头，却长着两条有力的手臂。它靠双手在山路上攀爬前进。",
+    "tier": "N",
+    "role": "防御型",
+    "signature": "岩拳格挡"
   },
   {
     "id": "pokemon-61",
     "name": "蚊香君",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/61.png",
-    "bio": "是蚊香蝌蚪的进化形，已经长出了两只手。它能用肚子上的旋纹吸引对手的目光。"
+    "bio": "是蚊香蝌蚪的进化形，已经长出了两只手。它能用肚子上的旋纹吸引对手的目光。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "螺纹催眠"
   },
   {
     "id": "db-12",
     "name": "天津饭",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/12",
-    "bio": "额头上长着第三只眼，是一位专心修行的武术家。他和饺子是形影不离的好伙伴。"
+    "bio": "额头上长着第三只眼，是一位专心修行的武术家。他和饺子是形影不离的好伙伴。",
+    "tier": "SR",
+    "role": "均衡型",
+    "signature": "第三眼洞察"
   },
   {
     "id": "db-8",
     "name": "基纽",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/8",
-    "bio": "担任基纽特战队队长，喜欢带着队员一起摆出整齐的姿势。他有交换身体的特殊能力。"
+    "bio": "担任基纽特战队队长，喜欢带着队员一起摆出整齐的姿势。他有交换身体的特殊能力。",
+    "tier": "SR",
+    "role": "均衡型",
+    "signature": "换位奇策"
   },
   {
     "id": "pokemon-26",
     "name": "雷丘",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/26.png",
-    "bio": "是皮卡丘的进化形。积存太多电时，它会把长尾巴贴近地面，像接地线一样把电导走。"
+    "bio": "是皮卡丘的进化形。积存太多电时，它会把长尾巴贴近地面，像接地线一样把电导走。",
+    "tier": "SSR",
+    "role": "攻击型",
+    "signature": "雷尾连击"
   },
   {
     "id": "pokemon-11",
     "name": "铁甲蛹",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/11.png",
-    "bio": "绿毛虫进化后，会躲进坚硬的绿色外壳。在安静的蛹壳里，它正准备长出翅膀。"
+    "bio": "绿毛虫进化后，会躲进坚硬的绿色外壳。在安静的蛹壳里，它正准备长出翅膀。",
+    "tier": "R",
+    "role": "防御型",
+    "signature": "铁甲反震"
   },
   {
     "id": "db-16",
     "name": "特兰克斯",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/16",
-    "bio": "是布尔玛与贝吉塔的儿子。在另一个未来，他曾带着长剑乘坐时光机，前来提醒伙伴们即将到来的危险。"
+    "bio": "是布尔玛与贝吉塔的儿子。在另一个未来，他曾带着长剑乘坐时光机，前来提醒伙伴们即将到来的危险。",
+    "tier": "SSR",
+    "role": "攻击型",
+    "signature": "剑光连斩"
+  },
+  {
+    "id": "princess-tiana",
+    "name": "蒂安娜",
+    "series": "迪士尼公主",
+    "source": "https://www.disneyclips.com/images4/images/tiana-dress.png",
+    "bio": "她在新奥尔良努力工作，梦想开一家自己的餐厅。拿手的贝涅饼总能让客人露出笑容。",
+    "tier": "R",
+    "role": "辅助型",
+    "signature": "拿手配方"
   },
   {
     "id": "pokemon-37",
     "name": "六尾",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/37.png",
-    "bio": "生有六条卷卷的尾巴，可以操纵火焰。保养蓬松的尾巴要花上不少心思。"
+    "bio": "生有六条卷卷的尾巴，可以操纵火焰。保养蓬松的尾巴要花上不少心思。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "六尾焰舞"
   },
   {
     "id": "ninjago-jay",
     "name": "杰",
     "series": "幻影忍者",
     "source": "https://rebrickable.com/minifigs/fig-000608/",
-    "bio": "是掌握闪电的忍者，常穿蓝色忍者服。他喜欢发明，也爱在紧张的时候讲笑话。"
+    "bio": "是掌握闪电的忍者，常穿蓝色忍者服。他喜欢发明，也爱在紧张的时候讲笑话。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "闪电连击"
   },
   {
     "id": "ninjago-nya",
     "name": "妮雅",
     "series": "幻影忍者",
     "source": "https://rebrickable.com/minifigs/fig-011181/",
-    "bio": "是凯的妹妹，擅长制造机械。成为水系忍者后，她学会了引导水流的力量。"
+    "bio": "是凯的妹妹，擅长制造机械。成为水系忍者后，她学会了引导水流的力量。",
+    "tier": "SR",
+    "role": "防御型",
+    "signature": "水幕反弹"
   },
   {
     "id": "db-22",
     "name": "人造人17号",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/22",
-    "bio": "是18号的孪生弟弟，喜欢自由自在地行动。后来他成了护林员，保护岛上的野生动物。"
+    "bio": "是18号的孪生弟弟，喜欢自由自在地行动。后来他成了护林员，保护岛上的野生动物。",
+    "tier": "SSR",
+    "role": "防御型",
+    "signature": "能量屏障"
   },
   {
     "id": "pokemon-22",
     "name": "大嘴雀",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/22.png",
-    "bio": "有一张又细又长的嘴，能探入水中寻找食物。长途飞行是它的拿手好戏。"
+    "bio": "有一张又细又长的嘴，能探入水中寻找食物。长途飞行是它的拿手好戏。",
+    "tier": "SR",
+    "role": "攻击型",
+    "signature": "长喙突袭"
   },
   {
     "id": "pokemon-80",
     "name": "呆壳兽",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/80.png",
-    "bio": "尾巴上紧紧咬着一只大舌贝。它学会用两条后腿站立，也能施展超能力。"
+    "bio": "尾巴上紧紧咬着一只大舌贝。它学会用两条后腿站立，也能施展超能力。",
+    "tier": "SSR",
+    "role": "防御型",
+    "signature": "贝壳守护"
   },
   {
     "id": "pokemon-39",
     "name": "胖丁",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/39.png",
-    "bio": "唱歌前会吸一大口气，把身体鼓得圆圆的。它的歌声有让听众进入梦乡的力量。"
+    "bio": "唱歌前会吸一大口气，把身体鼓得圆圆的。它的歌声有让听众进入梦乡的力量。",
+    "tier": "N",
+    "role": "辅助型",
+    "signature": "眠歌迷阵"
   },
   {
     "id": "db-29",
     "name": "内鲁",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/29",
-    "bio": "是那美克星上的战士，担任大长老的护卫。他曾把自己的力量托付给同为那美克星人的比克。"
+    "bio": "是那美克星上的战士，担任大长老的护卫。他曾把自己的力量托付给同为那美克星人的比克。",
+    "tier": "R",
+    "role": "防御型",
+    "signature": "守护反击"
   },
   {
     "id": "ninjago-kai",
     "name": "凯",
     "series": "幻影忍者",
     "source": "https://rebrickable.com/minifigs/fig-000870/",
-    "bio": "是掌握火焰的红衣忍者，过去曾当过铁匠。他和妹妹妮雅一起加入忍者团队。"
+    "bio": "是掌握火焰的红衣忍者，过去曾当过铁匠。他和妹妹妮雅一起加入忍者团队。",
+    "tier": "SR",
+    "role": "攻击型",
+    "signature": "火焰旋风"
   },
   {
     "id": "pokemon-21",
     "name": "烈雀",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/21.png",
-    "bio": "体型小，却有很响亮的叫声。它能用短而有力的翅膀在草丛上方快速穿行。"
+    "bio": "体型小，却有很响亮的叫声。它能用短而有力的翅膀在草丛上方快速穿行。",
+    "tier": "N",
+    "role": "攻击型",
+    "signature": "疾羽连啄"
   },
   {
     "id": "pokemon-70",
     "name": "口呆花",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/70.png",
-    "bio": "是喇叭芽的进化形，大大的嘴边长着两片绿叶。它会用叶子切开挡路的草木。"
+    "bio": "是喇叭芽的进化形，大大的嘴边长着两片绿叶。它会用叶子切开挡路的草木。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "叶刃连舞"
   },
   {
     "id": "db-25",
     "name": "格罗博士",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/25",
-    "bio": "是为红缎带军团研究人造人的科学家。他还把自己改造成了人造人20号。"
+    "bio": "是为红缎带军团研究人造人的科学家。他还把自己改造成了人造人20号。",
+    "tier": "R",
+    "role": "辅助型",
+    "signature": "战术演算"
   },
   {
     "id": "pokemon-42",
     "name": "大嘴蝠",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/42.png",
-    "bio": "是超音蝠的进化形，最显眼的特点是张得很大的嘴。夜里飞行时，它的双翼几乎不出声。"
+    "bio": "是超音蝠的进化形，最显眼的特点是张得很大的嘴。夜里飞行时，它的双翼几乎不出声。",
+    "tier": "SR",
+    "role": "均衡型",
+    "signature": "声波探路"
   },
   {
     "id": "pokemon-77",
     "name": "小火马",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/77.png",
-    "bio": "鬃毛和尾巴像火苗一样跳动。它通过追逐奔跑的伙伴，逐渐练出强健的四蹄。"
+    "bio": "鬃毛和尾巴像火苗一样跳动。它通过追逐奔跑的伙伴，逐渐练出强健的四蹄。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "火蹄连踏"
   },
   {
     "id": "pokemon-54",
     "name": "可达鸭",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/54.png",
-    "bio": "常用两只前爪抱着头，露出困惑的表情。头痛得厉害时，它会爆发出神奇的念力。"
+    "bio": "常用两只前爪抱着头，露出困惑的表情。头痛得厉害时，它会爆发出神奇的念力。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "念力波动"
   },
   {
     "id": "db-21",
     "name": "丹迪",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/21",
-    "bio": "是那美克星的孩子，拥有为同伴疗伤的能力。长大后，他接过了守护地球的职责。"
+    "bio": "是那美克星的孩子，拥有为同伴疗伤的能力。长大后，他接过了守护地球的职责。",
+    "tier": "SR",
+    "role": "防御型",
+    "signature": "守护之光"
   },
   {
     "id": "db-20",
     "name": "撒旦先生",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/20",
-    "bio": "是地球上家喻户晓的武道大会冠军。后来，他用食物和真诚赢得了魔人布欧的友谊。"
+    "bio": "是地球上家喻户晓的武道大会冠军。后来，他用食物和真诚赢得了魔人布欧的友谊。",
+    "tier": "SR",
+    "role": "均衡型",
+    "signature": "冠军虚招"
   },
   {
     "id": "pokemon-1",
     "name": "妙蛙种子",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/1.png",
-    "bio": "背上的种子从出生起就和它一起长大。天气晴朗时，它会找一块暖和的地方晒太阳。"
+    "bio": "背上的种子从出生起就和它一起长大。天气晴朗时，它会找一块暖和的地方晒太阳。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "藤鞭双击"
   },
   {
     "id": "pokemon-53",
     "name": "猫老大",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/53.png",
-    "bio": "步伐轻盈安静，额头镶着红色的宝石。长长的胡须能帮它察觉四周的细微变化。"
+    "bio": "步伐轻盈安静，额头镶着红色的宝石。长长的胡须能帮它察觉四周的细微变化。",
+    "tier": "SR",
+    "role": "攻击型",
+    "signature": "疾爪突袭"
   },
   {
     "id": "pokemon-47",
     "name": "派拉斯特",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/47.png",
-    "bio": "背上原本小小的蘑菇已经长得比身体还大。它常出现在阴暗潮湿的树林里。"
+    "bio": "背上原本小小的蘑菇已经长得比身体还大。它常出现在阴暗潮湿的树林里。",
+    "tier": "SR",
+    "role": "辅助型",
+    "signature": "孢子迷阵"
   },
   {
     "id": "db-2",
     "name": "贝吉塔",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/2",
-    "bio": "是赛亚人的王子，个性骄傲，要强又刻苦。孙悟空既是他的对手，也是并肩作战的伙伴。"
+    "bio": "是赛亚人的王子，个性骄傲，要强又刻苦。孙悟空既是他的对手，也是并肩作战的伙伴。",
+    "tier": "SSR",
+    "role": "攻击型",
+    "signature": "闪光连弹"
   },
   {
     "id": "pokemon-7",
     "name": "杰尼龟",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/7.png",
-    "bio": "遇到危险会缩进圆圆的龟壳里。它也能从嘴里喷出水流。"
+    "bio": "遇到危险会缩进圆圆的龟壳里。它也能从嘴里喷出水流。",
+    "tier": "R",
+    "role": "防御型",
+    "signature": "缩壳反击"
   },
   {
     "id": "db-23",
     "name": "人造人16号",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/23",
-    "bio": "是身材高大的机器人，有一头橙色的头发。尽管力气惊人，他很喜欢安静地观看小鸟。"
+    "bio": "是身材高大的机器人，有一头橙色的头发。尽管力气惊人，他很喜欢安静地观看小鸟。",
+    "tier": "SR",
+    "role": "防御型",
+    "signature": "装甲守护"
   },
   {
     "id": "pokemon-23",
     "name": "阿柏蛇",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/23.png",
-    "bio": "身体柔软，能盘成一圈在草丛里休息。它伸出分叉的舌头，探查四周的气味。"
+    "bio": "身体柔软，能盘成一圈在草丛里休息。它伸出分叉的舌头，探查四周的气味。",
+    "tier": "N",
+    "role": "均衡型",
+    "signature": "蛇纹迷惑"
   },
   {
     "id": "pokemon-33",
     "name": "尼多力诺",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/33.png",
-    "bio": "额头上长着坚硬的角，背上则有一排尖刺。它用灵敏的听觉判断对手的位置。"
+    "bio": "额头上长着坚硬的角，背上则有一排尖刺。它用灵敏的听觉判断对手的位置。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "犄角连突"
   },
   {
     "id": "db-5",
     "name": "弗利萨",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/5",
-    "bio": "统领着一支横跨星球的军团。他能改变自己的形态，每次变化都会展现出更强的力量。"
+    "bio": "统领着一支横跨星球的军团。他能改变自己的形态，每次变化都会展现出更强的力量。",
+    "tier": "SSR",
+    "role": "攻击型",
+    "signature": "光束连射"
   },
   {
     "id": "pokemon-15",
     "name": "大针蜂",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/15.png",
-    "bio": "飞行时会把两臂的大针伸向前方。它们常常成群行动，一起守护自己的领地。"
+    "bio": "飞行时会把两臂的大针伸向前方。它们常常成群行动，一起守护自己的领地。",
+    "tier": "SR",
+    "role": "攻击型",
+    "signature": "双针突击"
+  },
+  {
+    "id": "princess-ariel",
+    "name": "爱丽儿",
+    "series": "迪士尼公主",
+    "source": "https://www.disneyclips.com/images4/images/ariel-conch-shell.png",
+    "bio": "她把从海底找到的人类物件珍藏在洞穴里，梦想有一天能走上陆地。",
+    "tier": "R",
+    "role": "防御型",
+    "signature": "潮声回响"
   },
   {
     "id": "pokemon-35",
     "name": "皮皮",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/35.png",
-    "bio": "喜欢在月光下活动。圆圆的身体配着卷卷的额发，背后还藏着一对小翅膀。"
+    "bio": "喜欢在月光下活动。圆圆的身体配着卷卷的额发，背后还藏着一对小翅膀。",
+    "tier": "SR",
+    "role": "辅助型",
+    "signature": "月光护幕"
   },
   {
     "id": "db-24",
     "name": "人造人19号",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/24",
-    "bio": "手掌上装着能吸收能量的装置。他戴着尖顶帽子，和格罗博士一同行动。"
+    "bio": "手掌上装着能吸收能量的装置。他戴着尖顶帽子，和格罗博士一同行动。",
+    "tier": "R",
+    "role": "防御型",
+    "signature": "吸能反弹"
   },
   {
     "id": "pokemon-67",
     "name": "豪力",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/67.png",
-    "bio": "特别发达的肌肉蕴藏着惊人的力量。腰间的腰带能帮助它控制力量。"
+    "bio": "特别发达的肌肉蕴藏着惊人的力量。腰间的腰带能帮助它控制力量。",
+    "tier": "SR",
+    "role": "攻击型",
+    "signature": "强腕连击"
   },
   {
     "id": "pokemon-78",
     "name": "烈焰马",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/78.png",
-    "bio": "是小火马的进化形，前额长出了一支角。全速奔跑时，火焰鬃毛在身后拖成一线。"
+    "bio": "是小火马的进化形，前额长出了一支角。全速奔跑时，火焰鬃毛在身后拖成一线。",
+    "tier": "SR",
+    "role": "攻击型",
+    "signature": "烈焰疾驰"
   },
   {
     "id": "ninjago-zane",
     "name": "赞",
     "series": "幻影忍者",
     "source": "https://rebrickable.com/minifigs/fig-000995/",
-    "bio": "掌握冰元素，是一名机器人忍者。他擅长分析线索，也十分珍惜与队友的友谊。"
+    "bio": "掌握冰元素，是一名机器人忍者。他擅长分析线索，也十分珍惜与队友的友谊。",
+    "tier": "SR",
+    "role": "防御型",
+    "signature": "冰晶护盾"
   },
   {
     "id": "pokemon-133",
     "name": "伊布",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/133.png",
-    "bio": "脖子上围着一圈蓬松的浅色绒毛。它有许多种进化的可能，可以适应不同的生活环境。"
+    "bio": "脖子上围着一圈蓬松的浅色绒毛。它有许多种进化的可能，可以适应不同的生活环境。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "应变识招"
   },
   {
     "id": "pokemon-19",
     "name": "小拉达",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/19.png",
-    "bio": "一对大门牙一直在生长，所以它常常找硬东西磨牙。狭小的缝隙也挡不住它。"
+    "bio": "一对大门牙一直在生长，所以它常常找硬东西磨牙。狭小的缝隙也挡不住它。",
+    "tier": "N",
+    "role": "攻击型",
+    "signature": "电光快扑"
   },
   {
     "id": "pokemon-43",
     "name": "走路草",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/43.png",
-    "bio": "白天常把圆圆的身体藏在土里，只把叶子露在外面。到了夜间，它便拔出双脚四处走动。"
+    "bio": "白天常把圆圆的身体藏在土里，只把叶子露在外面。到了夜间，它便拔出双脚四处走动。",
+    "tier": "N",
+    "role": "辅助型",
+    "signature": "草叶掩护"
   },
   {
     "id": "pokemon-6",
     "name": "喷火龙",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/6.png",
-    "bio": "一对宽大的翅膀能带它飞上高空。它喜欢寻找强大的对手，练习自己的喷火本领。"
+    "bio": "一对宽大的翅膀能带它飞上高空。它喜欢寻找强大的对手，练习自己的喷火本领。",
+    "tier": "UR",
+    "role": "攻击型",
+    "signature": "火翼连袭"
+  },
+  {
+    "id": "princess-merida",
+    "name": "梅莉达",
+    "series": "迪士尼公主",
+    "source": "https://www.disneyclips.com/images2/images/merida-with-her-bow.png",
+    "bio": "她骑马穿过苏格兰高地，最擅长拉弓射箭。一场意外的魔法让她重新理解了母亲。",
+    "tier": "SR",
+    "role": "攻击型",
+    "signature": "连珠箭"
   },
   {
     "id": "ninjago-garmadon",
     "name": "加满都",
     "series": "幻影忍者",
     "source": "https://rebrickable.com/minifigs/fig-003023/",
-    "bio": "是劳埃德的父亲，也是吴大师的哥哥。父子之间复杂的感情贯穿了许多忍者冒险。"
+    "bio": "是劳埃德的父亲，也是吴大师的哥哥。父子之间复杂的感情贯穿了许多忍者冒险。",
+    "tier": "SSR",
+    "role": "攻击型",
+    "signature": "四臂连击"
   },
   {
     "id": "pokemon-31",
     "name": "尼多后",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/31.png",
-    "bio": "蓝色的身体披着结实的甲片。它会用宽厚的身躯护住年幼的伙伴。"
+    "bio": "蓝色的身体披着结实的甲片。它会用宽厚的身躯护住年幼的伙伴。",
+    "tier": "SSR",
+    "role": "防御型",
+    "signature": "厚甲守护"
   },
   {
     "id": "pokemon-17",
     "name": "比比鸟",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/17.png",
-    "bio": "飞得快，眼睛也很敏锐。它常在自己的领地上空盘旋，留意地面上的动静。"
+    "bio": "飞得快，眼睛也很敏锐。它常在自己的领地上空盘旋，留意地面上的动静。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "展翼疾袭"
   },
   {
     "id": "pokemon-56",
     "name": "猴怪",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/56.png",
-    "bio": "全身毛茸茸，有一个像小猪一样的鼻子。它脾气急，常和伙伴们成群生活。"
+    "bio": "全身毛茸茸，有一个像小猪一样的鼻子。它脾气急，常和伙伴们成群生活。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "急躁连拳"
   },
   {
     "id": "pokemon-68",
     "name": "怪力",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/68.png",
-    "bio": "有四条强壮的手臂，能够同时从不同方向出拳。搬运沉重的物品也是它的强项。"
+    "bio": "有四条强壮的手臂，能够同时从不同方向出拳。搬运沉重的物品也是它的强项。",
+    "tier": "SSR",
+    "role": "攻击型",
+    "signature": "四臂连拳"
   },
   {
     "id": "db-7",
     "name": "多多利亚",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/7",
-    "bio": "身材高大、皮肤粉红，是弗利萨手下的战士。头顶的一圈尖刺让他十分好认。"
+    "bio": "身材高大、皮肤粉红，是弗利萨手下的战士。头顶的一圈尖刺让他十分好认。",
+    "tier": "SR",
+    "role": "攻击型",
+    "signature": "强袭连打"
   },
   {
     "id": "pokemon-34",
     "name": "尼多王",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/34.png",
-    "bio": "有粗壮的尾巴和坚硬的长角。挥动尾巴时的力量很大，连粗壮的树木也难以抵挡。"
+    "bio": "有粗壮的尾巴和坚硬的长角。挥动尾巴时的力量很大，连粗壮的树木也难以抵挡。",
+    "tier": "SSR",
+    "role": "攻击型",
+    "signature": "巨尾连扫"
   },
   {
     "id": "pokemon-3",
     "name": "妙蛙花",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/3.png",
-    "bio": "巨大的花朵在它背上盛开。吸收充足的阳光后，花会散发出更加浓郁的香气。"
+    "bio": "巨大的花朵在它背上盛开。吸收充足的阳光后，花会散发出更加浓郁的香气。",
+    "tier": "SSR",
+    "role": "攻击型",
+    "signature": "花瓣旋舞"
   },
   {
     "id": "pokemon-29",
     "name": "尼多兰",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/29.png",
-    "bio": "有一对大耳朵，背上长着带毒的小刺。虽然体型娇小，遇到危险也能保护自己。"
+    "bio": "有一对大耳朵，背上长着带毒的小刺。虽然体型娇小，遇到危险也能保护自己。",
+    "tier": "N",
+    "role": "防御型",
+    "signature": "毒刺反击"
   },
   {
     "id": "pokemon-32",
     "name": "尼多朗",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/32.png",
-    "bio": "大大的耳朵可以朝不同方向转动。听到远处的轻微响声，它就会竖起耳朵仔细听。"
+    "bio": "大大的耳朵可以朝不同方向转动。听到远处的轻微响声，它就会竖起耳朵仔细听。",
+    "tier": "N",
+    "role": "攻击型",
+    "signature": "尖角突袭"
   },
   {
     "id": "pokemon-75",
     "name": "隆隆石",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/75.png",
-    "bio": "身体由岩石构成，有四条手臂。下山时它常把手脚一收，顺着斜坡滚下去。"
+    "bio": "身体由岩石构成，有四条手臂。下山时它常把手脚一收，顺着斜坡滚下去。",
+    "tier": "SR",
+    "role": "防御型",
+    "signature": "岩盘反震"
   },
   {
     "id": "pokemon-20",
     "name": "拉达",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/20.png",
-    "bio": "胡须能帮它在黑暗中摸清周围的地形。两颗结实的门牙可以啃开很硬的东西。"
+    "bio": "胡须能帮它在黑暗中摸清周围的地形。两颗结实的门牙可以啃开很硬的东西。",
+    "tier": "SR",
+    "role": "攻击型",
+    "signature": "利齿连袭"
   },
   {
     "id": "pokemon-51",
     "name": "三地鼠",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/51.png",
-    "bio": "三个脑袋总是挨在一起。它们轮流挖土、配合前进，能很快在地下开出一条路。"
+    "bio": "三个脑袋总是挨在一起。它们轮流挖土、配合前进，能很快在地下开出一条路。",
+    "tier": "SR",
+    "role": "攻击型",
+    "signature": "三重地袭"
   },
   {
     "id": "pokemon-27",
     "name": "穿山鼠",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/27.png",
-    "bio": "生活在干燥的土地上，擅长用前爪挖洞。感觉有危险时，它会把身体卷成一个小球。"
+    "bio": "生活在干燥的土地上，擅长用前爪挖洞。感觉有危险时，它会把身体卷成一个小球。",
+    "tier": "N",
+    "role": "防御型",
+    "signature": "卷身护甲"
   },
   {
     "id": "pokemon-76",
     "name": "隆隆岩",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/76.png",
-    "bio": "身体包在一层坚硬的岩石外壳里。随着成长，它会蜕壳，让自己变得更大。"
+    "bio": "身体包在一层坚硬的岩石外壳里。随着成长，它会蜕壳，让自己变得更大。",
+    "tier": "SSR",
+    "role": "防御型",
+    "signature": "岩壳反震"
   },
   {
     "id": "pokemon-49",
     "name": "摩鲁蛾",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/49.png",
-    "bio": "拍打翅膀时会散出细细的鳞粉。它在夜间活动，容易被灯光吸引。"
+    "bio": "拍打翅膀时会散出细细的鳞粉。它在夜间活动，容易被灯光吸引。",
+    "tier": "SR",
+    "role": "均衡型",
+    "signature": "鳞粉迷阵"
   },
   {
     "id": "db-6",
     "name": "萨博",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/6",
-    "bio": "是弗利萨的部下，平时留着绿色长发。他能通过变身，大幅提高自己的力量。"
+    "bio": "是弗利萨的部下，平时留着绿色长发。他能通过变身，大幅提高自己的力量。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "变身佯攻"
   },
   {
     "id": "ninjago-sora",
     "name": "索拉",
     "series": "幻影忍者",
     "source": "https://rebrickable.com/minifigs/fig-014776/",
-    "bio": "喜欢动手造机器，掌握科技元素。她与阿林结伴，在劳埃德的指导下学习成为忍者。"
+    "bio": "喜欢动手造机器，掌握科技元素。她与阿林结伴，在劳埃德的指导下学习成为忍者。",
+    "tier": "SSR",
+    "role": "辅助型",
+    "signature": "科技推演"
   },
   {
     "id": "pokemon-46",
     "name": "派拉斯",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/46.png",
-    "bio": "喜欢在地下挖洞寻找养分。它的背上长着两朵颜色鲜艳的小蘑菇。"
+    "bio": "喜欢在地下挖洞寻找养分。它的背上长着两朵颜色鲜艳的小蘑菇。",
+    "tier": "N",
+    "role": "辅助型",
+    "signature": "蘑菇孢阵"
   },
   {
     "id": "pokemon-12",
     "name": "巴大蝶",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/12.png",
-    "bio": "从铁甲蛹中飞出后，会用轻盈的大翅膀在花丛间采蜜。即使隔着很远，它也能找到喜欢的花。"
+    "bio": "从铁甲蛹中飞出后，会用轻盈的大翅膀在花丛间采蜜。即使隔着很远，它也能找到喜欢的花。",
+    "tier": "SR",
+    "role": "辅助型",
+    "signature": "蝶粉迷踪"
   },
   {
     "id": "pokemon-40",
     "name": "胖可丁",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/40.png",
-    "bio": "毛皮柔软细密，摸起来很舒服。只要深深吸气，它就能把本已圆滚滚的身体变得更大。"
+    "bio": "毛皮柔软细密，摸起来很舒服。只要深深吸气，它就能把本已圆滚滚的身体变得更大。",
+    "tier": "SR",
+    "role": "辅助型",
+    "signature": "歌声迷阵"
   },
   {
     "id": "pokemon-64",
     "name": "勇基拉",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/64.png",
-    "bio": "手里常拿着一把汤匙，额头上有红色星形花纹。它能集中精神施展超能力。"
+    "bio": "手里常拿着一把汤匙，额头上有红色星形花纹。它能集中精神施展超能力。",
+    "tier": "SR",
+    "role": "均衡型",
+    "signature": "银匙感知"
   },
   {
     "id": "db-26",
     "name": "人造人13号",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/26",
-    "bio": "头戴帽子，是剧场版中出现的人造人。他能利用其他人造人的零件变成新的形态。"
+    "bio": "头戴帽子，是剧场版中出现的人造人。他能利用其他人造人的零件变成新的形态。",
+    "tier": "SR",
+    "role": "均衡型",
+    "signature": "数据预判"
   },
   {
     "id": "db-10",
     "name": "孙悟饭",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/10",
-    "bio": "是悟空和琪琪的儿子，喜欢读书，也曾跟随比克修行。温和的性格下藏着惊人的潜力。"
+    "bio": "是悟空和琪琪的儿子，喜欢读书，也曾跟随比克修行。温和的性格下藏着惊人的潜力。",
+    "tier": "SSR",
+    "role": "攻击型",
+    "signature": "潜能爆发"
   },
   {
     "id": "db-9",
     "name": "沙鲁",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/9",
-    "bio": "是集合了多位战士细胞的人造生命，可以使用不同战士的招式。他的外形会随着成长而改变。"
+    "bio": "是集合了多位战士细胞的人造生命，可以使用不同战士的招式。他的外形会随着成长而改变。",
+    "tier": "UR",
+    "role": "防御型",
+    "signature": "再生护体"
   },
   {
     "id": "pokemon-41",
     "name": "超音蝠",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/41.png",
-    "bio": "常在昏暗的洞穴里成群飞行。即使没有眼睛，它也能用超声波和回声绕开障碍。"
+    "bio": "常在昏暗的洞穴里成群飞行。即使没有眼睛，它也能用超声波和回声绕开障碍。",
+    "tier": "N",
+    "role": "均衡型",
+    "signature": "回声定位"
   },
   {
     "id": "db-18",
     "name": "巴达克",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/18",
-    "bio": "是悟空的父亲，也是一名赛亚人战士。他曾站出来反抗弗利萨。"
+    "bio": "是悟空的父亲，也是一名赛亚人战士。他曾站出来反抗弗利萨。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "赛亚突击"
   },
   {
     "id": "pokemon-8",
     "name": "卡咪龟",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/8.png",
-    "bio": "脑袋两侧的耳朵和蓬松的尾巴十分醒目。游泳时，它会用尾巴帮助自己保持平衡。"
+    "bio": "脑袋两侧的耳朵和蓬松的尾巴十分醒目。游泳时，它会用尾巴帮助自己保持平衡。",
+    "tier": "R",
+    "role": "防御型",
+    "signature": "水壳护身"
   },
   {
     "id": "pokemon-48",
     "name": "毛球",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/48.png",
-    "bio": "全身覆盖着紫色绒毛，两只红色大眼睛其实是复眼，在暗处也能看清猎物。"
+    "bio": "全身覆盖着紫色绒毛，两只红色大眼睛其实是复眼，在暗处也能看清猎物。",
+    "tier": "N",
+    "role": "均衡型",
+    "signature": "复眼观测"
   },
   {
     "id": "pokemon-71",
     "name": "大食花",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/71.png",
-    "bio": "身体像一只倒挂的捕虫笼。甜甜的香气会把猎物引到它张开的嘴边。"
+    "bio": "身体像一只倒挂的捕虫笼。甜甜的香气会把猎物引到它张开的嘴边。",
+    "tier": "SSR",
+    "role": "均衡型",
+    "signature": "捕虫陷阱"
   },
   {
     "id": "pokemon-143",
     "name": "卡比兽",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/143.png",
-    "bio": "最喜欢的事是吃饱后找地方睡觉。庞大的身体一躺下来，有时会把整条路都挡住。"
+    "bio": "最喜欢的事是吃饱后找地方睡觉。庞大的身体一躺下来，有时会把整条路都挡住。",
+    "tier": "UR",
+    "role": "防御型",
+    "signature": "厚脂护体"
   },
   {
     "id": "pokemon-18",
     "name": "大比鸟",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/18.png",
-    "bio": "头上长着飘逸的羽冠。展开宽大的双翼时，光是扇动翅膀就能卷起强风。"
+    "bio": "头上长着飘逸的羽冠。展开宽大的双翼时，光是扇动翅膀就能卷起强风。",
+    "tier": "SSR",
+    "role": "攻击型",
+    "signature": "高空俯冲"
   },
   {
     "id": "pokemon-73",
     "name": "毒刺水母",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/73.png",
-    "bio": "进化后长出了许多细长的触手，可以自由伸缩。头上的红色晶体有时会发出亮光。"
+    "bio": "进化后长出了许多细长的触手，可以自由伸缩。头上的红色晶体有时会发出亮光。",
+    "tier": "SR",
+    "role": "攻击型",
+    "signature": "触手连袭"
   },
   {
     "id": "pokemon-57",
     "name": "火暴猴",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/57.png",
-    "bio": "是猴怪的进化形，拳头和双腿都更强壮了。一生起气来，它就会用双拳连续出击。"
+    "bio": "是猴怪的进化形，拳头和双腿都更强壮了。一生起气来，它就会用双拳连续出击。",
+    "tier": "SR",
+    "role": "攻击型",
+    "signature": "怒拳连击"
   },
   {
     "id": "db-1",
     "name": "孙悟空",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/1",
-    "bio": "热爱修行的赛亚人，从小在地球长大。他喜欢向厉害的对手请教，也会挺身保护伙伴。"
+    "bio": "热爱修行的赛亚人，从小在地球长大。他喜欢向厉害的对手请教，也会挺身保护伙伴。",
+    "tier": "UR",
+    "role": "攻击型",
+    "signature": "瞬身连击"
   },
   {
     "id": "db-13",
     "name": "雅木茶",
     "series": "龙珠",
     "source": "https://dragonball-api.com/api/characters/13",
-    "bio": "最早与伙伴普尔在荒野生活，擅长狼牙风风拳。遇见悟空一行人后，他也加入了冒险。"
+    "bio": "最早与伙伴普尔在荒野生活，擅长狼牙风风拳。遇见悟空一行人后，他也加入了冒险。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "狼牙连拳"
   },
   {
     "id": "pokemon-36",
     "name": "皮可西",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/36.png",
-    "bio": "听觉十分灵敏，能听到很远处的声音。它喜欢安静的环境，常在月夜轻巧地跳跃。"
+    "bio": "听觉十分灵敏，能听到很远处的声音。它喜欢安静的环境，常在月夜轻巧地跳跃。",
+    "tier": "SSR",
+    "role": "辅助型",
+    "signature": "星光守护"
+  },
+  {
+    "id": "princess-jasmine",
+    "name": "茉莉公主",
+    "series": "迪士尼公主",
+    "source": "https://www.disneyclips.com/images/images/jasmine-posing.png",
+    "bio": "她从阿格拉巴的王宫走向热闹的街市，希望亲自认识自己的人民，也自己决定未来。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "飞毯奇袭"
+  },
+  {
+    "id": "princess-pocahontas",
+    "name": "宝嘉康蒂",
+    "series": "迪士尼公主",
+    "source": "https://www.disneyclips.com/images/images/pocahontas19.png",
+    "bio": "她熟悉河流与森林，常与浣熊米糕结伴。面对族人与来客之间的冲突，她勇敢地站出来。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "风中聆听"
   },
   {
     "id": "pokemon-79",
     "name": "呆呆兽",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/79.png",
-    "bio": "喜欢坐在水边，垂下尾巴慢慢钓鱼。即使尾巴被咬住，它也可能过一会儿才反应过来。"
+    "bio": "喜欢坐在水边，垂下尾巴慢慢钓鱼。即使尾巴被咬住，它也可能过一会儿才反应过来。",
+    "tier": "N",
+    "role": "防御型",
+    "signature": "悠然守候"
+  },
+  {
+    "id": "princess-snow-white",
+    "name": "白雪公主",
+    "series": "迪士尼公主",
+    "source": "https://www.disneyclips.com/images4/images/princess-snow-white.png",
+    "bio": "几位小矮人给了她一个躲避王后的家，她也用歌声给小屋带来欢乐。",
+    "tier": "R",
+    "role": "辅助型",
+    "signature": "森林伙伴守护"
   },
   {
     "id": "ninjago-arin",
     "name": "阿林",
     "series": "幻影忍者",
     "source": "https://rebrickable.com/minifigs/fig-014564/",
-    "bio": "从小崇拜忍者，靠自己练习旋转术。世界合并后，他和索拉、幼龙一起踏上冒险。"
+    "bio": "从小崇拜忍者，靠自己练习旋转术。世界合并后，他和索拉、幼龙一起踏上冒险。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "旋转突袭"
   },
   {
     "id": "pokemon-45",
     "name": "霸王花",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/45.png",
-    "bio": "巨大花瓣比身体还抢眼。它走动或摇晃花朵时，会把细小的花粉撒向四周。"
+    "bio": "巨大花瓣比身体还抢眼。它走动或摇晃花朵时，会把细小的花粉撒向四周。",
+    "tier": "SR",
+    "role": "辅助型",
+    "signature": "花粉迷阵"
   },
   {
     "id": "ninjago-cole",
     "name": "寇",
     "series": "幻影忍者",
     "source": "https://rebrickable.com/minifigs/fig-010960/",
-    "bio": "是掌握大地元素的忍者，常穿黑色忍者服。他力气很大，也总愿意给队友可靠的支持。"
+    "bio": "是掌握大地元素的忍者，常穿黑色忍者服。他力气很大，也总愿意给队友可靠的支持。",
+    "tier": "SR",
+    "role": "防御型",
+    "signature": "大地护壁"
   },
   {
     "id": "pokemon-52",
     "name": "喵喵",
     "series": "宝可梦",
     "source": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/52.png",
-    "bio": "对闪闪发亮的东西格外感兴趣。额头上那枚金色的小金币，是它最醒目的标记。"
+    "bio": "对闪闪发亮的东西格外感兴趣。额头上那枚金色的小金币，是它最醒目的标记。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "金币佯攻"
+  },
+  {
+    "id": "ninjago-fig-000426",
+    "name": "吴大师",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-000426/",
+    "bio": "忍者们的师父。他训练四位忍者掌握幻影旋转术，也引导他们寻找传说中的绿忍者。",
+    "tier": "SR",
+    "role": "均衡型",
+    "signature": "旋转术破招"
+  },
+  {
+    "id": "ninjago-fig-002571",
+    "name": "派梭",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-002571/",
+    "bio": "紫色的狂蟒部族成员。他设法联合蛇族，寻找能唤醒吞噬巨蛇的四把蛇牙剑。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "蛇王谋略"
+  },
+  {
+    "id": "ninjago-fig-002573",
+    "name": "斯卡勒斯",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-002573/",
+    "bio": "蓝色催眠蛇族的战士。他向首领发起挑战，夺得了象征指挥权的蛇杖。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "蛇杖迷阵"
+  },
+  {
+    "id": "ninjago-fig-000193",
+    "name": "斯利斯拉",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-000193/",
+    "bio": "劳埃德打开蛇穴时，他还是催眠蛇族首领。他最拿手的招数是用目光催眠对手。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "催眠凝视"
+  },
+  {
+    "id": "ninjago-fig-002570",
+    "name": "方汤姆",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-002570/",
+    "bio": "毒牙蛇族的双头首领。他与斯卡勒斯相识，使劳埃德挑起两族争斗的计划遇到了麻烦。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "双首夹击"
+  },
+  {
+    "id": "princess-raya",
+    "name": "拉雅",
+    "series": "迪士尼公主",
+    "source": "https://static.wikia.nocookie.net/disney/images/5/5d/Raya.png",
+    "bio": "她和伙伴突突踏上寻找最后一条龙的旅程，希望让分裂的家园重新团聚。",
+    "tier": "SR",
+    "role": "攻击型",
+    "signature": "龙纹剑舞"
+  },
+  {
+    "id": "princess-cinderella",
+    "name": "仙蒂公主",
+    "series": "迪士尼公主",
+    "source": "https://www.disneyclips.com/images3/images/cinderella45.png",
+    "bio": "在仙女教母的帮助下，她乘南瓜马车去参加舞会。午夜过后，一只水晶鞋成了寻找她的线索。",
+    "tier": "R",
+    "role": "辅助型",
+    "signature": "午夜换步"
+  },
+  {
+    "id": "princess-mulan",
+    "name": "花木兰",
+    "series": "迪士尼公主",
+    "source": "https://www.disneyclips.com/images/images/mulan29.png",
+    "bio": "她替年迈的父亲从军，在一次次考验中靠勇气和机智守护家人与同伴。",
+    "tier": "SSR",
+    "role": "均衡型",
+    "signature": "巧计破阵"
+  },
+  {
+    "id": "ninjago-fig-002984",
+    "name": "斯卡利多",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-002984/",
+    "bio": "绞蟒部族的首领。他擅长在地下穿行，粗壮的蛇尾能牢牢缠住对手。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "遁地缠击"
+  },
+  {
+    "id": "ninjago-fig-002982",
+    "name": "阿西迪库斯",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-002982/",
+    "bio": "毒液蛇族的首领。这个部族能喷出让对手产生幻觉的毒液。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "幻毒迷阵"
+  },
+  {
+    "id": "ninjago-fig-000877",
+    "name": "拜塔尔",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-000877/",
+    "bio": "绞蟒部族的战士，拥有强壮的身躯，常与族人一同行动。",
+    "tier": "R",
+    "role": "防御型",
+    "signature": "强躯反震"
+  },
+  {
+    "id": "ninjago-fig-002983",
+    "name": "乔昆",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-002983/",
+    "bio": "绞蟒部族成员。矮壮的身形和橙色鳞片是他醒目的特征。",
+    "tier": "R",
+    "role": "防御型",
+    "signature": "鳞甲格挡"
+  },
+  {
+    "id": "ninjago-fig-002763",
+    "name": "斯奈克",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-002763/",
+    "bio": "绞蟒部族的侦察兵，常在蛇族队伍中协助同伴。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "地底侦察"
+  },
+  {
+    "id": "ninjago-fig-000083",
+    "name": "方达姆",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-000083/",
+    "bio": "毒牙蛇族的双头战士。红白相间的鳞片和两张面孔，让他在队伍中十分显眼。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "双首连袭"
+  },
+  {
+    "id": "ninjago-fig-001369",
+    "name": "方苏伊",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-001369/",
+    "bio": "毒牙蛇族成员。这个部族的毒牙能让被咬到的生物逐渐出现蛇的特征。",
+    "tier": "R",
+    "role": "攻击型",
+    "signature": "蛇牙突袭"
+  },
+  {
+    "id": "ninjago-fig-001366",
+    "name": "斯纳帕",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-001366/",
+    "bio": "毒牙蛇族的侦察兵，头部呈现鲜明的红白花纹。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "斥候识招"
+  },
+  {
+    "id": "ninjago-fig-000875",
+    "name": "利扎鲁",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-000875/",
+    "bio": "毒液蛇族战士，以绿色鳞片和多眼外形为特征。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "多眼观测"
+  },
+  {
+    "id": "ninjago-fig-000879",
+    "name": "拉沙",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-000879/",
+    "bio": "毒液蛇族的侦察兵，跟随族人加入寻找蛇牙剑的行动。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "蛇踪探查"
+  },
+  {
+    "id": "ninjago-fig-000256",
+    "name": "斯皮塔",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-000256/",
+    "bio": "毒液蛇族成员。和族人一样，他能用毒液扰乱对手的判断。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "毒雾迷阵"
+  },
+  {
+    "id": "ninjago-fig-000452",
+    "name": "拉特拉",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-000452/",
+    "bio": "催眠蛇族的侦察兵，随斯卡勒斯所在的部族行动。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "催眠探知"
+  },
+  {
+    "id": "ninjago-fig-000876",
+    "name": "梅兹莫",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-000876/",
+    "bio": "催眠蛇族的战士。在蛇穴中，他主持了决定部族领导权的对决。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "目光迷阵"
+  },
+  {
+    "id": "ninjago-fig-002948",
+    "name": "埃德·沃克",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-002948/",
+    "bio": "杰的养父。他和妻子经营废料场，喜欢把废旧零件改造成能派上用场的机器。",
+    "tier": "R",
+    "role": "防御型",
+    "signature": "零件护盾"
+  },
+  {
+    "id": "ninjago-fig-002949",
+    "name": "埃德娜·沃克",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-002949/",
+    "bio": "杰的养母。她和埃德住在废料场，总是热情地招待杰和他的朋友。",
+    "tier": "R",
+    "role": "防御型",
+    "signature": "废料场守护"
+  },
+  {
+    "id": "ninjago-fig-017193",
+    "name": "朱利安博士",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-017193/",
+    "bio": "赞的创造者。赞重返林中的家时，逐渐想起了两人生活的往事。",
+    "tier": "SR",
+    "role": "均衡型",
+    "signature": "机械推演"
+  },
+  {
+    "id": "ninjago-fig-003163",
+    "name": "米斯塔凯",
+    "series": "幻影忍者",
+    "source": "https://rebrickable.com/minifigs/fig-003163/",
+    "bio": "经营茶店的神秘老妇人。吴大师来找她购买特殊的茶，以便踏上一段旅程。",
+    "tier": "R",
+    "role": "均衡型",
+    "signature": "幻茶妙计"
   }
 ]

@@ -1,0 +1,32 @@
+.flight-stage{position:relative;isolation:isolate;overflow:hidden;border-radius:20px;background:#bce9ec;color:#193e4c;height:clamp(320px,62svh,560px);font:500 16px/1.45 system-ui,sans-serif}
+.flight-stage canvas{width:100%;height:100%;display:block;touch-action:none;outline-offset:-4px}
+.flight-hud{position:absolute;inset:12px 14px auto;display:flex;align-items:center;justify-content:space-between;pointer-events:none}
+.flight-stage button{pointer-events:auto;cursor:pointer;border:1px solid #244f5850;border-radius:12px;padding:9px 15px;background:#fffbed;color:#204451;font:inherit;font-weight:650}
+.flight-stage [hidden]{display:none!important}
+.flight-score{position:absolute;left:50%;transform:translateX(-50%);font:bold 30px/1 Georgia,serif;color:#204451}
+.flight-panel{position:absolute;top:45%;left:50%;transform:translate(-50%,-50%);min-width:min(270px,85%);text-align:center;pointer-events:none}
+.flight-panel h2{font:800 clamp(30px,5vw,52px)/1.15 system-ui,sans-serif;letter-spacing:.06em;color:#194350;margin:0 0 8px}
+.flight-panel p{margin:0 0 16px;color:#234b54}
+.flight-stage .flight-primary{background:#184956;color:white;box-shadow:0 3px 0 #102f36;border:0;padding:10px 28px}
+.flight-panel.paper{background:#fff9e9f5;padding:24px 16px;border-radius:4px 18px 6px 15px;box-shadow:0 8px 24px #24465322}
+.flight-icon{display:grid;place-items:center;width:64px;height:64px;border-radius:16px;background:linear-gradient(145deg,#93d6dd,#e2efe1);font-size:40px;color:#fffbed;text-shadow:1px 2px #49777e}
+.park-app:hover .flight-icon,.park-app:focus-visible .flight-icon{animation:flight-float 1.4s ease-in-out infinite alternate}
+@keyframes flight-float{to{transform:translateY(-3px) rotate(-5deg)}}
+.park-app .flight-icon{position:relative;isolation:isolate;width:100%;height:auto;aspect-ratio:1;overflow:hidden;border-radius:23%;box-shadow:0 4px 10px #193b4626;background:radial-gradient(circle at 75% 24%,#fff1be 0 9%,transparent 9.5%),linear-gradient(165deg,#91d9e6,#e0edcf)}
+.flight-icon::before{content:"";position:absolute;inset:58% 0 0;background:#9bbfad;clip-path:polygon(0 40%,22% 3%,42% 43%,62% 14%,85% 67%,100% 23%,100% 100%,0 100%)}
+.flight-icon i{position:absolute;inset:30% 15% 32%;background:linear-gradient(157deg,#fffbea 0 49%,#6f9cae 50% 59%,#fff0d4 60%);clip-path:polygon(0 5%,100% 0,38% 100%,27% 64%);animation:flight-drift 3s ease-in-out infinite alternate}
+@keyframes flight-drift{to{transform:translate(3%,-8%) rotate(-4deg)}}
+@media(prefers-reduced-motion:reduce){.park-app .flight-icon,.flight-icon i{animation:none}}
+.flight-funds{display:block;margin-top:10px;color:#365863}
+.flight-stage .flight-revive{margin:6px;color:#5a3809;background:#ffe7a2}
+.flight-stage button:disabled{opacity:.55;cursor:default}
+.flight-hud>div{display:flex;gap:4px}
+@media(max-width:540px){.flight-hud button{padding:7px;font-size:13px}}
+.flight-dock{margin:12px 0 0;padding:14px 18px;border:1px solid #bad9d6;border-radius:14px;background:#f4faf7;color:#214951}
+.flight-dock[hidden],.flight-loot[hidden]{display:none}
+.flight-dock label,.flight-progress{display:inline-block;margin:0 10px 8px 0}
+.flight-tabs{display:flex;gap:6px}.flight-tabs button[aria-pressed=true]{background:#205963;color:white}
+.flight-dock ol{list-style:none;margin:0;padding:0;max-height:200px;overflow:auto}.flight-dock li{padding:4px 0}
+.flight-dock .flight-standing{margin:8px 0}.flight-loot{position:absolute;top:44px;left:12px;color:#67460c;background:#fff1bb;border-radius:12px;padding:2px 9px}
+.flight-notice{position:absolute;top:18%;width:100%;text-align:center;color:#163f4a;font-weight:750;pointer-events:none}
+.flight-blueprint{width:64px;height:36px;vertical-align:middle;background:#deefeb;border-radius:8px;margin:0 6px 5px 0}

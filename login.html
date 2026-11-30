@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="manifest" href="/atlas.webmanifest"><link rel="icon" href="/atlas-192.png"><link rel="apple-touch-icon" href="/atlas-192.png"><link rel="stylesheet" href="/atlas-tokens.css"><script src="/preferences.js"></script><title>账号登录 · 数学习径</title>
+<link rel="stylesheet" href="/family-shell.css"></head><body class="login-page">
+<main class="login-layout"><div class="login-art"><div class="login-wordmark"><span aria-hidden="true">⛰</span><strong>数学习径<small>MATH ATLAS</small></strong></div></div>
+<section class="login-form"><h1>学生登录</h1><p id="intro">登录家庭练习账号，继续上次的练习。</p>
+<form id="auth"><label>用户名<input name="name" maxlength="48" autocomplete="username" required></label>
+<label>密码<input name="password" type="password" minlength="8" maxlength="128" autocomplete="current-password" required></label>
+<label id="gradeField" style="display:none">所在年级<select name="grade" required disabled><option value="">请选择年级</option></select></label>
+<button class="primary" id="submit">登录</button></form><p role="alert" id="message"></p><button class="textbtn" id="switch">首次使用？注册账号</button></section></main>
+<script>
+let register=false;
+const form=document.querySelector("form"), button=document.querySelector("#submit"), toggle=document.querySelector("#switch"), message=document.querySelector("#message");
+const admin=location.pathname==="/admin", oral=location.pathname==="/oral" || location.hash==="#oral";
+document.querySelector("h1").textContent=admin?"管理后台登录":oral?"英语口语 · 学生登录":"学生登录";
+document.title=document.querySelector("h1").textContent+" · 数学习径";
+if(admin){toggle.hidden=true;document.querySelector("#intro").textContent="请使用家庭管理员账号。";}
+const other=document.createElement("a");other.href=admin?"/":"/admin";other.textContent=admin?"学生入口":"家长管理入口";form.parentElement.append(other);
+for(let g=1;g<=8;g++) form.elements.grade.add(new Option(g+" 年级",g));
+toggle.onclick=()=>{register=!register;
+document.querySelector("#gradeField").style.display=register?"grid":"none";
+form.elements.grade.disabled=!register;
+button.textContent=register?"注册并开始练习":"登录";toggle.textContent=register?"已有账号？登录":"首次使用？注册账号";form.elements.password.autocomplete=register?"new-password":"current-password";document.querySelector("#intro").textContent=register?"年级由管理员修改，请选择你目前就读的年级。":"登录家庭练习账号，继续上次的练习。";message.textContent="";};
+form.onsubmit=async e=>{e.preventDefault();button.disabled=toggle.disabled=true;try{
+const data=Object.fromEntries(new FormData(form));
+if(register)data.grade=Number(data.grade);
+const res=await fetch(admin?"/api/admin/login":register?"/api/register":"/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+if(res.ok){location.replace(admin?"/admin":oral?"/oral":"/"+location.hash);return;}message.textContent=(await res.json()).error||"请求失败，请重试。";
+}catch{message.textContent="连接失败，请检查家庭网络。";}finally{button.disabled=toggle.disabled=false;}};
+</script></body></html>

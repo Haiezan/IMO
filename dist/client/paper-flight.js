@@ -1,0 +1,468 @@
+function flightSound(button, key) {
+  let context, output, beat = 0, next = 0;
+  let muted = localStorage.getItem(key) === "off";
+  const melody = [76,0,79,81,79,76,74,0,72,76,79,0,74,72,69,0];
+  function label() {
+    button.textContent = muted ? "声音关" : "声音开";
+    button.setAttribute("aria-pressed", String(!muted));
+  }
+  function unlock() {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (muted || !Audio) return;
+    try {
+      if (!context) {
+        context = new Audio(); output = context.createGain(); output.connect(context.destination);
+      }
+      output.gain.value = .5 * duelAudio.volume/100;
+      if (context.state === "suspended") context.resume().catch(()=>{});
+    } catch {}
+  }
+  function note(pitch, length, volume, delay=0, wave="sine") {
+    if (muted || context?.state !== "running") return;
+    const start=context.currentTime+delay, end=start+length;
+    const tone=context.createOscillator(), gain=context.createGain();
+    tone.type=wave; tone.frequency.value=440*2**((pitch-69)/12);
+    gain.gain.setValueAtTime(.0001,start);
+    gain.gain.exponentialRampToValueAtTime(volume,start+.012);
+    gain.gain.exponentialRampToValueAtTime(.0001,end);
+    tone.connect(gain); gain.connect(output);
+    tone.onended=()=>{tone.disconnect();gain.disconnect();};
+    tone.start(start); tone.stop(end);
+  }
+  button.onclick=()=>{
+    muted=!muted; localStorage.setItem(key,muted?"off":"on");
+    if (muted && output) output.gain.value=0;
+    else unlock();
+    label();
+  };
+  label();
+  return {
+    unlock,
+    music() {
+      if (muted || context?.state !== "running" || context.currentTime < next) return;
+      if (melody[beat]) note(melody[beat],.25,.055,0,"triangle");
+      if (beat%4===0) note([48,55,53,55][beat/4],.6,.05);
+      beat=(beat+1)%melody.length; next=context.currentTime+.29;
+    },
+    flap(){note(84,.09,.045);},
+    score(){note(79,.13,.11);note(86,.18,.10,.08);},
+    pickup(){note(88,.1,.11);note(95,.18,.08,.07);},
+    record(){[76,81,88].forEach((p,i)=>note(p,.18,.10,i*.08));},
+    crash(){note(50,.24,.14,0,"triangle");note(43,.24,.09,.1);},
+    revive(){[72,76,79,84].forEach((pitch,i)=>note(pitch,.22,.10,i*.09));},
+    close(){if(context && context.state!=="closed") context.close().catch(()=>{});}
+  };
+}
+
+// One base glider and ten upgrades. Hulls use the same nose and collision envelope.
+const paperFleet = [
+  ["初折号","#fff6db","#a5c1c6","wind",[[-25,-13],[28,-3],[-10,14],[-13,5]]],
+  ["青空号","#e6fbff","#49a9dc","twin",[[-25,-15],[-12,-10],[1,-10],[27,-3],[-9,16],[-18,14],[-12,4]]],
+  ["追风号","#ffb565","#de5738","fan",[[-25,-11],[-13,-9],[-20,-18],[28,-3],[-17,16],[-10,5],[-24,9]]],
+  ["极光号","#a5f1cd","#8a69ca","ribbon",[[-26,-16],[-9,-9],[-16,-15],[28,-3],[-21,17],[-12,6],[-26,12],[-18,0]]],
+  ["星航号","#304e82","#ffc954","dust",[[-26,-10],[-16,-16],[-6,-9],[27,-3],[-3,13],[-15,16],[-12,8],[-25,11],[-18,1]]],
+  ["赤焰隼","#ff734e","#8c3144","flame",[[-26,-16],[-6,-12],[7,-6],[23,-7],[29,-2],[14,1],[-15,17],[-11,7],[-25,12],[-17,1]]],
+  ["雷光镖","#f6e84d","#4d4e95","bolt",[[-23,-18],[-6,-13],[-11,-7],[28,-4],[1,6],[5,10],[-18,17],[-10,4],[-25,3],[-16,-4]]],
+  ["冰晶鳐","#b6f8ff","#4784c4","shards",[[-24,0],[-18,-9],[-5,-19],[10,-8],[27,-3],[12,3],[-3,17],[-16,11],[-12,4]]],
+  ["幻月梭","#daaaff","#70549e","rings",[[-26,-13],[-10,-17],[11,-11],[28,-3],[13,6],[-10,15],[-24,12],[-9,4],[-6,-2]]],
+  ["翡翠龙翼","#77e5aa","#177d79","scales",[[-26,-16],[-17,-13],[-20,-7],[-7,-12],[3,-9],[12,-12],[11,-6],[28,-3],[14,3],[0,13],[-5,8],[-22,17],[-15,6],[-26,8],[-17,-1]]],
+  ["日冕凤凰","#ffd367","#c94465","corona",[[-27,-17],[-13,-12],[-17,-19],[3,-10],[12,-13],[11,-7],[29,-3],[12,2],[-9,18],[-8,9],[-25,17],[-16,6],[-27,10],[-17,0]]]
+].map(([name,body,accent,effect,hull],i)=>({name,body,accent,effect,hull,points:i*50}));
+
+function flightStarOffset(seed,gate,gap){
+  let word=(seed+Math.imul(gate+1,0x9e3779b9))>>>0;
+  word=Math.imul(word^(word>>>16),0x85ebca6b);
+  word=Math.imul(word^(word>>>13),0xc2b2ae35);
+  word=(word^(word>>>16))>>>0;
+  return word%30===0 ? (((word>>>16)%101)-50)*gap/200 : null;
+}
+
+function paintPaperPlane(ctx,model,time,flash){
+  const {body,accent,hull,effect}=model;
+  function face(points,color,edge=false){
+    ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(...points[0]);
+    for(const p of points.slice(1))ctx.lineTo(...p);
+    ctx.closePath();ctx.fill();
+    if(edge){ctx.strokeStyle="#294653";ctx.lineWidth=1.2;ctx.stroke();}
+  }
+  function stroke(points,color,width=1.6){
+    ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(...points[0]);
+    for(const p of points.slice(1))ctx.lineTo(...p);ctx.stroke();
+  }
+  const pulse=Math.sin(time*8), drift=(time*23)%36;
+  ctx.save();ctx.lineJoin="round";ctx.lineCap="round";
+  switch(effect){
+    case "wind": stroke([[-43,2],[-30,1]],"#fffbea");break;
+    case "twin": for(const h of [-9,8])stroke([[-54,h+2],[-36,h],[-22,h]],"#49aece",2);break;
+    case "fan": for(const h of [-10,0,10])face([[-18,1],[-49,h+pulse*2],[-32,h*.4]],"#ffae59");break;
+    case "ribbon": for(const [h,c] of [[-3,"#7ccfae"],[3,"#ae8add"]]){
+      stroke(Array.from({length:12},(_,i)=>[-70+4.7*i,h+Math.sin(i*.55-time*5)*3]),c,2.8);
+    }break;
+    case "dust": for(let i=0;i<7;i++){const d=(drift+i*7)%39;
+      ctx.fillStyle=accent;ctx.fillRect(-24-d,Math.sin(i*4+d*.1)*6,2.3-d/45,2.3-d/45);
+    }break;
+    case "flame": face([[-16,-5],[-46+pulse*5,-6],[-38,-1],[-62-pulse*4,3],[-36,6],[-17,5]],"#ef6a45");
+      face([[-17,-3],[-45+pulse*4,1],[-17,4]],"#ffdf68");break;
+    case "bolt": stroke([[-20,0],[-31,-4],[-35,3+pulse*2],[-43,0],[-51,5],[-61,1]],"#6958b1",3);
+      stroke([[-20,0],[-31,-4],[-35,3+pulse*2],[-43,0],[-51,5]],"#fff59c",1.4);break;
+    case "shards": for(let i=0;i<4;i++){const d=(drift+9*i)%36,h=Math.sin(i*2+d/8)*6;
+      face([[-26-d,h],[-22-d,h-3],[-19-d,h],[-23-d,h+2]],"#65bbc9");}break;
+    case "rings": for(let i=0;i<3;i++){const d=(drift+i*12)%36;ctx.beginPath();
+      ctx.ellipse(-24-d,1,2+d*.05,3+d*.13,.15,0,2*Math.PI);ctx.strokeStyle="#a77dd1";ctx.lineWidth=1.6;ctx.stroke();}break;
+    case "scales": for(let i=0;i<5;i++){const d=(drift+7*i)%36,h=5*Math.sin(d/9-time*2);
+      stroke([[-21-d,h-3],[-26-d,h],[-21-d,h+3]],i%2?accent:"#74d59d",2);}break;
+    case "corona": for(let i=-2;i<=2;i++){const h=i*4;
+      face([[-17,h*.4],[-34,h+2],[-56+Math.abs(i)*4+pulse*3,h*1.7],[-35,h-2]],i%2?"#e76761":"#ffc354");}
+      break;
+  }
+  face(hull,body,true);
+  face([hull[0],[25,-3],[-12,4]],accent);
+  face([[-12,4],[25,-3],[-8,11]],"#fffbdf");
+  stroke([[-12,4],[25,-3]],"#52616b",.7);
+  if(effect==="dust" || effect==="corona"){
+    face([[-3,-7],[0,-10],[3,-7],[0,-4]],"#fff3b0");
+  }
+  if(flash>0){ctx.globalAlpha=Math.min(1,flash*3);stroke([hull[0],[25,-3]],"#fffde4",2.5);}
+  ctx.restore();
+}
+
+function mountPaperFlight(box, recordKey, request) {
+  box.innerHTML = `<section class="flight-stage" aria-label="纸翼穿风">
+    <canvas tabindex="0" aria-label="纸翼穿风，点击或按空格抬升"></canvas>
+    <div class="flight-hud"><button data-park="home">‹ 乐园</button><b class="flight-score" hidden></b><small class="flight-loot" hidden></small><div><button class="flight-sound"></button><button class="flight-pause" hidden>暂停</button></div></div>
+    <output class="flight-notice"></output><div class="flight-panel"><h2></h2><p></p><button class="flight-primary"></button><button class="flight-revive" hidden>★ 1 星复活</button><small class="flight-funds" role="status" hidden></small></div></section>
+    <section class="flight-dock"><label>下局机型 <select></select></label><canvas class="flight-blueprint" width="96" height="54" aria-label="下一机型剪影"></canvas><small class="flight-progress"></small>
+    <p class="flight-personal"></p><details class="flight-achievements"><summary>查看匿名飞行成绩</summary>
+    <div class="flight-tabs"><button data-board="grade">同年级成绩</button><button data-board="overall">全部成绩</button></div>
+    <p class="flight-standing"></p><ol></ol><button class="flight-more" hidden></button></details></section>`;
+  const stage = box.querySelector(".flight-stage"), canvas = stage.querySelector("canvas");
+  const ctx = canvas.getContext("2d"), panel = stage.querySelector(".flight-panel");
+  const action = panel.querySelector("button"), pause = stage.querySelector(".flight-pause");
+  const counter = stage.querySelector(".flight-score"), height = 480, step = 1/120;
+  let mode, y, velocity, score, gates, distance, flagTime, crashTime, previousBest;
+  let worldWidth = 760, x = 180, last = 0, accumulated = 0, clock = 0;
+  let frameId=0, idleTimer=0, detached=false;
+  const sound = flightSound(stage.querySelector(".flight-sound"), recordKey+":audio");
+  const revive = panel.querySelector(".flight-revive"), funds = panel.querySelector(".flight-funds");
+  const home = stage.querySelector("[data-park=home]");
+  const dock=box.querySelector(".flight-dock"), picker=dock.querySelector("select");
+  const loot=stage.querySelector(".flight-loot"), notice=stage.querySelector(".flight-notice");
+  const checkpointKey=recordKey+":checkpoint";
+  const discard=document.createElement("button");discard.type="button";discard.hidden=true;
+  discard.textContent="放弃这份存档";panel.append(discard);
+  let saved=null, storageFailed=false;
+  const models=paperFleet;
+  let boards, boardType="grade", expanded=false, run, segment, seed, limit, ticks, flaps, collected;
+  let model=0, offset=0, alertUntil=0, spark=null, rankAtStart=null;
+  const verifiedBest=()=>boards?.grade.mine?.score || 0;
+  const midpoint=i=>240+(i>=3 ? wave(i) : Math.trunc(wave(i)*i/6));
+  const wave=i=>Math.abs((i*39+seed)%260-130)-65;
+  const hasStar=i=>collected.size<limit && flightStarOffset(seed,i,1)!==null && !collected.has(i);
+  function checkpoint(){
+    if(storageFailed||!["play","paused","revived","crash","settling","settleError","buying"].includes(mode))return;
+    try{
+      sessionStorage.setItem(checkpointKey,JSON.stringify({run,segment,ticks,flaps,seed,score,offset,y,
+        velocity,distance,previousBest,model,found:[...collected],mode}));
+    }catch{
+      storageFailed=true;notice.textContent="此标签页暂时无法保存飞行进度。";
+    }
+  }
+  function clearCheckpoint(){saved=null;discard.hidden=true;try{sessionStorage.removeItem(checkpointKey);}catch{}}
+  function findCheckpoint(){
+    try{
+      const item=JSON.parse(sessionStorage.getItem(checkpointKey));
+      if(!item||typeof item.run!=="string"||!Array.isArray(item.flaps)||!Array.isArray(item.found)||
+        ![item.segment,item.ticks,item.seed,item.score,item.offset,item.y,item.velocity,item.distance,item.model,item.previousBest].every(Number.isFinite)||
+        !Number.isInteger(item.ticks)||item.ticks<0||item.ticks>432000||item.flaps.length>item.ticks+1)return;
+      saved=item;mode="restoreReady";discard.hidden=false;
+      show("上次飞行已保存","当前 "+saved.score+" 分，可以从上次的位置继续。","恢复上次飞行");
+    }catch{clearCheckpoint();}
+  }
+  async function restore(){
+    if(!saved)return;
+    action.disabled=discard.disabled=true;
+    const item=saved;
+    try{
+      const [server,rank]=await Promise.all([request({op:"flightResume",run:item.run}),request({op:"flightBoards"})]);
+      if(!stage.isConnected)return;
+      if(server.seed!==item.seed || (server.segment!==item.segment && server.segment!==item.segment+1))throw Error("存档已更新，可放弃本机存档后重新起飞。");
+      boards=rank;rankAtStart=rank;renderDock();seed=server.seed;run=item.run;segment=server.segment;limit=server.limit;
+      model=models[item.model]?item.model:0;previousBest=item.previousBest;
+      const revived=segment!==item.segment;
+      score=revived||server.done?server.score:item.score;
+      ticks=revived?0:item.ticks;flaps=revived?[]:item.flaps;
+      collected=new Set(revived||server.done?server.collected:item.found);
+      offset=revived?155:item.offset;y=revived?midpoint(score):item.y;velocity=revived?-145:item.velocity;
+      distance=item.distance;saved=null;discard.hidden=true;counter.textContent=String(score);updateLoot();
+      if(server.done || (!revived&&["crash","settling","settleError","buying"].includes(item.mode))){
+        await settle();return;
+      }
+      mode="play";dock.hidden=panel.hidden=true;pause.hidden=counter.hidden=loot.hidden=false;
+      sound.unlock();canvas.focus({preventScroll:true});wake();
+    }catch(error){
+      mode="restoreReady";saved=item;discard.hidden=false;show("飞行进度待恢复",error.message,"重试恢复");
+    }finally{action.disabled=discard.disabled=false;}
+  }
+  discard.onclick=()=>{
+    if(!confirm("放弃这份尚未结束的飞行存档？已结算的成绩和星星会保留。"))return;
+    clearCheckpoint();reset();loadBoards();
+  };
+  function announce(message){notice.textContent=message;alertUntil=clock+2.4;}
+  function renderDock(){
+    if(!boards) return;
+    const list=boards[boardType], best=verifiedBest();
+    dock.querySelector(".flight-personal").textContent=boards.grade.mine?"个人最佳 · "+best+" 分":"穿过第一道门，就能留下自己的第一份飞行纪录。";
+    dock.querySelectorAll("[data-board]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.board===boardType)));
+    const oldRank=rankAtStart?.[boardType]?.mine?.rank;
+    dock.querySelector(".flight-standing").textContent=(list.mine?
+      "我的排名：第 "+list.mine.rank+" 名 · "+list.mine.score+" 分"+(mode==="over" && oldRank && oldRank!==list.mine.rank?"（原第 "+oldRank+" 名）":""):
+      "尚未上榜 · 穿过第一道门即可留下成绩");
+    const ol=dock.querySelector("ol");ol.replaceChildren();
+    for(const entry of list.entries.slice(0,expanded?undefined:3)){
+      const li=document.createElement("li"); li.textContent="第 "+entry.rank+" 名　"+entry.name+"　"+entry.score+" 分";ol.append(li);
+    }
+    const more=dock.querySelector(".flight-more");more.hidden=list.entries.length<=3;
+    more.textContent=expanded?"收起榜单":"查看完整榜单";
+    picker.replaceChildren();
+    models.forEach(({points,name},i)=>{if(points<=best)picker.add(new Option("Lv."+(i+1)+" "+name,i));});
+    picker.value=String(Math.min(picker.options.length-1,Number(localStorage.getItem(recordKey+":fleet50") ?? (picker.options.length-1))||0));
+    const next=models[picker.options.length];
+    const preview=dock.querySelector(".flight-blueprint"), pen=preview.getContext("2d");
+    preview.hidden=!next;
+    if(next){pen.clearRect(0,0,96,54);pen.save();pen.translate(47,27);pen.scale(1.5,1.5);
+      pen.fillStyle="#50727a";pen.beginPath();next.hull.forEach(([xx,yy],i)=>i?pen.lineTo(xx,yy):pen.moveTo(xx,yy));
+      pen.closePath();pen.fill();pen.restore();}
+    dock.querySelector(".flight-progress").textContent=next?"距"+next.name+"还差 "+(next.points-best)+" 分":"全部机型已解锁";
+  }
+  picker.onchange=()=>{localStorage.setItem(recordKey+":fleet50",picker.value);if(mode==="ready")model=Number(picker.value);};
+  dock.onclick=e=>{
+    if(e.target.dataset.board){boardType=e.target.dataset.board;expanded=false;}
+    else if(e.target.classList.contains("flight-more")) expanded=!expanded;
+    else return;
+    renderDock();
+  };
+  function updateLoot(){loot.textContent="★ "+collected.size+" / "+limit;}
+  async function loadBoards(){
+    try {const initial=await request({op:"flightBoards"});if(mode==="ready"){boards=initial;renderDock();model=Number(picker.value);}}
+    catch {if(mode==="ready")dock.querySelector(".flight-standing").textContent="榜单暂未载入，起飞时重试";}
+  }
+  function offer(balance) {
+    revive.hidden = funds.hidden = false;
+    revive.disabled = balance < 1;
+    funds.textContent = balance < 1 ? "星星不足，可以免费再飞一次" : "可用星星："+balance;
+  }
+  revive.onclick = async () => {
+    if (mode !== "over" || revive.disabled) return;
+    mode = "buying"; revive.disabled = action.disabled = home.disabled = true;
+    checkpoint();
+    funds.textContent = "正在确认复活…";
+    sound.unlock();
+    try {
+      const receipt = await request({op:"flightContinue",run,segment});
+      if (!stage.isConnected) return;
+      if (!receipt.paid) { mode="over";clearCheckpoint();offer(receipt.stars); return; }
+      segment++; ticks=0; flaps=[]; offset=155; gates=[];
+      y=midpoint(score); velocity=-145;
+      mode = "revived"; checkpoint();sound.revive();
+      show("已复活", "保留 "+score+" 分 · 剩余 "+receipt.stars+" 颗星星", "继续飞行");
+    } catch (error) {
+      mode = "over"; revive.disabled = false;
+      funds.textContent = error.message || "连接失败，请重试";
+    } finally { action.disabled = home.disabled = false; }
+  };
+  const best = () => Number(localStorage.getItem(recordKey)) || 0;
+  function show(title, detail, label) {
+    dock.hidden=mode!=="ready" && mode!=="over";
+    revive.hidden = funds.hidden = true;
+    panel.hidden = false;
+    panel.classList.toggle("paper", mode !== "ready");
+    panel.querySelector("h2").textContent = title;
+    panel.querySelector("p").textContent = detail;
+    action.textContent = label;
+  }
+  function reset() {
+    mode = "ready"; y = height*.57; velocity = 0; gates = []; score = distance = flagTime = 0;
+    pause.hidden = counter.hidden = true;
+    show("纸翼穿风", "点击或轻触抬升，穿过彩纸门", "轻点起飞");
+  }
+  async function fly() {
+    if (mode === "ready" || mode === "over" || mode === "startError") {
+      const retry=mode==="startError";
+      mode="starting";sound.unlock();action.disabled=true;
+      if(!retry) run=uniqueId().replaceAll("-","");
+      try{
+        const start=await request({op:"flightStart",run,starVersion:2});
+        if(!stage.isConnected)return;
+        if(start.starVersion!==2)throw Error("请从最新版乐园入口起飞。");
+        reset();boards=start.boards;rankAtStart=boards;renderDock();model=Number(picker.value);
+        previousBest=verifiedBest();seed=start.seed;limit=start.limit;segment=ticks=0;flaps=[];
+        collected=new Set(); offset=250;notice.textContent="";spark=null;
+        mode="play";dock.hidden=panel.hidden=true;pause.hidden=counter.hidden=loot.hidden=false;wake();
+        counter.textContent="0";updateLoot(); velocity=-220;checkpoint();
+      }catch(error){mode="startError";show("起飞准备中",error.message,"重试起飞");return;}
+      finally{action.disabled=false;}
+    }
+    if (mode === "play") {
+      if(flaps.at(-1)!==ticks)flaps.push(ticks);
+      sound.unlock();sound.flap();velocity=-220;
+    }
+    canvas.focus({preventScroll:true});
+  }
+  function setPaused() {
+    if (mode !== "play") return;
+    mode = "paused"; pause.hidden = true; show("已暂停", "当前得分 "+score, "继续飞行");
+    checkpoint();
+  }
+  function activate() {
+    if(mode==="restoreReady"){restore();return;}
+    if (mode === "paused" || mode === "revived") {
+      sound.unlock(); if (mode === "revived") velocity = -145;
+      mode = "play"; panel.hidden = true; pause.hidden = false; wake();canvas.focus({preventScroll:true});
+    } else if(mode==="settleError")settle(); else fly();
+  }
+  action.onclick = activate; pause.onclick = setPaused;
+  canvas.onpointerdown = e => {
+    if (e.isPrimary && e.button === 0 && (mode === "ready" || mode === "play")) { e.preventDefault(); fly(); }
+  };
+  canvas.onkeydown = e => {
+    if (e.code === "Space") { e.preventDefault(); if (!e.repeat && mode !== "crash") activate(); }
+    if (e.key === "Escape") setPaused();
+  };
+  async function settle(){
+    mode="settling";action.disabled=true;home.disabled=true;
+    checkpoint();
+    show("飞行结束","正在结算成绩和星星…","结算中");
+    try{
+      const result=await request({op:"flightSettle",run,segment,ticks,flaps});
+      if(!stage.isConnected)return;
+      boards=result.boards;limit=result.limit;updateLoot();mode="over";
+      score=result.score;clearCheckpoint();
+      if(score>best())localStorage.setItem(recordKey,String(score));
+      const title=score>result.previousBest?"新个人纪录！":"飞行结束";
+      const unlocked=models.filter(m=>m.points>result.previousBest && m.points<=score);
+      if(unlocked.length)localStorage.setItem(recordKey+":fleet50",String(models.indexOf(unlocked.at(-1))));
+      show(title,"本局 "+score+" 分 · 个人最佳 "+verifiedBest()+" 分 · 入账 "+result.award+" 颗星星"+(unlocked.length?" · 下局换装"+unlocked.at(-1).name:""),"再飞一次");
+      renderDock();offer(result.stars);action.focus({preventScroll:true});
+    }catch(error){mode="settleError";show("成绩待结算",error.message,"重试结算");}
+    finally{action.disabled=home.disabled=false;}
+  }
+  function advance(dt) {
+    clock += dt; if(notice.textContent && clock>alertUntil)notice.textContent="";
+    if (mode === "crash") {
+      crashTime -= dt;
+      if (crashTime <= 0) {
+        settle();
+      }
+      return;
+    }
+    if (mode !== "play") return;
+    sound.music();
+    ticks++;
+    offset-=(140+Math.min(52,score*2))*dt;
+    distance+=(140+Math.min(52,score*2))*dt;
+    velocity+=635*dt;y+=velocity*dt;flagTime=Math.max(0,flagTime-dt);
+    const center=midpoint(score),gap=i=>Math.max(127,177-Math.max(0,i-2)*3);
+    const hit=y<=6 || y>=474 || (offset<12 && offset+46>-12 && Math.abs(y-center)>gap(score)/2-6);
+    if(hit){sound.crash();mode="crash";crashTime=.32;pause.hidden=true;checkpoint();return;}
+    const starY=center+(flightStarOffset(seed,score,gap(score)) ?? 0);
+    if(hasStar(score) && (offset+23)**2+(y-starY)**2<=22**2){
+      collected.add(score);sound.pickup();spark={x:x+offset+23,y:starY,time:clock};updateLoot();
+    }
+    if(offset+46 < -23){
+      score++;offset+=226;sound.score();counter.textContent=String(score);flagTime=.24;
+      const messages=[];
+      if(score===previousBest+1){messages.push(previousBest?"新个人纪录！":"第一次穿过纸门！");sound.record();}
+      const upgrade=models.find(m=>m.points===score && score>previousBest);
+      if(upgrade)messages.push("解锁"+upgrade.name);
+      if(messages.length)announce(messages.join(" · "));
+    }
+    gates=[];
+    for(let i=score-1;i<=score+Math.ceil(worldWidth/226)+1;i++){
+      if(i>=0)gates.push({x:x+offset+(i-score)*226,index:i,center:midpoint(i),gap:gap(i),passed:i<score});
+    }
+    if(ticks%120===0)checkpoint();
+  }
+  function poly(color, points) {
+    ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(...points[0]);
+    for (const p of points.slice(1)) ctx.lineTo(...p);
+    ctx.closePath(); ctx.fill();
+  }
+  function drawStar(cx,cy,r){
+    const points=Array.from({length:10},(_,i)=>{
+      const a=i*Math.PI/5-Math.PI/2,d=i%2?r*.46:r;return [cx+Math.cos(a)*d,cy+Math.sin(a)*d];
+    });
+    poly("#ffd457",points);ctx.strokeStyle="#ad7623";ctx.lineWidth=1.5;ctx.stroke();
+  }
+  function draw() {
+    const sky = ctx.createLinearGradient(0,0,0,height);
+    sky.addColorStop(0,"#96d9e6"); sky.addColorStop(.72,"#e2efdf"); sky.addColorStop(1,"#f6dcb2");
+    ctx.fillStyle = sky; ctx.fillRect(0,0,worldWidth,height);
+    ctx.fillStyle="#fff1c5";ctx.beginPath();ctx.arc(worldWidth*.79,94,34,0,Math.PI*2);ctx.fill();
+    for(let i=0;i<worldWidth/180+2;i++){
+      const cx=i*180-(distance*.12+clock*3)%180, cy=90+42*(i%2);
+      poly("#f8fcf0bb",[[cx-46,cy],[cx-29,cy-9],[cx-12,cy-9],[cx+2,cy-22],[cx+23,cy-8],[cx+47,cy]]);
+    }
+    for(let layer=0;layer<2;layer++){
+      const span=layer?86:123, floor=layer?443:407;
+      for(let i=-1;i<worldWidth/span+2;i++){
+        const bx=i*span-distance*(layer?.32:.18)%span;
+        poly(layer?"#98bfaf":"#bdd8c7",[[bx,height],[bx,floor],[bx+span*.38,floor-39],[bx+span,floor+5],[bx+span,height]]);
+        poly(layer?"#b4d0b9":"#cee1cd",[[bx,floor],[bx+span*.38,floor-39],[bx+span*.38,height],[bx,height]]);
+      }
+    }
+    for(const g of gates){
+      for(const top of [true,false]){
+        const edge=g.center+(top?-1:1)*g.gap/2, end=top?0:height, fold=edge+(top?-12:12);
+        poly("#e77855",[[g.x,end],[g.x+46,end],[g.x+46,edge],[g.x,edge]]);
+        poly("#c45c48",[[g.x+31,end],[g.x+46,end],[g.x+46,edge],[g.x+31,fold]]);
+        poly("#ffb17e",[[g.x,edge],[g.x+46,edge],[g.x+31,fold],[g.x,fold]]);
+      }
+      if(hasStar(g.index) && !g.passed)drawStar(g.x+23,g.center+flightStarOffset(seed,g.index,g.gap),10+Math.sin(clock*4));
+      const fy=g.center-g.gap/2-18;
+      poly("#fff1c2",[[g.x+46,fy],[g.x+62,fy+(g.passed?-7:5)],[g.x+46,fy+10]]);
+    }
+    if(spark && clock-spark.time<.45){
+      const a=(clock-spark.time)/.45;drawStar(spark.x*(1-a)+worldWidth*.35*a,spark.y*(1-a)+24*a,9-4*a);
+    }
+    ctx.save();ctx.translate(x,mode==="ready"?y+Math.sin(clock*2)*4:y);
+    ctx.rotate(mode==="ready"?-.1:Math.max(-.42,Math.min(.83,velocity/530)));
+    paintPaperPlane(ctx,models[model],clock,flagTime);
+    ctx.restore();
+    counter.style.scale=String(1+flagTime*.65);
+  }
+  function frame(now) {
+    if (!stage.isConnected) { dispose();return; }
+    if (document.hidden || detached) return;
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    if(w && h){
+      const ratio=Math.min(2,window.devicePixelRatio||1), width=Math.round(w*ratio), pixels=Math.round(h*ratio);
+      if(canvas.width!==width || canvas.height!==pixels){canvas.width=width;canvas.height=pixels;}
+      worldWidth=w/h*height;
+      const nextX=Math.min(185,worldWidth*.28);
+      for(const g of gates) g.x+=nextX-x;
+      x=nextX;ctx.setTransform(pixels/height,0,0,pixels/height,0,0);
+      accumulated+=Math.min(.05,(now-(last||now))/1000);
+      while(accumulated>=step){advance(step);accumulated-=step;}
+      draw();
+    }
+    last=now;
+    if(mode==="play"||mode==="crash")frameId=requestAnimationFrame(frame);
+    else idleTimer=setTimeout(()=>{frameId=requestAnimationFrame(frame);},120);
+  }
+  function wake(){
+    if(detached)return;
+    clearTimeout(idleTimer);cancelAnimationFrame(frameId);last=performance.now();accumulated=0;
+    if(!document.hidden)frameId=requestAnimationFrame(frame);
+  }
+  function visibility(){if(document.hidden)setPaused();wake();}
+  function dispose(){
+    if(detached)return;
+    checkpoint();window.removeEventListener("pagehide",checkpoint);
+    detached=true;clearTimeout(idleTimer);cancelAnimationFrame(frameId);
+    document.removeEventListener("visibilitychange",visibility);sound.close();
+  }
+  document.addEventListener("visibilitychange",visibility);
+  window.addEventListener("pagehide",checkpoint);
+  reset();findCheckpoint();loadBoards();canvas.focus({preventScroll:true});wake();
+  return dispose;
+}

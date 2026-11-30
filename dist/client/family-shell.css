@@ -1,0 +1,17 @@
+*{box-sizing:border-box}body{margin:0;font:16px/1.6 var(--font);background:var(--page);color:var(--ink)}
+.login-page {min-height:100svh;display:grid;place-items:center;padding:clamp(15px,4vw,48px)}
+.login-layout {width:min(100%,900px);display:grid;grid-template-columns:1fr 1fr;background:var(--surface);border:1px solid var(--line);border-radius:22px;overflow:hidden;box-shadow:0 16px 50px #25472a13}
+.login-art {background:#104335 url("atlas-ridge.webp") 84% center/auto 100% no-repeat;padding:26px;display:flex;align-items:flex-start}
+.login-wordmark{display:flex;gap:9px;align-items:center;color:#fff;text-shadow:0 1px 6px #134335}.login-wordmark span{background:#dfeac2;color:#173e33;border-radius:10px;padding:2px 7px;font-size:25px;text-shadow:none}.login-wordmark strong{font-size:21px;line-height:1.25}.login-wordmark small{display:block;font:600 9px/1.5 system-ui;letter-spacing:.18em}
+.login-form {padding:clamp(24px,4vw,48px)}.login-form h1{font-size:1.8rem;margin:0}.login-form p{color:var(--muted);margin:5px 0 18px}.login-form form,.login-form label{display:grid;gap:5px}.login-form form{gap:16px}
+button,input,select,textarea{font:inherit}.login-form button,.login-form input,.login-form select{min-height:44px;border-radius:8px}
+.login-form input,.login-form select,.parent-shell :is(input,textarea,select,dialog){background:var(--surface);color:var(--ink);border:1px solid var(--line);padding:7px 10px}
+.login-form .primary,.parent-shell button.primary {border:0;background:var(--brand);color:var(--brand-on);cursor:pointer;font-weight:bold}
+.login-form .textbtn{border:0;padding:3px 0;background:transparent;cursor:pointer;color:var(--brand)}.login-form a{margin-left:15px;color:var(--brand)}
+.login-form #message:empty{display:none}.login-form #message{color:var(--error);margin:8px 0}.login-form [hidden]{display:none}
+:where(a,button,select,input,textarea):focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.parent-shell :is(header,nav,.panel,dialog,table,button,.metric) {background:var(--surface);color:var(--ink);border-color:var(--line)}
+.parent-shell :is(.muted,small,th,header>span){color:var(--muted)}.parent-shell :is(a,nav a){color:var(--brand)}.parent-shell :is(th,.chip,nav a[aria-current=page],tbody tr:hover){background:var(--surface-2);color:var(--ink)}
+.parent-shell header .brand b{background:var(--brand);color:var(--brand-on)}.parent-shell .metric strong{color:var(--ink)}.parent-shell nav{min-width:0}
+@media(max-width:650px){.login-layout{width:min(100%,430px);grid-template-columns:1fr}.login-art{min-height:112px;background-size:cover;background-position:center;padding:18px}.login-form{padding:22px}.parent-shell nav{flex-wrap:wrap}.parent-shell nav a{min-height:44px}}
+

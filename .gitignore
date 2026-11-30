@@ -1,2 +1,11 @@
 __pycache__/
 *.pyc
+admin.md
+.env
+.env.*
+!.env.example
+*.sqlite3*
+*.sqlite
+*.pem
+*.key
+.venv/

@@ -1,4 +1,11 @@
 """Run the local practice site, including its authenticated Codex report service."""
+import re
+import sqlite3
+from contextlib import closing
+import review_cards
+import oral
+from explanation import explain
+from ink_recognition import recognize_ink
 import json
 import os
 import shutil
@@ -27,24 +34,49 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self):
-        if self.path != "/api/report":
+        if self.path not in ("/api/report", "/api/review-card", "/api/handwriting", "/api/explain", "/api/oral"):
             return self.reply(404, {})
         port = self.server.server_address[1]
         hosts = {f"localhost:{port}", f"127.0.0.1:{port}"}
-        if self.headers.get("Host") not in hosts or self.headers.get("Origin") not in {f"http://{h}" for h in hosts}:
+        host = self.headers.get("Host")
+        if host not in hosts or self.headers.get("Origin") != f"http://{host}":
             return self.reply(403, {})
+        if self.headers.get_content_type() != "application/json":
+            return self.reply(415, {})
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            assert 0 < size <= 3000
+            limit = {"/api/oral": 3_000_000, "/api/report": 3000}.get(self.path, 35000)
+            if not 0 < size <= limit:
+                return self.reply(413, {})
             payload = json.loads(self.rfile.read(size))
+            if not isinstance(payload, dict):
+                return self.reply(400, {})
+            if self.path in ("/api/oral","/api/review-card"):
+                owner = self.headers.get("X-Review-Profile", "")
+                if not re.fullmatch(r"[a-zA-Z0-9-]{32,64}", owner):
+                    return self.reply(400, {})
+                folder = Path(os.getenv("LOCALAPPDATA", Path.home())) / "MathAtlas"
+                folder.mkdir(parents=True, exist_ok=True)
+                with closing(sqlite3.connect(folder / "single-review.sqlite3", timeout=15)) as db:
+                    if self.path == "/api/oral":
+                        db.executescript(oral.SCHEMA)
+                        return self.reply(*oral.handle(db, owner, payload.get("grade"), payload))
+                    db.executescript(review_cards.SCHEMA)
+                    return self.reply(*review_cards.handle(db, owner, payload))
+            if self.path == "/api/explain":
+                return self.reply(*explain(payload))
+            if self.path == "/api/handwriting":
+                return self.reply(*recognize_ink(payload))
             grade, rows = payload["grade"], payload["topics"]
-            assert type(grade) is int and 1 <= grade <= 8 and 0 < len(rows) <= 6
+            if type(grade) is not int or not 1 <= grade <= 8 or not isinstance(rows, list) or not 1 <= len(rows) <= 6:
+                return self.reply(400, {})
             summary = []
             for row in rows:
                 name, n, wrong = row["topic"], row["total"], row["wrong"]
-                assert name in TOPICS and type(n) is int and type(wrong) is int and 0 <= wrong <= n <= 1000000
+                if name not in TOPICS or type(n) is not int or type(wrong) is not int or not 0 <= wrong <= n <= 1000000:
+                    return self.reply(400, {})
                 summary.append(f"{name}：练习{n}次，其中答错{wrong}次")
-        except (AssertionError, KeyError, ValueError, TypeError):
+        except (KeyError, ValueError, TypeError, RecursionError):
             return self.reply(400, {})
         if not SLOT.acquire(blocking=False):
             return self.reply(429, {})

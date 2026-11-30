@@ -1,0 +1,101 @@
+"""Exercise student navigation, appearance, lazy loading and the offline entry with a disposable account."""
+import argparse
+from contextlib import closing
+from pathlib import Path
+import secrets
+import sys
+import tempfile
+from threading import Thread
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import lan
+from playwright.sync_api import expect, sync_playwright
+
+
+class QuietHandler(lan.Handler):
+    def log_message(self, *_):
+        pass
+
+
+def check(context, base, snapshots):
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_default_timeout(12000)
+    page.goto(base)
+    expect(page.get_by_role("heading", name="学生登录")).to_be_visible()
+    page.get_by_role("button", name="首次使用？注册账号").click()
+    page.get_by_label("用户名").fill("探索同学")
+    page.get_by_label("密码", exact=True).fill(secrets.token_urlsafe(20))
+    page.get_by_label("所在年级").select_option("3")
+    page.get_by_role("button", name="注册并开始练习").click()
+    expect(page.get_by_role("heading", name="探索同学，你好！")).to_be_visible()
+    expect(page.locator("#atlas-summary")).to_contain_text("Lv. 1")
+    assert not page.evaluate("performance.getEntriesByType('resource').some(e=>/\\/(skyline|games|paper-flight)\\.js$/.test(e.name))")
+    if snapshots:
+        page.screenshot(path=snapshots/"home-desktop.png")
+    page.locator(".sidebarfoot").click()
+    page.get_by_label("网站外观").select_option("dark")
+    page.get_by_label("界面动画").select_option("reduce")
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    expect(page.get_by_label("界面动画")).to_have_value("reduce")
+    page.get_by_label("网站外观").select_option("light")
+    page.set_viewport_size({"width":390,"height":844})
+    page.locator("#mobile-nav [data-go=overview]").click()
+    expect(page.locator("#atlas-family-today")).to_contain_text("家务劳动")
+    if snapshots:
+        page.screenshot(path=snapshots/"home-mobile.png")
+    # Every visible route in the student's More menu must open under its own title.
+    for key in ["tasks","badges","shop","rewards","report","library","mistakes","topics","basic","daily","profile","games"]:
+        page.locator("#atlas-more").click()
+        page.locator("#dialog [data-go="+key+"]").click()
+        expect(page.locator("main h1, main h2").first).to_be_visible()
+        if key == "games":
+            expect(page.locator("#park")).to_be_visible()
+            expect(page.locator("#park")).to_contain_text("翻牌")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), key
+        assert not errors, (key, errors)
+    page.go_back()
+    expect(page.get_by_label("网站外观")).to_be_visible()
+    page.evaluate("navigator.serviceWorker.ready")
+    page.reload()
+    page.wait_for_function("!!navigator.serviceWorker.controller")
+    context.set_offline(True)
+    page.goto(base)
+    expect(page.get_by_role("heading", name="暂时无法连接")).to_be_visible()
+    context.set_offline(False)
+    page.get_by_role("link", name="重新连接").click()
+    expect(page.locator("main h1, main h2").first).to_be_visible()
+    assert not errors, errors
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--channel", default="chrome")
+    parser.add_argument("--snapshots", type=Path)
+    args = parser.parse_args()
+    if args.snapshots:
+        args.snapshots.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory() as folder:
+        path=Path(folder)/"fixture.sqlite3"
+        lan.initialize(path)
+        with lan.lan_tls.FamilyServer(("127.0.0.1",0),QuietHandler) as server:
+            host=f"127.0.0.1:{server.server_port}"
+            server.hosts,server.database={host},path
+            thread=Thread(target=server.serve_forever,daemon=True)
+            thread.start()
+            try:
+                with sync_playwright() as engine:
+                    with closing((engine.webkit.launch(headless=True) if args.channel=="webkit" else engine.chromium.launch(channel=args.channel,headless=True))) as browser:
+                        with closing(browser.new_context(viewport={"width":1366,"height":900})) as context:
+                            check(context,"http://"+host,args.snapshots)
+                        print("Student navigation, appearance and offline checks passed:",browser.version)
+            finally:
+                server.shutdown()
+                thread.join()
+
+
+if __name__ == "__main__":
+    main()
+

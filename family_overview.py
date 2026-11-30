@@ -1,0 +1,148 @@
+"""Read one consistent household snapshot from the authenticated student's records."""
+from calendar import monthrange
+from collections import Counter, defaultdict
+from datetime import date, timedelta
+from math import isqrt
+
+from admin_console import rows
+from family_growth import CATEGORIES, PAGE_SIZE, point_scale, require, scheduled, wallet
+
+
+BADGES = (
+    ("first", "迈出第一步", "全部", 1), ("ten", "十次小进步", "全部", 10),
+    ("reading", "书页伙伴", "reading", 3), ("math", "数学观察员", "math", 3),
+    ("chore", "家庭小帮手", "chore", 10), ("sport", "运动小将", "sport", 3),
+    ("music", "旋律收藏家", "music", 3), ("art", "小小创作者", "art", 3),
+    ("habit", "自己的小习惯", "habit", 5), ("english", "英语表达家", "english", 3),
+    ("chinese", "文字发现者", "chinese", 3), ("custom", "探索新事物", "custom", 3),
+)
+
+
+def dates(start, end):
+    return [(start+timedelta(days=i)).isoformat() for i in range((end-start).days+1)]
+
+
+def page_number(params, key):
+    value = str(params.get(key, 1))
+    require(value.isascii() and value.isdigit() and len(value) <= 7 and int(value) >= 1, "页码无效。")
+    return int(value)
+
+
+def planned_tasks(db, owner, days):
+    templates = rows(db,"""SELECT id,title,condition,category,difficulty,minutes,points,review,startDay,repeat,archivedOn
+        FROM family_tasks WHERE owner=? AND startDay<=? AND
+        ((archivedOn IS NULL OR archivedOn>=?) AND (repeat='daily' OR startDay>=?)
+         OR EXISTS(SELECT 1 FROM family_checkins WHERE task=family_tasks.id AND day BETWEEN ? AND ?))
+        ORDER BY id""",(owner,days[-1],days[0],days[0],days[0],days[-1]))
+    records = rows(db,"""SELECT c.task,c.day,c.status,c.note,c.version FROM family_checkins c JOIN family_tasks t ON t.id=c.task
+        WHERE t.owner=? AND c.day BETWEEN ? AND ?""",(owner,days[0],days[-1]))
+    by_key = {(r["task"],r["day"]):r for r in records}
+    result = []
+    for day in days:
+        for task in templates:
+            record = by_key.get((task["id"],day))
+            if record or scheduled(task,day):
+                result.append({**task,"day":day,"status":"open","note":"","version":0,**(record or {})})
+    return result
+
+
+def progress_data(db, owner, trend_days, day):
+    counts = Counter()
+    first_dates = {}
+    distribution = Counter()
+    active_days = set()
+    trend = {d:{"day":d,"completed":0,"minutes":0,"xp":0} for d in trend_days}
+    records = db.execute("""SELECT c.approvedOn,c.day,t.category,count(*),sum(t.minutes)
+        FROM family_tasks t JOIN family_checkins c ON c.task=t.id WHERE t.owner=? AND c.status='approved'
+        GROUP BY c.approvedOn,c.day,t.category ORDER BY c.approvedOn,c.day,t.category""",(owner,))
+    for approved, completed, category, count, minutes in records:
+        counts["全部"] += count
+        counts[category] += count
+        active_days.add(completed)
+        if completed in trend:
+            point = trend[completed]
+            point["completed"] += count
+            point["minutes"] += minutes
+            distribution[category] += count
+        for key, _, group, target in BADGES:
+            if key not in first_dates and counts[group] >= target:
+                first_dates[key] = approved
+    badges = []
+    for key, title, group, target in BADGES:
+        label = CATEGORIES.get(group, "家庭")
+        badges.append(dict(key=key,title=title,category=label,target=target,progress=min(counts[group],target),
+                           condition=f"累计完成 {target} 项{label}任务",unlockedOn=first_dates.get(key)))
+    cursor = date.fromisoformat(day)
+    if day not in active_days:
+        cursor -= timedelta(days=1)
+    streak = 0
+    while cursor.isoformat() in active_days:
+        streak += 1
+        cursor -= timedelta(days=1)
+    running, = db.execute("SELECT coalesce(sum(xp),0) FROM family_ledger WHERE owner=? AND day<?",
+                          (owner,trend_days[0])).fetchone()
+    changes = dict(db.execute("""SELECT day,sum(xp) FROM family_ledger WHERE owner=? AND day BETWEEN ? AND ?
+        GROUP BY day""",(owner,trend_days[0],trend_days[-1])))
+    for day_key, point in trend.items():
+        point["xp"] = changes.get(day_key,0)
+        running += point["xp"]
+        point["totalXp"] = running if day_key <= day else None
+        point["level"] = level_progress(running)[0] if day_key <= day else None
+    return list(trend.values()), badges, streak, dict(distribution)
+
+
+def level_progress(xp):
+    # Each of the first four levels adds 30 XP to its width; later stages take 150 each.
+    if xp >= 300:
+        completed = (xp-300)//150
+        start = 300 + completed*150
+        return 5 + completed, start, start+150
+    level = (1+isqrt(1+4*(xp//15)))//2
+    return level, 15*(level-1)*level, 15*level*(level+1)
+
+
+def overview(db, owner, params, day, parent):
+    current = date.fromisoformat(day)
+    period = params.get("period","today")
+    require(period in ("today","week","month"), "请选择今天、本周或本月。")
+    start = current
+    end = current
+    if period == "week":
+        start = current-timedelta(days=current.weekday())
+        end = start+timedelta(days=6)
+    if period == "month":
+        start = current.replace(day=1)
+        end = current.replace(day=monthrange(current.year,current.month)[1])
+    days = dates(start,end)
+    tasks = planned_tasks(db,owner,days)
+    today_tasks = [t for t in tasks if t["day"] == day]
+    trend_days = dates(current-timedelta(days=6),current) if period == "today" else days
+    trend, badges, streak, distribution = progress_data(db,owner,trend_days,day)
+    points, xp = wallet(db,owner)
+    level, level_start, next_level = level_progress(xp)
+    ledger_page = page_number(params,"ledgerPage")
+    ledger_total, = db.execute("SELECT count(*) FROM family_ledger WHERE owner=?",(owner,)).fetchone()
+    entries = rows(db,"""SELECT id,day,title,reason,points,xp FROM family_ledger WHERE owner=?
+        ORDER BY id DESC LIMIT ? OFFSET ?""",(owner,PAGE_SIZE,(ledger_page-1)*PAGE_SIZE))
+    rewards = rows(db,"SELECT id,title,cost FROM family_rewards WHERE owner=? AND archived=0 ORDER BY id",(owner,))
+    redemption_page = page_number(params,"redemptionPage")
+    redemption_from = " FROM family_redemptions c JOIN family_rewards r ON c.reward=r.id WHERE r.owner=?"
+    history = rows(db, "SELECT c.id,c.day,c.status,r.id reward,r.title,r.cost"+redemption_from+
+                   " ORDER BY c.id DESC LIMIT ? OFFSET ?",(owner,PAGE_SIZE,(redemption_page-1)*PAGE_SIZE))
+    redemption_total, = db.execute("SELECT count(*)"+redemption_from,(owner,)).fetchone()
+    summary = dict(points=points,xp=xp,level=level,levelStart=level_start,nextLevel=next_level,
+                   streak=streak,completedToday=sum(t["status"]=="approved" for t in today_tasks),plannedToday=len(today_tasks))
+    result = dict(today=day,period=period,summary=summary,tasks=tasks,trend=trend,achievements=badges,
+                  distribution=distribution,rewards=rewards,redemptions=history,redemptionPage=redemption_page,
+                  redemptionTotal=redemption_total,ledger=entries,ledgerPage=ledger_page,ledgerTotal=ledger_total)
+    if parent:
+        result["pointScale"] = point_scale(db, owner)
+        result["plans"] = rows(db,"""SELECT id,title,condition,difficulty,points,minutes,review,category,startDay,repeat
+            FROM family_tasks WHERE owner=? AND archivedOn IS NULL AND (repeat='daily' OR startDay>=?)
+            ORDER BY startDay,id""",(owner,day))
+        review_page = page_number(params,"reviewPage")
+        pending_from = " FROM family_tasks t JOIN family_checkins c ON c.task=t.id WHERE t.owner=? AND c.status='pending'"
+        result["pending"] = rows(db,"SELECT t.id task,t.title,t.condition,c.day,c.note,c.version"+pending_from+
+                                 " ORDER BY c.day,t.id LIMIT ? OFFSET ?",(owner,PAGE_SIZE,(review_page-1)*PAGE_SIZE))
+        result["reviewTotal"], = db.execute("SELECT count(*)"+pending_from,(owner,)).fetchone()
+    return result

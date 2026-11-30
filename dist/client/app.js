@@ -13,6 +13,7 @@ const topics = [
   "应用问题",
 ];
 const symbols = {
+  chat: "M3 4h18v13H9l-6 4z M7 9h10 M7 12h7",
   home: "M3 10 12 3l9 7v10h-6v-6H9v6H3z",
   book: "M3 4q5-2 9 1 5-3 9-1v15q-5-2-9 1-5-3-9-1z M12 5v15",
   target: "M20 10a8 8 0 1 1-6-6 M16 10a4 4 0 1 1-3-2 M12 12l9-9 M17 3h4v4",
@@ -35,14 +36,18 @@ const icon = (name) =>
 const tile = (name, color) =>
   '<span class="tileicon ' + color + '">' + icon(name) + "</span>";
 const navs = [
-  ["overview", "home", "学习总览"],
+  ["overview", "home", "成长中心"],
+  ...(lan ? [["tasks", "calendar", "家庭打卡"], ["shop", "star", "奖励商店"], ["badges", "award", "成长徽章"]] : []),
   ["basic", "calc", "基础练习"],
+  ...(!cloud || lan ? [["oral", "chat", "英语口语"]] : []),
   ["daily", "pen", "每日练习"],
   ["topics", "target", "专项练习"],
   ["mistakes", "book", "错题集"],
   ["library", "book", "原题题库"],
   ["report", "chart", "学习报告"],
   ["rewards", "award", "成长奖励"],
+  ...(lan ? [["games", "compass", "游戏乐园"]] : []),
+  ["profile","chart","我的档案"],
 ];
 const ice = ["calc", "shape", "grid", "compass", "target", "book"],
   colors = ["mint", "sky", "amber", "plum"];
@@ -63,7 +68,12 @@ function dayKey(date = new Date()) {
 }
 function read() {
   try {
-    return JSON.parse(localStorage.getItem(cacheKey)) || {};
+    const saved = JSON.parse(localStorage.getItem(cacheKey)) || {};
+    if (!saved.reviewRewards && saved.logs) {
+      scoreAttempts(saved.logs);
+      saved.reviewRewards = true;
+    }
+    return saved;
   } catch {
     return {};
   }
@@ -79,26 +89,41 @@ state.plans ||= {};
 state.reports ||= {};
 function save() {
   localStorage.setItem(cacheKey, JSON.stringify(state));
+  updateHeaderWallet();
+}
+function updateHeaderWallet() {
+  const s = stats();
+  $("header-points").textContent = s.available;
+  $("header-stars").textContent = stickerWallet(ownedStickers(),grade,s).balance;
+  $("header-days").textContent = s.days;
+  $("header-wallet").hidden = false;
 }
 const pool = () => bank.filter((q) => q.grade === grade);
 const logs = () => state.logs.filter((a) => a.grade === grade);
 function stats() {
   const a = logs(),
     correct = a.filter((x) => x.ok),
-    unique = new Set(correct.map((x) => x.id));
+    unique = new Set(correct.map((x) => x.id)),
+    wallet = walletFor(a, state.exchanges?.[grade], state.homework?.totals[grade], state.oralStars?.[grade]);
   return {
     n: a.length,
     rate: a.length ? Math.round((100 * correct.length) / a.length) : 0,
-    ...walletFor(a, state.exchanges?.[grade]),
+    ...wallet,
+    available: wallet.available - (state.gameSpent?.[grade] || 0),
     unique: unique.size,
   };
+}
+function reportTopic(q) {
+  if (q?.subject) return subjectNames[q.subject]+' · '+q.topic;
+  if (q?.basic) return q.topic === "应用题" ? "应用问题" : "计算巧解";
+  return q?.topic;
 }
 function ranked() {
   return topics
     .map((name) => {
       const l = logs().filter(a => {
         const q=questionById(a.id);
-        const topic=q?.basic && q.topic!=="应用题" ? "计算巧解" : q?.topic;
+        const topic=reportTopic(q);
         return topic===name;
       });
       return { name, n: l.length, miss: l.filter((a) => !a.ok).length };
@@ -129,7 +154,7 @@ function difficulty(q) {
     '</span><span class="sr-only">' + n + ' 星，共 5 星</span></span>';
 }
 const dailyTarget = () => state.dailyTargets?.[grade] || 5;
-const editTarget = '<button type="button" class="outline target-edit" data-target>调整每日题量</button>';
+const editTarget = '<button type="button" class="outline target-edit" data-target><svg class="action-glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="/action-icons.svg#edit"/></svg>调整每日题量</button>';
 function daily() {
   const key = grade + "-" + dayKey(), sessionKey = "daily-" + key;
   const previous = state.plans[key] || [];
@@ -170,12 +195,23 @@ function editDailyTarget() {
   };
 }
 
-function go(next) {
+const pageScroll = new Map();
+function go(next, fromHistory = false) {
+  if (!navs.some(([key]) => key === next)) return;
+  if ($("dialog").open) $("dialog").close();
+  pageScroll.set(page, window.scrollY);
+  if (page === "games" && next !== page) window.leaveGamePark?.();
+  if (!fromHistory && location.hash !== "#" + next) history.pushState(null,"","#" + next);
+  if (lan) {
+    if (next==="games") sessionStorage.setItem(cacheKey+":park-page","1");
+    else sessionStorage.removeItem(cacheKey+":park-page");
+  }
   page = next;
   session = null;
   filter = "";
   render();
-  window.scrollTo(0, 0);
+  main.focus({preventScroll:true});
+  window.scrollTo(0, fromHistory ? pageScroll.get(next) || 0 : 0);
 }
 function head(title, sub = "") {
   return (
@@ -199,12 +235,18 @@ function navbutton(label, target) {
   );
 }
 function render() {
+  if (page !== "oral") oralClass.leave();
+  narration.stop("voice-preview");
+  solutionCards.stop();
+  updateHeaderWallet();
   updateProfileAvatar();
   if (!session && page !== "daily") {
+    questionReader.leave();
     attemptClock.leave();
     sessionStorage.removeItem((cloud ? practiceKey() : "atlas-current-practice"));
   }
-  $("nav").innerHTML = navs
+  main.removeAttribute("aria-busy");
+  $("nav").innerHTML = navs.filter(([key]) => key !== "profile")
     .map(
       ([key, sym, name]) =>
         '<button class="nav ' +
@@ -221,6 +263,8 @@ function render() {
     .join("");
   $("place").textContent = navs.find((n) => n[0] === page)[2];
   $("grade").value = grade;
+  AtlasCenter.mobileNav();
+  document.title = $("place").textContent + " · 数学习径";
   if (session) {
     practice();
     return;
@@ -230,7 +274,11 @@ function render() {
     practice();
     return;
   }
+  if (page === "games") loadGamePark();
+  if (["tasks","shop","badges"].includes(page)) AtlasCenter.familyPage();
+  if (page === "profile") AtlasCenter.profile();
   if (page === "basic") foundationPage();
+  if (page === "oral") oralClass.open();
   if (page === "overview") overview();
   if (page === "topics") topicPage();
   if (page === "mistakes") mistakePage();
@@ -303,47 +351,7 @@ function week() {
   );
 }
 function overview() {
-  const s = stats(),
-    d = daily(),
-    done = d.ids.filter((id) => answered(d, id)).length,
-    next = growthRules["称号"].find(([,m,n]) => s[m] < n);
-  main.innerHTML =
-    head("学习总览", cn[grade] + "年级 · 我的奥数练习室") +
-    '<section class="hero"><canvas id="sky" aria-hidden="true"></canvas><div class="herocopy"><span class="eyebrow">DAILY CHALLENGE</span><h2>每日奥数挑战</h2><p>' +
-    cn[grade] +
-    "年级精选真题 · 每日 " +
-    d.ids.length +
-    ' 题 · 答对积星</p><button class="gold" data-go="daily">' +
-    (done === d.ids.length && done
-      ? "查看今日成果"
-      : done
-        ? "继续今日练习"
-        : "开始今日练习") +
-    '</button> ' + editTarget + '</div></section><div class="sectionhead"><h2>学习概况</h2><small class="muted">本年级累计</small></div>' +
-    statCards() +
-    '<div class="cols"><section class="card"><div class="cardtop"><h2>专项练习</h2>' +
-    navbutton("全部专项", "topics") +
-    "</div>" +
-    ranked().slice(0, 3).map(topicRow).join("") +
-    '</section><section class="card"><div class="cardtop"><h2>学习足迹</h2>' +
-    icon("calendar") +
-    "</div>" +
-    week() +
-    '<div class="row"><b>' +
-    activeTitle(s) +
-    '</b><span class="chip">' +
-    s.points +
-    ' 积分</span></div><div class="track"><i style="width:' +
-    (next ? 100 * s[next[1]] / next[2] : 100) +
-    '%"></i></div><small class="muted">' +
-    (next
-      ? growthLabels[next[1]] + "达到 " + next[2] + "，解锁「" + next[0] + "」"
-      : "已解锁全部称号") +
-    "</small></section></div>";
-  const dueCount = reviewPlan().ids.length;
-  if (dueCount) main.querySelector(".hero").insertAdjacentHTML("afterend",
-    '<div class="card row sectiongap"><b>今日有 ' + dueCount + ' 道错题待复习</b>' + navbutton("查看错题集","mistakes") + '</div>');
-  paintSky();
+  AtlasCenter.home();
 }
 function topicPage() {
   main.innerHTML =
@@ -388,13 +396,22 @@ function special(topic) {
   page = "topics";
   session = {
     ids: list.slice(0, 5).map((q) => q.id),
-    key: "topic-" + crypto.randomUUID(),
+    key: "topic-" + uniqueId(),
     title: topic + "专项",
   };
   render();
 }
 function images(q) {
-  if(q.basic) return '<p class="sectiongap"><strong>' + escapeHtml(q.text) + '</strong></p>';
+  if(q.basic){
+    const [material,prompt]=q.text.split("\n\n");
+    if(q.diagram==="street")return streetMap()+'<p><strong>'+escapeHtml(prompt)+'</strong></p>';
+    if(prompt)return '<blockquote class="reading-material">'+escapeHtml(material)+'</blockquote><p><strong>'+escapeHtml(prompt)+'</strong></p>';
+    if(q.topic==="看图选词"){
+      const [picture,label]=q.text.split("　");
+      return '<p class="word-picture">'+escapeHtml(picture)+'</p><p>'+escapeHtml(label)+'</p>';
+    }
+    return '<p class="sectiongap"><strong>'+escapeHtml(q.text)+'</strong></p>';
+  }
   return q.images
     .map(
       (src, i) =>
@@ -407,6 +424,7 @@ function images(q) {
     .join("");
 }
 function source(q) {
+  if(q.subject) return subjectNames[q.subject]+"基础练习 · "+cn[q.grade]+"年级 · "+q.topic;
   if(q.basic) return "基础练习 · "+cn[q.grade]+"年级 · "+q.day+" · 第 "+q.num+" 题";
   const href = "papers/" + encodeURIComponent(q.paper + ".pdf") + "#page=" + q.page;
   return '<a class="paper-link" href="' + escapeHtml(href) +
@@ -416,7 +434,7 @@ function source(q) {
 }
 function historyButton(key, id, label = "回看作答") {
   return '<button type="button" class="textbtn" data-history-key="' + escapeHtml(key) +
-    '" data-history-id="' + escapeHtml(id) + '">' + label + '</button>';
+    '" data-history-id="' + escapeHtml(id) + '">' + (label === "回看作答" ? '<svg class="action-glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="/action-icons.svg#history"/></svg>' : "") + label + '</button>';
 }
 function showPastAnswers(key, id) {
   const q = questionById(id);
@@ -432,6 +450,14 @@ function showPastAnswers(key, id) {
       escapeHtml(a.input ?? "未记录") + '</b>　' + (a.ok ? "正确" : "错误") +
       ' · ' + formatDuration(a.durationMs) + '</li>').join("") + '</ol>' +
     (answered({key}, id) ? '<p>参考答案：' + escapeHtml(q.answer) + '</p>' : '');
+  if(q.kind==="ink")for(const a of records.filter(a=>a.ink)){
+    const line=document.createElement("div");line.textContent="第 "+a.tryNo+" 次："+[a.inkShape,a.inkOrder,a.inkAdvice].filter(Boolean).join(" ");
+    for(const strokes of [a.firstDraft,a.ink].filter(Boolean)){
+      const canvas=document.createElement("canvas");canvas.width=canvas.height=180;canvas.className="ink-history";
+      line.append(canvas);inkCanvas(canvas,strokes);
+    }
+    $("inside").append(line);
+  }
   if (resumeClock) $("dialog").addEventListener("close", () => {
     if (session !== current || current.ids[current.index] !== activeId || answered(current, activeId)) return;
     const next = attemptsFor(current, activeId).length + 1;
@@ -447,6 +473,9 @@ function groupHistory(s) {
 }
 let lastPracticeKey;
 function answerForm(q) {
+  if(q.kind==="ink")return '<form id="answerform">'+inkControls(q)+'</form>';
+  if(q.options)return '<form id="answerform"><fieldset class="word-choices"><legend>选择答案</legend>'+q.options.map(x=>'<label><input type="radio" name="answer" value="'+escapeHtml(x)+'" required>'+escapeHtml(x)+'</label>').join("")+'</fieldset><button class="primary">提交答案</button></form>';
+  if(q.subject==="en")return '<form id="answerform">'+(q.kind==="listen"?'<button type="button" id="word-audio">播放单词</button> <button type="button" id="word-meaning">改为看义默写</button><p id="word-clue" role="status"></p>':'')+'<input name="answer" id="answer" maxlength="50" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="英语答案" placeholder="'+(q.kind==="gap"?"填写缺少的字母":"填写完整单词")+'">'+(q.kind==="gap"?'<div class="ink-actions">'+ordered([...new Set((q.answer+"aeirst").split(""))],q.id).map(c=>'<button type="button" data-letter="'+c+'">'+c+'</button>').join("")+'<button type="button" id="letter-delete">退格</button></div>':'')+'<button class="primary">提交答案</button></form>';
   let control = '<input id="answer" name="answer" maxlength="150" aria-label="你的答案" placeholder="输入答案，分数可用 a/b" required autocomplete="off">';
   if ([">", "<", "="].includes(norm(q.answer))) {
     const choices = [[">","大于"], ["<","小于"], ["=","等于"]];
@@ -460,9 +489,9 @@ function answerForm(q) {
 function practice() {
   const s = session;
   const n = s.ids.length;
-  if (owner && lastPracticeKey !== s.key) {
-    lastPracticeKey = s.key;
-    if (state.grade !== grade) { state.grade = grade; queueRow("grade",grade); }
+  if (owner && lastPracticeKey !== s.ids.join("|")+s.key) {
+    lastPracticeKey = s.ids.join("|")+s.key;
+    if (!lan && state.grade !== grade) { state.grade = grade; queueRow("grade",grade); }
     state.resume = {grade,page,session:{ids:s.ids,key:s.key,title:s.title}};
     queueRow("resume",state.resume);
     save();
@@ -470,6 +499,7 @@ function practice() {
   sessionStorage.setItem((cloud ? practiceKey() : "atlas-current-practice"), JSON.stringify({grade, page, session:s}));
   const idx = s.index ?? s.ids.findIndex((id) => !answered(s, id));
   if (idx < 0 || idx >= n) {
+    questionReader.leave();
     attemptClock.leave();
     const items = s.ids.map(id => {
       const result = answered(s, id);
@@ -477,6 +507,7 @@ function practice() {
       const timed = attemptsFor(s,id).filter(a => Number.isFinite(a.durationMs));
       return {...result, durationMs: timed.length ? timed.reduce((sum,a) => sum+a.durationMs,0) : undefined};
     });
+    const missedTopics=[...new Set(s.ids.filter(id=>attemptsFor(s,id).some(a=>!a.ok)).map(id=>questionById(id).topic))];
     const timed = items.filter(a => Number.isFinite(a?.durationMs));
     const timeSummary = timed.length ? "已计时 " + timed.length + " 题，合计 " +
       formatDuration(timed.reduce((sum,a) => sum + a.durationMs, 0)) + "。" : "";
@@ -491,6 +522,7 @@ function practice() {
       " 题，获得 " +
       items.reduce((sum, a) => sum + (a?.gain || 0), 0) +
       " 积分、" + items.reduce((sum, a) => sum + earnedStars(a), 0) + " 颗星。" + timeSummary + "</p>" +
+      (page==="basic" && missedTopics.length?'<p><b>本组需要再练：</b>'+missedTopics.map(escapeHtml).join("、")+"</p>":"") +
       (page === "daily" ? editTarget : "") +
       items
         .map(
@@ -504,7 +536,7 @@ function practice() {
             "</span></div>",
         )
         .join("") +
-      '<button class="primary sectiongap" data-go="report">查看学习报告</button></section>';
+      (page==="basic"?navbutton("再选一组","basic"):"")+'<button class="primary sectiongap" data-go="report">查看学习报告</button></section>';
     return;
   }
   s.index = idx;
@@ -528,10 +560,11 @@ function practice() {
     "</p>" +
     '<div class="time-line">本次作答用时 <b id="attempt-time">' + formatDuration(a?.durationMs ?? (a ? undefined : 0)) + '</b></div>' +
     groupHistory(s) + images(q) +
+    (questionReader.eligible(q)?'<div id="question-audio" class="question-audio"></div>':"") +
     (!a ? '<p class="meta">第 ' + nextTry + ' / ' + TRY_LIMIT + ' 次作答</p>' : '') +
     (!a && tries.length ? '<div class="feedback wrong" role="status">上次填写「' +
       escapeHtml(tries.at(-1).input) + '」，还可以再试 ' + (TRY_LIMIT - tries.length) +
-      ' 次。此题已加入错题集。</div>' : '') +
+      ' 次。'+spellingFeedback(q,tries.at(-1).input)+'此题已加入错题集。</div>' : '') +
     (!a ? '<details class="question-hint"><summary>查看解题提示</summary><p>' +
       escapeHtml(q.hint || questionHint(q)) + '</p></details>' : '') +
     (a
@@ -546,11 +579,41 @@ function practice() {
         escapeHtml(q.answer) +
         "　+" +
         a.gain +
-        ' 积分 · +' + earnedStars(a) + ' 颗星</p></div><button class="primary" id="next">' +
-        (idx === n - 1 ? "查看本组成果" : "下一题") +
+        ' 积分 · +' + earnedStars(a) + ' 颗星</p><p>'+escapeHtml(q.explanation || a.inkAdvice || (q.basic?q.hint:"") || "")+'</p></div><button class="primary" id="next"' +
+        (idx === n - 1 ? ">查看本组成果" : ' data-action-icon title="下一题" aria-label="下一题"><svg class="action-glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="/action-icons.svg#next"/></svg>') +
         "</button>"
       : answerForm(q)) +
-    "</article>";
+    '<div id="practice-draft"></div></article>';
+  if(q.kind==="ink"){
+    const root=$("practice-draft");
+    for(const t of tries.filter(t=>t.ink)){
+      const label=document.createElement("p"), canvas=document.createElement("canvas");
+      label.textContent="第 "+t.tryNo+" 次书写 · "+t.inkAdvice;
+      canvas.width=canvas.height=180;canvas.className="ink-history";
+      root.append(label,canvas);inkCanvas(canvas,t.ink);
+    }
+    if(!a)mountInk(q,nextTry);
+  }else mountDraft($("practice-draft"), q.id);
+  if(!a && q.kind==="gap"){
+    const field=$("answer");
+    main.querySelectorAll("[data-letter]").forEach(button=>button.onclick=()=>{if(field.value.length<q.answer.length)field.value+=button.dataset.letter;});
+    $("letter-delete").onclick=()=>{field.value=field.value.slice(0,-1);};
+  }
+  if(!a && q.kind==="listen"){
+    const fallback=()=>{
+      questionReader.stop();
+      $("word-clue").textContent="看义默写："+q.meaning;
+      $("answerform").dataset.mode="spell";
+      $("word-audio").disabled=true;
+    };
+    $("word-meaning").onclick=fallback;
+    $("word-audio").onclick=()=>{
+      const form=$("answerform");
+      questionReader.play([questionReader.listeningWord(q)],()=>{if(form===$("answerform"))fallback();});
+    };
+    if(!questionReader.supported() || tries.some(t=>t.actualMode==="spell"))fallback();
+  }
+  questionReader.mount(q,s.key,Boolean(a));
   if (a) attemptClock.leave();
   else attemptClock.start(nextTry === 1 ? s.key : s.key + ":try" + nextTry, q.id);
   if (a)
@@ -561,7 +624,8 @@ function practice() {
   else
     $("answerform").onsubmit = (e) => {
       e.preventDefault();
-      submit(q, new FormData(e.currentTarget).get("answer"), nextTry);
+      if(q.kind!=="ink")submit(q,new FormData(e.currentTarget).get("answer"),nextTry,
+        q.kind==="listen"?{actualMode:e.currentTarget.dataset.mode || "listen"}:{});
     };
 }
 function norm(v) {
@@ -598,34 +662,53 @@ function matches(a, b) {
     v = fraction(y);
   return Boolean(u && v && u[0] * v[1] === v[0] * u[1]);
 }
-async function submit(q, input, expectedTry) {
+function spellingFeedback(q,input) {
+  if(!["gap","spell","listen"].includes(q.kind))return "";
+  const letters=input.trim().toLowerCase(), expected=q.answer;
+  let pos=0;
+  while(pos<letters.length && letters[pos]===expected[pos])pos++;
+  if(pos===expected.length)return "末尾多写了字母。";
+  return "请检查"+(q.kind==="gap"?"空格中":"单词中")+"第 "+(pos+1)+" 个字母。";
+}
+async function submit(q, input, expectedTry, extra={}) {
   if (!input.trim()) return;
+  duelAudio.unlock();
   const active = session;
   const record = () => {
     if (session !== active) return;
-    state = read();
+    state = {...state,...read()};
     const tryNo = attemptsFor(session, q.id).length + 1;
     if (answered(session, q.id) || tryNo !== expectedTry || tryNo > TRY_LIMIT) return practice();
-    const basicSlot = q.basic ? basicSlotFor(q) : 0;
-    if (q.basic && (!basicSlot || (page==="basic" && q.day!==dayKey()))) return go("basic");
-    const ok = matches(input, q.answer);
-    const gain = ok && !logs().some((x) => x.id === q.id && x.ok) ? (q.basic ? 1 : 10) : 0;
-    state.logs.push({
+    const basicSlot = q.basic && page==="basic" ? basicSlotFor(q) : 0;
+    if (q.basic && page==="basic" && (!basicSlot || !session.key.startsWith("basic-"+dayKey()+"-"))) return go("basic");
+    questionReader.stop();
+    const ok = q.kind==="ink"?extra.confirmed:q.subject?input.trim().toLowerCase()===q.answer.toLowerCase():matches(input,q.answer);
+    const before = stats();
+    const entry = {
       id: q.id,
       tryNo,
-      ...(q.basic ? {basicSlot} : {}),
+      ...(basicSlot ? {basicSlot,basicSubject:subjectOf(q)} : {}),
+      ...extra,
       grade,
       day: dayKey(),
       key: session.key,
       ok,
       input,
-      gain,
-      stars: gain ? q.difficulty : 0,
       durationMs: attemptClock.finish(),
-    });
-    queueRow(attemptName(state.logs.at(-1)), state.logs.at(-1));
+    };
+    state.logs.push(entry);
+    scoreAttempts(state.logs.filter(a => a.id === q.id));
+    const gain = entry.gain;
+    queueRow(attemptName(entry), entry);
     save();
+    duelAudio.feedback(ok?"correct":"incorrect");
     practice();
+    if (ok) celebrate("answer","答对了！",gain ? "+"+gain+" 积分 · +"+q.difficulty+" 星" : "再次答对");
+    const after = stats();
+    for (const [group,rules] of Object.entries(growthRules)) {
+      const earned=rules.filter(([,metric,target])=>before[metric]<target && after[metric]>=target);
+      if (earned.length) celebrate(group==="称号"?"title":"milestone",earned.map(([name])=>name).join(" · "),group+"解锁 · +"+earned.length*5+" 星");
+    }
   };
   if (navigator.locks) await navigator.locks.request("atlas-answer", record);
   else record();
@@ -679,13 +762,16 @@ function inspect(q) {
           escapeHtml(q.answerImage) +
           '" alt="原卷参考答案"></details>'
         : '<p class="meta">此题供原卷自查。</p>');
+  const draft = document.createElement("div");
+  $("inside").append(draft);
+  mountDraft(draft, q.id);
   $("dialog").showModal();
   if ($("tryone"))
     $("tryone").onclick = () => {
       $("dialog").close();
       session = {
         ids: [q.id],
-        key: "single-" + crypto.randomUUID(),
+        key: "single-" + uniqueId(),
         title: "原题练习",
       };
       render();
@@ -703,7 +789,59 @@ function rewardPage() {
   $("exchange-one").onclick = exchangeOne;
   mountRewardBrowser();
 }
-const localServer = ["127.0.0.1", "localhost"].includes(location.hostname);
+const localServer = !lan && ["127.0.0.1", "localhost"].includes(location.hostname);
+function learningAssessment(records) {
+  const daily = new Map(), latest = new Map();
+  for (const a of records) {
+    const topic = reportTopic(questionById(a.id));
+    if (!topics.includes(topic) || (a.tryNo || 1) !== 1) continue;
+    const day = daily.get(a.day) || {day:a.day, correct:0, total:0};
+    day.total++;
+    if (a.ok) day.correct++;
+    daily.set(a.day, day);
+    latest.set(a.id, {topic, ok:a.ok});
+  }
+  const dimensions = topics.map(topic => ({topic, correct:0, total:0}));
+  for (const {topic, ok} of latest.values()) {
+    const dimension = dimensions.find(d => d.topic === topic);
+    dimension.total++;
+    if (ok) dimension.correct++;
+  }
+  const tested = dimensions.filter(d => d.total);
+  const score = tested.length ? Math.round(100 * tested.reduce((sum,d) => sum+d.correct/d.total,0)/tested.length) : null;
+  return {dimensions, score, coverage:tested.length, days:[...daily.values()].sort((a,b)=>a.day.localeCompare(b.day)).slice(-14)};
+}
+function learningCurve(days) {
+  if (!days.length) return '<p class="empty">完成练习后，这里会显示各练习日的首答正确率。</p>';
+  const points = days.map((d,i) => {
+    const rate = Math.round(100*d.correct/d.total);
+    return {...d,rate,x:days.length===1?274:40+468*i/(days.length-1),y:120-rate};
+  });
+  const grid = [0,50,100].map(n=>`<text x="32" y="${124-n}" text-anchor="end">${n}%</text><line x1="40" x2="508" y1="${120-n}" y2="${120-n}"/>`).join("");
+  const dots = points.map(p=>`<circle cx="${p.x}" cy="${p.y}" r="4"><title>${escapeHtml(p.day)}：${p.correct}/${p.total}，${p.rate}%</title></circle>`).join("");
+  const labels = points.filter((p,i)=>i===0 || i===points.length-1).map(p=>`<text x="${p.x}" y="143" text-anchor="middle">${escapeHtml(p.day.slice(5))}</text>`).join("");
+  const rows = points.map(p=>`<tr><td>${escapeHtml(p.day)}</td><td>${p.correct} / ${p.total}</td><td>${p.rate}%</td></tr>`).join("");
+  return `<p class="meta">最近 ${days.length} 个练习日 · 每日首答正确率</p><svg class="learning-curve" viewBox="0 0 540 150" role="img" aria-label="各练习日首答正确率，详细数值见下方明细">${grid}<polyline points="${points.map(p=>p.x+","+p.y).join(" ")}"/>${dots}${labels}</svg>
+    <details><summary>查看每日明细</summary><table><thead><tr><th>日期</th><th>答对 / 首答</th><th>正确率</th></tr></thead><tbody>${rows}</tbody></table></details>`;
+}
+function assessmentPanel(records) {
+  const {days,dimensions,coverage,score} = learningAssessment(records);
+  const rows = dimensions.map(d=>{
+    if (!d.total) return `<div class="ability-row"><b>${d.topic}</b><small>待练习</small></div>`;
+    const rate = Math.round(100*d.correct/d.total);
+    return `<div class="ability-row"><b>${d.topic}</b><span>${rate}%</span><progress aria-label="${d.topic}首答正确率" max="100" value="${rate}"></progress><small>${d.correct} / ${d.total} 题首答正确${d.total<3?" · 样本较少":""}</small></div>`;
+  }).join("");
+  return `<div class="cols assessment"><section class="card"><h2>学习曲线</h2>${learningCurve(days)}</section>
+    <section class="card"><div class="cardtop"><h2>数学水平评估</h2><strong>综合评分 ${score===null?"待评估":score+" / 100"}</strong></div>
+    <p class="meta">已测 ${coverage} / ${topics.length} 个维度。每题取最近一次练习的首答，各已测维度的正确率等权计分。</p>${rows}</section></div>`;
+}
+function subjectSummary(records) {
+  const rows=Object.entries(subjectNames).flatMap(([key,label])=>{
+    const first=records.filter(a=>(a.tryNo || 1)===1 && questionById(a.id)?.basic && subjectOf(questionById(a.id))===key);
+    return first.length?['<div class="topicrow"><b>'+label+'</b><span>首答正确 '+first.filter(a=>a.ok).length+' / '+first.length+'</span></div>']:[];
+  });
+  return rows.length?'<section class="card"><h2>基础练习分科表现</h2>'+rows.join("")+'</section>':"";
+}
 function reportPage() {
   const s = stats(),
     r = state.reports[grade],
@@ -711,13 +849,13 @@ function reportPage() {
     weak = rank.filter((t) => t.miss > 0);
   main.innerHTML =
     head("学习报告", "依据本年级的实际作答记录更新。") +
-    statCards() +
-    '<div class="cols"><section class="card"><div class="cardtop"><h2>AI 学习报告</h2><span class="chip">' +
+    statCards() + subjectSummary(logs()) + assessmentPanel(logs()) +
+    '<div class="cols"><section class="card"><div class="cardtop"><h2>AI 数学学习报告</h2><span class="chip">' +
     (r ? "已生成" : "待生成") +
     '</span></div><p class="report" id="reporttext"></p><p class="meta sectiongap" id="reportnote"></p><button class="primary sectiongap" id="generate" ' +
-    (!s.n || reportBusy ? "disabled" : "") +
+    (!rank.some(t=>t.n) || reportBusy ? "disabled" : "") +
     ">" +
-    (reportBusy ? "正在生成…" : r ? "更新 AI 报告" : "生成 AI 报告") +
+    '<svg class="action-glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="/action-icons.svg#report"/></svg>' + (reportBusy ? "正在生成…" : r ? "更新 AI 报告" : "生成 AI 报告") +
     '</button></section><section class="card"><h2>建议巩固</h2>' +
     (weak.length
       ? weak.map(topicRow).join("")
@@ -742,9 +880,9 @@ function reportPage() {
   }
   $("reporttext").textContent =
     r?.text ||
-    (s.n
-      ? "已有 " + s.n + " 次作答可供分析。"
-      : "先完成一道练习，即可根据答题记录生成报告。");
+    (rank.some(t=>t.n)
+      ? "已有 " + rank.reduce((n,t)=>n+t.n,0) + " 次数学作答可供分析。"
+      : "先完成一道数学练习，即可生成数学报告。");
   $("reportnote").textContent =
     (r ? "报告基于 " + r.n + " 次作答。 " : "") +
     (localServer
@@ -831,6 +969,7 @@ $("grade").innerHTML = Array.from(
   (_, i) => '<option value="' + (i + 1) + '">' + cn[i + 1] + "年级</option>",
 ).join("");
 $("grade").onchange = (e) => {
+  if (lan) { e.target.value = grade; return; }
   grade = Number(e.target.value);
   state.grade = grade;
   queueRow("grade",grade);
@@ -850,21 +989,49 @@ document.addEventListener("click", (e) => {
 window.addEventListener("storage", (e) => {
   if (cacheKey && e.key === cacheKey) {
     state = read();
+    if (page === "games" && document.querySelector("main .sky-stage")) {
+      updateHeaderWallet();
+      return;
+    }
     if (page === "daily") session = null;
     render();
   }
 });
 // Resume the open practice after a reload, including topic sets and individual questions.
 function startApp() {
+const soundPreference = document.querySelector(".sound-preference");
+if (!soundPreference.querySelector(".voice-settings")) soundPreference.prepend(narration.settings(["zh-CN","en-US"]));
+if (lan && ["#flight","#skyline"].includes(location.hash)) {
+  sessionStorage.setItem(cacheKey+":park-app:"+grade,location.hash.slice(1));
+  history.replaceState(null,"",location.pathname);
+  go("games");
+  return;
+}
+if (lan && (location.hash === "#oral" || (!location.hash && location.pathname === "/oral"))) {
+  history.replaceState(null,"",location.pathname);
+  go("oral");
+  return;
+}
+const target = navs.find(([key]) => key === location.hash.slice(1))?.[0];
+if (!target && lan && sessionStorage.getItem(cacheKey+":park-page")) {
+  page="games";
+  render();
+  return;
+}
 const savedPractice = JSON.parse(sessionStorage.getItem((cloud ? practiceKey() : "atlas-current-practice")) || "null");
-const continuation = cloud ? state.resume || savedPractice : savedPractice;
-if (continuation?.grade === grade && continuation.session?.ids.every(id => questionById(id))) {
+const continuation = savedPractice || (cloud ? state.resume : null);
+if (target) page = target;
+if ((!target || savedPractice?.page === target) && continuation?.grade === grade && ["daily","basic","topics","mistakes","library"].includes(continuation.page) && Array.isArray(continuation.session?.ids) && continuation.session.ids.every(id => questionById(id))) {
   page = continuation.page;
   session = {...continuation.session};
   lastPracticeKey = session.key;
   if (page === "daily") session = daily();
-  if (page === "basic" && session.key!==basicPlan().key) session=basicPlan();
+  if(page==="basic"){ basicSubject=subjectOf(questionById(session.ids[0])); if(!session.key.startsWith("basic-"+dayKey()+"-"))session=null; }
 }
 render();
 }
+window.addEventListener("popstate", () => {
+  if (cloud && !mounted) return;
+  go(location.hash.slice(1) || "overview", true);
+});
 launch();

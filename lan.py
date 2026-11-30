@@ -1,0 +1,665 @@
+"""Serve the practice site and independent family accounts on a LAN."""
+import argparse
+import admin_console
+import family_growth
+from datetime import date, timedelta
+from functools import lru_cache
+from itertools import groupby
+import games
+import hashlib
+import hmac
+import homework
+import oral
+import host_speech
+import review_cards
+import model_usage
+from practice_rewards import awarded_attempts
+from progress_validation import validated
+from explanation import explain
+from ink_recognition import recognize_ink
+import json
+import os
+import re
+import secrets
+import socket
+import ssl
+import lan_tls
+import sqlite3
+import threading
+import time
+from contextlib import closing
+from http.cookies import SimpleCookie, CookieError
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+ROOT = Path(__file__).resolve().parent / "dist" / "client"
+DEFAULT_DATABASE = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "MathAtlas" / "lan.sqlite3"
+ADMIN_PAGE = Path(__file__).with_name("admin.html")
+AUTH_PAGE = Path(__file__).with_name("login.html")
+COOKIE = "atlas_lan_session"
+COOKIE_AGE = 30 * 86400
+ROW = re.compile(r"exchange:[1-8]:[1-9]\d*|attempt:.+|plan:[1-8]-\d{4}-\d{2}-\d{2}|target:[1-8]|grade|resume|avatar")
+
+
+def connect(path):
+    db = sqlite3.connect(path, timeout=15)
+    db.execute("PRAGMA foreign_keys = ON")
+    return db
+
+
+def initialize(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(connect(path)) as db:
+        db.executescript("""
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL,
+                salt BLOB NOT NULL, password BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS administrators (
+                owner TEXT PRIMARY KEY REFERENCES users(id));
+            CREATE TABLE IF NOT EXISTS sessions (
+                token TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id), expires INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS progress (
+                owner TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL,
+                stamp TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(owner,name));
+            CREATE TABLE IF NOT EXISTS login_streaks (
+                owner TEXT PRIMARY KEY REFERENCES users(id), day TEXT NOT NULL, streak INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS failures (ip TEXT PRIMARY KEY, since INTEGER, n INTEGER);
+        """)
+
+
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if "grade" not in {row[1] for row in db.execute("PRAGMA table_info(users)")}:
+                db.execute("ALTER TABLE users ADD COLUMN grade INTEGER NOT NULL DEFAULT 3 CHECK(grade BETWEEN 1 AND 8)")
+                db.execute("""UPDATE users SET grade=(SELECT CAST(value AS INTEGER) FROM progress
+                              WHERE owner=users.id AND name='grade') WHERE EXISTS
+                              (SELECT 1 FROM progress WHERE owner=users.id AND name='grade' AND value GLOB '[1-8]')""")
+        db.executescript(games.SCHEMA)
+        games.expedition.initialize_boss_history(db, games.roster)
+        db.executescript(review_cards.SCHEMA)
+        db.executescript(model_usage.SCHEMA)
+        db.executescript(admin_console.SCHEMA)
+        homework.initialize(db)
+        db.executescript(oral.SCHEMA)
+        family_growth.initialize(db)
+
+
+def provision_admin(path, password):
+    """Only the host operator can create or recover the administrator."""
+    initialize(path)
+    salt = secrets.token_bytes(16)
+    hashed = digest(password, salt)
+    with closing(connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT id,name FROM users JOIN administrators ON owner=id").fetchone()
+        if row:
+            uid, name = row
+            db.execute("UPDATE users SET salt=?,password=? WHERE id=?", (salt, hashed, uid))
+            db.execute("DELETE FROM sessions WHERE owner=?", (uid,))
+        else:
+            name = "admin"
+            while db.execute("SELECT 1 FROM users WHERE name=?", (name,)).fetchone():
+                name = "admin-" + secrets.token_hex(3)
+            uid = secrets.token_hex(16)
+            db.execute("INSERT INTO users(id,name,salt,password) VALUES(?,?,?,?)", (uid, name, salt, hashed))
+            db.execute("INSERT INTO administrators VALUES(?)", (uid,))
+        return name
+
+
+def digest(password, salt):
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600000)
+
+
+@lru_cache(maxsize=1)
+def question_assets():
+    bank = (ROOT / "bank.js").read_text(encoding="utf8").strip()
+    questions = json.loads(bank.removeprefix("window.BANK=").removesuffix(";"))
+    return ({q["id"]: (q["grade"], q["difficulty"]) for q in questions},
+            {q["id"]: (q["grade"], q["answer"]) for q in questions})
+
+
+@lru_cache(maxsize=1)
+def reward_assets():
+    cards = json.loads((ROOT / "stickers/catalog.json").read_text(encoding="utf8"))
+    return question_assets()[0], cards
+
+
+@lru_cache(maxsize=1)
+def growth_rules():
+    script = (ROOT / "growth-data.js").read_text(encoding="utf8").strip()
+    return json.loads(script.split("=", 1)[1].strip().removesuffix(";"))
+
+
+def practice_totals(rows, grade, exchanged):
+    questions, _ = reward_assets()
+    facts = dict(originals=0, basic=0, points=0, practiceStars=0, days=len({a["day"] for a in rows}))
+    for a, first in awarded_attempts(rows):
+        q = a["id"]
+        if q in questions and questions[q][0] == grade:
+            facts["points"] += 10
+            facts["practiceStars"] += questions[q][1]
+            facts["originals"] += first
+        elif (re.fullmatch(rf"basic-\d{{4}}-\d{{2}}-\d{{2}}-{grade}-(?:[1-9]|1\d|20)",q)
+              or re.fullmatch(rf"basic-(?:en|zh|life)-{grade}-[a-z]+[0-9]+",q)):
+            facts["points"] += 1
+            facts["basic"] += first
+    bonus = sum(5 for group in growth_rules().values() for _,metric,n in group if facts[metric] >= n)
+    redeemed = min(facts["points"]//5, exchanged)
+    return dict(points=facts["points"], stars=facts["practiceStars"] + bonus + redeemed,
+                redeemed=redeemed, attempts=len(rows), correct=sum(bool(a.get("ok")) for a in rows))
+
+
+def grade_wallet(db, owner, grade):
+    rows = [json.loads(row[0]) for row in db.execute(
+        """SELECT value FROM progress WHERE owner=? AND name LIKE 'attempt:%'
+           AND json_extract(value,'$.grade')=? ORDER BY stamp,name""", (owner,grade))]
+    exchanged = max((int(r[0].rsplit(":",1)[1]) for r in db.execute(
+        "SELECT name FROM progress WHERE owner=? AND name LIKE ?", (owner,f"exchange:{grade}:%"))), default=0)
+    wallet = practice_totals(rows, grade, exchanged)
+    homework_stars, = db.execute("SELECT COALESCE(SUM(stars),0) FROM homework_checkins WHERE owner=? AND grade=?",
+                                 (owner,grade)).fetchone()
+    wallet["stars"] += games.paper_flight.rewards(db,owner,grade) + homework_stars + oral.totals(db,owner).get(grade,0)
+    wallet["revivalSpent"] = games.revival_spent(db, owner, grade)
+    return wallet
+
+
+def draw_reward(db, owner, grade, slot, choice=None, box="basic", count=1):
+    if (type(grade) is not int or not 1 <= grade <= 8 or type(slot) is not int or slot < 1
+            or type(count) is not int or count not in (1,10) or box not in ("basic","middle","advanced")):
+        return 400, {}
+    _, cards = reward_assets()
+    prefix = f"draw:{grade}:"
+    receipt = f"drawbatch:{grade}:{slot}"
+    price = 10
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT value FROM progress WHERE owner=? AND name=?", (owner,receipt)).fetchone()
+        if row:
+            result = json.loads(row[0])
+            return (200,result) if (result["box"],len(result["cards"]),result.get("choice")) == (box,count,choice) else (409,{})
+        owned, = db.execute("SELECT count(*) FROM progress WHERE owner=? AND name LIKE ?", (owner,prefix+"%")).fetchone()
+        if slot != owned+1:
+            return 409, {}
+        wallet = grade_wallet(db,owner,grade)
+        if wallet["stars"] - wallet["revivalSpent"] - games.sticker_spent(db,owner,grade) < price*count:
+            return 422, {}
+        if count != 1 or box != "basic" or not any(c["id"] == choice for c in cards):
+            return 422, {"error":"请选择要兑换的角色，每张 10 星。"}
+        db.execute("INSERT INTO progress VALUES(?,?,?,?)",
+                   (owner,prefix+str(slot),str(time.time_ns()),json.dumps(choice)))
+        result = dict(card=choice, cards=[choice], box=box, choice=choice, extra=0)
+        db.execute("INSERT INTO progress VALUES(?,?,?,?)", (owner,receipt,str(time.time_ns()),json.dumps(result)))
+    return 200, result
+
+
+def account_overview(db):
+    users = {uid: {"id": uid, "name": name, "grade": grade, "attempts": 0, "correct": 0,
+                  "points": 0, "stars": 0, "draws": 0}
+             for uid, name, grade in db.execute("""SELECT id,name,grade FROM users WHERE id NOT IN
+                 (SELECT owner FROM administrators) ORDER BY name COLLATE NOCASE""")}
+    exchanges = {(uid, int(grade)): slot for uid, grade, slot in db.execute("""
+        SELECT owner, substr(name,10,1), max(CAST(substr(name,12) AS INTEGER))
+        FROM progress WHERE name LIKE 'exchange:_:%' AND substr(name,10,1) BETWEEN '1' AND '8'
+        GROUP BY owner, substr(name,10,1)""")}
+    # Match grade_wallet's per-grade submission order while retaining only one group in memory.
+    attempts = db.execute("""SELECT owner,json_extract(value,'$.grade') AS grade,value FROM progress
+        WHERE name LIKE 'attempt:%' AND json_extract(value,'$.grade') BETWEEN 1 AND 8
+        ORDER BY owner,grade,stamp,name""")
+    for (uid, grade), records in groupby(attempts, key=lambda record: (record[0], record[1])):
+        if uid in users and grade in range(1,9):
+            rows = [json.loads(record[2]) for record in records]
+            totals = practice_totals(rows, int(grade), exchanges.get((uid, grade), 0))
+            for key in ("points", "stars", "attempts", "correct"):
+                users[uid][key] += totals[key]
+    # These are earned stars, which include awards for students without a practice attempt.
+    for uid, stars in db.execute("""
+        SELECT owner,sum(stars) FROM homework_checkins WHERE grade BETWEEN 1 AND 8 GROUP BY owner
+        UNION ALL SELECT owner,sum(stars) FROM oral_lessons WHERE grade BETWEEN 1 AND 8 GROUP BY owner
+        UNION ALL SELECT owner,sum(CAST(value AS INTEGER)) FROM progress
+        WHERE name LIKE 'flightstar:_:%:%' AND substr(name,12,1) BETWEEN '1' AND '8' GROUP BY owner"""):
+        if uid in users:
+            users[uid]["stars"] += stars
+    for uid, count in db.execute("SELECT owner,count(*) FROM progress WHERE name LIKE 'draw:%' GROUP BY owner"):
+        if uid in users:
+            users[uid]["draws"] = count
+    return list(users.values())
+
+
+class Handler(SimpleHTTPRequestHandler):
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js":"text/javascript", ".css":"text/css"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(ROOT), **kwargs)
+
+    def end_headers(self):
+        asset = urlsplit(self.path).path
+        static = not asset.startswith("/api/") and asset.endswith((".js", ".css", ".webp", ".svg", ".png", ".jpg", ".json", ".pdf"))
+        self.send_header("Cache-Control", "public, max-age=0, must-revalidate" if static else "no-store")
+        self.send_header("Referrer-Policy", "same-origin")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        super().end_headers()
+
+    def send(self, code, body, mime, cookie=None):
+        self.send_response(code)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        if cookie:
+            if isinstance(self.connection, ssl.SSLSocket):
+                cookie += "; Secure"
+            self.send_header("Set-Cookie", cookie)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def reply(self, status, data, cookie=None):
+        self.send(status, json.dumps(data).encode(), "application/json", cookie)
+
+    def admin_entry(self):
+        path = urlsplit(self.path).path
+        return path == "/admin" or path.startswith("/api/admin/")
+
+    def cookie_name(self, legacy=False):
+        base = "__Host-atlas_family" if isinstance(self.connection,ssl.SSLSocket) else COOKIE
+        return base if legacy else base + ("_admin" if self.admin_entry() else "_student")
+
+    def token(self, legacy=False):
+        jar = SimpleCookie()
+        try:
+            jar.load(self.headers.get("Cookie", ""))
+        except CookieError:
+            return ""
+        token = jar.get(self.cookie_name(legacy))
+        return hashlib.sha256(token.value.encode()).hexdigest() if token else ""
+
+    def account(self, db):
+        token = self.token() or self.token(legacy=True)
+        row = db.execute("""SELECT u.id,u.name,EXISTS(SELECT 1 FROM administrators WHERE owner=u.id),u.grade FROM sessions s JOIN users u ON u.id=s.owner
+                            WHERE s.token=? AND s.expires>?""", (token, time.time())).fetchone()
+        if row and row[2] and not self.admin_entry():
+            return None
+        return row
+
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        if path == "/family-root.cer" and getattr(self.server,"tls",None):
+            return self.send(200,lan_tls.PUBLIC.read_bytes(),"application/x-x509-ca-cert")
+        if not path.startswith("/api/admin/console/") and path not in ("/", "/oral", "/index.html", "/login", "/api/progress", "/api/family", "/api/admin/family", "/admin", "/api/admin/accounts", "/api/admin/history", "/api/admin/rewards", "/api/admin/homework-photo", "/api/admin/entertainment", "/api/admin/model-usage", "/api/admin/subscription"):
+            if path.startswith("/api/"):
+                return self.reply(404, {})
+            return super().do_GET()
+        with closing(connect(self.server.database)) as db:
+            account = self.account(db)
+            if path in ("/api/family", "/api/admin/family"):
+                if not account or bool(account[2]) != self.admin_entry():
+                    return self.reply(403 if account else 401, {})
+                params = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
+                return self.reply(*family_growth.read(db, account, params))
+            if path.startswith("/api/admin/"):
+                if not account or not account[2]:
+                    return self.reply(403 if account else 401, {})
+                if path.startswith("/api/admin/console/"):
+                    name = path.rsplit("/",1)[-1]
+                    params = dict((k,v[0]) for k,v in parse_qs(urlsplit(self.path).query).items())
+                    db.execute("BEGIN")
+                    try:
+                        if name == "export":
+                            return self.send(200,admin_console.usage(db,params,export=True),"text/csv; charset=utf-8")
+                        result = admin_console.read(db,name,params)
+                    except (ValueError, OverflowError, KeyError):
+                        return self.reply(400, {"error":"请检查筛选条件或日期范围。"})
+                    return self.reply(200,result)
+                if path == "/api/admin/entertainment":
+                    return self.reply(200, {"enabled":games.entertainment_enabled(db)})
+                if path == "/api/admin/model-usage":
+                    days = parse_qs(urlsplit(self.path).query).get("days", ["0"])[0]
+                    if days not in ("0", "7", "30"):
+                        return self.reply(400, {})
+                    db.execute("BEGIN")
+                    return self.reply(200, model_usage.overview(db, int(days)))
+                if path == "/api/admin/subscription":
+                    try:
+                        windows = model_usage.subscription_limits()
+                    except (OSError, ValueError):
+                        return self.reply(503, {"error":"暂时无法读取额度，请检查主机的 Codex 登录和网络。"})
+                    return self.reply(200, {"windows":windows})
+                if path == "/api/admin/accounts":
+                    db.execute("BEGIN")
+                    return self.reply(200, account_overview(db))
+                uid = parse_qs(urlsplit(self.path).query).get("id", [""])[0]
+                if path == "/api/admin/homework-photo":
+                    row = db.execute("SELECT photo FROM homework_checkins WHERE id=?", (uid,)).fetchone()
+                    return self.send(200,row[0],"image/jpeg") if row else self.reply(404,{})
+                if path == "/api/admin/rewards":
+                    draws = db.execute("SELECT name,value FROM progress WHERE owner=? AND name LIKE 'draw:%' ORDER BY name", (uid,))
+                    return self.reply(200, {"draws":[{"grade": int(name.split(":")[1]), "card": json.loads(value)} for name,value in draws],
+                        "homeworkStars":homework.totals(db,uid),"oralStars":oral.totals(db,uid),
+                        "exchanges":{g:grade_wallet(db,uid,g)["redeemed"] for g in range(1,9)}})
+                rows = db.execute("""SELECT value FROM progress WHERE owner=? AND name LIKE 'attempt:%'
+                    ORDER BY stamp DESC,name DESC""",(uid,))
+                return self.reply(200,[json.loads(row[0]) for row in rows])
+            if path == "/api/progress":
+                if not account:
+                    return self.reply(401, {})
+                db.execute("BEGIN")
+                rows = db.execute("SELECT name,stamp,value FROM progress WHERE owner=? AND name NOT LIKE 'draft:%' ORDER BY stamp,name", (account[0],))
+                return self.reply(200, {"owner":account[0], "username":account[1], "grade":account[3],
+                    "oralStars":oral.totals(db,account[0]), "homework":homework.snapshot(db,account[0]), "rows":[
+                    {"name":n, "stamp":s, "value":json.loads(v)} for n,s,v in rows if n != "grade"]})
+        if not account or (path == "/admin" and not account[2]):
+            return self.send(200, AUTH_PAGE.read_bytes(), "text/html; charset=utf-8")
+        if account[2]:
+            return self.send(200, ADMIN_PAGE.read_bytes(), "text/html; charset=utf-8")
+        if path == "/admin":
+            return self.reply(403, {})
+        html = (ROOT / "index.html").read_bytes().replace(b'<html lang=', b'<html data-lan="1" lang=', 1)
+        html = html.replace(b'<script defer src="narration.js">', b'<script defer src="host-narration.js"></script><script defer src="narration.js">', 1)
+        self.send(200, html, "text/html; charset=utf-8")
+
+    def do_POST(self):
+        origin = self.headers.get("Origin")
+        host = self.headers.get("Host")
+        scheme = "https://" if isinstance(self.connection,ssl.SSLSocket) else "http://"
+        if host not in self.server.hosts or origin != scheme + host:
+            return self.reply(403, {})
+        if self.headers.get_content_type() != "application/json":
+            return self.reply(415, {})
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 3_000_000:
+                return self.reply(413, {})
+            data = json.loads(self.rfile.read(size))
+            if not isinstance(data, dict):
+                raise ValueError
+        except (ValueError, UnicodeError, RecursionError):
+            return self.reply(400, {})
+        with closing(connect(self.server.database)) as db:
+            if self.path in ("/api/login", "/api/register", "/api/admin/login"):
+                return self.authenticate(db, data)
+            account = self.account(db)
+            if not account:
+                return self.reply(401, {})
+            if self.path in ("/api/family", "/api/admin/family"):
+                if bool(account[2]) != self.admin_entry():
+                    return self.reply(403, {})
+                return self.reply(*family_growth.write(db, account, data))
+            if self.path == "/api/admin/game-time":
+                if not account[2]:
+                    return self.reply(403, {})
+                return self.reply(*games.game_time.configure(db, account[0], data))
+            if self.path == "/api/narration":
+                return host_speech.respond(self, data)
+            if self.path == "/api/oral":
+                if account[2] or data.get("owner") != account[0]:
+                    return self.reply(403,{})
+                with model_usage.account_scope(db,account[0],"英语口语",track=True):
+                    return self.reply(*oral.handle(db,account[0],account[3],data))
+            if self.path == "/api/homework":
+                if account[2] or data.get("owner") != account[0]:
+                    return self.reply(403,{})
+                with model_usage.account_scope(db,account[0],"作业打卡",track=True):
+                    return self.reply(*homework.submit(db,account[0],account[3],data))
+            if self.path == "/api/admin/homework-stars":
+                if not account[2]:
+                    return self.reply(403,{})
+                return self.reply(*homework.correct(db,account[0],data))
+            if self.path == "/api/checkin":
+                if account[2] or data.get("owner") != account[0]:
+                    return self.reply(403, {})
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    today = date.today()
+                    row = db.execute("SELECT day,streak FROM login_streaks WHERE owner=?", (account[0],)).fetchone()
+                    fresh = not row or row[0] != today.isoformat()
+                    streak = row[1] if row else 0
+                    if fresh:
+                        streak = streak + 1 if row and row[0] == (today - timedelta(days=1)).isoformat() else 1
+                        db.execute("INSERT INTO login_streaks VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET day=excluded.day,streak=excluded.streak",
+                                   (account[0],today.isoformat(),streak))
+                return self.reply(200, {"fresh":fresh,"streak":streak})
+            if self.path == "/api/review-card":
+                with model_usage.account_scope(db, account[0], "追问" if data.get("action") == "ask" else "讲解卡", data.get("id"), track=True):
+                    return self.reply(*review_cards.handle(db, account[0], data))
+            if self.path == "/api/explain":
+                with model_usage.account_scope(db, account[0], "直接讲题", data.get("id"), track=True):
+                    return self.reply(*explain(data))
+            if self.path == "/api/handwriting":
+                with model_usage.account_scope(db, account[0], "手写识别", track=True):
+                    return self.reply(*recognize_ink(data))
+            if self.path in ("/api/logout","/api/admin/logout"):
+                if bool(account[2]) != self.admin_entry():
+                    return self.reply(403,{})
+                with db:
+                    self.clear_entry_sessions(db)
+                return self.reply(200, {}, f"{self.cookie_name()}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0")
+            if self.path == "/api/admin/entertainment":
+                if not account[2]:
+                    return self.reply(403, {})
+                enabled = data.get("enabled")
+                if type(enabled) is not bool:
+                    return self.reply(400, {"error":"娱乐模式设置无效。"})
+                with db:
+                    db.execute("INSERT OR REPLACE INTO park_settings VALUES(1,?)", (enabled,))
+                    admin_console.audit(db,account[0],"娱乐模式",None,"开启" if enabled else "关闭")
+                return self.reply(200, {"enabled":enabled})
+            if self.path == "/api/admin/test-label":
+                if not account[2]:
+                    return self.reply(403,{})
+                uid, enabled = data.get("id"),data.get("enabled")
+                if not isinstance(uid,str) or type(enabled) is not bool:
+                    return self.reply(400,{})
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    if not db.execute("SELECT 1 FROM users WHERE id=? AND id NOT IN (SELECT owner FROM administrators)",(uid,)).fetchone():
+                        return self.reply(404,{})
+                    if enabled:
+                        db.execute("INSERT OR IGNORE INTO account_labels VALUES(?)",(uid,))
+                    else:
+                        db.execute("DELETE FROM account_labels WHERE owner=?",(uid,))
+                    admin_console.audit(db,account[0],"测试账号标记",uid,"已标记" if enabled else "已取消")
+                return self.reply(200,{})
+            if self.path == "/api/admin/grade":
+                if not account[2]:
+                    return self.reply(403, {})
+                uid, grade = data.get("id"), data.get("grade")
+                if not isinstance(uid,str) or type(grade) is not int or not 1 <= grade <= 8:
+                    return self.reply(400, {"error":"请选择一至八年级。"})
+                previous = data.get("previousGrade")
+                if previous is not None and (type(previous) is not int or not 1 <= previous <= 8):
+                    return self.reply(400, {"error":"原年级无效，请刷新数据。"})
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    current = db.execute("""SELECT grade FROM users WHERE id=?
+                        AND id NOT IN (SELECT owner FROM administrators)""",(uid,)).fetchone()
+                    if not current:
+                        return self.reply(404, {"error":"找不到此练习账号，请刷新数据。"})
+                    if previous is not None and current[0] not in (previous, grade):
+                        return self.reply(409, {"error":f"该账号已改为 {current[0]} 年级，请刷新数据后再修改。"})
+                    db.execute("UPDATE users SET grade=? WHERE id=?", (grade,uid))
+                    admin_console.audit(db,account[0],"修改年级",uid,f"{current[0]} → {grade}")
+                return self.reply(200, {"grade":grade})
+            if self.path == "/api/admin/password":
+                if not account[2]:
+                    return self.reply(403, {})
+                uid = data.get("id")
+                password = data.get("password")
+                if not isinstance(uid,str) or not isinstance(password,str) or not 8 <= len(password) <= 128:
+                    return self.reply(400, {"error":"请输入 8 至 128 位新密码。"})
+                salt = secrets.token_bytes(16)
+                with db:
+                    updated = db.execute("""UPDATE users SET salt=?,password=? WHERE id=?
+                        AND id NOT IN (SELECT owner FROM administrators)""",(salt,digest(password,salt),uid))
+                    if not updated.rowcount:
+                        return self.reply(404, {})
+                    db.execute("DELETE FROM sessions WHERE owner=?",(uid,))
+                    admin_console.audit(db,account[0],"重设密码",uid,"已完成")
+                return self.reply(200, {})
+            if self.path == "/api/draft":
+                if data.get("owner") != account[0]:
+                    return self.reply(409, {})
+                question = data.get("question")
+                if not isinstance(question, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", question):
+                    return self.reply(400, {})
+                key = (account[0], "draft:" + question)
+                if "photo" not in data:
+                    row = db.execute("SELECT value FROM progress WHERE owner=? AND name=?", key).fetchone()
+                    return self.reply(200, {"photo": row[0] if row else None})
+                photo = data["photo"]
+                if not isinstance(photo, str) or len(photo) > 1600000 or not re.fullmatch(
+                        r"data:image/jpeg;base64,/9j/[A-Za-z0-9+/]*={0,2}", photo):
+                    return self.reply(400, {})
+                with db:
+                    db.execute("INSERT INTO progress(owner,name,stamp,value) VALUES(?,?,'',?) "
+                               "ON CONFLICT(owner,name) DO UPDATE SET value=excluded.value", (*key, photo))
+                return self.reply(200, {})
+            if self.path in ("/api/game", "/api/exchange"):
+                if data.get("owner") != account[0] or account[2]:
+                    return self.reply(403, {})
+                try:
+                    if self.path == "/api/game":
+                        result = games.command(db, account, data, grade_wallet)
+                    else:
+                        grade, slot = data.get("grade"), data.get("slot")
+                        games.require(type(grade) is int and 1<=grade<=8 and type(slot) is int,"兑换参数无效。")
+                        with db:
+                            db.execute("BEGIN IMMEDIATE")
+                            w = grade_wallet(db,account[0],grade)
+                            if slot != w["redeemed"]:
+                                games.require(slot == w["redeemed"]+1 and w["points"]-5*w["redeemed"]-games.spent(db,account[0],grade)>=5,"积分余额已更新。")
+                                db.execute("INSERT INTO progress VALUES(?,?,?,?)",(account[0],f"exchange:{grade}:{slot}",str(time.time_ns()),str(slot)))
+                        result = {}
+                    return self.reply(200,result)
+                except games.Rule as err:
+                    return self.reply(422,{"error":str(err)})
+            if self.path == "/api/draw":
+                if data.get("owner") != account[0]:
+                    return self.reply(409, {})
+                code, result = draw_reward(db, account[0], data.get("grade"), data.get("slot"),data.get("choice"),data.get("box","basic"),data.get("count",1))
+                return self.reply(code, result)
+            if self.path != "/api/progress":
+                return self.reply(404, {})
+            if data.get("owner") != account[0]:
+                return self.reply(409, {})
+            rows = data.get("rows")
+            if not isinstance(rows, list) or len(rows) > 50:
+                return self.reply(400, {})
+            batch = []
+            for r in rows:
+                if not isinstance(r,dict):
+                    return self.reply(400,{})
+                n,s,v = r.get("name"),r.get("stamp"),r.get("value")
+                if not isinstance(n,str) or len(n)>320 or not ROW.fullmatch(n) or not isinstance(s,str) or len(s)>100:
+                    return self.reply(400,{})
+                try:
+                    value = validated(n, v, question_assets()[1])
+                    encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
+                    encoded.encode("utf-8")
+                    s.encode("utf-8")
+                except (ValueError, RecursionError):
+                    return self.reply(400, {"error":"练习记录格式有误，请核对日期和作答。"})
+                if n != "grade":  # Discard obsolete preferences from older clients.
+                    batch.append((account[0],n,s,encoded))
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                db.executemany("""INSERT INTO progress VALUES(?,?,?,?) ON CONFLICT(owner,name) DO UPDATE
+                    SET stamp=excluded.stamp,value=excluded.value
+                    WHERE excluded.name NOT LIKE 'attempt:%' AND excluded.stamp>progress.stamp""",batch)
+                for level in {int(n.split(":")[1]) for _,n,_,_ in batch if n.startswith("exchange:")}:
+                    used = games.spent(db,account[0],level)
+                    if not used:
+                        continue
+                    w = grade_wallet(db,account[0],level)
+                    limit = (w["points"] - used) // 5
+                    db.execute("DELETE FROM progress WHERE owner=? AND name LIKE ? AND CAST(substr(name,12) AS INTEGER)>?",
+                               (account[0], f"exchange:{level}:%", limit))
+            return self.reply(200, {"owner":account[0]})
+
+    def clear_entry_sessions(self, db):
+        db.execute("""DELETE FROM sessions WHERE token IN (?,?) AND
+                   EXISTS(SELECT 1 FROM administrators a WHERE a.owner=sessions.owner)=?""",
+                   (self.token(), self.token(legacy=True), self.admin_entry()))
+
+    def authenticate(self, db, data):
+        name, password = data.get("name"), data.get("password")
+        if not isinstance(name,str) or not 1 <= len(name.strip()) <= 48 or not isinstance(password,str) or not 8 <= len(password) <= 128:
+            return self.reply(400, {"error":"请填写用户名和 8 至 128 位密码。"})
+        name = name.strip()
+        now, ip = int(time.time()), self.client_address[0]
+        limited = db.execute("SELECT 1 FROM failures WHERE ip=? AND since>? AND n>=12",(ip,now-300)).fetchone()
+        if limited:
+            return self.reply(429, {"error":"尝试过多，请在五分钟后重试。"})
+        if self.path == "/api/register":
+            grade = data.get("grade")
+            if type(grade) is not int or not 1 <= grade <= 8:
+                return self.reply(400, {"error":"请选择一至八年级。"})
+            salt, uid = secrets.token_bytes(16), secrets.token_hex(16)
+            try:
+                with db:
+                    db.execute("INSERT INTO users(id,name,salt,password,grade) VALUES(?,?,?,?,?)",
+                               (uid,name,salt,digest(password,salt),grade))
+            except sqlite3.IntegrityError:
+                return self.reply(409, {"error":"这个用户名已注册，请登录或换一个名字。"})
+        else:
+            row = db.execute("SELECT id,salt,password FROM users WHERE name=?",(name,)).fetchone()
+            candidate = digest(password,row[1] if row else bytes(16))
+            if not row or not hmac.compare_digest(row[2],candidate):
+                with db:
+                    db.execute("""INSERT INTO failures VALUES(?,?,1) ON CONFLICT(ip) DO UPDATE SET
+                        n=CASE WHEN since<=? THEN 1 ELSE n+1 END,
+                        since=CASE WHEN since<=? THEN excluded.since ELSE since END""",(ip,now,now-300,now-300))
+                return self.reply(401, {"error":"用户名或密码有误。"})
+            uid = row[0]
+        token = secrets.token_urlsafe(32)
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if self.path != "/api/register" and not db.execute(
+                    "SELECT 1 FROM users WHERE id=? AND password=?", (uid, candidate)).fetchone():
+                return self.reply(401, {"error":"密码已更新，请重新登录。"})
+            admin = bool(db.execute("SELECT 1 FROM administrators WHERE owner=?",(uid,)).fetchone())
+            if admin != self.admin_entry():
+                return self.reply(403, {"error":"请使用管理员账号登录后台。" if self.admin_entry() else "请使用学生账号进入课堂。管理员请从管理后台登录。"})
+            self.clear_entry_sessions(db)
+            db.execute("DELETE FROM sessions WHERE expires<=?",(now,))
+            db.execute("DELETE FROM failures WHERE ip=?",(ip,))
+            db.execute("INSERT INTO sessions VALUES(?,?,?)",(hashlib.sha256(token.encode()).hexdigest(),uid,now+COOKIE_AGE))
+        self.reply(200, {}, f"{self.cookie_name()}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={COOKIE_AGE}")
+
+
+def lan_address():
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
+        sock.connect(("192.0.2.1",9))
+        return sock.getsockname()[0]
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--bind")
+    parser.add_argument("--port", type=int, default=8766)
+    parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE)
+    args = parser.parse_args()
+    host = args.bind or lan_address()
+    initialize(args.database)
+    server = lan_tls.FamilyServer((host,args.port), Handler)
+    server.tls = lan_tls.context()
+    server.database = args.database
+    port = server.server_port
+    server.hosts = {f"{host}:{port}"}
+    loopback_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    with server:
+        if not args.bind and host != "127.0.0.1":
+            with lan_tls.FamilyServer(("127.0.0.1", port), Handler) as local:
+                local.tls = server.tls
+                local.database = args.database
+                local.hosts = loopback_hosts
+                threading.Thread(target=local.serve_forever, daemon=True).start()
+                print(f"http://{host}:{port}  http://127.0.0.1:{port}", flush=True)
+                try:
+                    server.serve_forever()
+                finally:
+                    local.shutdown()
+        else:
+            if host in ("localhost", "127.0.0.1", "0.0.0.0"):
+                server.hosts.update(loopback_hosts)
+            print(f"http://{host}:{port}", flush=True)
+            server.serve_forever()
