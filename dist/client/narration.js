@@ -4,23 +4,57 @@ const narration = (() => {
   const synth = window.speechSynthesis;
   const nativeSupported = () => typeof synth?.speak === "function" && typeof synth.cancel === "function" &&
     typeof window.SpeechSynthesisUtterance === "function";
-  const host = !nativeSupported() && window.hostNarration;
+  const host = window.hostNarration;
+  const hostOnly = Boolean(host) && !nativeSupported();
   const supported = () => Boolean(host) || nativeSupported();
   const samples = {"zh-CN":"我们一起看看这道题。先找一找，题目告诉了我们什么？", "en-US":"Let's read together. What do you notice about this picture?"};
-  const key = lang => cacheKey + (host ? ":host-voice:" : ":voice:") + lang;
+  const key = (lang, useHost=hostOnly, account=cacheKey) => account + (useHost ? ":host-voice:" : ":voice:") + lang;
+  const providerKey = () => key("zh-CN",true) + ":provider";
+  // Older host inventories included the source in these display names and stored IDs.
+  const homeName = value => value?.replace(/(慧慧|瑶瑶|晓晓)（家庭电脑）$/,"$1");
+  function isXiaoxiao(voice) {
+    if (!/^(?:zh|cmn)(?:[-_]Hans)?(?:[-_]CN)?$/i.test(voice.lang)) return false;
+    const name = homeName(voice.name).replace(/^Microsoft\s+/i,"");
+    return /^(?:晓晓|Xiaoxiao|(?:zh-CN-)?XiaoxiaoNeural)$/i.test(name) ||
+      /^(?:晓晓|Xiaoxiao) Online \(Natural\) - Chinese \((?:Mainland|Mandarin, Simplified)\)$/i.test(name);
+  }
+  function hostChoice(voice) {
+    if (voice.provider === "azure") return isXiaoxiao(voice) ? "azure" : "azure:" + voice.name;
+    if (voice.provider === "home") return "home:" + homeName(voice.name);
+    if (isXiaoxiao(voice)) return "edge";
+    if (voice.provider === "edge") return "edge:" + voice.name;
+    return "";
+  }
+  function usesHostMandarin() {
+    if (!host || hostOnly) return Boolean(host);
+    const source = localStorage.getItem(providerKey());
+    return source ? source !== "device" : !localStorage.getItem(key("zh-CN",false));
+  }
+  function selectedHostVoice() {
+    if (!usesHostMandarin()) return;
+    const available = host.voices("zh-CN");
+    if (hostOnly) {
+      const saved = homeName(localStorage.getItem(key("zh-CN",true)));
+      const explicit = saved && available.find(v=>homeName(v.name) === saved);
+      if (explicit) return explicit;
+    } else {
+      const source = homeName(localStorage.getItem(providerKey()));
+      if (source) return available.find(v=>hostChoice(v) === source);
+    }
+    return available.find(isXiaoxiao);
+  }
   const id = voice => voice.voiceURI || voice.name;
   let active = null;
   let groupNumber = 0;
 
   function voices(lang) {
-    if (host) return host.voices(lang);
+    if (hostOnly) return host.voices(lang);
     const english = lang === "en-US";
     const matches = english ? /^en(?:-|$)/i : /^(?:zh|cmn)(?:-|$)/i;
     const preferred = english ? /^en-us(?:-|$)/i : /^(?:cmn|zh-(?:cn|hans))(?:-|$)/i;
     function score(voice) {
       const locale = voice.lang.replace(/_/g,"-");
-      const xiaoxiao = !english && (/^Microsoft Xiaoxiao Online \(Natural\) - Chinese \(Mainland\)$/i.test(voice.name) ||
-        /^(?:Microsoft )?(?:zh-CN-)?XiaoxiaoNeural$/i.test(voice.name));
+      const xiaoxiao = !english && isXiaoxiao(voice);
       return (xiaoxiao ? 32 : 0) + (preferred.test(locale) ? 8 : 0) +
         (/natural|neural|enhanced|premium|自然|神经|增强|優質|高品質/i.test(voice.name) ? 4 : 0) +
         (voice.default ? 1 : 0);
@@ -58,10 +92,29 @@ const narration = (() => {
   function fill(group) {
     const lang = group.dataset.voiceLang;
     const available = voices(lang);
-    const items = available.length ? available : [{name:host ? "主机推荐" : "系统默认",voiceURI:""}];
-    const names = items.map(v=>v.name.replace(/^Microsoft\s+/i,"").replace(/\s+Online \(Natural\).*/i,"")
-      .replace(/\s+-\s+.*/,"").replace(/^zh-CN-XiaoxiaoNeural$/i,"Xiaoxiao"));
-    const signature = JSON.stringify(items.map(v=>[id(v),v.name]));
+    const hostChoices = !hostOnly && host && lang === "zh-CN" ? host.voices(lang).filter(hostChoice) : [];
+    const hostStandards = (hostOnly ? available : hostChoices).filter(isXiaoxiao);
+    const saved = localStorage.getItem(key(lang));
+    let displayed = available;
+    if (!hostOnly && hostStandards.length) {
+      const preferred = available.find(v=>id(v) === saved && isXiaoxiao(v)) || available.find(isXiaoxiao);
+      displayed = available.filter(v=>v === preferred || !isXiaoxiao(v));
+    }
+    const items = displayed.length ? [...displayed] : [{name:hostOnly ? "主机推荐" : "系统默认",voiceURI:""}];
+    items.push(...hostChoices);
+    const names = items.map(v=>{
+      if (isXiaoxiao(v)) {
+        if (v.provider === "azure") return "晓晓（微软 Azure）";
+        if (!hostOnly && available.includes(v) && hostStandards.length) return "晓晓（设备）";
+        if (hostStandards.length > 1 && hostChoice(v) === "edge") return "晓晓（微软在线）";
+        return "晓晓";
+      }
+      if (v.provider === "home") return homeName(v.name);
+      if (/晓晓|Xiaoxiao/i.test(v.name)) return v.name.replace(/^Microsoft\s+/i,"");
+      return homeName(v.name).replace(/^Microsoft\s+/i,"").replace(/\s+Online \(Natural\).*/i,"")
+        .replace(/\s+-\s+.*/,"").replace(/^zh-CN-XiaoxiaoNeural$/i,"Xiaoxiao");
+    });
+    const signature = JSON.stringify(items.map(v=>[id(v),v.name,v.provider]));
     if (group.dataset.inventory !== signature) {
       group.dataset.inventory = signature;
       group.replaceChildren();
@@ -70,19 +123,25 @@ const narration = (() => {
         const card = document.createElement("span"), caption = document.createElement("span");
         input.type = "radio";
         input.name = group.id;
-        input.value = available.length ? id(voice) : "";
-        input.setAttribute("aria-label",voice.name);
+        if (hostChoices.includes(voice)) input.dataset.hostChoice = hostChoice(voice);
+        input.value = available.length || input.dataset.hostChoice ? id(voice) : "";
+        const labelText = voice.provider || isXiaoxiao(voice) ? names[i] : homeName(voice.name);
+        input.setAttribute("aria-label",labelText);
         card.className = "voice-card";
-        label.title = voice.name;
-        caption.textContent = names.indexOf(names[i])===names.lastIndexOf(names[i]) ? names[i] : voice.name;
+        label.title = labelText;
+        caption.textContent = names.indexOf(names[i])===names.lastIndexOf(names[i]) ? names[i] : homeName(voice.name);
         card.append(portrait(voice.name,lang),caption);
         label.append(input,card);
         group.append(label);
       });
     }
-    const saved = localStorage.getItem(key(lang));
-    const selected = available.some(v => id(v) === saved) ? saved : available.length ? id(available[0]) : "";
-    for (const input of group.querySelectorAll("input")) input.checked = input.value === selected;
+    const mandarin = lang === "zh-CN" && selectedHostVoice();
+    const selected = hostOnly && mandarin ? id(mandarin) :
+      available.some(v => id(v) === saved) ? saved : available.length ? id(available[0]) : "";
+    const useHost = !hostOnly && mandarin && hostChoice(mandarin);
+    for (const input of group.querySelectorAll("input")) {
+      input.checked = useHost ? input.dataset.hostChoice === useHost : !input.dataset.hostChoice && input.value === selected;
+    }
   }
   function refresh() {
     document.querySelectorAll(".voice-grid[data-voice-lang]").forEach(fill);
@@ -103,7 +162,7 @@ const narration = (() => {
       details.append(message);
       return details;
     }
-    if (host) {
+    if (hostOnly) {
       const source = document.createElement("small");
       source.textContent = "由家庭主机朗读";
       details.append(source);
@@ -113,8 +172,8 @@ const narration = (() => {
     status.setAttribute("role","status");
     const listen = preview || (chunks => {
       status.textContent = "";
-      play("voice-preview",chunks,{rate:()=>1,error:()=>{
-        status.textContent = host ? "试听未能播放，请检查与家庭主机的连接后重试。" : "试听未能播放，请检查媒体音量和手机的文字转语音设置。";
+      play("voice-preview",chunks,{rate:()=>1,error:message=>{
+        status.textContent = message || "试听未能播放，请检查设备的文字转语音设置。";
       }});
     });
     for (const lang of languages) {
@@ -130,8 +189,12 @@ const narration = (() => {
       fill(group);
       group.onchange = event => {
         const input = event.target;
-        if (input.value) localStorage.setItem(key(lang),input.value);
-        else localStorage.removeItem(key(lang));
+        if (input.dataset.hostChoice) localStorage.setItem(providerKey(),input.dataset.hostChoice);
+        else {
+          if (!hostOnly && host && lang === "zh-CN") localStorage.setItem(providerKey(),"device");
+          if (input.value) localStorage.setItem(key(lang),input.value);
+          else localStorage.removeItem(key(lang));
+        }
         refresh();
       };
       button.type = "button";
@@ -190,21 +253,39 @@ const narration = (() => {
     active = state;
     const queue = chunks.flatMap(chunk => chunk.pauseMs ? [chunk] :
       phrases(chunk.text).map(text => ({...chunk,text})));
-    if (host) {
-      state.player = host.play(queue,{rate,before,voiceFor:lang=>localStorage.getItem(key(lang)) || "",
-        done:()=>{if (active === state) stop(owner);},
-        error:()=>{if (active === state) {stop(owner); error();}}
+    const account = cacheKey;
+    function playOnHost(remaining, mandarinVoice, resume) {
+      const player = host.play(remaining,{rate,before:group=>cacheKey===account && (!before || before(group)),
+        voiceFor:lang=>lang === "zh-CN" && mandarinVoice ? mandarinVoice.name : localStorage.getItem(key(lang,true,account)) || "",
+        done:()=>{
+          if (active !== state || state.player !== player) return;
+          if (!resume) { stop(owner); return; }
+          state.player = null;
+          player.stop();
+          resume();
+        },
+        error:message=>{if (active === state && state.player === player) {stop(owner); error(message);}}
       });
-      return;
+      state.player = player;
+      if (state.paused) player.pause(true);
     }
+    host?.prime?.();
     const localFallback = new Set();
     function next(i) {
       if (active !== state) return;
+      if (cacheKey !== account) { stop(owner); return; }
+      state.voice = null;
       if (i === queue.length) { active = null; done?.(); return; }
       const chunk = queue[i];
+      const mandarinVoice = chunk.lang === "zh-CN" && selectedHostVoice();
+      if (mandarinVoice) {
+        let end = i+1;
+        while (end < queue.length && (queue[end].lang === "zh-CN" || queue[end].pauseMs)) end++;
+        playOnHost(queue.slice(i,end),mandarinVoice,()=>next(end));
+        return;
+      }
       if (before && !before(chunk)) { stop(owner); return; }
       if (chunk.pauseMs) {
-        state.voice = null;
         state.pauseTimer = setTimeout(() => next(i+1), chunk.pauseMs);
         return;
       }
@@ -224,14 +305,34 @@ const narration = (() => {
             ["network","voice-unavailable","synthesis-failed"].includes(event?.error)) {
           localFallback.add(chunk.lang);
           next(i);
-        } else { stop(owner); error(); }
+        } else if (host) {
+          state.voice = null;
+          synth.cancel();
+          if (synth.paused) synth.resume();
+          playOnHost(queue.slice(i),selectedHostVoice());
+        } else {
+          stop(owner);
+          error("设备朗读失败。请在「音色」里换一个声音后重听，或检查系统的文字转语音设置。");
+        }
       };
       try { synth.speak(utterance); } catch { utterance.onerror(); }
     }
-    next(0);
+    function start() {
+      if (active !== state) return;
+      if (cacheKey !== account) { stop(owner); return; }
+      if (hostOnly) playOnHost(queue,selectedHostVoice());
+      else next(0);
+    }
+    if (usesHostMandarin() && queue.some(chunk=>chunk.lang === "zh-CN") && !host.voices("zh-CN").length) {
+      // The first tap can precede the inventory used to choose the default or resolve an old name.
+      const loading = host.loadVoices(refresh);
+      if (loading) { loading.then(start); return; }
+    }
+    start();
   }
   function pause(owner, value) {
     if (!active || active.owner !== owner) return;
+    active.paused = value;
     if (active.player) active.player.pause(value);
     else if (value) synth.pause();
     else synth.resume();

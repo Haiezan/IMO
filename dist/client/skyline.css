@@ -33,6 +33,51 @@
 @media(max-width:560px){.sky-game button{padding:.45rem .65rem}.sky-hud{gap:.35rem}.sky-stage{height:250px}.sky-head strong,.sky-readout{font-size:.85rem}}
 @media(max-height:650px) and (orientation:landscape){.sky-stage{height:190px}}
 
+/* Construction uses the available screen until the player returns to town. */
+body:has(.sky-work-head) :is(.shell>aside,.stage>header,#mobile-nav,main>.intro){display:none}
+.stage:has(.sky-work-head){padding-bottom:env(safe-area-inset-bottom)}
+main:has(.sky-work-head){
+  max-width:1640px;
+  padding:8px clamp(8px,1.5vw,24px) 20px;
+  padding-inline:max(8px,1.5vw,env(safe-area-inset-left)) max(8px,1.5vw,env(safe-area-inset-right));
+}
+#park:has(.sky-work-head){padding:0;border:0;box-shadow:none;background:transparent}
+main:has(.sky-work-head) #park-clock{margin:0 0 .25rem}
+.sky-game[data-sky-view="work"]{max-width:none;color:var(--ink)}
+.sky-work-head small,.sky-work-panel>small{color:var(--muted)}
+.sky-work-head h2{margin-block:0}
+.sky-game[data-sky-view="work"] .sky-stage{
+  height:clamp(270px,64vh,840px);
+  height:clamp(270px,64svh,840px);
+}
+.sky-work-panel{min-width:0}
+.sky-game[data-sky-view="work"] .sky-readout{color:var(--sky-ink)}
+.sky-readout>div:first-child :is(strong,span){display:block}
+.sky-drop-controls{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem}
+#park .sky-drop-controls button{margin:0;min-height:44px}
+
+@media (min-width:640px) and (max-height:540px) and (orientation:landscape){
+  .sky-game[data-sky-view="work"]{
+    display:grid;grid-template-columns:minmax(0,1fr) clamp(180px,24vw,280px);
+    grid-template-areas:"error error" "scene head" "scene controls" "scene hud" "scene panel";
+    grid-template-rows:auto auto auto auto 1fr;gap:0 .7rem;align-items:start;
+  }
+  .sky-work-head{grid-area:head}
+  .sky-game[data-sky-view="work"]>.sky-error{grid-area:error}
+  #park .sky-work-nav button{margin:0;padding:.4rem .55rem;min-height:44px}
+  .sky-game[data-sky-view="work"]>.sky-readout{
+    grid-area:controls;flex-direction:column-reverse;align-items:stretch;border-radius:12px 12px 0 0;
+  }
+  .sky-game[data-sky-view="work"]>.sky-hud{
+    grid-area:hud;justify-content:flex-start;gap:.25rem .6rem;border-radius:0 0 12px 12px;font-size:.84rem;
+  }
+  .sky-game[data-sky-view="work"] .sky-stage{
+    grid-area:scene;position:sticky;top:8px;border-radius:12px;
+    height:calc(100vh - 3rem);height:calc(100svh - 3rem);
+  }
+  .sky-work-panel{grid-area:panel}
+}
+
 .sky-view-card{margin:.55rem 0}
 .sky-view-card canvas{display:block;width:100%;height:130px;border-radius:8px}
 .sky-view-card figcaption,[data-sky-time]{font-size:.8rem;color:#476267}

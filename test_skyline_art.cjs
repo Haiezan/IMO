@@ -7,6 +7,30 @@ const vm = require("node:vm");
 const art = vm.createContext({});
 vm.runInContext(fs.readFileSync(path.join(__dirname,"dist/client/skyline-art.js"),"utf8"),art);
 
+test("skyline artwork fills rounded corners on a canvas without roundRect",()=>{
+  let corners=[];
+  const fills=[];
+  const ctx={
+    beginPath(){ corners=[]; },
+    moveTo(){},
+    lineTo(){},
+    arcTo(x,y,nextX,nextY,radius){
+      assert.notEqual(x===nextX,y===nextY,"the outgoing tangent follows a rectangle edge");
+      corners.push([x,y,radius]);
+    },
+    closePath(){},
+    fill(){ fills.push({color:this.fillStyle,corners:corners.slice().sort()}); }
+  };
+  const x=12,y=9;
+  for(const [width,height,radius,expected] of [[30,20,4,4],[30,6,9,3],[8,20,9,4]]){
+    art.skyBox(ctx,x,y,width,height,radius,"#ffeeaa");
+    assert.deepEqual(fills.splice(0),[{
+      color:"#ffeeaa",
+      corners:[[x,y,expected],[x+width,y,expected],[x+width,y+height,expected],[x,y+height,expected]].sort()
+    }]);
+  }
+});
+
 test("saved offsets light the same number of windows on either side of centre",()=>{
   for(const sign of [-1,1]){
     for(const [offset,lit] of [[0,4],[.05,4],[.050000001,3],[.15,3],[.150000001,2],[.35,2],[.350000001,1],[.6,1]]){
@@ -25,6 +49,28 @@ test("cantilever retains a fixed base, rotates its cross sections, and meets the
     for(const z of [24,120,216]){
       const slope=(at(z+.01).shift-at(z-.01).shift)/.02;
       assert.ok(Math.abs(Math.tan(at(z).angle)-slope)<1e-8);
+    }
+  }
+});
+
+test("work camera enlarges floors on wider stages and keeps the trolley's full swing visible",()=>{
+  const stages=[[360,320],[760,520],[1280,640]];
+  const widths=stages.map(([width,height])=>art.skyWorkCamera(width,height,[0]).w);
+  assert.ok(widths[0]<widths[1] && widths[1]<widths[2],"floor size grows from phone to tablet to desktop");
+
+  for(const [width,height] of stages){
+    for(const side of [-1,1]){
+      const offsets=Array.from({length:33},(_,i)=>side*i*.12);
+      const rig={trolleyStart:side*.6,trolleyGoal:side*2.2,travel:1.16};
+      const pose=art.skyWorkCamera(width,height,offsets,false,true,rig);
+      const visibleFloors=offsets.filter((offset,i)=>pose.y-i*pose.w*.32<=height);
+      const centers=[Math.min(rig.trolleyStart,rig.trolleyGoal)-rig.travel,
+        Math.max(rig.trolleyStart,rig.trolleyGoal)+rig.travel,...visibleFloors];
+      assert.ok(visibleFloors.length>0,"the roof remains in the frame");
+      for(const center of centers){
+        const x=pose.x+pose.w*center;
+        assert.ok(x-pose.w*.53>=0 && x+pose.w*.53<=width,"the suspended floor and the visible tower fit horizontally");
+      }
     }
   }
 });
@@ -54,7 +100,7 @@ test("the final shot fits both the footing and the most offset floor",()=>{
 test("early seal moves one roof to the built tower and retracts only after it is seated",()=>{
   const draw=vm.createContext({});
   vm.runInContext(fs.readFileSync(path.join(__dirname,"dist/client/skyline-art.js"),"utf8"),draw);
-  const canvas={clientWidth:360,clientHeight:250},ctx={save(){},restore(){},rotate(){}};
+  const ctx={save(){},restore(){},rotate(){}};
   let roof,hookY,pose;
   ctx.translate=(x,y)=>{roof={x,y};};
   draw.skyCanvas=()=>ctx;
@@ -68,19 +114,27 @@ test("early seal moves one roof to the built tower and retracts only after it is
   };
   const run={site:0,floors:Array.from({length:6},()=>({offset:.04}))};
   const offsets=draw.skyFloorOffsets(run.floors);
-  for(const reduced of [false,true]){
-    const frame=t=>{
-      draw.skyHoistRoofFrame(canvas,run,offsets,0,t,reduced,false);
-      return {...roof,hookY};
-    };
-    const start=frame(0),aligned=frame(.4),contact=frame(.7),steady=frame(.86),cleared=frame(1);
-    assert.notEqual(start.x,aligned.x);
-    assert.ok(aligned.y<contact.y);
-    assert.equal(contact.x,pose.x+pose.w*offsets.at(-1));
-    assert.equal(contact.y,pose.y-6*(pose.w*.32));
-    assert.deepEqual(steady,contact);
-    assert.equal(cleared.y,steady.y);
-    assert.ok(cleared.hookY<steady.hookY);
+  for(const [clientWidth,clientHeight] of [[360,250],[760,520],[960,250],[1280,640]]){
+    const canvas={clientWidth,clientHeight};
+    for(const reduced of [false,true]){
+      const frame=t=>{
+        draw.skyHoistRoofFrame(canvas,run,offsets,0,t,reduced,false);
+        return {...roof,hookY};
+      };
+      const start=frame(0),aligned=frame(.4),contact=frame(.7),steady=frame(.86),cleared=frame(1);
+      const floorHeight=pose.w*.32;
+      for(const shot of [start,aligned,contact]){
+        assert.ok(shot.hookY>0 && shot.hookY<shot.y-floorHeight*1.16,"hook clears the roof ridge");
+        assert.ok(shot.y<clientHeight && shot.x-pose.w*.54>=0 && shot.x+pose.w*.54<=clientWidth);
+      }
+      assert.notEqual(start.x,aligned.x);
+      assert.ok(aligned.y<contact.y);
+      assert.equal(contact.x,pose.x+pose.w*offsets.at(-1));
+      assert.equal(contact.y,pose.y-6*floorHeight);
+      assert.deepEqual(steady,contact);
+      assert.equal(cleared.y,steady.y);
+      assert.ok(cleared.hookY<steady.hookY);
+    }
   }
 });
 

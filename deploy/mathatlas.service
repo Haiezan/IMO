@@ -1,0 +1,24 @@
+[Unit]
+Description=Math Atlas family learning service
+After=network.target
+
+[Service]
+User=mathatlas
+Group=mathatlas
+WorkingDirectory=/opt/mathatlas
+EnvironmentFile=/etc/mathatlas/site.env
+Environment=PYTHONUNBUFFERED=1
+Environment=TZ=Asia/Shanghai
+ExecStart=/opt/mathatlas/.venv/bin/python /opt/mathatlas/lan.py --bind 127.0.0.1 --port 8766 --database /var/lib/mathatlas/lan.sqlite3 --public-origin ${PUBLIC_ORIGIN}
+Restart=on-failure
+RestartSec=5
+StateDirectory=mathatlas
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

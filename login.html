@@ -1,19 +1,20 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="manifest" href="/atlas.webmanifest"><link rel="icon" href="/atlas-192.png"><link rel="apple-touch-icon" href="/atlas-192.png"><link rel="stylesheet" href="/atlas-tokens.css"><script src="/preferences.js"></script><title>账号登录 · 数学习径</title>
+<html lang="zh-CN" data-registration="open"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="manifest" href="/atlas.webmanifest"><link rel="icon" href="/atlas-192.png"><link rel="apple-touch-icon" href="/atlas-192.png"><link rel="stylesheet" href="/atlas-tokens.css"><script src="/preferences.js"></script><title>账号登录 · 数学习径</title>
 <link rel="stylesheet" href="/family-shell.css"></head><body class="login-page">
 <main class="login-layout"><div class="login-art"><div class="login-wordmark"><span aria-hidden="true">⛰</span><strong>数学习径<small>MATH ATLAS</small></strong></div></div>
 <section class="login-form"><h1>学生登录</h1><p id="intro">登录家庭练习账号，继续上次的练习。</p>
 <form id="auth"><label>用户名<input name="name" maxlength="48" autocomplete="username" required></label>
 <label>密码<input name="password" type="password" minlength="8" maxlength="128" autocomplete="current-password" required></label>
 <label id="gradeField" style="display:none">所在年级<select name="grade" required disabled><option value="">请选择年级</option></select></label>
-<button class="primary" id="submit">登录</button></form><p role="alert" id="message"></p><button class="textbtn" id="switch">首次使用？注册账号</button></section></main>
+<button class="primary" id="submit">登录</button></form><p role="alert" id="message"></p><button class="textbtn" id="switch" hidden>首次使用？注册账号</button></section></main>
 <script>
 let register=false;
 const form=document.querySelector("form"), button=document.querySelector("#submit"), toggle=document.querySelector("#switch"), message=document.querySelector("#message");
 const admin=location.pathname==="/admin", oral=location.pathname==="/oral" || location.hash==="#oral";
 document.querySelector("h1").textContent=admin?"管理后台登录":oral?"英语口语 · 学生登录":"学生登录";
 document.title=document.querySelector("h1").textContent+" · 数学习径";
-if(admin){toggle.hidden=true;document.querySelector("#intro").textContent="请使用家庭管理员账号。";}
+toggle.hidden=admin||document.documentElement.dataset.registration==="closed";
+if(admin){document.querySelector("#intro").textContent="请使用家庭管理员账号。";}
 const other=document.createElement("a");other.href=admin?"/":"/admin";other.textContent=admin?"学生入口":"家长管理入口";form.parentElement.append(other);
 for(let g=1;g<=8;g++) form.elements.grade.add(new Option(g+" 年级",g));
 toggle.onclick=()=>{register=!register;

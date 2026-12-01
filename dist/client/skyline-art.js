@@ -8,8 +8,21 @@ function skyGradient(ctx,x0,y0,x1,y1,colors){
   return g;
 }
 function skyBox(ctx,x,y,w,h,r,fill){
+  const radius=Math.min(r,w/2,h/2);
   ctx.fillStyle=fill;
-  ctx.beginPath();ctx.roundRect(x,y,w,h,Math.min(r,w/2,h/2));ctx.fill();
+  ctx.beginPath();
+  if(typeof ctx.roundRect==="function"){
+    ctx.roundRect(x,y,w,h,radius);
+  }else{
+    const right=x+w,bottom=y+h;
+    ctx.moveTo(x+radius,y);
+    ctx.arcTo(right,y,right,bottom,radius);
+    ctx.arcTo(right,bottom,x,bottom,radius);
+    ctx.arcTo(x,bottom,x,y,radius);
+    ctx.arcTo(x,y,right,y,radius);
+    ctx.closePath();
+  }
+  ctx.fill();
 }
 function skyRod(ctx,x,y,xx,yy,size,dark,mid,shine){
   ctx.lineCap="round";
@@ -203,7 +216,7 @@ function skyWorkCamera(W,H,offsets,roofLift=false,followRoof=false,rig=null){
     left=Math.min(left,Math.min(rig.trolleyStart,rig.trolleyGoal)-rig.travel-.24);
     right=Math.max(right,Math.max(rig.trolleyStart,rig.trolleyGoal)+rig.travel+.24);
   }
-  const w=Math.min(154,W/(right-left+.8),H*.55),h=w*.32;
+  const w=Math.min(256,W/(right-left+.8),H*.55),h=w*.32;
   const clearance=roofLift?68+h*2.5:82+h*1.34;
   return {w,x:(W-w*(left+right))/2,y:Math.max(H*.54,clearance,H*.76-n*h)+n*h};
 }

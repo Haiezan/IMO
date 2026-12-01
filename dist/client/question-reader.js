@@ -113,10 +113,10 @@ const questionReader = (() => {
     const wordButton=document.getElementById("word-audio");
     if(wordButton)decorate(wordButton,"headphones","播放单词");
     if(!supported()){note.textContent="此浏览器暂不支持朗读。";panel.append(narration.settings([]),note);return;}
-    const fail=()=>{
+    const fail=message=>{
       fillHintRead=false;
       const status=document.querySelector("#question-audio [role=status]");
-      if(status)status.textContent="语音未能播放，可点回转箭头重听。";
+      if(status)status.textContent=message || "语音未能播放，可点回转箭头重听。";
     };
     function button(icon,label,handler){
       const b=document.createElement("button");b.type="button";decorate(b,icon,label);b.onclick=handler;

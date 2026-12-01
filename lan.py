@@ -8,6 +8,7 @@ import games
 import hashlib
 import hmac
 import homework
+import ipaddress
 import oral
 import host_speech
 import review_cards
@@ -39,6 +40,25 @@ AUTH_PAGE = Path(__file__).with_name("login.html")
 COOKIE = "atlas_lan_session"
 COOKIE_AGE = 30 * 86400
 ROW = re.compile(r"exchange:[1-8]:[1-9]\d*|attempt:.+|plan:[1-8]-\d{4}-\d{2}-\d{2}|target:[1-8]|grade|resume|avatar")
+
+
+def public_https_origin(value):
+    """Normalize the browser's HTTPS origin, including an optional non-default port."""
+    try:
+        if not re.fullmatch(r"https://(?:\[[0-9a-fA-F:.]+\]|[a-zA-Z0-9.-]+)(?::[0-9]{1,5})?/?", value):
+            raise ValueError
+        parsed = urlsplit(value)
+        host, port = parsed.hostname, parsed.port
+        if ":" in host:
+            host = f"[{ipaddress.IPv6Address(host)}]"
+        elif len(host) > 253 or not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                                        for label in host.split(".")):
+            raise ValueError
+        if port == 0:
+            raise ValueError
+        return "https://" + host + (f":{port}" if port and port != 443 else "")
+    except ValueError:
+        raise argparse.ArgumentTypeError("请提供形如 https://learn.example.org 的 HTTPS 来源，可指定端口。") from None
 
 
 def connect(path):
@@ -109,6 +129,24 @@ def provision_admin(path, password):
 
 def digest(password, salt):
     return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600000)
+
+
+def account_name(name, password):
+    if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 48
+            or not isinstance(password, str) or not 8 <= len(password) <= 128):
+        raise ValueError("请填写用户名和 8 至 128 位密码。")
+    return name.strip()
+
+
+def insert_student(db, name, password, grade):
+    """Insert a student after account_name has validated the login credentials."""
+    if type(grade) is not int or not 1 <= grade <= 8:
+        raise ValueError("请选择一至八年级。")
+    salt, uid = secrets.token_bytes(16), secrets.token_hex(16)
+    with db:
+        db.execute("INSERT INTO users(id,name,salt,password,grade) VALUES(?,?,?,?,?)",
+                   (uid, name, salt, digest(password, salt), grade))
+    return uid
 
 
 def draw_reward(db, owner, grade, slot, choice=None, box="basic", count=1):
@@ -186,6 +224,40 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        self.public_origin = getattr(self.server, "public_origin", None)
+        self.request_ip = self.client_address[0]
+        if not self.public_origin:
+            return True
+        # Only the loopback reverse proxy may assert the public origin and client IP.
+        # It must replace these headers, never append untrusted client values.
+        hosts = self.headers.get_all("Host", [])
+        forwarded = self.headers.get_all("X-Forwarded-For", [])
+        public_url = urlsplit(self.public_origin)
+        authorities = {public_url.netloc}
+        if public_url.port is None:
+            authorities.add(public_url.netloc + ":443")
+        try:
+            if (not ipaddress.ip_address(self.request_ip).is_loopback
+                    or len(hosts) != 1 or hosts[0].lower() not in authorities
+                    or self.headers.get_all("X-Forwarded-Proto") != ["https"]
+                    or len(forwarded) != 1 or "%" in forwarded[0]):
+                raise ValueError
+            self.request_ip = str(ipaddress.ip_address(forwarded[0]))
+        except ValueError:
+            self.close_connection = True
+            self.send_error(403)
+            return False
+        return True
+
+    def secure_session(self):
+        return bool(self.public_origin) or isinstance(self.connection, ssl.SSLSocket)
+
+    def registration_allowed(self):
+        return not self.public_origin or getattr(self.server, "allow_registration", False)
+
     def copyfile(self, source, outputfile):
         try:
             super().copyfile(source, outputfile)
@@ -207,7 +279,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
         if cookie:
-            if isinstance(self.connection, ssl.SSLSocket):
+            if self.secure_session():
                 cookie += "; Secure"
             self.send_header("Set-Cookie", cookie)
         try:
@@ -225,7 +297,7 @@ class Handler(SimpleHTTPRequestHandler):
         return path == "/admin" or path.startswith("/api/admin/")
 
     def cookie_name(self, legacy=False):
-        base = "__Host-atlas_family" if isinstance(self.connection,ssl.SSLSocket) else COOKIE
+        base = "__Host-atlas_family" if self.secure_session() else COOKIE
         return base if legacy else base + ("_admin" if self.admin_entry() else "_student")
 
     def token(self, legacy=False):
@@ -311,7 +383,10 @@ class Handler(SimpleHTTPRequestHandler):
                     "familyPoints":family_balances(db,account[0]), "oralStars":oral.totals(db,account[0]), "homework":homework.snapshot(db,account[0]), "rows":[
                     {"name":n, "stamp":s, "value":json.loads(v)} for n,s,v in rows if n != "grade"]})
         if not account or (path == "/admin" and not account[2]):
-            return self.send(200, AUTH_PAGE.read_bytes(), "text/html; charset=utf-8")
+            html = AUTH_PAGE.read_bytes()
+            if not self.registration_allowed():
+                html = html.replace(b'data-registration="open"', b'data-registration="closed"', 1)
+            return self.send(200, html, "text/html; charset=utf-8")
         if account[2]:
             return self.send(200, ADMIN_PAGE.read_bytes(), "text/html; charset=utf-8")
         if path == "/admin":
@@ -398,11 +473,16 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(*result)
 
     def do_POST(self):
-        origin = self.headers.get("Origin")
-        host = self.headers.get("Host")
-        scheme = "https://" if isinstance(self.connection,ssl.SSLSocket) else "http://"
-        if host not in self.server.hosts or origin != scheme + host:
+        expected_origin = self.public_origin
+        if not expected_origin:
+            host = self.headers.get("Host")
+            if host not in self.server.hosts:
+                return self.reply(403, {})
+            expected_origin = ("https://" if self.secure_session() else "http://") + host
+        if self.headers.get_all("Origin") != [expected_origin]:
             return self.reply(403, {})
+        if self.path == "/api/register" and not self.registration_allowed():
+            return self.reply(403, {"error":"学生注册已关闭，请使用已有家庭账号登录。"})
         if self.path == "/api/homework/video":
             return self.upload_homework_video()
         if self.headers.get_content_type() != "application/json":
@@ -630,23 +710,20 @@ class Handler(SimpleHTTPRequestHandler):
                    (self.token(), self.token(legacy=True), self.admin_entry()))
 
     def authenticate(self, db, data):
-        name, password = data.get("name"), data.get("password")
-        if not isinstance(name,str) or not 1 <= len(name.strip()) <= 48 or not isinstance(password,str) or not 8 <= len(password) <= 128:
-            return self.reply(400, {"error":"请填写用户名和 8 至 128 位密码。"})
-        name = name.strip()
-        now, ip = int(time.time()), self.client_address[0]
+        password = data.get("password")
+        try:
+            name = account_name(data.get("name"), password)
+        except ValueError as err:
+            return self.reply(400, {"error":str(err)})
+        now, ip = int(time.time()), self.request_ip
         limited = db.execute("SELECT 1 FROM failures WHERE ip=? AND since>? AND n>=12",(ip,now-300)).fetchone()
         if limited:
             return self.reply(429, {"error":"尝试过多，请在五分钟后重试。"})
         if self.path == "/api/register":
-            grade = data.get("grade")
-            if type(grade) is not int or not 1 <= grade <= 8:
-                return self.reply(400, {"error":"请选择一至八年级。"})
-            salt, uid = secrets.token_bytes(16), secrets.token_hex(16)
             try:
-                with db:
-                    db.execute("INSERT INTO users(id,name,salt,password,grade) VALUES(?,?,?,?,?)",
-                               (uid,name,salt,digest(password,salt),grade))
+                uid = insert_student(db, name, password, data.get("grade"))
+            except ValueError as err:
+                return self.reply(400, {"error":str(err)})
             except sqlite3.IntegrityError:
                 return self.reply(409, {"error":"这个用户名已注册，请登录或换一个名字。"})
         else:
@@ -686,12 +763,18 @@ if __name__ == "__main__":
     parser.add_argument("--bind")
     parser.add_argument("--port", type=int, default=8766)
     parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE)
+    parser.add_argument("--public-origin", type=public_https_origin, help="同机 HTTPS 反向代理使用的唯一公网来源")
+    parser.add_argument("--allow-registration", action="store_true", help="在公网模式下开放学生自助注册")
     args = parser.parse_args()
-    host = args.bind or lan_address()
+    if args.public_origin and args.bind not in (None, "127.0.0.1", "localhost"):
+        parser.error("--public-origin 要求同机代理，--bind 必须是 127.0.0.1 或 localhost。")
+    host = "127.0.0.1" if args.public_origin else args.bind or lan_address()
     initialize(args.database)
     server = lan_tls.FamilyServer((host,args.port), Handler)
-    server.tls = lan_tls.context()
+    server.tls = None if args.public_origin else lan_tls.context()
     server.database = args.database
+    server.public_origin = args.public_origin
+    server.allow_registration = args.allow_registration
     port = server.server_port
     server.hosts = {f"{host}:{port}"}
     loopback_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
@@ -710,5 +793,5 @@ if __name__ == "__main__":
         else:
             if host in ("localhost", "127.0.0.1", "0.0.0.0"):
                 server.hosts.update(loopback_hosts)
-            print(f"http://{host}:{port}", flush=True)
+            print(args.public_origin or f"http://{host}:{port}", flush=True)
             server.serve_forever()

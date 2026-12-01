@@ -1,0 +1,235 @@
+# 云端网站与家庭 Ollama
+
+本方案供同一家庭从普通浏览器访问。云端运行完整家庭版和唯一一份可写的 SQLite，学生与家长在家和外出时都打开同一个 HTTPS 地址。可以使用域名，也可以使用可从公网直达的固定 IP。家庭 Windows 电脑运行 Ollama，并主动连接云服务器。家庭网络可以使用动态 IP 和运营商 NAT。
+
+```text
+手机、平板、电脑 → HTTPS 地址 → 云端 Caddy → 127.0.0.1:8766 家庭版 → 云端 SQLite
+                                                 ↓ 调用模型
+                                      云端 127.0.0.1:11434
+                                                 ↓ SSH 隧道
+                                      家庭 127.0.0.1:11434 Ollama
+```
+
+学生资料、作答、作业原件和模型调用记录保存在云端。需要家庭模型的请求会把相应题目、作业图像或转写文本通过隧道送到家里。家庭电脑关机时，云端仍可登录、普通答题、同步进度和管理家庭任务。依赖模型的作业评分、口语对话与部分讲解需等家庭电脑上线。
+
+## 1. 准备云主机和访问地址
+
+以下命令面向使用 systemd 的 Debian/Ubuntu，要求 Python 3.11 或以上。使用域名时，在 DNS 中把 A 记录指向云服务器，启用 IPv6 时同时核对 AAAA。使用公信证书的常规配置在 TCP 443 提供 HTTPS，TCP 80 用于跳转或证书验证。若云商只分配高位 TCP 端口，可按下文的「家庭证书与高位端口」配置。管理员和家庭隧道使用云商分配的 SSH 端口；Python 和 Ollama 仅在回环接口监听。[Caddy 自动 HTTPS](https://caddyserver.com/docs/automatic-https)
+
+在云端安装 Git、Python venv、OpenSSH Server 和 Caddy 2，将**包含本指南与部署文件的项目版本**完整放在 `/opt/mathatlas`，包括 `dist/client` 内的题图、脚本与资源。可以检出对应的 Git 版本，或上传已核对的程序文件。下列命令从该目录执行，程序和虚拟环境由系统管理员维护。[Caddy 官方安装说明](https://caddyserver.com/docs/install)
+
+```sh
+cd /opt/mathatlas
+python3 --version
+sudo python3 -m venv .venv
+sudo .venv/bin/python -m pip install Pillow
+sudo useradd --system --user-group --home-dir /var/lib/mathatlas --shell /usr/sbin/nologin mathatlas
+sudo install -d -m 0700 -o mathatlas -g mathatlas /var/lib/mathatlas
+sudo install -d -m 0755 /etc/mathatlas
+```
+
+账号和目录的创建只需执行一次。作业视频会占用临时目录与数据库所在磁盘，预留足以容纳上传、持久化和备份的空间。按家庭网络上传速度检验大视频，如需约束大小，应同步告知学生具体限额。
+
+## 2. 初始化云端主库
+
+**新家庭**运行以下命令，交互设置管理员密码，记下输出的管理员用户名。**已有家庭**先按文末的切换步骤恢复备份，使用原管理员账号。再次运行设置工具会更新管理员密码。
+
+```sh
+sudo -u mathatlas -H .venv/bin/python admin_setup.py --database /var/lib/mathatlas/lan.sqlite3
+```
+
+已有学生可以使用原账号登录。新增学生时，运维人员登录云主机，在项目目录运行以下命令，依次输入用户名、年级和密码。密码通过终端隐藏输入。每个学生执行一次，网站运行期间也可以添加。
+
+```sh
+sudo -u mathatlas -H .venv/bin/python student_setup.py --database /var/lib/mathatlas/lan.sqlite3
+```
+
+学生在站点首页登录，家长使用管理员账号进入 `/admin`。公网模式默认关闭学生自助注册。显式添加 `--allow-registration` 后，所有能访问该站点的人均可自行开户。
+
+## 3. 启用网站服务和 HTTPS
+
+在云端将第一行改为实际域名或公网 IPv4。服务进程使用北京时间，保持每日打卡和挑战的换日时间与家庭版一致。Caddy 逐请求重设上游 Host、HTTPS 标记与单个对端 IP，保留浏览器的 Origin。应用据此签发 Secure Cookie，并按客户端 IP 限制登录尝试。有其他 CDN 或负载均衡器时，应另行设计可信代理边界。[Caddy 反向代理](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)
+
+```sh
+atlas_site=learn.example.org
+printf 'PUBLIC_ORIGIN=https://%s\n' "$atlas_site" | sudo tee /etc/mathatlas/site.env > /dev/null
+sudo install -m 0644 deploy/mathatlas.service /etc/systemd/system/mathatlas.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now mathatlas
+sudo systemctl status mathatlas --no-pager
+```
+
+从域名切换到 IP 或更换访问地址时，更新同一份 `site.env` 后执行 `sudo systemctl restart mathatlas`，让已运行的服务读入新来源。
+
+**域名入口**使用常规站点模板。
+
+```sh
+sed "s/learn\.example\.org/$atlas_site/g" deploy/Caddyfile | sudo tee /etc/caddy/mathatlas.caddy > /dev/null
+```
+
+**IP 入口**使用 Caddy 2.11.9 验证过的 IP 站点模板。确认 `atlas_site` 已设为云服务器实际公网 IPv4，再生成配置。文件中的 `203.0.113.25` 为文档保留地址。模板显式选择 Let’s Encrypt 的生产 ACME 接口与 `shortlived` 配置，由 Caddy 管理续期。证书覆盖指定 IP，有效期 160 小时。[Let’s Encrypt IP 证书](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability) [Caddy ACME 配置](https://caddyserver.com/docs/caddyfile/directives/tls#acme)
+
+```sh
+sed "s/203\.0\.113\.25/$atlas_site/g" deploy/Caddyfile.ip | sudo tee /etc/caddy/mathatlas.caddy > /dev/null
+```
+
+用 `sudoedit /etc/caddy/Caddyfile` 在站点块外增加一行 `import /etc/caddy/mathatlas.caddy`，保留已有站点。**IP 入口还需**在文件开头的全局 `{ ... }` 块中加入 `default_sni 你的实际公网IPv4`。若无全局块，在文件最前面建立一个。浏览器直接访问 IP 时常会省略 TLS 服务器名称。有些 VPS 通过一对一 NAT 接收流量，这个设置让 Caddy 仍能选择公网 IP 对应的证书。与其他业务共用同一个 Caddy 时，先确认它们对无 SNI 客户端的默认证书要求。[Caddy default_sni](https://caddyserver.com/docs/caddyfile/options#default-sni)
+
+从外部验证点访问该 IP 时，HTTP-01 需要公网 TCP 80 的 `/.well-known/acme-challenge/` 到达 Caddy，TLS-ALPN-01 需要公网 TCP 443 的验证握手到达 Caddy。IP 证书至少需要其中一条验证路径，并需要 Caddy 能经出站 TCP 443 联系证书服务。确认云安全组、主机防火墙以及提供商 NAT 映射覆盖所用入口。只分配随机高端口的共享公网 IP，如果两条标准验证路径都由其他租户或提供商控制，就无法凭高端口为这个 IP 验权。同样的条件也适用于托管在家庭 NAS 的公网入口。本方案的家庭模型端只发起出站 SSH，家庭侧的 NAT 不影响云端证书。[Let’s Encrypt 验证类型](https://letsencrypt.org/docs/challenge-types/) [ACME 防火墙说明](https://letsencrypt.org/docs/integration-guide/#firewall-configuration)
+
+验证配置后加载站点。从外网使用系统信任库检查 HTTPS 响应。
+
+```sh
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo systemctl enable --now caddy
+sudo systemctl reload caddy
+curl --fail --show-error --silent --head "https://$atlas_site/"
+```
+
+用浏览器打开相同地址的 `/` 和 `/admin`。手机可以直接请求麦克风权限。使用 IP 证书时，让 Caddy 持续运行并保留其可写数据目录和验证端口。在第一轮续期后检查证书到期日已延后，并持续监测剩余有效期与续期错误。公网 IP 变更时要更新网站来源、Caddy 站点与默认服务器名、SSH 目标地址，再为新 IP 申请证书。错误排查可查看 `sudo journalctl -u mathatlas -u caddy -n 80 --no-pager`。502 时核对 Python 服务及监听端口。首页或提交返回 403 时检查访问地址、代理头和浏览器实际来源。
+
+### 家庭证书与高位端口
+
+对只能使用指定公网端口的家庭设备，可使用[独立 Caddy 配置](../deploy/Caddyfile.family-ip)。示例把公网 TCP 35443 映射到云主机 TCP 35443，Python 服务的 `PUBLIC_ORIGIN` 为 `https://203.0.113.25:35443`。将模板里的示例 IP、端口和 Python 上游地址换成实际值。若内外端口不同，Caddy 站点地址写内侧监听端口，`header_up Host` 和 `PUBLIC_ORIGIN` 都写浏览器访问的公网地址与端口。
+
+给该 Caddy 进程分配独立、持久的可写数据目录，限制为服务账户可读写。用 `caddy validate --config 路径 --adapter caddyfile` 校验后启动。该模板关闭管理接口，更改配置后重启对应的 Caddy 服务。更换机器时保留同一份 CA 数据，以便已配置的设备继续信任续签的网站证书。
+
+在已验证服务器身份的 SSH 会话中，从 Caddy 数据目录的 `pki/authorities/mathatlas-family/root.crt` 导出根证书公钥。以下命令将证书转换成便于安装的 DER 文件。安装前核对其 SHA-256 指纹，CA 私钥留在服务的受限目录。
+
+```sh
+openssl x509 -in root.crt -outform DER -out MathAtlas-Family-Root.cer
+openssl x509 -in root.crt -noout -fingerprint -sha256
+```
+
+Windows 可将 `.cer` 导入「当前用户 → 受信任的根证书颁发机构」。iPhone 和 iPad 安装描述文件后，在「设置 → 通用 → 关于本机 → 证书信任设置」打开该家庭根证书的完全信任。从家庭成员的另一网络访问带端口的 HTTPS 地址，验证学生登录、提交作业和家长后台。新设备需要先安装同一份家庭根证书。[Apple 证书信任说明](https://support.apple.com/zh-cn/102390)
+
+## 4. 从家庭 Windows 接入 Ollama
+
+家庭电脑安装并启动 Ollama，保持模型服务只监听 `127.0.0.1:11434`。在 Windows PowerShell 下载模型并创建隧道密钥。
+
+```powershell
+ollama pull qwen3-vl:4b-instruct
+ollama list
+ssh-keygen -t ed25519 -f "$env:USERPROFILE\.ssh\mathatlas_ollama"
+```
+
+生成密钥时使用新的文件名，保留私钥在家庭电脑。将 `mathatlas_ollama.pub` **公钥**交给云主机管理员。云端为隧道设置单独的账户，假设公钥上传到了当前运维账号的 `~/mathatlas_ollama.pub`。
+
+```sh
+sudo useradd --create-home --user-group --shell /usr/sbin/nologin atlas-tunnel
+sudo install -d -m 0700 -o atlas-tunnel -g atlas-tunnel /home/atlas-tunnel/.ssh
+sudo install -m 0600 -o atlas-tunnel -g atlas-tunnel ~/mathatlas_ollama.pub /home/atlas-tunnel/.ssh/authorized_keys
+```
+
+保留当前运维 SSH 连接，在 `/etc/ssh/sshd_config` **末尾**加入以下块，仅对隧道用户生效。若主机已在 `/etc/ssh/sshd_config.d/` 中配置 `Match User atlas-tunnel`，直接更新已有的专用块。SSH 管理端口以服务器实际配置为准。[OpenSSH 转发权限](https://man.openbsd.org/sshd_config)
+
+```text
+Match User atlas-tunnel
+    AuthenticationMethods publickey
+    MaxSessions 0
+    AllowTcpForwarding remote
+    AllowStreamLocalForwarding no
+    PermitListen 127.0.0.1:11434
+    GatewayPorts no
+    ClientAliveInterval 30
+    ClientAliveCountMax 3
+```
+
+运行 `sudo sshd -t`。在当前 SSH 会话中执行以下命令，核对专用账户的生效配置显示 `clientaliveinterval 30` 与 `clientalivecountmax 3`。这让云主机在家庭电脑睡眠或网络突然中断时，约 90 秒后回收失去响应的连接，并释放模型转发端口。
+
+```sh
+atlas_client_ip=${SSH_CONNECTION%% *}
+sudo sshd -T -C "user=atlas-tunnel,host=$atlas_client_ip,addr=$atlas_client_ip" | grep '^clientalive'
+```
+
+通过后用 `sudo systemctl reload ssh` 重载，并另开会话确认运维账号仍可连接。新设置随下一条隧道连接生效。从可信云控制台记录 `sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` 显示的主机指纹。在家庭 Windows 用户的 `%USERPROFILE%\.ssh\config` 加入以下条目，将 `HostName` 换成实际域名或公网 IP，将 `Port` 换成实际 SSH 端口。
+
+```text
+Host mathatlas-model
+    HostName learn.example.org
+    Port 22
+    User atlas-tunnel
+    IdentityFile ~/.ssh/mathatlas_ollama
+    IdentitiesOnly yes
+```
+
+家庭电脑先运行 `ssh -o HostKeyAlgorithms=ssh-ed25519 -N -T mathatlas-model`，核对主机指纹后接受并按 Ctrl+C 结束。加密私钥可用已启用的 Windows `ssh-agent` 和 `ssh-add "$env:USERPROFILE\.ssh\mathatlas_ollama"` 解锁，确认该用户在新登录后也能非交互认证。从项目目录启动隧道。
+
+```powershell
+.\deploy\start-ollama-tunnel.ps1
+```
+
+脚本在云端的 `127.0.0.1:11434` 监听，每条连接都经 SSH 送到家庭端的 `127.0.0.1:11434`，掉线后每 10 秒重试。在云服务器运行 `curl -fsS --max-time 6 http://127.0.0.1:11434/api/version` 和 `curl -fsS --max-time 6 http://127.0.0.1:11434/api/tags`，应看到 Ollama 版本和 `qwen3-vl:4b-instruct`。若家庭端能返回版本、云端已有监听却持续超时，用 `sudo ss -ltnp 'sport = :11434'` 查看监听者，核对该 PID 的用户与启动时间。若确认为启用保活前遗留的失联 `atlas-tunnel` 会话，可结束该专用 SSH 子进程，等计划任务重连后重新请求版本和模型列表。路由器无需映射任何家庭端口。[OpenSSH 远程转发](https://man.openbsd.org/ssh)
+
+**登录后自动恢复。** 先用 Ctrl+C 关闭手动脚本，在同一 Windows 用户的 PowerShell 从项目目录创建计划任务。Ollama 也需要在该账号登录后启动。家庭电脑睡眠期间模型暂停，唤醒后隧道会重连。
+
+```powershell
+$tunnel = (Resolve-Path .\deploy\start-ollama-tunnel.ps1).Path
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "{0}"' -f $tunnel
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity
+$principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName 'MathAtlas-Ollama' -Action $action -Trigger $trigger -Principal $principal -Settings $settings
+Start-ScheduledTask -TaskName 'MathAtlas-Ollama'
+```
+
+## 5. 按功能安装依赖
+
+| 功能 | 运行位置与准备 |
+| --- | --- |
+| 题库、同步、家庭任务、奖励及游戏 | 云端 Python、静态目录、SQLite。家长安排任务可在模型离线时使用规则草稿。 |
+| 图片评分、字形视觉判断 | 云端 Pillow 处理图片，家庭 Ollama 执行视觉模型。 |
+| 视频作业 | 云端安装 FFmpeg，确认 `ffmpeg` 和 `ffprobe` 可用，云端提取评分画面后发给家庭模型。 |
+| 英语口语 | 云端安装 FFmpeg 和 `openai-whisper`，用服务账号下载 `base` 模型并预留 CPU、内存及磁盘。云端转写，家庭 Ollama 生成对话与反馈。 |
+| 朗读与手写 | 浏览器可用自身音色朗读。Debian/Ubuntu 主机运行 `sudo apt install espeak-ng` 并重启网站服务，即可为手机和平板提供普通话和美式英语离线朗读。在线中文音色的配置见 README。Windows 主机可使用系统语音和手写识别。Linux 上可用浏览器笔画检查、家庭模型视觉识别和家长确认。 |
+| 订阅讲解与额度 | 如需这些功能，云端服务账号需另外安装、登录并能运行项目使用的 Codex CLI。SSH 的模型端口仅承载 Ollama 调用。 |
+
+云端需要视频和口语时可执行以下命令，最后一条预热模型，以便在开放口语前发现依赖或资源问题。
+
+```sh
+sudo apt install ffmpeg
+sudo /opt/mathatlas/.venv/bin/python -m pip install openai-whisper
+sudo -u mathatlas -H /opt/mathatlas/.venv/bin/python -c 'import whisper; whisper.load_model("base")'
+```
+
+### 使用家庭 Windows 电脑的普通话音色
+
+学生从原来的 HTTPS 网站打开「音色 → 中文音色」，可试听「晓晓」「慧慧」和「瑶瑶」。启用晓晓后，尚未手动选择音色的学生默认使用晓晓。云服务器经 SSH 把中文片段交给 Windows 电脑。晓晓通过微软的在线朗读服务合成，慧慧和瑶瑶在 Windows 本机合成。电脑需要开机并联网。
+
+1. 在 Windows 项目目录运行 `python -c "import host_speech; print(list(host_speech.installed_voices()))"` 查看本机音色。下面的配置使用 `Microsoft Huihui` 和 `Microsoft Yaoyao`，请只填写本机确有的中文音色名称。
+2. 在第 4 节的 SSH 隧道账户上，把 `PermitListen` 更新为 `127.0.0.1:11434 127.0.0.1:18779`。如果该公钥在 `authorized_keys` 中也限制监听地址，在同一把公钥的现有选项中追加 `permitlisten="127.0.0.1:18779"`。检查 `sshd -t` 并重载 SSH。语音单独建立 SSH 连接，两端均监听回环地址。
+3. 在云端运行 `sudo systemctl edit mathatlas`，写入下列设置，保存后重启 mathatlas：
+
+```ini
+[Service]
+Environment="MATHATLAS_HOME_VOICES=Microsoft Huihui,Microsoft Yaoyao"
+```
+
+4. Windows 用户可运行 `.\deploy\start-home-speech.ps1` 启动语音和隧道。需要登录后自动启动时，沿用第 4 节的登录任务设置，任务名用 `MathAtlas-HomeSpeech`、脚本用 `deploy\start-home-speech.ps1`。可传 `-Python` 指定已安装的 Python 可执行文件。将 `home_speech.py`、`host_speech.py`、`host-speech.ps1` 和 `deploy\start-home-speech.ps1` 放在固定目录，保留此目录结构。刷新学生页面即可试听。
+
+5. 要启用晓晓，在 Windows 语音服务使用的 Python 环境中安装 `edge-tts==7.3.1` 和 `imageio-ffmpeg==0.8.1`。用这个 Python 运行服务，在启动脚本或登录任务的参数中加入 `-OnlineXiaoxiao`。云端的 `MATHATLAS_HOME_VOICES` 使用 `zh-CN-XiaoxiaoNeural,Microsoft Huihui,Microsoft Yaoyao`，重启网站后刷新练习页即可试听。晓晓需要电脑能连接微软的在线服务。
+
+### 在公网网站启用微软晓晓
+
+1. 登录 Azure 全球门户，选择订阅，创建「语音服务」资源，选择资源组、区域和定价层。想先免费试用时可选 Free F0，神经网络语音合成每月有 50 万个免费计费字符。创建后进入资源的「密钥和终结点」，查看「密钥 1」和区域代码（例如 East Asia 为 `eastasia`）。[Azure 门户](https://portal.azure.com/) · [语音服务快速入门](https://learn.microsoft.com/zh-cn/azure/ai-services/speech-service/get-started-text-to-speech) · [官方定价](https://azure.microsoft.com/zh-cn/pricing/details/speech/)
+2. 在云主机的项目目录安装配置命令。密钥只在交互式终端的隐藏提示中输入。
+
+```sh
+sudo install -m 0755 deploy/configure-azure-speech.py /usr/local/sbin/mathatlas-configure-speech
+sudo /usr/local/sbin/mathatlas-configure-speech
+```
+
+3. 命令用“欢迎试听晓晓。”验证实际合成。验证通过后，它把凭据写入仅 root 可读的 `/etc/mathatlas/azure-speech.json`，由 systemd 在 mathatlas 启动时提供给服务。轮换密钥时再次运行同一命令。已有部署也可通过 `SPEECH_REGION` 和 `SPEECH_KEY` 提供凭据。
+4. 刷新学生页面，打开「音色 → 中文音色」，选择「晓晓（微软 Azure）」并试听。网站将要朗读的中文片段发送给微软，手机从网站接收音频。Azure 暂时不可用时，有离线中文音色的主机会自动接续朗读。
+
+## 6. 验收、迁移与回退
+
+先用测试入口、独立数据目录与测试账号排练。要迁移现有家庭，按以下顺序保留一次明确的切换点。
+
+1. 使用项目的 SQLite 在线备份工具对本地数据库生成一致性快照，将快照经 SSH 传送至云端的私有位置，核对两端 SHA-256。演练使用副本。如果云端已有数据，把演练库与正式库放在不同路径。[家庭备份说明](FAMILY_MIGRATION.md)
+2. 正式切换时停止本地学生和管理员写入，关闭旧家庭服务，再做最后一次快照和校验。停止云端测试实例，将最终快照安装到**新建且空的正式数据目录**，文件权限为 `mathatlas:mathatlas` 和 `0600`，主库路径与 systemd 单元一致。保留旧库以及测试目录，避免与旧的 `-wal`、`-shm` 混用。启动云端服务，让家中与外出的所有设备使用同一 HTTPS 地址。
+3. 手机关闭 Wi-Fi，从蜂窝网络验证学生和家长分别登录、错误密码被拒绝、答题后另一设备能读到进度、家长审批任务和积分一致。验证学生自助注册已关闭。在原站点浏览器保存的偏好或报告，需要时在旧浏览器中单独保留。
+4. 用测试作业检查照片和视频评分、家长回看和视频跳播。通过 HTTPS 允许麦克风，实测口语转写、对话、练习讲解。断开家庭隧道，再做一道普通练习并核对同步。恢复隧道后重新调用模型。重启云服务与家庭登录任务，核对账号记录、模型连接和监听地址。
+5. 上线后仍用 `tools/backup_family.py` 从云端主库生成新快照，按家庭可接受的丢失窗口决定频率，将副本保存于仅授权人员可读的异机位置，并实际演练恢复。回退时先停止云端写入、保存最新快照。若需保留上线后的记录，用该快照在兼容版本的本地程序和新数据库路径上验证后再开放本地服务。切回旧快照会回到其记录时刻。

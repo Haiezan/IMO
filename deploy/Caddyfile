@@ -1,0 +1,7 @@
+learn.example.org {
+	reverse_proxy 127.0.0.1:8766 {
+		header_up Host learn.example.org
+		header_up X-Forwarded-Proto https
+		header_up X-Forwarded-For {remote_host}
+	}
+}

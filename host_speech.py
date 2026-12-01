@@ -1,8 +1,10 @@
-"""Synthesize a batch of bilingual practice text with the Windows host's voices."""
+"""Synthesize a batch of bilingual practice text with the host's voices."""
 from array import array
 import asyncio
 from functools import lru_cache
+from http.client import HTTPConnection, HTTPException
 from io import BytesIO
+from itertools import groupby
 import json
 import math
 import os
@@ -10,9 +12,11 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import wave
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
 
@@ -28,13 +32,37 @@ SCRIPT = Path(__file__).with_name("host-speech.ps1")
 XIAOXIAO = "Microsoft Xiaoxiao Online (Natural) - Chinese (Mainland)"
 XIAOXIAO_MODEL = "zh-CN-XiaoxiaoNeural"
 EDGE_XIAOXIAO = "edge:" + XIAOXIAO_MODEL
+HOME_XIAOXIAO = "home:" + XIAOXIAO_MODEL
 FFMPEG = shutil.which("ffmpeg")
+if edge_tts is not None and not FFMPEG:
+    try:
+        import imageio_ffmpeg
+        FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+    except (ImportError, OSError, RuntimeError):
+        pass
+ESPEAK = shutil.which("espeak-ng") if sys.platform.startswith("linux") else None
+ESPEAK_VOICES = {("zh-CN", "普通话（离线）"): "espeak:cmn", ("en-US", "美式英语（离线）"): "espeak:en-us"}
+HOME_PORT = 18779
+HOME_NAMES = {"Microsoft Huihui":"慧慧", "Microsoft Yaoyao":"瑶瑶"}
+MAX_HOME_WAV = 32 * 1024 * 1024
+
+
+class MissingHostVoice(OSError):
+    pass
+
+
+class AzureSpeechUnavailable(OSError):
+    pass
+
+
+class XiaoxiaoUnavailable(OSError):
+    pass
 
 
 @lru_cache(maxsize=1)
 def installed_voices():
     if os.name != "nt":
-        return {}
+        return ESPEAK_VOICES.copy() if ESPEAK else {}
     import winreg
     voices = {}
     for category in ("Speech_OneCore", "Speech"):
@@ -67,28 +95,80 @@ def installed_voices():
     return voices
 
 
+def _checked_azure_credentials(region, key):
+    if (isinstance(region, str) and re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", region)
+            and isinstance(key, str) and re.fullmatch(r"[!-~]+", key)):
+        return region, key
+    return None
+
+
+@lru_cache(maxsize=1)
+def _systemd_azure_credentials(directory):
+    # systemd installs a fresh, read-only credential directory at service start.
+    try:
+        data = json.loads((Path(directory) / "azure-speech.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    if isinstance(data, dict):
+        return _checked_azure_credentials(data.get("region"), data.get("key"))
+    return None
+
+
+def azure_credentials():
+    directory = os.getenv("CREDENTIALS_DIRECTORY")
+    if directory:
+        configured = _systemd_azure_credentials(directory)
+        if configured:
+            return configured
+    return _checked_azure_credentials(os.getenv("SPEECH_REGION"), os.getenv("SPEECH_KEY"))
+
+
+def configured_home_voices():
+    return [name.strip() for name in os.getenv("MATHATLAS_HOME_VOICES", "").split(",") if name.strip()]
+
+
 def voice_tokens():
     tokens = dict(installed_voices())
-    if os.environ.get("SPEECH_KEY") and re.fullmatch(r"[a-z0-9-]+", os.getenv("SPEECH_REGION", "")):
+    home = configured_home_voices()
+    if azure_credentials():
         tokens["zh-CN", XIAOXIAO] = XIAOXIAO_MODEL
+    elif XIAOXIAO_MODEL in home:
+        tokens["zh-CN", XIAOXIAO] = HOME_XIAOXIAO
     elif edge_tts is not None and FFMPEG:
         tokens["zh-CN", XIAOXIAO] = EDGE_XIAOXIAO
+    for name in home:
+        if name != XIAOXIAO_MODEL:
+            tokens["zh-CN", HOME_NAMES.get(name, name)] = "home:" + name
     return tokens
 
 
-def choices():
-    tokens = voice_tokens()
+def choices(tokens=None):
+    if tokens is None:
+        tokens = voice_tokens()
     defaults = {"zh-CN":XIAOXIAO if ("zh-CN", XIAOXIAO) in tokens else "Microsoft Huihui", "en-US":"Microsoft Zira"}
-    return [{"lang":lang, "name":name} for lang, name in sorted(
-        tokens, key=lambda entry: (entry[0], entry[1] != defaults[entry[0]], entry[1]))]
+    voices = []
+    for lang, name in sorted(tokens, key=lambda entry: (
+            entry[0], entry[1] != defaults[entry[0]], tokens[entry].startswith("home:"), entry[1])):
+        voice = {"lang":lang, "name":name}
+        if tokens[lang, name] == XIAOXIAO_MODEL:
+            voice["provider"] = "azure"
+        elif tokens[lang, name] == EDGE_XIAOXIAO:
+            voice["provider"] = "edge"
+        elif tokens[lang, name].startswith("home:"):
+            voice["provider"] = "home"
+        voices.append(voice)
+    return voices
 
 
-def prepare(data):
+def prepare(data, tokens=None, *, require_voice=False):
+    if not isinstance(data, dict):
+        raise ValueError
     chunks = data.get("chunks")
     if not isinstance(chunks, list) or not 1 <= len(chunks) <= 64:
         raise ValueError
-    available = choices()
-    tokens = voice_tokens()
+    if tokens is None:
+        tokens = voice_tokens()
+    available = choices(tokens)
     job = []
     length = 0
     for item in chunks:
@@ -105,8 +185,16 @@ def prepare(data):
             raise ValueError
         length += len(text)
         names = [v["name"] for v in available if v["lang"] == lang]
+        if not require_voice and lang == "zh-CN":
+            if name == "晓晓":
+                name = XIAOXIAO
+            elif name.endswith("（家庭电脑）"):
+                name = name.removesuffix("（家庭电脑）")
+        if require_voice and name not in names:
+            raise ValueError
         if not names:
-            raise OSError("Missing host voice")
+            language = "中文" if lang == "zh-CN" else "英文"
+            raise MissingHostVoice(f"朗读服务器缺少{language}音色。")
         if name not in names:
             name = names[0]
         job.append((tokens[lang, name], round(10 * math.log2(speed)), text))
@@ -128,15 +216,23 @@ def xiaoxiao_pcm(text, rate):
     root = ET.Element("speak", {"version":"1.0", "xml:lang":"zh-CN", "xmlns":"http://www.w3.org/2001/10/synthesis"})
     voice = ET.SubElement(root, "voice", {"name":XIAOXIAO_MODEL})
     ET.SubElement(voice, "prosody", {"rate":f"{round(100*(2**(rate/10)-1)):+d}%"}).text = text
-    region = os.environ["SPEECH_REGION"]
+    credentials = azure_credentials()
+    if not credentials:
+        raise AzureSpeechUnavailable("Azure speech credentials unavailable")
+    region, key = credentials
     req = Request(f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1",
                   data=ET.tostring(root, encoding="utf-8"),
-                  headers={"Ocp-Apim-Subscription-Key":os.environ["SPEECH_KEY"], "Content-Type":"application/ssml+xml",
+                  headers={"Ocp-Apim-Subscription-Key":key, "Content-Type":"application/ssml+xml",
                            "X-Microsoft-OutputFormat":"raw-22050hz-16bit-mono-pcm", "User-Agent":"MathAtlas"})
-    with urlopen(req, timeout=12) as response:
-        pcm = response.read()
+    try:
+        with urlopen(req, timeout=12) as response:
+            pcm = response.read()
+    except (OSError, HTTPException) as exc:
+        if isinstance(exc, HTTPError):
+            exc.close()
+        raise AzureSpeechUnavailable("Azure speech request failed") from exc
     if not pcm or len(pcm) % 2:
-        raise OSError("Invalid speech audio")
+        raise AzureSpeechUnavailable("Invalid Azure speech audio")
     return pcm
 
 
@@ -154,18 +250,119 @@ def edge_pcm(text, rate):
     try:
         mp3 = asyncio.run(asyncio.wait_for(edge_mp3(text, rate), timeout=22))
     except (edge_tts.exceptions.EdgeTTSException, ClientError, TimeoutError) as exc:
-        raise OSError("Edge online voice unavailable") from exc
+        raise XiaoxiaoUnavailable("Edge online voice unavailable") from exc
     return subprocess.run([FFMPEG, "-nostdin", "-loglevel", "error", "-f", "mp3", "-i", "pipe:0",
                            "-ar", str(RATE), "-ac", "1", "-f", "s16le", "pipe:1"],
                           input=mp3, capture_output=True, timeout=10, check=True,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
 
 
-@lru_cache(maxsize=12)
+def espeak_pcm(token, text, rate):
+    speed = str(round(175 * 2**(rate/10)))
+    result = subprocess.run([ESPEAK, "-v", token.removeprefix("espeak:"), "-s", speed,
+                             "-b", "1", "--stdin", "--stdout"], input=text.encode("utf-8"),
+                            capture_output=True, timeout=10, check=True)
+    try:
+        with wave.open(BytesIO(result.stdout)) as audio:
+            if (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (RATE, 1, 2):
+                raise OSError("Unexpected eSpeak NG audio format")
+            return audio.readframes(len(result.stdout) // 2)
+    except (EOFError, wave.Error) as exc:
+        raise OSError("Invalid eSpeak NG audio") from exc
+
+
+def wav_pcm(data):
+    try:
+        with wave.open(BytesIO(data)) as audio:
+            if (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (RATE, 1, 2):
+                raise OSError("Unexpected voice audio format")
+            pcm = audio.readframes(len(data) // 2)
+            if not pcm or len(pcm) != 2 * audio.getnframes():
+                raise OSError("Incomplete voice audio")
+            return pcm
+    except (EOFError, wave.Error) as exc:
+        raise OSError("Invalid voice audio") from exc
+
+
+@lru_cache(maxsize=4)
+def home_pcm(batch):
+    chunks = [{"lang":"zh-CN", "voice":token.removeprefix("home:"), "rate":2**(rate/10), "text":text}
+              for token, rate, text in batch]
+    body = json.dumps({"chunks":chunks}, ensure_ascii=False).encode("utf-8")
+    # A direct connection to the SSH listener never follows redirects or proxy environment variables.
+    online = any(token == HOME_XIAOXIAO for token, _, _ in batch)
+    conn = HTTPConnection("127.0.0.1", HOME_PORT, timeout=35 if online else 6)
+    try:
+        conn.request("POST", "/speak", body, {"Content-Type":"application/json"})
+        with conn.getresponse() as response:
+            if response.status != 200 or response.getheader("Content-Type") != "audio/wav":
+                raise OSError("Home voice unavailable")
+            data = response.read(MAX_HOME_WAV + 1)
+            if len(data) > MAX_HOME_WAV:
+                raise OSError("Home voice audio too large")
+            return wav_pcm(data)
+    finally:
+        conn.close()
+
+
+def offline_chinese_job(job):
+    token = next((token for (lang, _), token in installed_voices().items() if lang == "zh-CN"), None)
+    if token is None:
+        raise MissingHostVoice("朗读服务器缺少中文音色。")
+    return tuple((token, rate, text) for _, rate, text in job)
+
+
+def render_with_home(job):
+    result = BytesIO()
+    home_unavailable = False
+    start = 0
+    with wave.open(result, "wb") as audio:
+        audio.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
+        for uses_home, items in groupby(job, lambda item: bool(item[0] and item[0].startswith("home:"))):
+            batch = tuple(items)
+            end = start + len(batch)
+            if uses_home:
+                if not home_unavailable:
+                    try:
+                        pcm = home_pcm(batch)
+                    except (OSError, HTTPException):
+                        home_unavailable = True
+                if home_unavailable:
+                    if any(token == HOME_XIAOXIAO for token, _, _ in batch):
+                        raise XiaoxiaoUnavailable("Home Xiaoxiao unavailable")
+                    pcm = wav_pcm(render_wav(offline_chinese_job(batch)))
+                pcm = trim(pcm, start > 0 and job[start-1][0] is None, end < len(job) and job[end][0] is None)
+            else:
+                pcm = wav_pcm(render_local(batch))
+            audio.writeframesraw(pcm)
+            start = end
+    return result.getvalue()
+
+
 def render(job):
+    if any(token and token.startswith("home:") for token, _, _ in job):
+        return render_with_home(job)
+    return render_local(job)
+
+
+def render_local(job):
+    try:
+        return render_wav(job)
+    except AzureSpeechUnavailable:
+        offline = next((token for (lang, _), token in installed_voices().items() if lang == "zh-CN"), None)
+        if offline is None:
+            raise
+        # The offline WAV has its own cache key. A later request for Azure will retry.
+        return render_wav(tuple((offline if token == XIAOXIAO_MODEL else token, rate, text)
+                                for token, rate, text in job))
+
+
+@lru_cache(maxsize=12)
+def render_wav(job):
     with tempfile.TemporaryDirectory(prefix="atlas-speech-") as folder:
         chunks = [{"index":i, "token":token, "rate":rate, "text":text}
-                  for i, (token, rate, text) in enumerate(job) if token not in (None, EDGE_XIAOXIAO, XIAOXIAO_MODEL)]
+                  for i, (token, rate, text) in enumerate(job)
+                  if token not in (None, EDGE_XIAOXIAO, XIAOXIAO_MODEL) and token not in ESPEAK_VOICES.values()]
         payload = json.dumps(chunks, ensure_ascii=True).encode("ascii")
         if chunks:
             subprocess.run(["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
@@ -183,6 +380,8 @@ def render(job):
                         pcm = edge_pcm(text, rate)
                     elif token == XIAOXIAO_MODEL:
                         pcm = xiaoxiao_pcm(text, rate)
+                    elif token in ESPEAK_VOICES.values():
+                        pcm = espeak_pcm(token, text, rate)
                     else:
                         pcm = (Path(folder) / f"{i}.pcm").read_bytes()
                     if not pcm:
@@ -207,6 +406,10 @@ def respond(handler, data):
             WORKERS.release()
     except ValueError:
         return handler.reply(400, {"error":"朗读内容无效。"})
+    except MissingHostVoice as exc:
+        return handler.reply(503, {"error":str(exc)})
+    except XiaoxiaoUnavailable:
+        return handler.reply(503, {"error":"晓晓暂时无法连接，请稍后重试，或在「音色」中选择其他声音。"})
     except (OSError, subprocess.SubprocessError):
         return handler.reply(503, {"error":"家庭主机暂时无法合成语音。"})
     handler.send(200, audio, "audio/wav")
