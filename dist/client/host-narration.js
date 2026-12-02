@@ -111,5 +111,5 @@ window.hostNarration = (() => {
       }
     };
   }
-  return {voices:lang=>inventory.filter(v=>v.lang===lang),loadVoices,prime,play};
+  return {voices:lang=>inventory.filter(v=>v.lang===lang),loadVoices,prime,play,silentClip};
 })();

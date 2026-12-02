@@ -575,6 +575,7 @@ async function familyView(view,p){
   }
   const owner=p.owner,params=new URLSearchParams(p);
   const [account,data]=await Promise.all([query("accounts",{id:owner}),api("/api/admin/family?"+params)]);
+  view.append(link("核对英语学习记录",routeUrl("english",{tab:"activity",owner,days:7})));
   view.append(link("← 选择其他孩子",routeUrl("family")),node("h2",account.items[0]?.name||"孩子的计划"),
     metrics([["积分",data.summary.points],["累计经验",data.summary.xp],
              ["今日已完成",data.summary.completedToday+" / "+data.summary.plannedToday],["待审核打卡",data.reviewTotal]]));

@@ -7,6 +7,7 @@ const oralClass = (() => {
     const last = active;
     active = null;
     last.abort.abort();
+    last.media?.close();
     if (last.recorder?.state === "recording") last.recorder.stop();
     clearTimeout(last.timer);
     last.stream?.getTracks().forEach(track => track.stop());
@@ -15,10 +16,21 @@ const oralClass = (() => {
   function open() {
     if (active && active.grade === grade && active.root.isConnected) return;
     leave();
-    main.innerHTML = head("英语口语",cn[grade]+"年级 · AI 口语老师") +
+    main.innerHTML = (lan ? navbutton("← 返回英语练习","english") : "") + head("英语口语",cn[grade]+"年级 · AI 口语老师") +
+      '<p class="meta">点麦克风后，回答会发送到学习主机转写。课堂保存文字和点评，不保存录音。请用虚构的姓名，不说住址或联系方式。老师评价表达内容，不评发音。</p>' +
       '<section class="card" id="oral-class"><div class="oral-body"></div><p role="status" aria-live="polite"></p></section>';
     const root = $("oral-class"), body = root.querySelector(".oral-body"), status = root.querySelector("[role=status]");
     const ctx = active = {grade,root,abort:new AbortController()};
+    document.addEventListener("visibilitychange",()=>{
+      if(!document.hidden) return;
+      narration.stop("oral");
+      ctx.media?.stop();
+      if(ctx.recorder?.state === "recording"){
+        ctx.cancelled=ctx.recorder;
+        ctx.recorder.stop();
+        ctx.stream?.getTracks().forEach(track=>track.stop());
+      }
+    },{signal:ctx.abort.signal});
     let lesson, home, heard = "", recordingBusy = false;
     const live = () => active === ctx && page === "oral";
     const note = msg => { if (live()) status.textContent = msg; };
@@ -48,6 +60,12 @@ const oralClass = (() => {
       return result;
     }
     function speak(text, slow=false) {
+      if (lesson?.localVoice) {
+        ctx.media ||= englishMedia.create(owner);
+        ctx.media.allowOnline(Boolean(home.onlineVoice && lesson.turns[0].scoped));
+        ctx.media.play({en:text},slow ? .72 : .92,note).catch(e=>note(e.message));
+        return;
+      }
       narration.play("oral",[{lang:"en-US",text}],{rate:()=>slow ? 0.72 : 0.92,
         error:()=>note("暂时无法播放，请点「重听」再试。")});
     }
@@ -59,6 +77,7 @@ const oralClass = (() => {
     }
     async function lobby() {
       lesson = null; heard = "";
+      ctx.media?.stop();
       narration.stop("oral");
       if (lan && !window.isSecureContext) {
         const classroom = new URL("/oral",location.href);
@@ -72,6 +91,7 @@ const oralClass = (() => {
       }
       await refreshHome();
       body.innerHTML = "<h2>今天想聊什么？</h2><p>听老师提问，用英语回答。达标 3 星，熟练 5 星，优秀 7 星。每天前两项任务计奖。</p>";
+      if (lan) body.insertAdjacentHTML("beforeend","<p>教材对话沿用已选单元，由 AI 从教材问句和扩展提示中选题。当天更换单元仍算同一项。自由聊天可练习自己的表达。</p>");
       home.topics.forEach((topic,i) => {
         const inProgress = home.recent.some(row => !row.review && row.topic === topic);
         button((inProgress?"继续 · ":"")+topic, async () => {
@@ -117,6 +137,7 @@ const oralClass = (() => {
     async function record() {
       if (ctx.recorder?.state==="recording") {ctx.recorder.stop();return;}
       narration.stop("oral");
+      ctx.media?.stop();
       note("请允许使用麦克风…");
       let stream;
       try {
@@ -126,7 +147,7 @@ const oralClass = (() => {
         if (err.name === "NotFoundError") throw Error("未找到麦克风，请连接设备后重试。");
         throw err;
       }
-      if (!live()) {stream.getTracks().forEach(t=>t.stop());return;}
+      if (!live() || document.hidden) {stream.getTracks().forEach(t=>t.stop());return;}
       ctx.stream = stream;
       try {
         const mimeType = ["audio/mp4","audio/webm;codecs=opus"].find(type=>MediaRecorder.isTypeSupported?.(type));
@@ -139,6 +160,7 @@ const oralClass = (() => {
           recordingBusy=false;
           if (!live()) return;
           draw();
+          if (ctx.cancelled===recorder) {note("离开页面时已停止录音，没有发送。可以重新说一次。");return;}
           await task(()=>listen(new Blob(parts,{type:recorder.mimeType})));
         };
         recorder.start();
@@ -174,7 +196,7 @@ const oralClass = (() => {
         button("重听",()=>speak(question));
         button("慢速听",()=>speak(question,true));
         const turn=lesson.turns.at(-1);
-        for (const [label, text] of [["提示：关键词",turn.keywords?.join("　·　")],["提示：句式开头",turn.frame]]) {
+        for (const [label, text] of [["提示：关键词",turn.keywords?.join("　·　")],[turn.scoped?"教材对话提示（含译注）":"提示：句式开头",turn.frame]]) {
           if (!text) continue;
           const details=document.createElement("details"), summary=document.createElement("summary"), hint=document.createElement("p");
           summary.textContent=label;hint.textContent=text;

@@ -4,6 +4,7 @@ async function homeView(view){
   view.append(node("p","今日概况 · "+data.today+"（北京时间）","muted"),metrics([
     ["练习人数",data.students,practice],["作答次数",data.attempts,practice],["模型调用",data.usage.calls,routeUrl("usage",{days:1,tab:"calls"})],
     ["失败调用",data.usage.failed,routeUrl("usage",{days:1,status:"failed",tab:"calls"})]]));
+  view.append(link("英语教材学习 "+data.english+" 次 · 查看英语日报",routeUrl("english",{tab:"activity",days:1})));
   const active=panel("今日练习账号");active.append(table(["账号","年级","最近练习日期"],data.recent.map(a=>[
     link(a.name,routeUrl("account",{id:a.id,tab:"history",from:data.today,to:data.today})),a.grade,a.lastDay])));view.append(active);
   const failures=panel("今日失败调用");failures.append(data.failures.length?table(callHeaders,detailRows(data.failures)):node("p","今天暂无失败调用","muted"));view.append(failures);

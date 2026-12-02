@@ -12,6 +12,7 @@ import hmac
 import homework
 import ipaddress
 import oral
+import english_api
 import host_speech
 import review_cards
 import model_usage
@@ -106,6 +107,7 @@ def initialize(path):
         homework.initialize(db)
         db.executescript(oral.SCHEMA)
         family_growth.initialize(db)
+        english_api.initialize(db)
 
 
 def provision_admin(path, password):
@@ -324,6 +326,9 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path.startswith(("/api/english/media/", "/api/admin/english/media/")):
+            with closing(connect(self.server.database)) as db:
+                return english_api.media(self, db, self.account(db), path)
         if path in ("/api/family/media", "/api/admin/family/media"):
             with closing(connect(self.server.database)) as db:
                 account = self.account(db)
@@ -333,7 +338,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return family_media.serve(self, db, account, params)
         if path == "/family-root.cer" and getattr(self.server,"tls",None):
             return self.send(200,lan_tls.PUBLIC.read_bytes(),"application/x-x509-ca-cert")
-        if not path.startswith("/api/admin/console/") and path not in ("/", "/oral", "/index.html", "/login", "/api/progress", "/api/family", "/api/admin/family", "/admin", "/api/admin/accounts", "/api/admin/history", "/api/admin/rewards", "/api/admin/homework-photo", "/api/admin/entertainment", "/api/admin/model-usage", "/api/admin/subscription"):
+        if not path.startswith("/api/admin/console/") and path not in ("/", "/oral", "/english", "/index.html", "/login", "/api/progress", "/api/family", "/api/admin/family", "/admin", "/api/admin/accounts", "/api/admin/history", "/api/admin/rewards", "/api/admin/homework-photo", "/api/admin/entertainment", "/api/admin/model-usage", "/api/admin/subscription"):
             if path.startswith("/api/"):
                 return self.reply(404, {})
             return super().do_GET()
@@ -392,6 +397,7 @@ class Handler(SimpleHTTPRequestHandler):
                 db.execute("BEGIN")
                 rows = db.execute("SELECT name,stamp,value FROM progress WHERE owner=? AND name NOT LIKE 'draft:%' ORDER BY stamp,name", (account[0],))
                 return self.reply(200, {"owner":account[0], "username":account[1], "grade":account[3],
+                    "englishStudy":english_api.learning_days(db,account[0]),
                     "familyPoints":family_balances(db,account[0]), "oralStars":oral.totals(db,account[0]), "homework":homework.snapshot(db,account[0]), "rows":[
                     {"name":n, "stamp":s, "value":json.loads(v)} for n,s,v in rows if n != "grade"]})
         if not account or (path == "/admin" and not account[2]):
@@ -404,7 +410,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/admin":
             return self.reply(403, {})
         html = (ROOT / "index.html").read_bytes().replace(b'<html lang=', b'<html data-lan="1" lang=', 1)
-        html = html.replace(b'<script defer src="narration.js">', b'<script defer src="host-narration.js"></script><script defer src="narration.js">', 1)
+        html = html.replace(b'<script defer src="narration.js', b'<script defer src="host-narration.js?v=20261202-en3"></script><script defer src="narration.js', 1)
         self.send(200, html, "text/html; charset=utf-8")
 
     def begin_media(self, mime, size):
@@ -547,11 +553,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply(*games.game_time.configure(db, account[0], data))
             if self.path == "/api/narration":
                 return host_speech.respond(self, data)
+            if self.path in ("/api/english", "/api/admin/english", "/api/english/speech", "/api/english/hear"):
+                return english_api.respond(self, db, account, data)
             if self.path == "/api/oral":
                 if account[2] or data.get("owner") != account[0]:
                     return self.reply(403,{})
                 with model_usage.account_scope(db,account[0],"英语口语",track=True):
-                    return self.reply(*oral.handle(db,account[0],account[3],data))
+                    return self.reply(*english_api.oral_class(db,account[0],account[3],data))
             if self.path == "/api/homework":
                 if account[2] or data.get("owner") != account[0]:
                     return self.reply(403,{})

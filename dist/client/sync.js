@@ -28,7 +28,7 @@ function importHistory(old) {
   for (const [k,v] of Object.entries(old.plans || {})) queueRow("plan:"+k,v,"0");
   if (!lan && old.grade) queueRow("grade",old.grade,"0");
 }
-function applyRows(remote, accountGrade, homework, oralStars, familyPoints) {
+function applyRows(remote, accountGrade, homework, oralStars, familyPoints, englishStudy) {
   const rows = new Map(remote.map(r => [r.name,r]));
   for (const r of pendingRows()) {
     const prev = rows.get(r.name);
@@ -38,6 +38,7 @@ function applyRows(remote, accountGrade, homework, oralStars, familyPoints) {
   const slotOwners = new Map();
   next.exchanges = {};
   if (lan && familyPoints) next.familyPoints = familyPoints;
+  if (lan && englishStudy) next.englishStudy = englishStudy;
   if (lan && homework) next.homework = homework;
   if (lan && oralStars) next.oralStars = oralStars;
   next.gameSpent = {};
@@ -153,7 +154,7 @@ async function synchronize() {
         if (localStorage.getItem(key) === JSON.stringify(r)) localStorage.removeItem(key);
       }
     }
-    const changed = applyRows(snapshot.rows, snapshot.grade, snapshot.homework, snapshot.oralStars, snapshot.familyPoints);
+    const changed = applyRows(snapshot.rows, snapshot.grade, snapshot.homework, snapshot.oralStars, snapshot.familyPoints,snapshot.englishStudy);
     if (changed && lan) AtlasCenter.clearCache();
     if (mounted && lan && grade !== snapshot.grade) { location.reload(); return; }
     if (!mounted) {

@@ -39,7 +39,7 @@ const navs = [
   ["overview", "home", "成长中心"],
   ...(lan ? [["tasks", "calendar", "家庭打卡"]] : []),
   ["basic", "calc", "基础练习"],
-  ...(!cloud || lan ? [["oral", "chat", "英语口语"]] : []),
+  ...(lan ? [["english", "chat", "英语练习"]] : !cloud ? [["oral", "chat", "英语口语"]] : []),
   ["daily", "pen", "每日练习"],
   ["topics", "target", "专项练习"],
   ["mistakes", "book", "错题集"],
@@ -95,7 +95,9 @@ function updateHeaderWallet() {
   const s = stats();
   $("header-points").textContent = s.available;
   $("header-stars").textContent = stickerWallet(ownedStickers(),grade,s).balance;
-  $("header-days").textContent = s.days;
+  const extraDays = state.englishStudy?.days || [];
+  $("header-days").textContent = extraDays.length ? new Set([...logs().map(a=>a.day),...extraDays]).size : s.days;
+  if (lan) $("header-days").parentNode.title = "本年级题库与英语练习的学习天数（同日只算一次）";
   $("header-wallet").hidden = false;
 }
 const pool = () => bank.filter((q) => q.grade === grade);
@@ -202,7 +204,7 @@ function legacyRewardSection(route) {
 function go(next, fromHistory = false) {
   const section = legacyRewardSection(next);
   if (section) { rewardView.section = section; next = "rewards"; }
-  if (!navs.some(([key]) => key === next)) return;
+  if (!(lan && next === "oral") && !navs.some(([key]) => key === next)) return;
   if ($("dialog").open) $("dialog").close();
   pageScroll.set(page, window.scrollY);
   if (page === "games" && next !== page) window.leaveGamePark?.();
@@ -241,13 +243,15 @@ function navbutton(label, target) {
 }
 function render() {
   if (page !== "oral") oralClass.leave();
+  if (lan && page !== "english") englishPractice.leave();
+  const section = lan && page === "oral" ? "english" : page;
   narration.stop("voice-preview");
   solutionCards.stop();
   updateHeaderWallet();
   updateProfileAvatar();
   if (!session && page !== "daily") {
     questionReader.leave();
-    attemptClock.leave();
+    if (page !== "english") attemptClock.leave();
     sessionStorage.removeItem((cloud ? practiceKey() : "atlas-current-practice"));
   }
   main.removeAttribute("aria-busy");
@@ -255,9 +259,9 @@ function render() {
     .map(
       ([key, sym, name]) =>
         '<button class="nav ' +
-        (key === page ? "active" : "") +
+        (key === section ? "active" : "") +
         '" ' +
-        (key === page ? 'aria-current="page"' : "") +
+        (key === section ? 'aria-current="page"' : "") +
         ' data-go="' +
         key +
         '">' +
@@ -266,7 +270,7 @@ function render() {
         "</button>",
     )
     .join("");
-  $("place").textContent = navs.find((n) => n[0] === page)[2];
+  $("place").textContent = navs.find((n) => n[0] === section)[2];
   $("grade").value = grade;
   AtlasCenter.mobileNav();
   document.title = $("place").textContent + " · 数学习径";
@@ -284,6 +288,7 @@ function render() {
   if (page === "profile") AtlasCenter.profile();
   if (page === "basic") foundationPage();
   if (page === "oral") oralClass.open();
+  if (page === "english") englishPractice.open();
   if (page === "overview") overview();
   if (page === "topics") topicPage();
   if (page === "mistakes") mistakePage();
@@ -883,6 +888,15 @@ function reportPage() {
     main.insertAdjacentHTML("beforeend", '<details class="card sectiongap"><summary>作答与用时记录（' +
       rows.length + ' 次作答）</summary><div class="time-history">' + rows.join("") + '</div></details>');
   }
+  if (lan) {
+    main.insertAdjacentHTML("beforeend",'<section class="card sectiongap"><h2>英语教材 · 近七天</h2><p id="english-week" role="status">正在读取…</p>'+navbutton("进入英语练习","english")+"</section>");
+    const summary = $("english-week");
+    fetch("/api/english",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner,action:"report"})})
+      .then(r=>{if(!r.ok)throw Error();return r.json();}).then(data=>{
+        const sum=key=>data.days.slice(-7).reduce((v,row)=>v+row[key],0);
+        summary.textContent=`全部教材 · 学习 ${sum("done")} 次 · 客观题答对 ${sum("correct")} / ${sum("graded")} · 复习 ${sum("reviewed")} 次 · 获得 ${sum("points")} 分`;
+      }).catch(()=>{summary.textContent="暂时读不到记录，请检查主机连接。";});
+  }
   $("reporttext").textContent =
     r?.text ||
     (rank.some(t=>t.n)
@@ -1012,9 +1026,9 @@ if (lan && ["#flight","#skyline"].includes(location.hash)) {
   go("games");
   return;
 }
-if (lan && (location.hash === "#oral" || (!location.hash && location.pathname === "/oral"))) {
-  history.replaceState(null,"",location.pathname);
-  go("oral");
+const entry = location.hash.slice(1) || location.pathname.slice(1);
+if (lan && ["oral","english"].includes(entry)) {
+  go(entry, true);
   return;
 }
 const target = legacyRewardSection(location.hash.slice(1)) ? "rewards" : navs.find(([key]) => key === location.hash.slice(1))?.[0];
@@ -1037,6 +1051,6 @@ render();
 }
 window.addEventListener("popstate", () => {
   if (cloud && !mounted) return;
-  go(location.hash.slice(1) || "overview", true);
+  go(location.hash.slice(1) || (lan && ["/oral","/english"].includes(location.pathname) ? location.pathname.slice(1) : "overview"), true);
 });
 launch();

@@ -24,6 +24,9 @@ const narration = (() => {
     if (voice.provider === "home") return "home:" + homeName(voice.name);
     if (isXiaoxiao(voice)) return "edge";
     if (voice.provider === "edge") return "edge:" + voice.name;
+    // Keep an offline host voice explicitly saved by the previous English UI.
+    if (voice.lang === "en-US" && localStorage.getItem(providerKey(voice.lang)) === "local:"+voice.name)
+      return "local:"+voice.name;
     return "";
   }
   function usesHost(lang) {
@@ -31,7 +34,23 @@ const narration = (() => {
     const source = localStorage.getItem(providerKey(lang));
     return source ? source !== "device" : lang === "zh-CN" && !localStorage.getItem(key(lang,false));
   }
-  function selectedHostVoice(lang) {
+  let textbookAccount;
+  function preferOnlineEnglish(enabled) {
+    const next = enabled ? cacheKey : undefined;
+    if (textbookAccount !== next) {
+      textbookAccount = next;
+      refresh();
+    }
+  }
+  function selectedHostVoice(lang, textbook=false) {
+    // A textbook default is temporary. Never send unrelated lessons online
+    // or persist an implicit choice as a student preference.
+    if (textbook && lang === "en-US" && host && textbookAccount !== undefined &&
+        textbookAccount === cacheKey && !localStorage.getItem(key(lang)) &&
+        (hostOnly || !localStorage.getItem(providerKey(lang)))) {
+      const online = host.voices(lang).filter(v=>v.provider==="home" && englishLabels.has(v.name));
+      if (online.length) return online.find(v=>v.name==="Jenny") || online[0];
+    }
     if (!usesHost(lang)) return;
     const available = host.voices(lang);
     if (hostOnly) {
@@ -74,6 +93,11 @@ const narration = (() => {
     const token = name.toLowerCase().replace("zh-cn-","").replace("neural","");
     const matches = n => token.split(/[^a-z]+/).includes(n);
     let index = portraits.findIndex(matches), columns = 3, rows = 2;
+    if (lang === "en-US") {
+      if (matches("jenny")) index = 3;
+      if (matches("guy")) index = 4;
+      if (matches("sonia")) index = 2;
+    }
     if (index < 0) {
       index = chinesePortraits.findIndex(matches);
       if (index >= 0) { columns = rows = 4; }
@@ -89,6 +113,24 @@ const narration = (() => {
     image.setAttribute("aria-hidden","true");
     return image;
   }
+
+  function deviceVoice(lang, available) {
+    const saved = localStorage.getItem(key(lang));
+    return available.find(v=>id(v)===saved) || available[0];
+  }
+
+  // Resolve the same preference used by the site's player. Permission checks
+  // belong to the textbook player and must never overwrite this preference.
+  function englishVoice(lang="en-US") {
+    const server=selectedHostVoice(lang,true);
+    const device=!hostOnly && deviceVoice(lang,voices(lang));
+    const voice=server || device || host?.voices(lang)[0];
+    if (!voice) return;
+    const viaHost=voice!==device;
+    return {voice,host:viaHost,online:viaHost?Boolean(voice.provider):voice.localService!==true,
+      label:isXiaoxiao(voice)?"晓晓":englishLabels.get(voice.name)||voice.name};
+  }
+  const loadEnglishVoices=()=>host?.loadVoices(refresh);
 
   function fill(group) {
     const lang = group.dataset.voiceLang;
@@ -138,7 +180,7 @@ const narration = (() => {
         group.append(label);
       });
     }
-    const hostVoice = selectedHostVoice(lang);
+    const hostVoice = selectedHostVoice(lang,Boolean(group.closest?.(".sound-preference")));
     const selected = hostOnly && hostVoice ? id(hostVoice) :
       available.some(v => id(v) === saved) ? saved : available.length ? id(available[0]) : "";
     const useHost = !hostOnly && hostVoice && hostChoice(hostVoice);
@@ -293,9 +335,8 @@ const narration = (() => {
         return;
       }
       const available = voices(chunk.lang);
-      const saved = localStorage.getItem(key(chunk.lang));
       const voice = localFallback.has(chunk.lang) ? available.find(v => v.localService) :
-        available.find(v => id(v) === saved) || available[0];
+        deviceVoice(chunk.lang,available);
       const utterance = new window.SpeechSynthesisUtterance(chunk.text);
       state.voice = utterance;
       utterance.lang = voice?.lang || chunk.lang;
@@ -323,7 +364,7 @@ const narration = (() => {
     function start() {
       if (active !== state) return;
       if (cacheKey !== account) { stop(owner); return; }
-      for (const lang of Object.keys(samples)) selectedVoices.set(lang,selectedHostVoice(lang));
+      for (const lang of Object.keys(samples)) selectedVoices.set(lang,selectedHostVoice(lang,owner==="voice-preview"));
       if (hostOnly) playOnHost(queue);
       else next(0);
     }
@@ -341,5 +382,5 @@ const narration = (() => {
     else if (value) synth?.pause?.();
     else synth?.resume?.();
   }
-  return {supported,settings,play,stop,pause};
+  return {supported,settings,play,stop,pause,englishVoice,loadEnglishVoices,preferOnlineEnglish};
 })();

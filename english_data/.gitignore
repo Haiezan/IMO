@@ -1,0 +1,12 @@
+# Site-specific books and licensed media are local only.
+*.json
+!gz-1a.json
+!gz-2a.json
+!gz-3a.json
+!gz-3b.json
+!gz-4a.json
+!gz-4b.json
+!gz-5a.json
+!gz-5b.json
+!gz-6a.json
+media/

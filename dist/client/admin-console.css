@@ -2,5 +2,57 @@
 @media(max-width:800px){.shell{display:block}nav{display:flex;padding:6px;position:sticky;top:0;z-index:1;border-bottom:1px solid #dbe4df}nav a{margin:0;text-align:center;flex:1;padding:7px 3px}main{padding-top:16px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.panel{padding:12px}td,th{padding:8px}.desktop{display:none}.toolbar label{max-width:100%}.toolbar select{max-width:100%}header{gap:8px}header>span{font-size:12px;padding-left:8px}}
 .accounts-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .accounts-heading h1{margin:0}
+.en-admin,.en-editor{overflow-wrap:anywhere}
+.en-admin details,.en-editor details{border-top:1px solid var(--line);padding:.7rem 0}
+.en-entry{margin:.7rem 0;padding:1rem;background:var(--surface-2);border-radius:12px}
+.en-admin :is(img,audio){display:block;max-width:min(100%,280px)}
+.en-entry h3,.en-entry p{margin:.45rem 0}
+.en-admin button{margin:.25rem .4rem .25rem 0;min-height:44px}
+.en-admin :is(input,select),.en-editor :is(input,select,textarea){max-width:100%;min-width:0}
+.en-admin .toolbar input[type=number]{width:9rem}
+.en-admin .en-checks{display:grid;gap:4px;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+.en-admin label.en-check{display:flex;align-items:center;flex-direction:row;gap:.55rem;min-height:44px;cursor:pointer}
+.en-check input[type=checkbox]{width:20px;height:20px;min-height:0;flex-shrink:0;accent-color:var(--brand)}
+.en-admin .en-plan{min-width:0;margin:1rem 0;padding:.8rem 1rem;border:1px solid var(--line);border-radius:12px}
+.en-plan legend{font-weight:700;padding-inline:.35rem}
+.en-plan p{margin:.35rem 0}
+.en-plan .en-range{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;max-width:26rem}
+.en-plan .en-range button{margin:0;padding-inline:2px;font-size:clamp(14px,2vw,16px)}
+.en-plan .en-range button[aria-pressed=true]{color:var(--brand-on);background:var(--brand);font-weight:700}
+.en-plan .en-units{display:grid;gap:.55rem;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));margin-bottom:.55rem}
+.en-admin .en-units label{border:1px solid var(--line);padding:.5rem .65rem;border-radius:10px}
+.en-plan .en-units input{width:19px;height:19px;min-height:0;flex:none;accent-color:var(--brand)}
+.en-plan .en-units :is(strong,span){display:block}
+.en-plan .en-units label:has(:checked){border-color:var(--brand);background:var(--surface-2)}
+.en-plan .en-units label:focus-within{outline:2px solid var(--brand)}
+.en-admin select[name=book]{display:block;min-height:44px}
+.en-paper-list{display:grid;gap:.6rem;grid-template-columns:repeat(auto-fill,minmax(min(100%,285px),1fr))}
+.en-paper-list a{display:grid;gap:.25rem;padding:1rem;border:1px solid var(--line);border-radius:12px}
+.en-paper-list a:hover{border-color:var(--brand);background:var(--surface-2)}
+.en-review{display:grid;align-items:start;gap:1rem;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.en-review .en-photo{position:sticky;top:1rem}
+.en-photo>div:first-child{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem;margin:.55rem 0}
+.en-photo select{margin-inline-start:.5rem;min-height:44px}
+.en-paper-image{overflow:auto;max-height:68dvh;background:var(--surface-2);border-radius:8px}
+.en-photo .en-paper-image img{display:block;width:100%;max-width:none}
+.en-paper-image.en-zoom img{width:200%}
+.en-sheet input[type=text]{display:block;min-height:44px;width:100%;margin:.3rem 0 .65rem}
+.en-sheet .en-mark .en-units{grid-template-columns:1fr 1fr}
+.en-admin .en-mark{margin-top:0}
+.en-mark strong{font-size:1.15rem}
+.en-mark .en-photo-link{display:none}
+@media(max-width:900px){
+  .en-review{grid-template-columns:minmax(0,1fr)}
+  .en-review .en-photo{position:static}
+  .en-mark .en-photo-link{display:block}
+}
+@media(max-width:450px){.en-admin .en-plan{padding:.55rem}}
+.en-editor label{display:grid;gap:4px;margin-bottom:.6rem}
+.en-editor textarea{width:100%;background:var(--surface);color:var(--ink)}
+@media(max-width:600px){
+  .parent-shell .shell>nav{display:grid;grid-template-columns:repeat(3,1fr)}
+  .parent-shell header>span{display:none}
+  .parent-shell header{white-space:nowrap;gap:.5rem}
+}
 .accounts-heading button{min-height:44px;padding-inline:16px}
 .account-create p[role=alert]{margin:0;color:var(--error)}

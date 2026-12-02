@@ -194,9 +194,10 @@ def read(db, name, params):
         return review_cards.history(db,(params.get("owner"),params.get("question")))
     if name == "dashboard":
         today=datetime.now(BEIJING).date().isoformat()
+        english = db.execute("SELECT count(*) FROM english_answers WHERE day=? AND skipped=0",(today,)).fetchone()[0]
         counts=rows(db,"""SELECT COUNT(*) attempts,COUNT(DISTINCT owner) students FROM progress
             WHERE name LIKE 'attempt:%' AND json_extract(value,'$.day')=?""",(today,))[0]
-        return dict(**counts, usage=usage(db,{"days":"1"})["total"],recent=accounts(db,{"active":"1"})["items"][:8],
+        return dict(**counts, english=english, usage=usage(db,{"days":"1"})["total"],recent=accounts(db,{"active":"1"})["items"][:8],
                     failures=usage(db,{"days":"1","status":"failed"})["items"][:8],today=today)
     if name == "audit":
         return dict(total=db.execute("SELECT COUNT(*) FROM admin_audit").fetchone()[0],

@@ -131,6 +131,8 @@ def overview(db, owner, params, day, parent):
     today_tasks = [t for t in tasks if t["day"] == day]
     trend_days = dates(current-timedelta(days=6),current) if period == "today" else days
     trend, badges, streak, distribution = progress_data(db,owner,trend_days,day)
+    from english_engine import badges as english_badges
+    badges.extend(english_badges(db, owner))
     points, xp = wallet(db,owner)
     level, level_start, next_level = level_progress(xp)
     ledger_page = page_number(params,"ledgerPage")

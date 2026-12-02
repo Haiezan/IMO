@@ -54,17 +54,19 @@ const AtlasCenter = (function () {
     const today=new Date(), date=today.toLocaleDateString("zh-CN",{month:"long",day:"numeric",weekday:"long"});
     const points=Array.from({length:7},(_,i)=>{
       const t=new Date(today); t.setDate(t.getDate()-6+i);
-      const day=dayKey(t); return {day,count:logs().filter(a=>a.day===day).length};
+      const day=dayKey(t);
+      return {day,count:logs().filter(a=>a.day===day).length+(state.englishStudy?.week?.[day]||0)};
     });
     const student=$("account-name").textContent;
     main.innerHTML = `<div class="atlas-intro"><div><p>${esc(date)} <span>·</span> ${cn[grade]}年级</p><h1>${student?esc(student)+"，你好！":"我的成长中心"}</h1></div></div>
       <section class="atlas-hero"><div><p>${icon("compass")} 今日探索</p><h2>每日奥数挑战</h2><p>今天已完成 ${done} / ${d.ids.length} 道精选真题</p><button class="atlas-start" data-go="daily">${done===d.ids.length?"查看今日成果":done?"继续练习":"开始今日练习"} <span aria-hidden="true">→</span></button></div></section>
       <div class="atlas-homegrid"><section class="atlas-panel">${sectionHead("今天的安排",editTarget)}
       ${routeRow("pen","每日数学练习",`已完成 ${done} / ${d.ids.length} 题`,"daily")}
+      ${lan?routeRow("chat","英语练习","学教材、复习单词或练口语","english","sky"):""}
       ${due?routeRow("book","错题复习",`${due} 道题可以再试一次`,"mistakes","amber"):""}
       ${lan?'<div id="atlas-family-today" role="status">正在读取家庭任务…</div>':routeRow("calc","基础练习","按科目选择今天的内容","basic","sky")}
       </section><section class="atlas-panel">${sectionHead("近七天练习",navbutton("学习报告","report"))}
-      <p class="atlas-number">${points.reduce((n,p)=>n+p.count,0)} <small>次作答</small></p>${chart(points,"次作答")}</section></div>
+      <p class="atlas-number">${points.reduce((n,p)=>n+p.count,0)} <small>次练习${lan?"（含英语教材）":""}</small></p>${chart(points,"次练习")}</section></div>
       <div class="atlas-homegrid"><section class="atlas-panel">${sectionHead("我的成长",navbutton("查看档案","profile"))}
       ${lan?'<div id="atlas-summary">正在读取家庭成长记录…</div>':`<strong>${activeTitle(s)}</strong><p class="meta">累计学习 ${s.days} 天 · 已获得 ${s.points} 练习积分</p>`}
       </section><section class="atlas-panel">${sectionHead("自由探索")}${lan?routeRow("compass","游戏乐园","查看游戏和个人纪录","games","sky"):""}${routeRow("award","成长奖励",lan?"兑换奖励，查看徽章和角色收藏":"查看角色、里程碑与称号","rewards","amber")}</section></div>`;
@@ -113,6 +115,7 @@ const AtlasCenter = (function () {
       return `<article class="atlas-task" data-task="${t.id}" data-day="${esc(t.day)}"><div class="atlas-task-main"><small>${esc(t.day)} · ${category[t.category]||"任务"} · 难度 ${t.difficulty}</small><h3>${esc(t.title)}</h3><p>${esc(t.condition)}</p><small>约 ${t.minutes} 分钟 · ${t.points} 积分 · ${t.review?"家长审核":"AI 达标自动确认"}</small>
         ${t.note?`<p class="atlas-note">我的记录 · ${esc(t.note)}</p>`:""}${checkinMedia(t)}${checkinScores(t)}</div>
         <div class="atlas-actions"><span class="atlas-status" data-status="${t.status}">${labels[t.status]||"待完成"}</span>
+        ${day&&t.category==="english"?navbutton("去练英语","english"):""}
         ${check?button("打卡","checkin","primary"):""}${undo?button("撤销","undo","textbtn"):""}</div></article>`;
     }).join("");
     return inputs+(rows||'<p class="atlas-empty">这个类别还没有任务。</p>')+(pages>1?`<div class="atlas-pager">${taskPage>1?button("上一页任务","prevTask"):""}第 ${taskPage} / ${pages} 页${taskPage<pages?button("下一页任务","nextTask"):""}</div>`:"");
