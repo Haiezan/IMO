@@ -63,6 +63,10 @@ test("托管原题按提交答案复核，保留首次提交和旧基础题槽�
   const math={grade:3,id:"basic-"+day+"-3-1",key:"basic-"+day+"-3",day,input:"1",ok:true,basicSlot:1,tryNo:1};
   assert.equal((await send([{name:"attempt:basic-slot:"+day+":1:try1",stamp:"0",value:math},
     {name:"attempt:basic-slot:math:"+day+":2:try1",stamp:"0",value:{...math,basicSlot:2,basicSubject:"math"}}])).status,200);
+  const expanded=id=>({name:"attempt:basic-slot:math:"+day+":3:try1",stamp:"0",
+    value:{...math,basicSlot:3,basicSubject:"math",id}});
+  assert.equal((await send([expanded("basic-math-3-more1801")])).status,400);
+  assert.equal((await send([expanded("basic-math-3-more1800")])).status,200);
 });
 
 test("托管写入校验日期、题目、年级、键和归属，整批原子拒绝",async t=>{

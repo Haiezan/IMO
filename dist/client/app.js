@@ -415,7 +415,7 @@ function images(q) {
       const [picture,label]=q.text.split("　");
       return '<p class="word-picture">'+escapeHtml(picture)+'</p><p>'+escapeHtml(label)+'</p>';
     }
-    return '<p class="sectiongap"><strong>'+escapeHtml(q.text)+'</strong></p>';
+    return '<p class="sectiongap basic-prompt"><strong>'+escapeHtml(q.text)+'</strong></p>';
   }
   return q.images
     .map(
@@ -687,7 +687,7 @@ async function submit(q, input, expectedTry, extra={}) {
     const basicSlot = q.basic && page==="basic" ? basicSlotFor(q) : 0;
     if (q.basic && page==="basic" && (!basicSlot || !session.key.startsWith("basic-"+dayKey()+"-"))) return go("basic");
     questionReader.stop();
-    const ok = q.kind==="ink"?extra.confirmed:q.subject?input.trim().toLowerCase()===q.answer.toLowerCase():matches(input,q.answer);
+    const ok = q.kind==="ink"?extra.confirmed:subjectOf(q)==="math"?matches(input,q.answer):input.trim().toLowerCase()===q.answer.toLowerCase();
     const before = stats();
     const entry = {
       id: q.id,

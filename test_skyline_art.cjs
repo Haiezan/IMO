@@ -98,7 +98,7 @@ test("the final shot fits both the footing and the most offset floor",()=>{
 });
 
 test("the hanging floor crosses the visible gap on the host's contact tick",()=>{
-  const scene=vm.createContext({});
+  const scene=vm.createContext({skylineWind:()=>0});
   vm.runInContext(fs.readFileSync(path.join(__dirname,"dist/client/skyline-art.js"),"utf8"),scene);
   let pose,translation,floor;
   const ctx={
@@ -124,6 +124,55 @@ test("the hanging floor crosses the visible gap on the host's contact tick",()=>
       draw(dropTicks);
       assert.ok(Math.abs(floor.y-roof)<.01);
       assert.ok(Math.abs(floor.x-startX-pose.w*driftTime)<.01);
+    }
+  }
+});
+
+test("the hook clears both loads and the slings retract toward the trolley",()=>{
+  const scene=vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,"dist/client/skyline-art.js"),"utf8"),scene);
+  let hookY,slings;
+  scene.skyHook=(_ctx,_x,y)=>{hookY=y;};
+  scene.skyRod=(_ctx,x,y,a,b)=>slings.push({y,length:Math.hypot(a-x,b-y)});
+  for(const [W,H] of [[320,410],[605,342],[768,655],[1325,576],[710,190]]){
+    for(const roof of [false,true]){
+      const n=9,pose=scene.skyWorkCamera(W,H,Array(n+1).fill(0),roof,true);
+      const s=scene.skyCraneScale(W,H),h=pose.w*.32,roofY=pose.y-n*h;
+      const y=roofY-h-pose.liftGap;
+      assert.ok(roofY<H*.90,"the receiving roof stays visible");
+      assert.ok(pose.liftGap>=H*.30);
+      function frame(retract){
+        slings=[];
+        scene.skyHoist({},W/2,y,pose.w,s,roof,retract);
+        assert.ok(hookY-9*s>=52*s,"pulley stays below the trolley");
+        return {hookY,slings};
+      }
+      const loaded=frame(0),moving=frame(.5),cleared=frame(1);
+      assert.equal(loaded.slings.length,2);
+      assert.ok(loaded.slings[0].y<y-h*(roof?1.18:.52),"apex clears the ridge");
+      assert.ok(loaded.hookY>moving.hookY && moving.hookY>cleared.hookY);
+      for(let i=0;i<2;i++)assert.ok(moving.slings[i].length<loaded.slings[i].length);
+      assert.equal(cleared.slings.length,0);
+    }
+  }
+});
+
+test("only a safe landing animates the engineering fittings on both lighting passes",()=>{
+  const scene=vm.createContext({skylineWind:()=>0});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,"dist/client/skyline-art.js"),"utf8"),scene);
+  const ctx={save(){},restore(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fill(){},
+    setLineDash(){},rotate(){},scale(){},translate(){}};
+  scene.skyCanvas=()=>ctx;
+  scene.skySceneBackground=scene.skyGround=scene.skyBuilding=scene.skyHeightRuler=scene.skyHook=scene.skyRod=()=>{};
+  const passes=[];
+  scene.skyFloor=(...args)=>passes.push(args[10]);
+  const run={site:3,dropTicks:27,damage:0,age:0,floors:[{offset:0}]};
+  const motion={hook:0,velocity:0,x:0};
+  for(const card of ["brace","damper"]){
+    for(const [flags,expected] of [[{},[.5,.5]],[{unsafe:true},[0,0]],[{mark:"MISS"},[0]],[{reduced:true},[0,0]]]){
+      const impact={mark:"GOOD",progress:.5,offset:.2,...flags};
+      scene.skyConstruction({clientWidth:390,clientHeight:540},run,motion,card,27,{tick:0,...motion,impact},null,10);
+      assert.deepEqual(passes.splice(0),expected);
     }
   }
 });
@@ -181,4 +230,40 @@ test("district daylight takes 120 seconds and each season four full days",()=>{
     }
   }
   assert.equal(scene.skySceneTime(1920000).season,0);
+});
+
+test("sun and crescent rise in the east and set in the west without overlapping",()=>{
+  const scene=vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,"dist/client/skyline-scenery.js"),"utf8"),scene);
+  scene.skyLandLayers=()=>({});
+  function render(ms){
+    const alpha={sun:0,moon:0,halo:0};
+    let center;
+    const halo={addColorStop(){}};
+    const ctx={
+      globalAlpha:1,save(){},restore(){},scale(){},drawImage(){},
+      createLinearGradient(){return {addColorStop(){}};},
+      createRadialGradient(){return halo;},
+      fillRect(){if(this.fillStyle===halo)alpha.halo=this.globalAlpha;}
+    };
+    scene.skyOval=(brush,x,y,rx,ry)=>{
+      if(rx===ry && rx===19){alpha.sun=brush.globalAlpha;center={x,y};}
+    };
+    scene.skyCrescent=(brush,x,y)=>{alpha.moon=brush.globalAlpha;center={x,y};};
+    scene.skyPaintLandscape(ctx,1000,400,0,ms,true);
+    return {alpha,center};
+  }
+  for(let ms=0;ms<=120000;ms+=250){
+    const {sun,moon,halo}=render(ms).alpha;
+    assert.ok(sun===0 || moon===0,"two discs at "+ms+" ms");
+    assert.equal(halo,sun);
+  }
+  for(const [ms,sun,moon] of [[40000,1,0],[77000,.5,0],[80000,0,0],[83000,0,.5],
+    [99000,0,1],[117000,0,.5],[120000,0,0],[123000,.5,0]]){
+    assert.deepEqual(render(ms).alpha,{sun,moon,halo:sun});
+  }
+  const [east,peak,west]=[86000,100000,114000].map(ms=>render(ms).center);
+  assert.ok(east.x<peak.x && peak.x<west.x);
+  assert.ok(peak.y<east.y && peak.y<west.y);
+  assert.deepEqual([east,peak,west],[12000,40000,68000].map(ms=>render(ms).center));
 });

@@ -51,7 +51,7 @@ def practice_totals(rows, grade, exchanged, family_points=None):
             facts["practiceStars"] += questions[q][1]
             facts["originals"] += first
         elif (re.fullmatch(rf"basic-\d{{4}}-\d{{2}}-\d{{2}}-{grade}-(?:[1-9]|1\d|20)",q)
-              or re.fullmatch(rf"basic-(?:en|zh|life)-{grade}-[a-z]+[0-9]+",q)):
+              or re.fullmatch(rf"basic-(?:math|en|zh|life)-{grade}-[a-z]+[0-9]+",q)):
             facts["points"] += 1
             facts["basic"] += first
     family_points = family_points or {"net":0, "earned":0}

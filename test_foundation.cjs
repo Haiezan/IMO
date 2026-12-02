@@ -5,16 +5,19 @@ const fs=require("node:fs");
 const path=require("node:path");
 const vm=require("node:vm");
 const context=vm.createContext({});
-for(const name of ["basic-questions","handwriting-samples","handwriting","curriculum","subjects","practice-rewards","growth","review"]){
+for(const name of ["basic-questions","handwriting-samples","handwriting","curriculum","expand-math","expand-en","expand-zh","expand-life","subjects","practice-rewards","growth","review"]){
   const file=path.join(__dirname,"dist","client",name+".js");
   vm.runInContext(fs.readFileSync(file,"utf8"),context,{filename:file});
 }
 const run=script=>vm.runInContext(script,context);
+// Exercise the production daily shuffle without bootstrapping the browser UI.
+const app=fs.readFileSync(path.join(__dirname,"dist","client","app.js"),"utf8");
+run(app.match(/function ordered\(list, seed\) \{[\s\S]*?\n\}/)[0]);
 run(`const byId=new Map(), state={logs:[]};
      let grade=3;
      const logs=()=>state.logs.filter(a=>a.grade===grade);
-     const dayKey=()=>"2026-11-26";
-     const ordered=items=>items.slice();`);
+     let today="2026-11-26";
+     const dayKey=()=>today;`);
 
 test("scheduled reviews pay on success, including retries, once per question and day",()=>{
   const result=run(`(()=>{
@@ -32,18 +35,30 @@ test("scheduled reviews pay on success, including retries, once per question and
   assert.deepEqual(Array.from(result,r=>Array.from(r)),[[0,0],[10,5],[0,0],[10,5],[0,0],[10,5],[0,0]]);
 });
 
-test("every grade has at least 20 distinct resolvable items and three topics per subject",()=>{
-  for(let grade=1; grade<=8; grade++)for(const subject of ["en","zh","life"]){
+test("every grade has 600+ resolvable tasks per subject and unambiguous option keys",()=>{
+  const resolve=run("questionById"), identity=run("basicIdentity");
+  for(let grade=1; grade<=8; grade++)for(const subject of ["math","en","zh","life"]){
     const questions=run(`subjectBank(${grade},"${subject}")`);
-    assert.ok(questions.length>=20);
+    assert.ok(new Set(questions.map(identity)).size>=600);
     assert.ok(new Set(questions.map(q=>q.topic)).size>=3);
     assert.equal(new Set(questions.map(q=>q.id)).size,questions.length);
+    const expansions=questions.filter(q=>q.id.includes("-more"));
+    assert.equal(new Set(expansions.map(identity)).size,expansions.length);
+    if(subject==="math")for(const topic of ["基础运算","应用题","比较大小"]){
+      assert.equal(expansions.filter(q=>q.topic===topic).length,600);
+    }
     for(const q of questions){
-      assert.equal(run(`questionById(${JSON.stringify(q.id)})`),q);
+      assert.equal(resolve(q.id),q);
+      assert.match(q.id,/^basic-(math|en|zh|life)-[1-8]-[a-z]{1,12}\d{1,4}$/);
+      assert.ok(q.answer.trim() && q.text.trim() && q.hint);
+      assert.doesNotMatch([q.text,q.answer,q.explanation,...(q.options||[])].join(" "),/undefined|NaN/);
       if(q.options){
         assert.equal(q.options.filter(x=>x===q.answer).length,1);
-        assert.equal(new Set(q.options).size,3);
+        assert.equal(new Set(q.options.map(x=>x.trim().toLowerCase())).size,3,q.id);
+        assert.ok(q.options.every(x=>x.trim()));
         assert.ok(q.explanation && q.text);
+        assert.ok(q.text.split("\n\n").length<=2,q.id);
+        if(q.topic==="看图选词")assert.equal(q.text.split("　").length,2,q.id);
       }
     }
   }
@@ -72,6 +87,51 @@ test("quotas span grades within a subject, while different subjects can reuse sl
   assert.equal(run("new Set(state.logs.map(attemptName)).size"),80);
   run(`state.logs.push({grade,day:"2026-11-20",key:"prior",id:"basic-life-3-choice0",ok:false,tryNo:1});`);
   assert.ok(run('reviewPlan("life").ids.includes("basic-life-3-choice0")'));
+});
+test("30 days of 20 attempted tasks, no repeated prompts across any of the 32 tracks",()=>{
+  const simulate=run(`(g,s)=>{
+    grade=g;basicSubject=s;basicTopic="";state.logs=[];
+    const seen=new Set();
+    for(let day=0;day<30;day++){
+      today=new Date(Date.UTC(2026,11,2+day)).toISOString().slice(0,10);
+      for(let group=0;group<4;group++){
+        const {ids,key}=basicPlan();
+        if(ids.length!==5)throw Error("Short group: "+g+" "+s+" "+today);
+        for(const id of ids){
+          const q=questionById(id), identity=basicIdentity(q);
+          if(seen.has(identity))throw Error("Repeat on "+today+" "+id+" "+identity);
+          seen.add(identity);
+          state.logs.push({day:today,grade,id,key,basicSubject,basicSlot:basicSlotFor(q),ok:true,tryNo:1});
+        }
+      }
+      if(basicSlots(s).size!==20)throw Error("Bad quota: "+s);
+    }
+    return seen.size;
+  }`);
+  for(let g=1;g<=8;g++)for(const s of ["math","en","zh","life"])assert.equal(simulate(g,s),600);
+});
+test("an exhausted small topic rotates oldest first, using other grades, reviews and failures",()=>{
+  run(`grade=2;today="2026-12-02";basicSubject="zh";basicTopic="描红";
+    state.logs=subjectBank(1,"zh").filter(q=>q.topic===basicTopic).map((q,i)=>({
+      grade:1,id:q.id,day:"2026-11-"+(20+i),tryNo:1,ok:i!==2
+    }));
+    state.logs.push({grade:1,id:"basic-zh-1-trace0",day:today,key:"review-1-"+today,ok:true});
+    state.logs.reverse();`);
+  assert.equal(run("basicPlan().unseen"),0);
+  assert.deepEqual(Array.from(run("basicPlan().ids")),[1,2,3,4,5].map(i=>"basic-zh-2-trace"+i));
+  run('state.logs=state.logs.filter(a=>a.id!=="basic-zh-1-trace7")');
+  assert.equal(run("basicPlan().ids[0]"),"basic-zh-2-trace7");
+  assert.equal(run("basicPlan().unseen"),1);
+});
+test("resume legacy math even after the quota fills, and preserve spelling progression",()=>{
+  run(`grade=3;basicSubject="math";basicTopic="";state.logs=Array.from({length:20},(_,i)=>({
+    id:"basic-"+today+"-3-"+(i+1),day:today,key:"basic-"+today+"-3",grade,basicSlot:i+1,ok:i!==4,tryNo:1
+  }));`);
+  assert.deepEqual(Array.from(run("basicPlan().ids")),["basic-2026-12-02-3-5"]);
+  run(`basicSubject="en";state.logs=[{grade,id:"basic-en-3-gap2",day:today,ok:true}];`);
+  assert.equal(run("basicPlan().ids[0]"),"basic-en-3-spell2");
+  run('basicTopic="听音写词"');
+  assert.equal(run("basicPlan().unseen"),140);
 });
 test("stroke comparison covers the pilot exemplars and flags an ambiguous mark",()=>{
   assert.ok(run("handwritingCharacters.every(([c,,lines])=>inspectInk(lines).candidate===c)"));

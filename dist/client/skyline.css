@@ -56,17 +56,45 @@ main:has(.sky-work-head) #park-clock{margin:0 0 .25rem}
 .sky-drop-controls{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem}
 #park .sky-drop-controls button{margin:0;min-height:44px}
 
+@media (orientation:portrait){
+  .sky-game[data-sky-view="work"]>.sky-readout{flex-wrap:nowrap;align-items:flex-start}
+  .sky-readout>div:first-child{min-width:0;overflow-wrap:anywhere}
+  .sky-drop-controls{flex:none}
+}
+@media (max-width:560px) and (orientation:portrait){
+  .sky-work-head{flex-wrap:nowrap;gap:.4rem;margin-bottom:.35rem}
+  .sky-work-head>div:first-child{min-width:0;overflow-wrap:anywhere}
+  .sky-work-head h2{font-size:1rem;line-height:1.2;word-break:keep-all}
+  .sky-work-nav{flex:none;gap:.3rem}
+  #park .sky-work-nav button{margin:0;min-height:44px;padding:.35rem .45rem;font-size:.875rem}
+  .sky-game[data-sky-view="work"]>.sky-hud{
+    min-height:4.25rem;gap:.2rem .4rem;padding:.35rem .5rem;font-size:.8125rem;line-height:1.25;
+  }
+  .sky-game[data-sky-view="work"]>.sky-readout{gap:.4rem;padding:.4rem .5rem;line-height:1.35}
+  #park .sky-drop-controls button{padding-inline:.6rem}
+}
+@media (max-height:700px) and (max-width:560px) and (orientation:portrait){
+  main:has(.sky-work-head){padding-top:4px}
+  main:has(.sky-work-head) #park-clock{font-size:.8125rem;line-height:1.2}
+  .sky-work-meta{line-height:1.2}
+  .sky-game[data-sky-view="work"]>.sky-readout{line-height:1.25}
+  .sky-readout span{font-size:.85rem}
+}
+
 @media (min-width:640px) and (max-height:540px) and (orientation:landscape){
   .sky-game[data-sky-view="work"]{
     display:grid;grid-template-columns:minmax(0,1fr) clamp(180px,24vw,280px);
     grid-template-areas:"error error" "scene head" "scene controls" "scene hud" "scene panel";
     grid-template-rows:auto auto auto auto 1fr;gap:0 .7rem;align-items:start;
   }
-  .sky-work-head{grid-area:head}
+  .sky-work-head{grid-area:head;gap:.3rem}
+  .sky-work-head h2{font-size:1rem;line-height:1.2;word-break:keep-all;overflow-wrap:anywhere}
+  .sky-work-nav{gap:.3rem}
   .sky-game[data-sky-view="work"]>.sky-error{grid-area:error}
-  #park .sky-work-nav button{margin:0;padding:.4rem .55rem;min-height:44px}
+  #park .sky-work-nav button{margin:0;padding:.35rem .45rem;min-height:44px;font-size:.875rem}
   .sky-game[data-sky-view="work"]>.sky-readout{
     grid-area:controls;flex-direction:column-reverse;align-items:stretch;border-radius:12px 12px 0 0;
+    padding:.5rem;gap:.4rem;font-size:.9rem;line-height:1.35;
   }
   .sky-game[data-sky-view="work"]>.sky-hud{
     grid-area:hud;justify-content:flex-start;gap:.25rem .6rem;border-radius:0 0 12px 12px;font-size:.84rem;

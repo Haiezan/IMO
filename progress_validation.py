@@ -67,6 +67,9 @@ def subject_for(qid, grade, answers):
     basic = re.fullmatch(r"basic-(\d{4}-\d{2}-\d{2})-([1-8])-([1-9]|1\d|20)", qid)
     if basic and int(basic[2]) == grade and valid_day(basic[1]):
         return "math"
+    expanded = re.fullmatch(r"basic-math-([1-8])-more([1-9][0-9]{0,3})", qid)
+    if expanded and int(expanded[1]) == grade and int(expanded[2]) <= 1800:
+        return "math"
     course = re.fullmatch(r"basic-(en|zh|life)-([1-8])-([a-z]{1,12}[0-9]{1,4})", qid)
     if course and int(course[2]) == grade:
         return course[1]

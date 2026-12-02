@@ -50,6 +50,8 @@ export function subject(qid,grade,bank) {
   if (item) return item.grade===grade && item.answer!=null?"original":null;
   const math=/^basic-(\d{4}-\d{2}-\d{2})-([1-8])-([1-9]|1\d|20)$/.exec(qid);
   if (math && +math[2]===grade && validDay(math[1])) return "math";
+  const expanded=/^basic-math-([1-8])-more([1-9][0-9]{0,3})$/.exec(qid);
+  if (expanded && +expanded[1]===grade && +expanded[2]<=1800) return "math";
   const course=/^basic-(en|zh|life)-([1-8])-([a-z]{1,12}[0-9]{1,4})$/.exec(qid);
   return course && +course[2]===grade ? course[1] : null;
 }

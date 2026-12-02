@@ -169,7 +169,8 @@ function mountSkyline(box, partners, request, modeStorageKey) {
   }
   clockFrame=requestAnimationFrame(sceneFrame);
   const types={normal:"普通层",brace:"加强层",damper:"减震层"};
-  const engineeringRule="每四层自动吊装一层工程构件。第 4 层是加强层，第 8 层是减震层，之后依次交替。";
+  const engineeringEffect={brace:"减轻侧偏",damper:"减小摆幅"};
+  const engineeringRule="每四层自动吊装一层工程构件。第 4 层是加强层，减轻侧偏。第 8 层是减震层，减小摆幅。之后依次交替，落稳后从下一钩起生效，每种效果最多叠加两次。";
   const marks={PERFECT:"正中",GREAT:"精准",GOOD:"接稳",BAD:"偏载",MISS:"掉落"};
   const winds=["全程静风","第 7 层起持续右风 8 m/s","第 9、15、21 层阵风 12 m/s"];
   const goals=["至少 3 次正中","起风前装好加强层","阵风前已有减震层，阵风层达到精准"];
@@ -222,7 +223,8 @@ function mountSkyline(box, partners, request, modeStorageKey) {
     root.querySelector(".sky-feedback").textContent=entry.steadied?(run.site===3?"稳楼！余摆减轻，入住 6 人。":"稳楼！余摆减轻，获得 60 金币。"):entry.mark==="PERFECT"?"完美安装！":
       entry.mark==="MISS"?"没接住，楼层掉落":marks[entry.mark]+" · 楼层已落座";
     await playSequence(canvas,Math.max(0,duration-already),elapsed=>{
-      impact.progress=Math.min(1,(already+elapsed)/duration);
+      // A final perfect landing keeps its ribbons longer, but the fittings settle only once.
+      impact.progress=Math.min(1,(already+elapsed)/(entry.mark==="MISS"?duration:150));
       impact.ribbonProgress=reduced?impact.progress:Math.min(1,(already+elapsed)/920);
       skyConstruction(canvas,run,motion,entry.card,contactTick,release,transition,roofTarget(run),sceneMs,data.landmarks);
     });
@@ -669,17 +671,18 @@ function mountSkyline(box, partners, request, modeStorageKey) {
     const full=preview?null:data.city.landmark?.floors||data.city.run?.floors;
     // Show the upper storeys at a readable scale even for a skyscraper hundreds of floors high.
     const n=full?full.length:7,shown=Math.min(n,9);
-    const floors=full?full.slice(-shown):Array.from({length:shown},()=>({offset:0,card:"normal"}));
+    const floors=full?full.slice(-shown):Array.from({length:shown},(_,i)=>({offset:0,card:i===3?"brace":"normal"}));
     const ms=preview?85000:sceneMs;
     skySceneBackground(ctx,W,H,1,n,ms,preview?[]:data.landmarks);
-    const w=Math.min(W*.38,(H-66)/(.32*Math.max(shown,4)+.95)),h=w*.32;
+    const s=skyCraneScale(W,H),headroom=(skyPulleyMin+skyHookTip)*s;
+    const w=Math.min(W*.38,(H-headroom)/(.32*Math.max(shown,4)+1.12)),h=w*.32;
     const base=n>shown?H+h*.85:H-w*.21,pose={x:W*.51,y:base,w};
     skyGround(ctx,W,H,pose);
     skyBuilding(ctx,pose,floors,skyFloorOffsets(floors),0,3,shown,"work");
-    const nextX=pose.x+w*.24,nextY=Math.max(56,base-shown*h-h*1.95);
-    skyHook(ctx,nextX,nextY-13);
-    ctx.strokeStyle="#39515b";ctx.lineWidth=1.7;ctx.beginPath();ctx.moveTo(nextX-w*.36,nextY);ctx.lineTo(nextX,nextY-11);ctx.lineTo(nextX+w*.36,nextY);ctx.stroke();
-    skyFloor(ctx,nextX,nextY,w,h,3,"normal","work",n,4);
+    const nextX=pose.x+w*.24,nextY=Math.max(headroom+skySlingHeight(false)*w,base-shown*h-h*1.95);
+    const card=full?(data.city.run?.nextCard??"normal"):"damper";
+    skyFloor(ctx,nextX,nextY,w,h,3,card,"unlit",n);
+    skyHoist(ctx,nextX,nextY,w,s,false);
   }
   function tower(){
     const c=data.city,r=c.run,playing=r?.phase==="play",legacy=c.landmark,s=data.towerSite;
@@ -814,6 +817,26 @@ function mountSkyline(box, partners, request, modeStorageKey) {
     const upper=Math.floor(Math.round(hi*1e9)/1e6)/1000;
     return "青色安全区 · "+edge(lower<=upper?lower:lo)+" 至 "+edge(lower<=upper?upper:hi)+" 楼宽";
   }
+  function engineeringNote(run,previous,target){
+    if(run.tutorial || run.phase!=="play")return "";
+    const notes=[],installed=previous?.card,pending=run.nextCard;
+    if(engineeringEffect[installed] && previous.mark!=="MISS" && !previous.collapsed && run.floors.at(-1)?.card===installed){
+      const count=run[installed],full=count>=2;
+      if(full && run.floors.filter(floor=>floor.card===installed).length>2){
+        notes.push(types[installed]+"已落稳 · 效果已满");
+      }else{
+        const label=types[installed]+" "+count+"/2"+(full?"（已满）":"");
+        notes.push(label+" · 本钩起"+engineeringEffect[installed]);
+      }
+    }
+    if(engineeringEffect[pending]){
+      let label="本钩自动挂载"+types[pending];
+      if(run[pending]>=2)label+=" · 效果已满";
+      else if(run.floors.length+1<target)label+=" · 落稳后"+engineeringEffect[pending];
+      notes.push(label);
+    }
+    return notes.join(" · ");
+  }
   function work(){
     const r=data.city.run,s=siteInfo(r.site),n=r.floors.length,landmark=r.site===3,t=roofTarget(r);
     const center=r.balance?.center||0,percent=Math.round(Math.abs(center)*100);
@@ -832,7 +855,7 @@ function mountSkyline(box, partners, request, modeStorageKey) {
     const wind=r.balance?.wind,landing=r.balance??r.practiceLanding;
     const weather=wind?(wind>0?"向右 → ":"向左 ← ")+Math.abs(wind)+" m/s":r.strong&&n<35?"第 36 层起强风":r.site===1&&n>=6?"持续右风 → 8 m/s":r.site===2&&[9,15,21].includes(n+1)?"阵风 "+(n===14?"←":"→")+" 12 m/s":r.site===2&&[8,14,20].includes(n+1)?"下一层起阵风":r.site===1&&n===5?"下一层起持续右风":"静风";
     const advice=r.tutorial&&n===3?"练习完成，点封顶亮灯":r.tutorial&&n===0?"等吊钩对准中线，点一下放楼层":landing?safeLandingLabel(landing.safe):weather;
-    const partNote=r.nextCard==="normal"?"":"本钩自动挂载"+types[r.nextCard];
+    const partNote=engineeringNote(r,previous,t);
     return '<div class="sky-head sky-work-head"><div><h2 data-sky-context>'+(landmark?'摩天大楼':'街区经营 · '+esc(runName(r)))+'</h2>'+
       '<div class="sky-work-meta">'+(!landmark&&r.leader?'<small>'+esc((partners.find(p=>p.id===r.leader)?.name||"伙伴")+"领班")+'</small>':"")+clockBadge()+'</div></div>'+
       '<div class="sky-work-nav">'+btn("pause",paused?"继续施工":"暂停")+btn("town",landmark?"暂存并回大楼":"暂存并回街区图")+'</div></div>'+

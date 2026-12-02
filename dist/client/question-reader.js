@@ -58,8 +58,8 @@ const questionReader = (() => {
   }
   function prompt(q){
     let text=q.text || "";
-    if(q.topic==="看图选词")text="看图，选择图中事物的英文。";
-    if(q.topic==="拼音辨认")text="请看题目中的汉字，选择正确的读音。";
+    if(q.topic==="看图选词")text=text.includes("从左到右")?"按从左到右的顺序选词。":"看图，选择图中事物的英文。";
+    if(q.topic==="拼音辨认")text=text.includes("两个字")?"按顺序选出框里两个字的读音。":"请看题目中的汉字，选择正确的读音。";
     if(q.kind==="ink")text=q.topic+"。"+text.substring(text.indexOf("，")+1);
     if(q.kind==="gap")text="请补全单词。"+text.replace(/＿+/g,"，空格，");
     if(q.subject==="en"){

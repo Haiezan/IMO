@@ -54,21 +54,25 @@ const lifeChoices = [
  ["生活常识","观察种子发芽，怎样记录最方便比较？","每天记日期和变化","只写今天很开心","只记花盆颜色","日期和变化能组成可比较的观察记录。"]
 ];
 function subjectCatalog(grade, subject) {
+  if(subject==="math")return expandMath(grade);
   const list = [];
   function add(code, item) {
     list.push({...item, subject, grade, basic:true, difficulty:0, num:list.length+1,
       id:"basic-"+subject+"-"+grade+"-"+code});
   }
-  if (subject==="en" && grade===3) vocabulary.forEach(([word,meaning],i)=>{
+  function addWord([word,meaning],i){
     const end=Math.min(3,word.length-1), missing=word.slice(1,end);
     add("gap"+i,{kind:"gap",topic:"单词补全",text:meaning+"　"+word[0]+"＿".repeat(missing.length)+word.slice(end),
       answer:missing,word,hint:"只填写横线处的字母。",explanation:meaning+"写作 "+word+"。"});
     add("spell"+i,{kind:"spell",topic:"看义默写",text:"写出“"+meaning+"”对应的英语单词。",answer:word,word,hint:"回想读音，依次写出字母。"});
     add("listen"+i,{kind:"listen",topic:"听音写词",text:"听单词，写出完整拼写。",meaning,answer:word,word,hint:"可以重播单词。"});
-  });
+  }
+  if(subject==="en" && grade===3)vocabulary.forEach(addWord);
   const choices=grade>=3 && grade<=5 && (subject==="zh"?chineseChoices:subject==="life"?lifeChoices:null);
   function addChoice(prefix,[topic,text,answer,b,c,explanation],i){
-    const options=[answer,b,c]; options.push(...options.splice(0,(i*7+1)%3));
+    // Mix expanded positions independently of template strides.
+    const rotation=prefix==="more" ? (Math.imul(i+1,2654435761)>>>16)%3 : (i*7+1)%3;
+    const options=[answer,b,c]; options.push(...options.splice(0,rotation));
     add(prefix+i,{kind:"choice",topic,text,options,answer,diagram:text.startsWith("读下面的街区示意图")?"street":null,explanation,hint:"仔细读题，再比较三个选项。"});
   }
   if(choices)choices.forEach((row,i)=>addChoice("choice",row,i));
@@ -77,15 +81,25 @@ function subjectCatalog(grade, subject) {
       add(mode+i,{kind:"ink",mode,topic,text:topic+" · "+clue,answer:char,hint:"观察字的中心、大小和笔画间距。"});
   });
   curriculumRows(grade,subject).forEach((row,i)=>addChoice("course",row,i));
+  const expand={en:expandEn,zh:expandZh,life:expandLife}[subject];
+  if(expand)expand(grade).forEach((row,i)=>addChoice("more",row,i));
+  if(subject==="en" && grade===3)extraVocabulary().forEach((word,i)=>addWord(word,vocabulary.length+i));
   return list;
 }
 const subjectBanks = new Map();
+const subjectIds = new Map();
 function subjectBank(grade,subject) {
   const key=grade+"-"+subject;
-  if(!subjectBanks.has(key)) subjectBanks.set(key,subjectCatalog(grade,subject));
+  if(!subjectBanks.has(key)){
+    const items=subjectCatalog(grade,subject);
+    for(const q of items)subjectIds.set(q.id,q);
+    subjectBanks.set(key,items);
+  }
   return subjectBanks.get(key);
 }
 function subjectQuestion(id) {
-  const match=/^basic-(en|zh|life)-([1-8])-([a-z]+\d+)$/.exec(id);
-  return match ? subjectBank(+match[2],match[1]).find(q=>q.id===id) : null;
+  const match=/^basic-(math|en|zh|life)-([1-8])-([a-z]+\d+)$/.exec(id);
+  if(!match)return null;
+  subjectBank(+match[2],match[1]);
+  return subjectIds.get(id);
 }

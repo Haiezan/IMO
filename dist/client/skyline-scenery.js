@@ -1,16 +1,17 @@
 /* Landscape layers are baked once per season; the camera moves the layers in screen space. */
 const skySceneryMotion=typeof matchMedia==="function"?matchMedia("(prefers-reduced-motion: reduce)"):null;
 const skySeasons=["春","夏","秋","冬"];
+const skySunset=80,skyDaySeconds=120;
 function skySceneTime(ms){
-  const second=(ms/1000)%120;
-  return {second,season:Math.floor(ms/480000)%4,phase:second<15?"晨光":second<65?"白昼":second<80?"黄昏":"夜晚"};
+  const second=(ms/1000)%skyDaySeconds;
+  return {second,season:Math.floor(ms/480000)%4,phase:second<15?"晨光":second<65?"白昼":second<skySunset?"黄昏":"夜晚"};
 }
 const skyLightStops=[
   [0,"#5d7097","#e6ad97",.32],[8,"#9fbad0","#ffdbaf",.12],
   [15,"#68b9db","#ffebc7",0],[51,"#68b9db","#ffebc7",0],
   [65,"#80a6ba","#ffd4a1",.08],[73,"#9581a8","#ffb18a",.23],
-  [80,"#58557f","#d89796",.42],[89,"#172842","#475878",.64],
-  [110,"#172842","#475878",.64],[120,"#5d7097","#e6ad97",.32]
+  [skySunset,"#58557f","#d89796",.42],[89,"#172842","#475878",.64],
+  [110,"#172842","#475878",.64],[skyDaySeconds,"#5d7097","#e6ad97",.32]
 ];
 function skyColorMix(a,b,t){
   const c=i=>Math.round(parseInt(a.slice(i,i+2),16)*(1-t)+parseInt(b.slice(i,i+2),16)*t);
@@ -234,6 +235,15 @@ function skyCloudDeck(ctx,floors,t,reduced,aspect,landmarks,album){
   }
   ctx.restore();
 }
+function skyCrescent(ctx,x,y,r,aspect){
+  // Join two equal circles at their intersections, leaving the sky visible inside the curve.
+  const offset=.7,tip=Math.acos(offset/2);
+  ctx.save();ctx.translate(x,y);ctx.scale(1,aspect);ctx.rotate(-Math.PI/5);
+  ctx.beginPath();
+  ctx.arc(0,0,r,tip,2*Math.PI-tip);
+  ctx.arc(offset*r,0,r,tip-Math.PI,Math.PI-tip,true);
+  ctx.closePath();ctx.fillStyle="#e5efff";ctx.fill();ctx.restore();
+}
 function skyPaintLandscape(ctx,W,H,floors,ms,reduced=false,landmarks=[],album=false){
   if(W<=0 || H<=0)return;
   const h=Math.max(0,Math.min(60,floors)),t=ms/1000,{second,season}=skySceneTime(ms);
@@ -247,13 +257,22 @@ function skyPaintLandscape(ctx,W,H,floors,ms,reduced=false,landmarks=[],album=fa
   const night=Math.max(0,(shade-.23)/.41);
   if(night>0){
     ctx.globalAlpha=night;for(let i=1;i<=31;i++)skyOval(ctx,(i*211)%1000,12+(i*67)%149,i%4===0?1.8:1.1,1.3,"#f4edce");
-    skyOval(ctx,770,79,17,17*aspect,"#f5e7c0");ctx.globalAlpha=1;
   }
-  ctx.globalAlpha=(1-night)*Math.min(1,second/6,Math.max(0,(84-second)/6));const sunX=190+Math.min(1,second/80)*650;
-  const sunY=128-87*Math.sin(Math.PI*Math.min(1,second/80));
-  const halo=ctx.createRadialGradient(sunX,sunY,5,sunX,sunY,79);
-  halo.addColorStop(0,"#ffeac9a6");halo.addColorStop(1,"#ffda9900");ctx.fillStyle=halo;ctx.fillRect(sunX-80,sunY-80,160,160);
-  skyOval(ctx,sunX,sunY,19,19*aspect,"#fff0ca");ctx.globalAlpha=1;
+  // Both rise in the east (left) and set in the west. Fade to zero before switching.
+  const day=second<skySunset,elapsed=day?second:second-skySunset;
+  const duration=day?skySunset:skyDaySeconds-skySunset,progress=elapsed/duration;
+  const x=190+progress*650,y=128-87*Math.sin(Math.PI*progress),fadeSeconds=6;
+  ctx.globalAlpha=Math.min(1,elapsed/fadeSeconds,(duration-elapsed)/fadeSeconds);
+  if(day){
+    const halo=ctx.createRadialGradient(x,y,5,x,y,79);
+    halo.addColorStop(0,"#ffeac9a6");halo.addColorStop(1,"#ffda9900");ctx.fillStyle=halo;ctx.fillRect(x-80,y-80,160,160);
+    skyOval(ctx,x,y,19,19*aspect,"#fff0ca");
+  }else{
+    // Keep the crescent legible on phones and below the top edge on wide screens.
+    const radius=Math.min(34,34/aspect,Math.max(20,12*1000/W));
+    skyCrescent(ctx,x,y,radius,aspect);
+  }
+  ctx.globalAlpha=1;
   for(let i=0;i<4;i++){
     const x=((i*289+70+(reduced?0:t*(1+i*.15)))%1200)-100,y=58+(i*41)%70+h*.24;
     ctx.globalAlpha=.52-shade*.45;

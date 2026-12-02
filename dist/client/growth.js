@@ -76,28 +76,116 @@ function basicSlots(subject, today = dayKey()) {
 }
 let basicSubject="math", basicTopic="";
 function subjectOf(q){return q?.subject || "math";}
-function basicPool() {
-  if(basicSubject!=="math")return subjectBank(grade,basicSubject);
-  return Array.from({length:BASIC_LIMIT},(_,i)=>questionById("basic-"+dayKey()+"-"+grade+"-"+(i+1)));
+function basicPool(today=dayKey()) {
+  const bank=subjectBank(grade,basicSubject);
+  if(basicSubject!=="math")return bank;
+  const daily=Array.from({length:BASIC_LIMIT},(_,i)=>questionById("basic-"+today+"-"+grade+"-"+(i+1)));
+  return daily.concat(bank);
+}
+// IDs differ across grades and, for legacy math, across dates. Listening
+// prompts are identical on screen, but the recorded word is part of the task.
+const basicIdentities=new WeakMap();
+function basicIdentity(q) {
+  if(!basicIdentities.has(q)){
+    const prompt=q.text.normalize("NFC").trim().replace(/\s+/g," ");
+    basicIdentities.set(q,prompt+(q.kind==="listen"?"\n"+q.word:""));
+  }
+  return basicIdentities.get(q);
+}
+// A second, softer preference spreads different questions about one word,
+// passage or arithmetic template throughout the day.
+function basicFocus(q){
+  if(q.subject==="math")return "template"+Math.floor((q.num-1)/150);
+  if(q.word)return q.word;
+  if(q.kind==="ink")return q.answer;
+  const end=q.text.indexOf("\n\n");
+  return end>=0?q.text.slice(0,end):q.answer;
 }
 function basicPlan() {
-  const today=dayKey(), slots=basicSlots(basicSubject,today), used=new Set(slots.values());
+  const today=dayKey(), slots=basicSlots(basicSubject,today);
   const key="basic-"+today+"-"+grade+(basicSubject==="math"?"":"-"+basicSubject);
-  const pool=basicPool().filter(q=>!basicTopic || q.topic===basicTopic);
-  const open=pool.filter(q=>used.has(q.id) && !answered({key},q.id));
-  const fresh=pool.filter(q=>!used.has(q.id));
-  const candidates=basicSubject==="math"?fresh:ordered(fresh,today+grade+basicSubject);
-  if(basicSubject==="en" && !basicTopic){
-    const mastered=new Set(logs().filter(a=>a.ok).map(a=>a.id));
-    const ready=q=>q.kind==="spell" && !mastered.has(q.id) && mastered.has(q.id.replace("-spell","-gap"));
-    candidates.sort((a,b)=>Number(ready(b))-Number(ready(a)));
+  const last=new Map(), mastered=new Set(), topics=new Map(), focus=new Map(), ids=[];
+  function topicFor(q){
+    if(!topics.has(q.topic))topics.set(q.topic,{seen:0,total:0,today:0});
+    return topics.get(q.topic);
   }
-  const ids=open.concat(candidates.slice(0,BASIC_LIMIT-slots.size)).slice(0,5).map(q=>q.id);
-  return {key,ids,title:subjectNames[basicSubject]+"基础练习"};
+  function selected(q){
+    topicFor(q).today++;
+    const f=basicFocus(q);
+    focus.set(f,(focus.get(f)||0)+1);
+  }
+  const inTopic=q=>!basicTopic || q.topic===basicTopic;
+  for(const a of state.logs){
+    if(!a.id.startsWith("basic-") || a.day>today)continue;
+    const q=questionById(a.id);
+    if(!q || subjectOf(q)!==basicSubject)continue;
+    const identity=basicIdentity(q);
+    if(!last.has(identity) || a.day>last.get(identity))last.set(identity,a.day);
+    if(a.ok && q.grade===grade)mastered.add(q.id);
+  }
+  // Resume unfinished attempts, even if all 20 slots are occupied.
+  for(const id of slots.values()){
+    const q=questionById(id);
+    if(!q || q.grade!==grade || !inTopic(q))continue;
+    selected(q);
+    if(ids.length<5 && !answered({key},id))ids.push(id);
+  }
+  const pool=new Map();
+  for(const q of basicPool(today)){
+    if(!inTopic(q))continue;
+    const identity=basicIdentity(q);
+    if(!pool.has(identity))pool.set(identity,q);
+  }
+  let unseen=0;
+  const candidates=ordered(Array.from(pool.values()),today+grade+basicSubject).map(q=>{
+    const day=last.get(basicIdentity(q))||"", topic=topicFor(q);
+    topic.total++;
+    if(day)topic.seen++;
+    else unseen++;
+    return {q,day,topic,focus:basicFocus(q),
+      ready:!basicTopic && q.kind==="spell" && !mastered.has(q.id) && mastered.has(q.id.replace("-spell","-gap"))};
+  });
+  // Unseen first, then least recently attempted. Break ties by spelling
+  // progression, topic coverage and a daily seeded shuffle.
+  function prefer(a,b){
+    if(a.day!==b.day)return a.day<b.day;
+    if(a.ready!==b.ready)return a.ready;
+    // Balance progress through differently sized topics so small ones like
+    // handwriting do not run out in the first few days.
+    if(!a.day && a.topic!==b.topic && basicSubject!=="math"){
+      const diff=(a.topic.seen+0.5)*b.topic.total-(b.topic.seen+0.5)*a.topic.total;
+      if(diff)return diff<0;
+    }
+    const n=a.topic.today, m=b.topic.today;
+    if(n!==m)return n<m;
+    // Keep the original daily math types in rotation alongside new templates.
+    if(basicSubject==="math" && !!a.q.day!==!!b.q.day)return !!a.q.day===(n%3===0);
+    return (focus.get(a.focus)||0)<(focus.get(b.focus)||0);
+  }
+  for(let left=BASIC_LIMIT-slots.size;left>0 && ids.length<5;left--){
+    let best;
+    for(const item of candidates){
+      if(item.day===today)continue;
+      if(!best || prefer(item,best))best=item;
+    }
+    if(!best)break;
+    ids.push(best.q.id);
+    if(!best.day)best.topic.seen++;
+    best.day=today;
+    selected(best.q);
+  }
+  return {key,ids,title:subjectNames[basicSubject]+"基础练习",total:pool.size,unseen};
 }
 function basicSlotFor(q) {
   const slots=basicSlots(subjectOf(q));
   for(const [slot,id] of slots)if(id===q.id)return slot;
+  // A session may predate an attempt from another tab/grade or a review.
+  const today=dayKey(), identity=basicIdentity(q);
+  if(state.logs.some(a=>{
+    if(a.day!==today || !a.id.startsWith("basic-"))return false;
+    const prior=questionById(a.id);
+    return prior && subjectOf(prior)===subjectOf(q) && basicIdentity(prior)===identity;
+  }))return 0;
   if(q.num<=BASIC_LIMIT && !slots.has(q.num))return q.num;
   for(let slot=1;slot<=BASIC_LIMIT;slot++)if(!slots.has(slot))return slot;
   return 0;
@@ -111,7 +199,7 @@ function subjectTile(subject){
   </button>`;
 }
 function foundationPage() {
-  const available=Object.keys(subjectNames).filter(s=>s==="math" || subjectBank(grade,s).length);
+  const available=Object.keys(subjectNames);
   if(!available.includes(basicSubject))basicSubject="math";
   const topics=[...new Set(basicPool().map(q=>q.topic))];
   if(!topics.includes(basicTopic))basicTopic="";
@@ -120,6 +208,7 @@ function foundationPage() {
     '<section class="card"><div class="cardtop"><h2>选择科目</h2></div>'+
     '<div class="subject-tabs">'+available.map(subjectTile).join("")+'</div>'+
     '<label>练习内容 <select id="basic-topic"><option value="">综合练习</option>'+topics.map(t=>'<option>'+t+'</option>').join("")+'</select></label>'+
+    '<p class="meta sectiongap">当前范围共 '+plan.total+' 题，未练 '+plan.unseen+' 题。优先练新题，练完后从最久没练的题开始。'+(basicSubject==="math"?'数学题量含每日生成题。':'')+'</p>'+
     '<p class="meta sectiongap">每科每天可练 20 道，同一科目跨年级共用额度。每题首次答对得 1 积分，错题复习不占新题额度。</p>'+
     '<button id="start-basic" class="primary" '+(!plan.ids.length?'disabled':'')+'>'+(plan.ids.length?'开始 '+plan.ids.length+' 题':'今日此项已练完')+'</button></section>';
   main.querySelectorAll("[data-subject]").forEach(b=>b.onclick=()=>{basicSubject=b.dataset.subject;basicTopic="";foundationPage();});

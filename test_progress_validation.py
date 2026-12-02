@@ -50,6 +50,12 @@ class ProgressChecks(unittest.TestCase):
         self.assertEqual(validated(old, record, self.answers), record)
         self.assertEqual(validated(old.replace("slot:", "slot:math:"), {**record,"basicSubject":"math"},
                                    self.answers)["basicSubject"], "math")
+        expanded = {**record, "id":"basic-math-3-more1800", "basicSubject":"math"}
+        name = old.replace("slot:", "slot:math:")
+        self.assertEqual(validated(name, expanded, self.answers), expanded)
+        for invalid in ("basic-math-3-more1801", "basic-math-3-more0", "basic-math-2-more1"):
+            with self.assertRaises(InvalidProgress):
+                validated(name, {**expanded, "id":invalid}, self.answers)
 
 
 class HttpChecks(unittest.TestCase):
