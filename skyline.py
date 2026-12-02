@@ -68,14 +68,15 @@ MODULES_PER_STATION = 8
 for station in VOYAGE_STATIONS:
     BADGES[station["id"]] = [station["title"], f'{station["name"]} · 交付全部 8 个观测站模块']
 
+HOOK_PERIOD = 2.7
 SITES = (
-    dict(name="河畔住宅", target=10, minimum=6, quality=20, period=3.2, unit="居民", capacity=4),
-    dict(name="风口办公楼", target=16, minimum=8, quality=30, period=2.8, unit="岗位", capacity=3),
-    dict(name="海湾观景楼", target=24, minimum=12, quality=35, period=2.5, unit="参观名额", capacity=2),
+    dict(name="河畔住宅", target=10, minimum=6, quality=20, period=HOOK_PERIOD, unit="居民", capacity=4),
+    dict(name="风口办公楼", target=16, minimum=8, quality=30, period=HOOK_PERIOD, unit="岗位", capacity=3),
+    dict(name="海湾观景楼", target=24, minimum=12, quality=35, period=HOOK_PERIOD, unit="参观名额", capacity=2),
 )
 KINDS = ("brace", "damper")
 LANDMARK = 3
-TOWER_SITE = dict(name="摩天大楼", period=2.9)
+TOWER_SITE = dict(name="摩天大楼", period=HOOK_PERIOD)
 TOWER_WIND_FLOORS = 12
 TOWER_HOOK_TRAVEL = 1.16  # Half stroke, in floor widths.
 TROLLEY_SPEED = .26  # Floor widths per second, in foundation coordinates.
@@ -149,7 +150,6 @@ def migrate_modes(city, saved):
         city["towerRun"], city["run"] = old, None
     city["lastMode"] = "tower" if old_tower else "district"
     city["modeVersion"] = 1
-    city["districtSupplyRewards"] = [badge for badge in ("B01", "B02") if badge in city["badges"]]
     return True
 
 
@@ -196,24 +196,26 @@ def grant_badge(city, badge, **evidence):
 
 
 def award(city, run, badge):
-    if badge in ("B01", "B02") and run["site"] != LANDMARK:
-        # Shared album credit can arrive in the tower first. Street card
-        # ownership follows actual street mastery, independently of the album.
-        issued = city.setdefault("districtSupplyRewards", [])
-        if badge not in issued:
-            issued.append(badge)
-            city["stock"].append("brace" if badge == "B01" else "damper")
     if not grant_badge(city, badge, site=run["site"], run=run["id"], height=len(run["floors"])*3):
         return
     run["earned"].append(badge)
 
 
-def new_run(site, client, carry, tutorial, leader):
-    run = dict(id=secrets.token_hex(10), version=0, rules=2, site=site, client=client,
+def set_drop_timing(run, extended):
+    # Negotiate on opening/taking control so an older page can still animate its own lift.
+    if extended and not run["tutorial"]:
+        run.update(dropTicks=27, driftTime=.09)
+    else:
+        run.update(dropTicks=21, driftTime=.07)
+
+
+def new_run(site, client, carry, tutorial, leader, extended=True):
+    run = dict(id=secrets.token_hex(10), version=0, rules=3, site=site, client=client,
                 phase="play", tutorial=tutorial, leader=leader, seed=secrets.randbelow(360), floors=[],
                 log=[], earned=[], inv=[carry] if carry else [], offer=[], coins=0,
-                damage=0, danger=False, chances=3, lostFloors=0, combo=0, five=False, skill=False,
+                damage=0, danger=False, chances=3, lostFloors=0, combo=0, skill=False,
                 x=0., v=0., age=0, clock=0, brace=0, damper=0, ready=time.time())
+    set_drop_timing(run, extended)
     if site == LANDMARK:
         run["residents"] = 0
         run["trolley"] = 0.
@@ -262,7 +264,7 @@ def building_balance(run):
     # mass still carries the history of the lower storeys.
     exposure = height*(.30*(center/.72)**2 + .78*(position/1.5)**2)
     brace, damper = run["brace"], run["damper"]
-    amplitude = (.065 + .83*(-math.expm1(-exposure))) if n else 0.
+    amplitude = (.085 + .025*height + .91*(-math.expm1(-exposure))) if n else 0.
     # Contract winds vary during the lift; their floor-specific peak sets the sway envelope.
     tower = run["site"] == LANDMARK
     gust = lift_wind(run) if tower else wind(run["site"], n+1, 120 if run["site"]==1 else 30)
@@ -292,14 +294,17 @@ def building_balance(run):
         zone = [max(zone[0],safe[0]), min(zone[1],safe[1])]
         if zone[0] > zone[1]:
             zone = None
-    # Introduce corrective landings with the wind contracts. Keep old contracts
-    # on their accepted payout rules when a family resumes an existing site.
-    if not tower and (run["site"] == 0 or run.get("rules",1) < 2):
+    # Old street contracts retain the correction bonuses offered when they opened.
+    rules = run.get("rules", 1)
+    if not tower and (rules < 2 or (rules == 2 and run["site"] == 0)):
         zone = None
     # Reposition the trolley only if the return swing would be out of reach.
     resting_roof = position + lean + .025*gust*abs(gust)/k
     reach = TOWER_HOOK_TRAVEL + .13 + .65*amplitude
-    goal = math.copysign(max(0.,abs(resting_roof)-reach),resting_roof)
+    overhang = max(0.,abs(resting_roof)-reach)
+    # As a very tall tower leans farther out, give the return stroke enough
+    # room to cross the corrective band, not just touch the edge of the roof.
+    goal = math.copysign(overhang+min(overhang,.55*TOWER_HOOK_TRAVEL),resting_roof)
     return dict(center=center, top=position, zone=zone, wind=gust if tower else None, safe=safe, stiffness=k,
                 limit=LANDING_LIMIT, bias=k*lean, swing=swing,
                 phaseStep=omega/60, phaseStart=phase % math.tau,
@@ -325,7 +330,7 @@ def simulate(run, ticks):
     ratio = balance["dampingRatio"] if balance else .025+.025*run["damper"]
     damping = 2*ratio*math.sqrt(stiffness*mass)
     x, v = run["x"], run["v"]
-    for step in range(1, ticks+22):
+    for step in range(1, ticks+run.get("dropTicks",21)+1):
         w = balance["wind"] if balance and balance["wind"] is not None else wind(run["site"], n+1, run["age"]+step)
         force = .025*w*abs(w)
         if balance:
@@ -333,8 +338,7 @@ def simulate(run, ticks):
             force += balance["bias"] + balance["swing"]*math.sin(phase)
         v += (force-damping*v-stiffness*x)/(60*mass)
         x += v/60
-    site = TOWER_SITE if run["site"] == LANDMARK else SITES[run["site"]]
-    speed = 2*math.pi/site["period"]
+    speed = math.tau/HOOK_PERIOD
     angle = (ticks+run["clock"])*speed/60+math.radians(run["seed"])
     amp = (.0 if n == 0 else .35) if run["tutorial"] else .65
     s = math.sin(angle)
@@ -347,7 +351,7 @@ def simulate(run, ticks):
         hook += station + extension*s**3
         velocity += travel_speed + 3*extension*s*s*speed*math.cos(angle)
     roof = x + (balance["top"] if balance else 0.)
-    offset = hook+.07*velocity-roof
+    offset = hook+run.get("driftTime",.07)*velocity-roof
     return round(offset, 9), x, v
 
 
@@ -522,23 +526,41 @@ def lose_floors(city, run, count):
         settle(city, run, "stop")
 
 
-def drop(city, run, ticks, card):
+def next_card(city, run):
+    """Fixed special floors take precedence over leftover materials from older saves."""
+    if run["tutorial"] or run["phase"] != "play":
+        return "normal"
+    floor = len(run["floors"]) + 1
+    if floor % 4 == 0:
+        return KINDS[(floor // 4 - 1) % len(KINDS)]
+    if run["inv"]:
+        return run["inv"][0]
+    if run["site"] != LANDMARK and city["stock"]:
+        return city["stock"][0]
+    return "normal"
+
+
+def drop(city, run, ticks, card="normal"):
     require(type(ticks) is int and 0 <= ticks <= 3600 and ticks <= (time.time()-run["ready"]+1)*60,
             "吊装计时已变化，请继续当前工地。")
-    require(card == "normal" or card in run["inv"], "工程卡已用完。")
-    require(not run["offer"] and not (run["tutorial"] and len(run["floors"]) == 3), "请先完成当前选择。")
-    if card != "normal":
+    require(card == "normal" or card in KINDS, "未知的楼层构件。")
+    require(not (run["tutorial"] and len(run["floors"]) == 3), "教学已完成，请封顶。")
+    card = next_card(city, run)
+    if card in run["inv"]:
         run["inv"].remove(card)
+    elif run["site"] != LANDMARK and card in city["stock"]:
+        city["stock"].remove(card)
     offset, x, v = simulate(run, ticks)
     mark = grade_offset(offset)
     if abs(offset) > LANDING_LIMIT:
         mark = "MISS"
+    contact_tick = ticks+run.get("dropTicks",21)
     if not run["tutorial"]:
         balance = building_balance(run)
-        run["trolley"] = trolley_pose(balance,ticks+21)[0]
-        run["swayPhase"] = (balance["phaseStart"] + (ticks+21)*balance["phaseStep"]) % math.tau
-    run["clock"] += ticks+21
-    run["age"] += ticks+21
+        run["trolley"] = trolley_pose(balance,contact_tick)[0]
+        run["swayPhase"] = (balance["phaseStart"] + contact_tick*balance["phaseStep"]) % math.tau
+    run["clock"] += contact_tick
+    run["age"] += contact_tick
     run.update(x=x, v=v)
     run["log"].append(dict(mark=mark, offset=offset, card=card))
     run["combo"] = run["combo"]+1 if mark == "PERFECT" else 0
@@ -597,14 +619,6 @@ def drop(city, run, ticks, card):
     if site != LANDMARK and n == SITES[site]["target"]:
         settle(city, run, "target")
         return captured
-    five = run["combo"] == 5 and not run["five"]
-    run["five"] |= five
-    gift = {(1,5):"brace",(2,7):"damper"}.get((site,n))
-    if site and (gift or five or n % 10 == 0):
-        available = [k for k in KINDS if run[k] < 2]
-        run["offer"] = [gift] if gift in available else available
-        if not available and site != LANDMARK:
-            run["coins"] += 30
     return captured
 
 
@@ -694,6 +708,12 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
     run = city.get(slot)
     if run:
         run.setdefault("lostFloors", 3-run["chances"])
+        if run.get("offer"):
+            # Each historical offer granted one item, including when all three old slots were full.
+            preferred = "damper" if run["site"] == 2 else "brace"
+            run["inv"].append(preferred if preferred in run["offer"] else run["offer"][0])
+            run["offer"] = []
+            migrated = True
     captured = []
     op = d["op"]
     client = d.get("client")
@@ -756,7 +776,7 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
         if carry:
             require(site and carry in city["stock"], "当前合同无法携带这张工程卡。")
             city["stock"].remove(carry)
-        run = city[slot] = new_run(site, client, carry, tutorial, leader)
+        run = city[slot] = new_run(site, client, carry, tutorial, leader, d.get("dropTiming") is True)
         run["carry"] = carry
         if "lot" in d:
             run["lot"]=d["lot"]
@@ -796,21 +816,13 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
                 type(d.get("version")) is int and d["version"] == run["version"], "工地进度已更新，请重新读取。")
         if op == "skyResume":
             run["client"] = client
+            set_drop_timing(run, d.get("dropTiming") is True)
         else:
             require(run["client"] == client, "请先接管工地再继续。")
             if op == "skyDrop":
                 captured = drop(city, run, d.get("ticks"), d.get("card","normal")) or []
                 if run.get("inherited"):
                     city.pop("landmark", None)
-            elif op == "skySupply":
-                kind, replacement = d.get("kind"), d.get("slot")
-                require(run["offer"] and (kind is None or kind in run["offer"]), "请选择本次补给。")
-                if kind and len(run["inv"]) == 3:
-                    require(type(replacement) is int and 0 <= replacement < 3, "请选择要替换的工程卡。")
-                    run["inv"][replacement] = kind
-                elif kind:
-                    run["inv"].append(kind)
-                run["offer"] = []
             elif op == "skySeal":
                 require(run["site"] != LANDMARK, "摩天大楼可持续向上建造。")
                 minimum = 3 if run["tutorial"] else SITES[run["site"]]["minimum"]
@@ -825,10 +837,12 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
                     settle(city, run, "cancel")
                 else:
                     settle(city, run, "abandon")
-            else:
+            elif op != "skySupply":
                 require(False, "未知施工操作。")
-        run["version"] += 1
-        run["ready"] = time.time()
+        # Older clients may still acknowledge a pending pre-upgrade offer.
+        if op != "skySupply":
+            run["version"] += 1
+            run["ready"] = time.time()
     newly_done=op in ("skyDrop","skySeal","skyLeave") and run and run["phase"]=="done"
     district=None
     delivered=None
@@ -856,7 +870,7 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
         project = city["voyage"] if op.startswith("skyVoyage") else run
         game_time.pulse(db, uid, d.get("parkClient","legacy"), stop=project["phase"] != "play", source=(grade, activity))
     if op not in reads:
-        if op in ("skyStart","skyResume","skyDrop","skySupply","skySeal","skyLeave") or op.startswith("skyVoyage"):
+        if op in ("skyStart","skyResume","skyDrop","skySeal","skyLeave") or op.startswith("skyVoyage"):
             city["lastMode"] = mode
         db.execute("INSERT INTO skyline_mode_requests VALUES(?,?,?,?)", (*key,mode,token))
     if op not in reads or honors_changed or (row and migrated):
@@ -870,6 +884,10 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
     if run:
         run["control"] = run.pop("client") == client
         run.pop("ready",None)
+        if "dropTicks" not in run:
+            set_drop_timing(run, False)
+        run["nextCard"] = next_card(city, run)
+        run["inv"] = [] if run["nextCard"] == "normal" else [run["nextCard"]]
         if not run["tutorial"]:
             run["balance"] = building_balance(run)
         else:
@@ -889,6 +907,6 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
     catalog = {**BADGES, **skyline_honors.CATALOG}
     if wind_open:
         catalog["B08"] = WIND_BADGE
-    return dict(mode=mode, city=city, district=district, voyageOpen=voyage_open(city), mountains=MOUNTAINS, voyageStations=VOYAGE_STATIONS, catalog=catalog, captured=captured, landmarks=LANDMARKS, sites=SITES, towerSite={**TOWER_SITE,
+    return dict(mode=mode, autoFloors=True, city=city, district=district, voyageOpen=voyage_open(city), mountains=MOUNTAINS, voyageStations=VOYAGE_STATIONS, catalog=catalog, captured=captured, landmarks=LANDMARKS, sites=SITES, towerSite={**TOWER_SITE,
                 "open":True, "strongOpen":wind_open, "windFloors":TOWER_WIND_FLOORS},
                 fee=fee, unlocked=unlocked)

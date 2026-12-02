@@ -39,8 +39,11 @@ class StreetContracts(unittest.TestCase):
     def start(self, site, **fields):
         return self.call("skyStart", site=site,fee=0,**fields)
 
-    def place(self, wanted="PERFECT", card="normal", supply="brace", side=0):
+    def place(self, wanted="PERFECT", side=0):
         r = self.state["city"]["run"]
+        candidates = []
+        previous = r["floors"][-1]["offset"] if r["floors"] else 0
+        lo,hi=skyline.safe_landing_range(r["floors"])
         for t in range(240):
             offset = skyline.simulate(r,t)[0]
             valid = skyline.grade_offset(offset) == wanted
@@ -51,16 +54,14 @@ class StreetContracts(unittest.TestCase):
             if side:
                 valid = valid and offset*side>0
             if wanted != "MISS":
-                lo,hi=skyline.safe_landing_range(r["floors"])
                 valid = valid and lo<=offset<=hi
             if valid:
-                break
-        else:
+                candidates.append((abs(previous+offset),t))
+                if wanted=="MISS":
+                    break
+        if not candidates:
             self.fail("No release tick for "+wanted)
-        r = self.call("skyDrop", ticks=t, card=card)
-        if r["offer"]:
-            r=self.call("skySupply",kind=supply if supply in r["offer"] else r["offer"][0],slot=0)
-        return r
+        return self.call("skyDrop",ticks=min(candidates)[1])
 
     def test_street_collection_is_reachable(self):
         self.start(0)
@@ -79,11 +80,11 @@ class StreetContracts(unittest.TestCase):
         for grade in ["left","right","BAD","PERFECT","exact"]+["PERFECT"]*5:
             self.place(grade)
         self.start(1)
-        for i in range(1,17):
-            self.place(card="brace" if i in (6,11) else "normal")
-        self.start(2,carry="brace")
-        for i in range(1,25):
-            self.place(card={1:"brace",6:"damper",8:"damper"}.get(i,"normal"),supply="damper")
+        for _ in range(16):
+            self.place()
+        self.start(2)
+        for _ in range(24):
+            self.place()
         self.start(2)
         for side in (1,-1,1,-1):
             self.place("BAD",side=side)
@@ -229,7 +230,9 @@ class StreetContracts(unittest.TestCase):
             run.update(floors=[dict(offset=d,card="normal") for d in offsets],brace=brace,damper=damper)
             return [skyline.simulate(run,t)[1] for t in range(720,1081,12)]
 
-        self.assertLess(max(map(abs,sweep([0]*24))),.08)
+        upright_excursion=max(map(abs,sweep([0]*24)))
+        self.assertGreater(upright_excursion,.10)
+        self.assertLess(upright_excursion,.12)
         right=[.12]*24
         def span(values):
             return max(values)-min(values)
@@ -317,7 +320,7 @@ class StreetContracts(unittest.TestCase):
                      if max(-.24,lo)<=(off:=skyline.simulate(run,t)[0])<=min(-.025,hi)]
             self.assertTrue(options)
             tick=min(options)[1]
-            expected_phase=(balance["phaseStart"]+(tick+21)*balance["phaseStep"]) % math.tau
+            expected_phase=(balance["phaseStart"]+(tick+run["dropTicks"])*balance["phaseStep"]) % math.tau
             skyline.drop(city,run,tick,"normal")
             self.assertEqual((len(run["floors"]),run["lostFloors"]),(n,0))
             updated=skyline.building_balance(run)
@@ -329,6 +332,8 @@ class StreetContracts(unittest.TestCase):
     def test_legacy_sway_phase_advances_on_miss(self):
         run=skyline.new_run(3,self.client,None,False,"")
         run.update(clock=5317,ready=0,floors=[dict(offset=.1,card="normal")]*20)
+        run.pop("dropTicks")
+        run.pop("driftTime")
         balance=skyline.building_balance(run)
         legacy=(math.radians(run["seed"])/2+5317*math.tau/(60*5.8)) % math.tau
         self.assertAlmostEqual(balance["phaseStart"],legacy)
@@ -337,6 +342,46 @@ class StreetContracts(unittest.TestCase):
         self.assertEqual(run["lostFloors"],1)
         self.assertAlmostEqual(skyline.building_balance(run)["phaseStart"],
                                (legacy+(tick+21)*balance["phaseStep"]) % math.tau)
+
+    def test_drop_timing_follows_controller_and_tutorial(self):
+        run = self.start(0, dropTiming=True)
+        self.assertEqual((run["dropTicks"], run["driftTime"]), (27,.09))
+        self.client = "older-tablet"
+        run = self.call("skyResume")
+        self.assertEqual((run["dropTicks"], run["driftTime"]), (21,.07))
+        self.client = "new-tablet"
+        run = self.call("skyResume", dropTiming=True)
+        self.assertEqual((run["dropTicks"], run["driftTime"]), (27,.09))
+        self.call("skyLeave")
+        run = self.start(0, tutorial=True, dropTiming=True)
+        self.assertEqual((run["dropTicks"], run["driftTime"]), (21,.07))
+
+    def test_new_builds_share_crane_in_calm_weather(self):
+        runs=[]
+        for site in range(4):
+            run=skyline.new_run(site,"child",None,False,"")
+            run.update(floors=[dict(offset=.25,card="normal"),dict(offset=.2,card="normal")],
+                       seed=181,clock=132,x=.13,v=-.07,trolley=0.)
+            runs.append(run)
+            self.assertEqual(skyline.building_balance(run)["zone"], [-.24,-.12])
+        self.assertEqual({s["period"] for s in (*skyline.SITES,skyline.TOWER_SITE)}, {2.7})
+        for tick in [0,32,76,190]:
+            self.assertEqual(len({skyline.simulate(run,tick) for run in runs}),1)
+
+    def test_correction_windows_in_contracts_and_windy_leaning_towers(self):
+        for site,n,side,wind in [(0,4,1,0),(1,12,1,8),(2,14,-1,-12),
+                                 (3,65,-1,-15),(3,65,1,15),(3,65,1,-15),(3,65,-1,15)]:
+            for seed in [17,132,258]:
+                with self.subTest(site=site,n=n,side=side,wind=wind,seed=seed):
+                    run=skyline.new_run(site,"child",None,False,"")
+                    run.update(seed=seed,windSpeed=wind,clock=n*110,age=6,
+                               floors=[dict(offset=side*.10,card="normal") for _ in range(n)],
+                               brace=min(2,(n+4)//8),damper=min(2,n//8))
+                    balance=skyline.building_balance(run)
+                    run["trolley"]=balance["trolleyGoal"]
+                    lo,hi=balance["zone"]
+                    self.assertTrue(any(lo<=skyline.simulate(run,t)[0]<=hi
+                                        for t in range(round(2*60*skyline.HOOK_PERIOD))))
 
     def test_three_floor_collapse_and_left_recovery_through_park(self):
         import json
@@ -663,8 +708,10 @@ class StreetContracts(unittest.TestCase):
             self.assertEqual(skyline.grade_offset(-offset),mark)
             self.assertEqual(skyline.grade_offset(offset),mark)
         self.start(0)
-        for m in ["PERFECT"]*3+["GREAT","GOOD","GREAT","GOOD","GREAT","BAD","GOOD"]:
-            r=self.place(m)
+        # These offsets alternate sides without earning a corrective bonus.
+        for offset in [0,0,0,.1,-.21,.1,-.21,.1,.37,-.30]:
+            with patch("skyline.simulate", return_value=(offset,0,0)):
+                r=self.call("skyDrop",ticks=0)
         self.assertEqual((r["damage"],r["payout"],r["stamps"]),(22,710,["达标","技巧"]))
 
     def test_original_plot_upgrades_windows_at_equal_height_without_height_badge(self):
@@ -713,13 +760,13 @@ class StreetContracts(unittest.TestCase):
             self.call("skyDistrict", grade=4, focusLot=1)
 
     def test_wind_contracts_reward_corrective_landing_without_perfect_combo(self):
-        for site, version in ((0,2),(1,1),(1,2),(2,2),(3,1)):
+        for site, version in ((0,2),(0,3),(1,1),(1,2),(2,2),(3,1)):
             with self.subTest(site=site,version=version):
                 run=skyline.new_run(site,"local",None,False,"")
                 run.update(rules=version,damage=20,combo=2,ready=0,
                            floors=[dict(offset=.25,card="normal"),dict(offset=.2,card="normal")])
                 balance=skyline.building_balance(run)
-                corrected=site==3 or (site in (1,2) and version==2)
+                corrected=site==3 or version>=3 or (site in (1,2) and version==2)
                 self.assertEqual(balance["zone"],[-.24,-.12] if corrected else None)
                 with patch("skyline.simulate",return_value=(-.2,.1,1)):
                     skyline.drop(skyline.new_city(),run,0,"normal")

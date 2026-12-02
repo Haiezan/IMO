@@ -1,4 +1,4 @@
-"""Loopback worker for Windows SAPI voices and the opt-in online Xiaoxiao voice."""
+"""Loopback worker for Windows SAPI voices and configured online voices."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import groupby
 import json
@@ -11,14 +11,16 @@ import host_speech
 def prepare_job(data):
     voices = {key:token for key, token in host_speech.installed_voices().items()
               if key[0] == "zh-CN" and token.startswith("HKEY_LOCAL_MACHINE\\")}
-    if (host_speech.XIAOXIAO_MODEL in host_speech.configured_home_voices()
-            and host_speech.edge_tts is not None and host_speech.FFMPEG):
-        voices["zh-CN", host_speech.XIAOXIAO_MODEL] = host_speech.EDGE_XIAOXIAO
+    if host_speech.edge_tts is not None and host_speech.FFMPEG:
+        for model in host_speech.configured_home_voices():
+            if model in host_speech.ONLINE_VOICES:
+                lang, _ = host_speech.ONLINE_VOICES[model]
+                voices[lang, model] = "edge:" + model
     job = host_speech.prepare(data, voices, require_voice=True)
     # Send adjacent sentences at the same speed together, keeping actual pauses intact.
     combined = []
     for (token, rate), items in groupby(job, lambda item: item[:2]):
-        if token == host_speech.EDGE_XIAOXIAO:
+        if token in host_speech.EDGE_MODELS:
             combined.append((token, rate, "\n".join(text for _, _, text in items)))
         else:
             combined.extend(items)

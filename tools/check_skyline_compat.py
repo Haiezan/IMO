@@ -141,13 +141,20 @@ def run_compat(browser,url,cookie,token,database):
             result=action("refresh","skyStatus")
             assert result["mode"]=="district" and result["city"]["run"] is None
             guarded()
+        def manual_supply_host(*args):
+            reply=modern(*args)
+            reply.pop("autoFloors")
+            return reply
+        with patch.object(skyline,"command",manual_supply_host):
+            action("refresh","skyStatus")
+            guarded()
         fresh=action("refresh","skyStatus")
         view("town")
         assert fresh["mode"]=="district" and fresh["city"]["run"] is None
         button("plot-0").click()
         new=action("start","skyStart")["city"]["run"]
         assert (new["site"],new.get("lot"),new["tutorial"])==(0,None,False)
-        placed=place_floor(page,3.2)["city"]["run"]
+        placed=place_floor(page,fresh)["city"]["run"]
         assert placed["id"]==new["id"] and len(placed["floors"])==1
         park()
         locate("plot-1","河畔住宅",new["id"])

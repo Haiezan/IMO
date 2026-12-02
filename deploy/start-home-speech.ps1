@@ -1,7 +1,10 @@
-param([string]$Python = 'python.exe', [switch]$OnlineXiaoxiao)
+param([string]$Python = 'python.exe', [switch]$OnlineXiaoxiao, [switch]$OnlineEnglish)
 
 $ErrorActionPreference = 'Stop'
-if ($OnlineXiaoxiao) { $env:MATHATLAS_HOME_VOICES = 'zh-CN-XiaoxiaoNeural' }
+$onlineVoices = @($env:MATHATLAS_HOME_VOICES -split ',' | Where-Object { $_ })
+if ($OnlineXiaoxiao) { $onlineVoices += 'zh-CN-XiaoxiaoNeural' }
+if ($OnlineEnglish) { $onlineVoices += 'en-US-JennyNeural','en-US-GuyNeural','en-GB-SoniaNeural' }
+if ($onlineVoices) { $env:MATHATLAS_HOME_VOICES = ($onlineVoices | Select-Object -Unique) -join ',' }
 $workerPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'home_speech.py'
 $pythonPath = (Get-Command $Python -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $sshPath = (Get-Command ssh.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source

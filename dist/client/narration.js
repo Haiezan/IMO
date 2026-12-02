@@ -9,7 +9,8 @@ const narration = (() => {
   const supported = () => Boolean(host) || nativeSupported();
   const samples = {"zh-CN":"我们一起看看这道题。先找一找，题目告诉了我们什么？", "en-US":"Let's read together. What do you notice about this picture?"};
   const key = (lang, useHost=hostOnly, account=cacheKey) => account + (useHost ? ":host-voice:" : ":voice:") + lang;
-  const providerKey = () => key("zh-CN",true) + ":provider";
+  const providerKey = lang => key(lang,true) + ":provider";
+  const englishLabels = new Map([["Jenny","Jenny（美式女声）"],["Guy","Guy（美式男声）"],["Sonia","Sonia（英式女声）"]]);
   // Older host inventories included the source in these display names and stored IDs.
   const homeName = value => value?.replace(/(慧慧|瑶瑶|晓晓)（家庭电脑）$/,"$1");
   function isXiaoxiao(voice) {
@@ -25,23 +26,23 @@ const narration = (() => {
     if (voice.provider === "edge") return "edge:" + voice.name;
     return "";
   }
-  function usesHostMandarin() {
+  function usesHost(lang) {
     if (!host || hostOnly) return Boolean(host);
-    const source = localStorage.getItem(providerKey());
-    return source ? source !== "device" : !localStorage.getItem(key("zh-CN",false));
+    const source = localStorage.getItem(providerKey(lang));
+    return source ? source !== "device" : lang === "zh-CN" && !localStorage.getItem(key(lang,false));
   }
-  function selectedHostVoice() {
-    if (!usesHostMandarin()) return;
-    const available = host.voices("zh-CN");
+  function selectedHostVoice(lang) {
+    if (!usesHost(lang)) return;
+    const available = host.voices(lang);
     if (hostOnly) {
-      const saved = homeName(localStorage.getItem(key("zh-CN",true)));
+      const saved = homeName(localStorage.getItem(key(lang,true)));
       const explicit = saved && available.find(v=>homeName(v.name) === saved);
       if (explicit) return explicit;
     } else {
-      const source = homeName(localStorage.getItem(providerKey()));
+      const source = homeName(localStorage.getItem(providerKey(lang)));
       if (source) return available.find(v=>hostChoice(v) === source);
     }
-    return available.find(isXiaoxiao);
+    return lang === "zh-CN" ? available.find(isXiaoxiao) : undefined;
   }
   const id = voice => voice.voiceURI || voice.name;
   let active = null;
@@ -92,7 +93,7 @@ const narration = (() => {
   function fill(group) {
     const lang = group.dataset.voiceLang;
     const available = voices(lang);
-    const hostChoices = !hostOnly && host && lang === "zh-CN" ? host.voices(lang).filter(hostChoice) : [];
+    const hostChoices = !hostOnly && host ? host.voices(lang).filter(hostChoice) : [];
     const hostStandards = (hostOnly ? available : hostChoices).filter(isXiaoxiao);
     const saved = localStorage.getItem(key(lang));
     let displayed = available;
@@ -109,10 +110,12 @@ const narration = (() => {
         if (hostStandards.length > 1 && hostChoice(v) === "edge") return "晓晓（微软在线）";
         return "晓晓";
       }
-      if (v.provider === "home") return homeName(v.name);
+      if (v.provider === "home") return lang === "en-US" ? englishLabels.get(v.name) || v.name : homeName(v.name);
       if (/晓晓|Xiaoxiao/i.test(v.name)) return v.name.replace(/^Microsoft\s+/i,"");
-      return homeName(v.name).replace(/^Microsoft\s+/i,"").replace(/\s+Online \(Natural\).*/i,"")
+      const nickname = homeName(v.name).replace(/^Microsoft\s+/i,"").replace(/\s+Online \(Natural\).*/i,"")
         .replace(/\s+-\s+.*/,"").replace(/^zh-CN-XiaoxiaoNeural$/i,"Xiaoxiao");
+      if (lang === "en-US" && hostChoices.some(other=>other.name === nickname)) return nickname + "（设备）";
+      return nickname;
     });
     const signature = JSON.stringify(items.map(v=>[id(v),v.name,v.provider]));
     if (group.dataset.inventory !== signature) {
@@ -135,10 +138,10 @@ const narration = (() => {
         group.append(label);
       });
     }
-    const mandarin = lang === "zh-CN" && selectedHostVoice();
-    const selected = hostOnly && mandarin ? id(mandarin) :
+    const hostVoice = selectedHostVoice(lang);
+    const selected = hostOnly && hostVoice ? id(hostVoice) :
       available.some(v => id(v) === saved) ? saved : available.length ? id(available[0]) : "";
-    const useHost = !hostOnly && mandarin && hostChoice(mandarin);
+    const useHost = !hostOnly && hostVoice && hostChoice(hostVoice);
     for (const input of group.querySelectorAll("input")) {
       input.checked = useHost ? input.dataset.hostChoice === useHost : !input.dataset.hostChoice && input.value === selected;
     }
@@ -189,9 +192,9 @@ const narration = (() => {
       fill(group);
       group.onchange = event => {
         const input = event.target;
-        if (input.dataset.hostChoice) localStorage.setItem(providerKey(),input.dataset.hostChoice);
+        if (input.dataset.hostChoice) localStorage.setItem(providerKey(lang),input.dataset.hostChoice);
         else {
-          if (!hostOnly && host && lang === "zh-CN") localStorage.setItem(providerKey(),"device");
+          if (!hostOnly && host) localStorage.setItem(providerKey(lang),"device");
           if (input.value) localStorage.setItem(key(lang),input.value);
           else localStorage.removeItem(key(lang));
         }
@@ -254,9 +257,10 @@ const narration = (() => {
     const queue = chunks.flatMap(chunk => chunk.pauseMs ? [chunk] :
       phrases(chunk.text).map(text => ({...chunk,text})));
     const account = cacheKey;
-    function playOnHost(remaining, mandarinVoice, resume) {
+    const selectedVoices = new Map();
+    function playOnHost(remaining, resume) {
       const player = host.play(remaining,{rate,before:group=>cacheKey===account && (!before || before(group)),
-        voiceFor:lang=>lang === "zh-CN" && mandarinVoice ? mandarinVoice.name : localStorage.getItem(key(lang,true,account)) || "",
+        voiceFor:lang=>selectedVoices.get(lang)?.name || localStorage.getItem(key(lang,true,account)) || "",
         done:()=>{
           if (active !== state || state.player !== player) return;
           if (!resume) { stop(owner); return; }
@@ -277,11 +281,10 @@ const narration = (() => {
       state.voice = null;
       if (i === queue.length) { active = null; done?.(); return; }
       const chunk = queue[i];
-      const mandarinVoice = chunk.lang === "zh-CN" && selectedHostVoice();
-      if (mandarinVoice) {
+      if (selectedVoices.get(chunk.lang)) {
         let end = i+1;
-        while (end < queue.length && (queue[end].lang === "zh-CN" || queue[end].pauseMs)) end++;
-        playOnHost(queue.slice(i,end),mandarinVoice,()=>next(end));
+        while (end < queue.length && (selectedVoices.get(queue[end].lang) || queue[end].pauseMs)) end++;
+        playOnHost(queue.slice(i,end),()=>next(end));
         return;
       }
       if (before && !before(chunk)) { stop(owner); return; }
@@ -309,7 +312,7 @@ const narration = (() => {
           state.voice = null;
           synth.cancel();
           if (synth.paused) synth.resume();
-          playOnHost(queue.slice(i),selectedHostVoice());
+          playOnHost(queue.slice(i));
         } else {
           stop(owner);
           error("设备朗读失败。请在「音色」里换一个声音后重听，或检查系统的文字转语音设置。");
@@ -320,10 +323,11 @@ const narration = (() => {
     function start() {
       if (active !== state) return;
       if (cacheKey !== account) { stop(owner); return; }
-      if (hostOnly) playOnHost(queue,selectedHostVoice());
+      for (const lang of Object.keys(samples)) selectedVoices.set(lang,selectedHostVoice(lang));
+      if (hostOnly) playOnHost(queue);
       else next(0);
     }
-    if (usesHostMandarin() && queue.some(chunk=>chunk.lang === "zh-CN") && !host.voices("zh-CN").length) {
+    if (queue.some(({lang})=>lang && usesHost(lang) && !host.voices(lang).length)) {
       // The first tap can precede the inventory used to choose the default or resolve an old name.
       const loading = host.loadVoices(refresh);
       if (loading) { loading.then(start); return; }
@@ -334,8 +338,8 @@ const narration = (() => {
     if (!active || active.owner !== owner) return;
     active.paused = value;
     if (active.player) active.player.pause(value);
-    else if (value) synth.pause();
-    else synth.resume();
+    else if (value) synth?.pause?.();
+    else synth?.resume?.();
   }
   return {supported,settings,play,stop,pause};
 })();

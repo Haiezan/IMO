@@ -56,10 +56,6 @@ function skyStreetPlots(city){
   }
   return plots;
 }
-function skyPreferredSupply(site,available){
-  const preferred=site===2?"damper":"brace";
-  return available.includes(preferred)?preferred:available[0];
-}
 function skyStreet(canvas,plots,ms=0) {
   const W=canvas.clientWidth,H=canvas.clientHeight||174,ctx=skyCanvas(canvas,W,H);
   skySceneBackground(ctx,W,H,0,0,ms);
@@ -84,7 +80,7 @@ function skyStreet(canvas,plots,ms=0) {
 function mountSkyline(box, partners, request, modeStorageKey) {
   box.innerHTML='<section class="sky-game" aria-label="摩天之城"></section>';
   const root=box.firstElementChild, client=uniqueId(), esc=escapeHtml;
-  let mode="",modeEpoch=0,data,view="modes",site=0,card="normal",paused=false,busy=false,frame=0,tick=0;
+  let mode="",modeEpoch=0,data,view="modes",site=0,paused=false,busy=false,frame=0,tick=0;
   let release=null,step=null,last=0,retry=null,filter="全部",focusBadge="",error="";
   let compatibility="";
   let stationIndex=0,voyageTick=0;
@@ -173,7 +169,7 @@ function mountSkyline(box, partners, request, modeStorageKey) {
   }
   clockFrame=requestAnimationFrame(sceneFrame);
   const types={normal:"普通层",brace:"加强层",damper:"减震层"};
-  const cardHelp={brace:"持续侧风时，楼顶偏移更小",damper:"阵风过后，楼顶更快停稳"};
+  const engineeringRule="每四层自动吊装一层工程构件。第 4 层是加强层，第 8 层是减震层，之后依次交替。";
   const marks={PERFECT:"正中",GREAT:"精准",GOOD:"接稳",BAD:"偏载",MISS:"掉落"};
   const winds=["全程静风","第 7 层起持续右风 8 m/s","第 9、15、21 层阵风 12 m/s"];
   const goals=["至少 3 次正中","起风前装好加强层","阵风前已有减震层，阵风层达到精准"];
@@ -206,11 +202,11 @@ function mountSkyline(box, partners, request, modeStorageKey) {
   async function playLanding(run,entry,cue,finalFloor){
     const canvas=root.querySelector(".sky-stage");
     if(!release || !canvas || document.hidden)return;
-    const remaining=350-(performance.now()-release.started);
+    const remaining=release.contactTime-performance.now();
     if(remaining>0)await new Promise(resolve=>setTimeout(resolve,remaining));
     if(!canvas.isConnected || document.hidden)return;
     cancelAnimationFrame(frame);
-    const contactTick=release.tick+21,motion=step(contactTick);
+    const contactTick=release.contactTick,motion=step(contactTick);
     const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
     if(entry.collapsed){
       root.querySelector(".sky-feedback").textContent=seamName(entry.support)+"断开，顶部 "+entry.collapsed+" 层垮塌";
@@ -220,7 +216,7 @@ function mountSkyline(box, partners, request, modeStorageKey) {
       return null;
     }
     const duration=entry.mark==="MISS"?(reduced?240:820):finalFloor&&entry.mark==="PERFECT"&&!reduced?920:150;
-    const started=release.started+350,already=Math.max(0,performance.now()-started);
+    const started=release.contactTime,already=Math.max(0,performance.now()-started);
     const impact=release.impact={mark:entry.mark,offset:entry.offset,steadied:entry.steadied,reduced,progress:0};
     duelAudio.cue(cue);
     root.querySelector(".sky-feedback").textContent=entry.steadied?(run.site===3?"稳楼！余摆减轻，入住 6 人。":"稳楼！余摆减轻，获得 60 金币。"):entry.mark==="PERFECT"?"完美安装！":
@@ -228,7 +224,7 @@ function mountSkyline(box, partners, request, modeStorageKey) {
     await playSequence(canvas,Math.max(0,duration-already),elapsed=>{
       impact.progress=Math.min(1,(already+elapsed)/duration);
       impact.ribbonProgress=reduced?impact.progress:Math.min(1,(already+elapsed)/920);
-      skyConstruction(canvas,run,motion,card,contactTick,release,transition,roofTarget(run),sceneMs,data.landmarks);
+      skyConstruction(canvas,run,motion,entry.card,contactTick,release,transition,roofTarget(run),sceneMs,data.landmarks);
     });
     return entry.mark==="PERFECT"&&!reduced?started:null;
   }
@@ -279,7 +275,7 @@ function mountSkyline(box, partners, request, modeStorageKey) {
       [0,1,2].includes(run?.site)&&(run.lot==null||Number.isSafeInteger(run.lot)&&run.lot>0)&&(!run.tutorial||run.site===0&&run.lot==null);
     const matched=!expected||(run&&sameProject(run,expected)&&(op==="skyStart"||run.id===expected.id));
     const d=reply?.district,needsSegment=mode==="district"&&(d!=null||["skyStatus","skyDistrict","skyBuyLot"].includes(op));
-    const supported=!needsSegment||(d&&["segment","segments","firstLot","lastLot","saleSegment"].every(k=>Number.isSafeInteger(d[k]))&&Array.isArray(d.lots));
+    const supported=reply?.autoFloors===true&&(!needsSegment||(d&&["segment","segments","firstLot","lastLot","saleSegment"].every(k=>Number.isSafeInteger(d[k]))&&Array.isArray(d.lots)));
     if(reply?.mode===mode&&present&&(!run||validSite)&&matched&&supported)return true;
     // An older host silently ignored mode and returned its one shared run.
     // Expose only a read-only status retry until the selected slot is proven.
@@ -292,7 +288,7 @@ function mountSkyline(box, partners, request, modeStorageKey) {
     if(busy||!mode||(!data&&op!=="skyStatus"))return;
     busy=true;error="";const r=data?.city.run;
     const epoch=modeEpoch;
-    const payload={op,mode,...streetPosition(),client,id:r?.id,version:r?.version,token:uniqueId(),sceneMs:Math.floor(sceneMs),...extra};
+    const payload={op,mode,...streetPosition(),client,id:r?.id,version:r?.version,token:uniqueId(),sceneMs:Math.floor(sceneMs),dropTiming:true,...extra};
     async function attempt(){
       busy=true;
       root.setAttribute("aria-busy","true");
@@ -307,9 +303,9 @@ function mountSkyline(box, partners, request, modeStorageKey) {
       holdSky=op==="skySeal" || (op==="skyDrop" && r && r.floors.length+1===roofTarget(r));
       let finishLesson=false;
       try{
-        let result=await request(payload);
+        const result=await request(payload);
         if(!root.isConnected||modeEpoch!==epoch)return;
-        const expected=op==="skyStart"?extra:["skyResume","skyDrop","skySeal","skyLeave","skySupply"].includes(op)?r:null;
+        const expected=op==="skyStart"?extra:["skyResume","skyDrop","skySeal","skyLeave"].includes(op)?r:null;
         if(!acceptReceipt(result,op,expected))return;
         if(result.district){
           district=result.district;
@@ -328,12 +324,7 @@ function mountSkyline(box, partners, request, modeStorageKey) {
           if(mode==="tower"&&result.voyageOpen && !data.voyageOpen)recordNotice+=(recordNotice?" · ":"")+"屋顶启航已永久开放";
           if(mode==="tower"&&result.towerSite.strongOpen&&!data.towerSite.strongOpen)recordNotice+=(recordNotice?" · ":"")+"已解锁风况，下次开工可选风向与风力";
         }else if(["skyStart","skyResume","skyStatus"].includes(op))recordNotice="";
-        let gift=null;
         const active=next==="work"&&run?.phase==="play"&&run.control;
-        // Only accept automatically when no choice or replacement is involved.
-        if(active && run.offer.length===1 && run.inv.length<3)gift=run.offer[0];
-        const supply=gift?request({op:"skySupply",mode,...streetPosition(),client,id:run.id,version:run.version,
-          token:"supply-"+run.id+"-"+run.version,kind:gift,slot:Math.max(0,run.inv.indexOf(gift))}):result;
         let landing;
         if(op==="skyDrop" && release && run?.id===r.id && run.log.length===r.log.length+1){
           const entry=run.log.at(-1);
@@ -349,15 +340,11 @@ function mountSkyline(box, partners, request, modeStorageKey) {
               sceneMs,offset,{progress:elapsed/duration,miss:trip.mark==="MISS",contact:trip.contact?.offset},old.drift,old.nextDrift));
           }
         }
-        const [ack,animation]=await Promise.allSettled([supply,landing]);
-        if(ack.status==="rejected")throw ack.reason;
-        if(animation.status==="rejected")throw animation.reason;
-        result=ack.value;
+        const ribbons=await landing;
         if(!root.isConnected||modeEpoch!==epoch)return;
-        if(gift&&!acceptReceipt(result,"skySupply",run))return;
         transition=null;
         if(active && landing && !matchMedia("(prefers-reduced-motion: reduce)").matches){
-          transition={from:skyFloorOffsets(r.floors),rig:r.balance,started:performance.now(),ribbons:animation.value};
+          transition={from:skyFloorOffsets(r.floors),rig:r.balance,started:performance.now(),ribbons};
         }
         const settled=result.city.run;
         const sealed=(op==="skyDrop" || op==="skySeal") && settled?.id===r?.id && settled?.phase==="done" &&
@@ -389,10 +376,6 @@ function mountSkyline(box, partners, request, modeStorageKey) {
         finishLesson=op==="skyDrop" && settled?.tutorial && settled.phase==="play" && settled.floors.length===3 && settled.control;
         if(view==="work"){
           tick=0;
-          if(op==="skySupply")card=extra.kind||"normal";
-          else if(op==="skyStart"||op==="skyResume")card=skyPreferredSupply(settled.site,settled.inv)||"normal";
-          else if(gift)card=gift;
-          else if(!settled.inv.includes(card))card="normal";
           paused=document.hidden;
         }
       }catch(err){if(modeEpoch===epoch){error=err.message;retry=attempt;paused=true;release=null;}}
@@ -510,17 +493,16 @@ function mountSkyline(box, partners, request, modeStorageKey) {
     return '<p>'+(p.height?'已封顶 '+p.height+' 层 · '+contribution(p.site,p.windows):'待开工 · '+s.minimum+' 层可封顶，'+s.target+' 层交付')+'</p>'+
       '<div class="sky-contract-actions">'+(p.height?btn("inspect-lot","逐层近看"):'')+
       (r?.phase==="play"?districtWorkAction(r,p):
-        loadout(p.site)+btn("start-lot",(p.height?"重建":"开工")+' · '+ticket(),!data.unlocked||data.balance<data.fee,true))+'</div>'+
-      '<details><summary>施工规则</summary>'+winds[p.site]+'。'+s.minimum+' 层可封顶，'+s.target+' 层达标。重建保留亮窗更多的一栋，同等亮窗保留更高的一栋。</details>';
+        leaderPicker()+btn("start-lot",(p.height?"重建":"开工")+' · '+ticket(),!data.unlocked||data.balance<data.fee,true))+'</div>'+
+      '<details><summary>施工规则</summary>'+winds[p.site]+'。'+engineeringRule+s.minimum+' 层可封顶，'+s.target+' 层达标。重建保留亮窗更多的一栋，同等亮窗保留更高的一栋。</details>';
   }
   function districtWorkAction(r,target){
     if(sameProject(r,target))return resumeButton(r);
     return '<span class="sky-contract-busy">交付或结束当前工地后可开新工地。</span>'+btn("locate-work","查看"+runName(r));
   }
   const ticket=()=>data.fee?data.fee+" 学习积分":"免费";
-  function loadout(index){
-    const partner=partners.length?'<label>领班 <select data-leader><option value="">普通工人</option>'+partners.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join("")+'</select></label>':"";
-    return partner+carryPicker(index);
+  function leaderPicker(){
+    return partners.length?'<label>领班 <select data-leader><option value="">普通工人</option>'+partners.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join("")+'</select></label>':"";
   }
   let nameEditor=null, nameNotice="";
   const naming=new Set(), triedNames=new Set();
@@ -717,15 +699,8 @@ function mountSkyline(box, partners, request, modeStorageKey) {
       '<div class="sky-tower-rig">'+rig+'</div></section>'+
       '<p class="sky-map-status" role="status">'+(gate||(!s.strongOpen?'落稳第 '+s.windFloors+' 层（'+s.windFloors*3+' 米）解锁风况选择。':'对准屋顶中线，越准入住越多。'))+'</p>'+
       '<div class="sky-tower-links">'+btn("launch",data.voyageOpen?"屋顶启航 · 科幻航图":"科幻航图 · 第 276 层开放",!data.voyageOpen)+(r?.phase==="done"?btn("receipt","上次结算"):"")+'</div>'+
-      '<details class="sky-tower-notes"><summary>吊装规则与挑战纪录</summary><p>单层偏差超过半个楼宽会掉一层。最近三层净偏移超过半个楼宽会垮三层，累计损失三层结束。</p>'+
+      '<details class="sky-tower-notes"><summary>吊装规则与挑战纪录</summary><p>'+engineeringRule+'单层偏差超过半个楼宽会掉一层。最近三层净偏移超过半个楼宽会垮三层，累计损失三层结束。</p>'+
       (record?.floors?'<p>最高完工纪录 · '+record.floors.floors+' 层 / '+record.floors.residents+' 人　最多入住 · '+record.residents.residents+' 人 / '+record.residents.floors+' 层</p>':'')+'</details></div>';
-  }
-  function carryPicker(site){
-    const stock=data.city.stock;
-    if(!site || !stock.length)return "";
-    const preferred=skyPreferredSupply(site,stock);
-    return '<label>开工携带 <select data-carry><option value="">留在仓库</option>'+
-      [...new Set(stock)].map(k=>'<option value="'+k+'" '+(k===preferred?'selected':'')+'>'+types[k]+'</option>').join("")+'</select></label> ';
   }
   function plot(){
     const c=data.city,s=data.sites[site],p=c.plots[site],r=c.run;
@@ -735,8 +710,8 @@ function mountSkyline(box, partners, request, modeStorageKey) {
     const light=p.height&&!p.light?'<label>窗灯 <select data-light><option value="amber">琥珀金</option><option value="aqua">薄荷绿</option><option value="rose">玫瑰粉</option></select></label>'+btn("light","安装 · 200 金币",c.coins<200):'';
     return '<p>'+(p.height?'已封顶 '+p.height+' 层'+(district?' · '+contribution(site,district.originalWindows[site]):''):'空地 · '+s.minimum+' 层可封顶，'+s.target+' 层交付')+'</p>'+
       '<div class="sky-contract-actions">'+(p.height?btn("inspect-"+site,"逐层近看"):'')+
-      (r?.phase==="play"?districtWorkAction(r,{site}):loadout(site)+btn("start",(p.height?'重建':'开工')+" · "+ticket(),!data.unlocked||data.balance<data.fee,true))+'</div>'+
-      '<details><summary>合同与施工章</summary><p>'+winds[site]+'。'+s.minimum+' 层可封顶，'+s.target+' 层达标。质量章要求损伤不超过 '+s.quality+'，技巧章要求'+goals[site]+'。</p>'+
+      (r?.phase==="play"?districtWorkAction(r,{site}):leaderPicker()+btn("start",(p.height?'重建':'开工')+" · "+ticket(),!data.unlocked||data.balance<data.fee,true))+'</div>'+
+      '<details><summary>合同与施工章</summary><p>'+winds[site]+'。'+engineeringRule+s.minimum+' 层可封顶，'+s.target+' 层达标。质量章要求损伤不超过 '+s.quality+'，技巧章要求'+goals[site]+'。</p>'+
       (p.stamps.length?'<p>施工章 · '+p.stamps.map(esc).join(' · ')+'</p>':'')+
       (district?'<p>原街优先保留更高的楼，同高保留亮窗更多的楼。楼更高、亮窗更少时人口可能减少。</p>':'')+light+'</details>';
   }
@@ -857,11 +832,7 @@ function mountSkyline(box, partners, request, modeStorageKey) {
     const wind=r.balance?.wind,landing=r.balance??r.practiceLanding;
     const weather=wind?(wind>0?"向右 → ":"向左 ← ")+Math.abs(wind)+" m/s":r.strong&&n<35?"第 36 层起强风":r.site===1&&n>=6?"持续右风 → 8 m/s":r.site===2&&[9,15,21].includes(n+1)?"阵风 "+(n===14?"←":"→")+" 12 m/s":r.site===2&&[8,14,20].includes(n+1)?"下一层起阵风":r.site===1&&n===5?"下一层起持续右风":"静风";
     const advice=r.tutorial&&n===3?"练习完成，点封顶亮灯":r.tutorial&&n===0?"等吊钩对准中线，点一下放楼层":landing?safeLandingLabel(landing.safe):weather;
-    const offer=r.offer.length?'<div class="sky-actions" role="group" aria-label="选择工程补给"><strong>选择工程补给</strong>'+
-      (r.inv.length===3?'<label>满仓，替换 <select data-replace>'+r.inv.map((k,i)=>'<option value="'+i+'">'+(i+1)+' 号 '+types[k]+'</option>').join("")+'</select></label>':'')+
-      r.offer.map(k=>btn("supply-"+k,types[k]+" · "+cardHelp[k])).join("")+btn("supply-skip","保留现有库存")+'</div>':"";
-    const inventory=!r.offer.length && r.inv.length?'<label>本钩构件 <select data-rig><option value="normal">普通层 · 保留补给</option>'+
-      [...new Set(r.inv)].map(k=>'<option value="'+k+'" '+(card===k?'selected':'')+'>'+types[k]+' × '+r.inv.filter(v=>v===k).length+'</option>').join("")+'</select></label>':"";
+    const partNote=r.nextCard==="normal"?"":"本钩自动挂载"+types[r.nextCard];
     return '<div class="sky-head sky-work-head"><div><h2 data-sky-context>'+(landmark?'摩天大楼':'街区经营 · '+esc(runName(r)))+'</h2>'+
       '<div class="sky-work-meta">'+(!landmark&&r.leader?'<small>'+esc((partners.find(p=>p.id===r.leader)?.name||"伙伴")+"领班")+'</small>':"")+clockBadge()+'</div></div>'+
       '<div class="sky-work-nav">'+btn("pause",paused?"继续施工":"暂停")+btn("town",landmark?"暂存并回大楼":"暂存并回街区图")+'</div></div>'+
@@ -870,13 +841,12 @@ function mountSkyline(box, partners, request, modeStorageKey) {
       (r.balance?.top!=null?'<span>楼顶'+(Math.abs(r.balance.top)<.005?'居中':(r.balance.top>0?'右偏 ':'左偏 ')+Math.abs(r.balance.top).toFixed(2)+' 楼宽')+'</span>':'')+
       (r.tutorial?'<span>教学可重试</span>':'<span>已损失 '+r.lostFloors+' 层 · 满 3 层结束</span>')+'<span>'+(r.damage>=80?'损伤预警 ':'损伤 ')+r.damage+'</span></div>'+
       '<canvas class="sky-stage" tabindex="0" aria-label="吊装工地。点按或按空格放楼层"></canvas>'+
-      '<div class="sky-readout"><div><strong>'+advice+'</strong><span>'+[occupancyNote,heightNote].filter(Boolean).join(' · ')+'</span></div>'+
-      '<div class="sky-drop-controls">'+inventory+btn("drop",n+1===roofTarget(r)?"吊装屋顶层":card==="normal"?"放楼层":"放"+types[card],paused||!!r.offer.length||n>=t,true)+'</div></div>'+
+      '<div class="sky-readout"><div><strong>'+advice+'</strong><span>'+[partNote,occupancyNote,heightNote].filter(Boolean).join(' · ')+'</span></div>'+
+      '<div class="sky-drop-controls">'+btn("drop",n+1===t?"吊装屋顶层":"放楼层",paused||n>=t,true)+'</div></div>'+
       '<div class="sky-work-panel"><p class="sky-feedback" role="status">'+(previous?.collapsed?seamName(previous.support)+'断开 · 垮塌 '+previous.collapsed+' 层':previous?(previous.steadied?(landmark?"稳楼 · 入住 6 人":"稳楼 · 60 金币"):marks[previous.mark])+' · '+(previous.offset>=0?"右":"左")+'偏 '+(Math.abs(previous.offset)*100).toFixed(1)+'% 楼宽 · 连击 '+r.combo:"对准屋顶中线，点按工地或按空格放下楼层。")+'</p>'+
-      (landing?.zone?'<small>落在绿色「稳楼」标记可减轻余摆，按精准发奖。安全区内正中落座可延续连击。</small>':'')+offer+
+      (landing?.zone?'<small>落在绿色「稳楼」标记可减轻余摆，按精准发奖。安全区内正中落座可延续连击。</small>':'')+
       milestoneNote+'<div class="sky-actions">'+
       (landmark && data.voyageOpen?btn("launch","屋顶启航 · 科幻航图"):"")+
-      (card==="normal"?"":'<span>工程补给已挂钩 · '+(landmark?(card==='brace'?'减小摆动中心偏移':'减小楼顶摆幅'):cardHelp[card])+'</span>')+
       (landmark?"":btn("seal",r.tutorial?"封顶亮灯":"按 "+n+" 层封顶 · 本楼 "+r.floors.reduce((sum,f)=>sum+skyFloorLamps(f),0)+" 扇亮窗 / "+r.coins+" 金币",n<(r.tutorial?3:s.minimum)))+
       (paused?btn("leave",r.log.length?(landmark?"结束本次挑战":r.tutorial?"结束教学":"放弃本局"):r.tutorial||r.inherited?"取消免费开工":"取消开工，退回已付积分")+duelAudio.controls(true):"")+'</div></div>';
   }
@@ -916,24 +886,24 @@ function mountSkyline(box, partners, request, modeStorageKey) {
     let elapsed=tick;last=performance.now();
     function paint(){
       const run=data.city.run;
-      skyConstruction(canvas,run,step(tick),card,tick,release,transition,roofTarget(run),sceneMs,data.landmarks);
+      skyConstruction(canvas,run,step(tick),run.nextCard,tick,release,transition,roofTarget(run),sceneMs,data.landmarks);
     }
-    if(paused || data.city.run.offer.length){
+    if(paused){
       observer=new ResizeObserver(()=>{if(canvas.isConnected&&!busy)paint();});
       observer.observe(canvas);
     }
     function draw(now){
       if(!canvas.isConnected)return;
       if(document.hidden || now-last>1500){if(!release&&!paused){paused=true;render();return;}}
-      if(!release && !paused && !busy && !data.city.run.offer.length)elapsed+=(now-last)*.06;
+      if(!release && !paused && !busy)elapsed+=(now-last)*.06;
       if(release)elapsed=release.tick+Math.max(0,now-release.started)*.06;
-      last=now;tick=Math.min(release?release.tick+21:3600,Math.floor(elapsed));
+      last=now;tick=Math.min(release?release.contactTick:3600,Math.floor(elapsed));
       // Contact follows the same fixed-step simulation as the host. Start the
       // visual on time even if the authoritative receipt is still in transit.
-      if(release && tick===release.tick+21){
+      if(release && tick===release.contactTick){
         if(!release.impact){
           const roof=(data.city.run.balance?.top??0)+step(tick).x;
-          const offset=Number((release.hook+.07*release.velocity-roof).toFixed(9));
+          const offset=Number((release.hook+data.city.run.driftTime*release.velocity-roof).toFixed(9));
           const landing=data.city.run.balance??data.city.run.practiceLanding;
           const mark=Math.abs(offset)>(landing?.limit??.6)?"MISS":["","BAD","GOOD","GREAT","PERFECT"][skyLampCount(offset)];
           const zone=data.city.run.balance?.zone;
@@ -941,14 +911,14 @@ function mountSkyline(box, partners, request, modeStorageKey) {
           const unsafe=safe && (offset<safe[0] || offset>safe[1]);
           release.impact={offset,mark,unsafe,steadied:zone && offset>=zone[0] && offset<=zone[1],reduced:matchMedia("(prefers-reduced-motion: reduce)").matches};
         }
-        const impact=release.impact,age=Math.max(0,now-release.started-350);
+        const impact=release.impact,age=Math.max(0,now-release.contactTime);
         impact.progress=Math.min(1,age/(impact.mark==="MISS"?(impact.reduced?240:820):150));
         impact.ribbonProgress=impact.reduced?impact.progress:Math.min(1,age/920);
       }
       if(transition && now-transition.started>920)transition=null;
       paint();
       if(tick===3600&&!paused&&!release){paused=true;render();return;}
-      if((!paused && !data.city.run.offer.length) || release)frame=requestAnimationFrame(draw);
+      if(!paused || release)frame=requestAnimationFrame(draw);
     }
     draw(last);
   }
@@ -1038,9 +1008,10 @@ function mountSkyline(box, partners, request, modeStorageKey) {
   }
   function drop(){
     const r=data.city.run;
-    if(busy||paused||release||r.offer.length||(r.tutorial&&r.floors.length===3))return;
-    const m=step(tick);release={tick,hook:m.hook,velocity:m.velocity,started:performance.now()};
-    send("skyDrop",{ticks:tick,card},"work");
+    if(busy||paused||release||(r.tutorial&&r.floors.length===3))return;
+    const m=step(tick),started=performance.now();
+    release={tick,hook:m.hook,velocity:m.velocity,started,contactTick:tick+r.dropTicks,contactTime:started+r.dropTicks*1000/60};
+    send("skyDrop",{ticks:tick},"work");
   }
   function openMapPanel(cmd){
     if(mode!=="district"||!district||!data)return;
@@ -1142,9 +1113,6 @@ function mountSkyline(box, partners, request, modeStorageKey) {
       root.querySelector(".sky-lot-forecast").textContent=landEstimate(buySite);
       paintCityMap(root.querySelector("[data-city-map]"));
     }
-    if(!busy && view==="work" && e.target.matches("[data-rig]")){
-      card=e.target.value;render();root.querySelector(".sky-stage").focus({preventScroll:true});
-    }
   };
   root.onclick=e=>{
     if(e.target.closest('[data-park="home"]')){rememberMode("");return;}
@@ -1204,13 +1172,9 @@ function mountSkyline(box, partners, request, modeStorageKey) {
     }
     if(cmd==="start-lot"){
       const p=findLot(selectedLot);
-      if(p)send("skyStart",{site:p.site,lot:p.lot,fee:data.fee,carry:root.querySelector("[data-carry]")?.value||null,
+      if(p)send("skyStart",{site:p.site,lot:p.lot,fee:data.fee,
         leader:root.querySelector("[data-leader]")?.value||""},"work");
       return;
-    }
-    if(cmd.startsWith("supply-") && view==="work" && r.offer.length){
-      const kind=cmd.slice(7);
-      send("skySupply",{kind:kind==="skip"?null:kind,slot:Number(root.querySelector("[data-replace]")?.value||0)},"work");return;
     }
     const trip=data.city.voyage;
     const voyageFields={tripId:trip?.id,tripVersion:trip?.version};
@@ -1261,7 +1225,7 @@ function mountSkyline(box, partners, request, modeStorageKey) {
       const wind=root.querySelector("[data-tower-wind]")?.value||(view==="result"?(r.strong?"strong":r.windSpeed):0);
       send("skyStart",{site:3,fee:anchor?0:data.fee,strong:wind==="strong",windSpeed:wind==="strong"?0:Number(wind||0)},"work");return;
     }
-    if(cmd==="teach"||cmd==="start"){send("skyStart",{site:cmd==="teach"?0:site,tutorial:cmd==="teach",fee:cmd==="teach"?0:data.fee,carry:cmd==="start"?root.querySelector("[data-carry]")?.value||null:null,leader:root.querySelector("[data-leader]")?.value||""},"work");return;}
+    if(cmd==="teach"||cmd==="start"){send("skyStart",{site:cmd==="teach"?0:site,tutorial:cmd==="teach",fee:cmd==="teach"?0:data.fee,leader:root.querySelector("[data-leader]")?.value||""},"work");return;}
     if(cmd==="pause"){if(tick>=3600){send("skyResume",{},"work");return;}paused=!paused;render();return;}
     if(cmd==="seal"){send("skySeal",{},"result");return;}
     if(cmd==="leave"){if(!r.log.length||confirm(r.site===3?"结束本局并结算楼高和入住人数？":r.tutorial?"结束这次吊装教学？":"放弃"+runName(r)+"并领取一半暂存金币？"))send("skyLeave",{},"result");return;}

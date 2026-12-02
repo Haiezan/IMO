@@ -217,8 +217,10 @@ function skyWorkCamera(W,H,offsets,roofLift=false,followRoof=false,rig=null){
     right=Math.max(right,Math.max(rig.trolleyStart,rig.trolleyGoal)+rig.travel+.24);
   }
   const w=Math.min(256,W/(right-left+.8),H*.55),h=w*.32;
-  const clearance=roofLift?68+h*2.5:82+h*1.34;
-  return {w,x:(W-w*(left+right))/2,y:Math.max(H*.54,clearance,H*.76-n*h)+n*h};
+  const liftGap=Math.max(44,H*.30);
+  const highestFloorY=roofLift?52+h*1.18:62+h*.34;
+  const roofY=Math.max(H*.64,highestFloorY+h+liftGap,H*.80-n*h);
+  return {w,x:(W-w*(left+right))/2,y:roofY+n*h,liftGap};
 }
 function skyTowerBounds(offsets){
   return {left:Math.min(-.87,...offsets.map(x=>x-.55)),right:Math.max(.87,...offsets.map(x=>x+.55)),
@@ -366,7 +368,7 @@ function skyHook(ctx,x,y){
 }
 function skyHoistRoofFrame(canvas,run,offsets,tip,progress,reduced,roofLift,rig=null,ms=0){
   const W=canvas.clientWidth,H=canvas.clientHeight,ctx=skyCanvas(canvas,W,H);
-  const pose=skyWorkCamera(W,H,offsets,roofLift,false,rig),w=pose.w,h=w*.32,n=run.floors.length;
+  const pose=skyWorkCamera(W,H,offsets,roofLift,!run.tutorial,rig),w=pose.w,h=w*.32,n=run.floors.length;
   const align=skySmooth(progress/.40),lower=skySmooth((progress-.40)/.30);
   const settle=skySmooth((progress-.70)/.16),retract=skySmooth((progress-.86)/.14);
   const bend=tip*(1-skySmooth(progress/.78)),beam=skyBeam(n*h,n*h,bend*w);
@@ -394,7 +396,7 @@ function skyHoistRoofFrame(canvas,run,offsets,tip,progress,reduced,roofLift,rig=
 }
 function skySealFrame(canvas,run,startOffsets,offsets,tip,light,zoom,lit,roofLift=startOffsets.length<offsets.length,rig=null,ms=0){
   const W=canvas.clientWidth,H=canvas.clientHeight,ctx=skyCanvas(canvas,W,H);
-  const start=skyWorkCamera(W,H,startOffsets,roofLift,false,rig),bounds=skyTowerBounds(offsets),pad=Math.min(25,H*.075);
+  const start=skyWorkCamera(W,H,startOffsets,roofLift,!run.tutorial,rig),bounds=skyTowerBounds(offsets),pad=Math.min(25,H*.075);
   const endW=Math.min(start.w*.88,(W-2*pad)/(bounds.right-bounds.left),(H-2*pad)/(bounds.above+bounds.below));
   const endX=(W-endW*(bounds.left+bounds.right))/2,endY=(H+endW*(bounds.above-bounds.below))/2;
   const p=skySmooth(zoom);
@@ -407,7 +409,7 @@ function skyCollapseFrame(canvas,run,entry,tip,progress,reduced,target,ms=0,land
   const W=Math.max(260,canvas.clientWidth),H=canvas.clientHeight||320,ctx=skyCanvas(canvas,W,H);
   const floors=[...run.floors,{card:entry.card,offset:entry.offset}];
   const offsets=skyFloorOffsets(floors);
-  const pose=skyWorkCamera(W,H,skyFloorOffsets(run.floors),floors.length===target,run.site===3,run.balance);
+  const pose=skyWorkCamera(W,H,skyFloorOffsets(run.floors),floors.length===target,!run.tutorial,run.balance);
   const p=Math.max(0,(progress-.16)/.84),side=entry.side;
   skySceneBackground(ctx,W,H,1,floors.length-entry.collapsed*p,ms,landmarks);skyGround(ctx,W,H,pose);
   skyBuilding(ctx,pose,floors,offsets,tip,run.site,floors.length,"work",0,false,{
@@ -435,10 +437,10 @@ function skyConstruction(canvas,run,motion,card,tick,release,transition,target,m
   const W=Math.max(260,canvas.clientWidth),H=canvas.clientHeight||320,ctx=skyCanvas(canvas,W,H);
   const n=run.floors.length,tops=skyFloorOffsets(run.floors),top=tops[n];
   const roofLift=n+1===target;
-  const pose=skyWorkCamera(W,H,tops,roofLift,run.site===3,run.balance);
+  const pose=skyWorkCamera(W,H,tops,roofLift,!run.tutorial,run.balance);
   let enter=1;
   if(transition){
-    const start=skyWorkCamera(W,H,transition.from,transition.from.length===target,run.site===3,transition.rig);
+    const start=skyWorkCamera(W,H,transition.from,transition.from.length===target,!run.tutorial,transition.rig);
     enter=skySmooth((performance.now()-transition.started)/280);
     for(const key of ["x","y","w"])pose[key]=start[key]+(pose[key]-start[key])*enter;
   }
@@ -500,11 +502,11 @@ function skyConstruction(canvas,run,motion,card,tick,release,transition,target,m
   }
   const hookOrigin=run.balance?.travel!=null?baseX:baseX+w*top;
   const hx=hookOrigin+w*motion.hook;
-  const hangingY=Math.max(roofLift?52+h*1.18:62+h*.34,roof-h-Math.max(34,H*.22))-(1-enter)*h*(roofLift ? .18 : .65);
-  const descent=release?Math.min(1,(tick-release.tick)/21):0;
+  const hangingY=Math.max(roofLift?52+h*1.18:62+h*.34,roof-h-pose.liftGap)-(1-enter)*h*(roofLift ? .18 : .65);
+  const descent=release?Math.min(1,(tick-release.tick)/(run.dropTicks??21)):0;
   let px=hx,py=hangingY,rotation=0,compression=1;
   if(release){
-    px=hookOrigin+w*(release.hook+.07*descent*release.velocity);
+    px=hookOrigin+w*(release.hook+(run.driftTime??.07)*descent*release.velocity);
     py+=(roof+Math.tan(tilt)*(px-roofX)-h-hangingY)*descent*descent;
   }
   const impact=release?.impact;

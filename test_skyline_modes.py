@@ -94,12 +94,9 @@ class SkylineModes(unittest.TestCase):
         self.assertEqual(run["inv"],[])
         with patch("skyline.simulate",return_value=(0,0,0)):
             for floor in range(1,13):
-                card="brace" if floor==6 else "normal"
-                state=self.call("skyDrop","tower",**self.identity(run),ticks=0,card=card)
+                state=self.call("skyDrop","tower",**self.identity(run),ticks=0,card="normal")
                 self.assertEqual(state["towerSite"]["strongOpen"],floor>=12)
                 run=state["city"]["run"]
-                if run["offer"]:
-                    run=self.call("skySupply","tower",**self.identity(run),kind="brace",slot=0)["city"]["run"]
         self.assertIn("B01",state["city"]["badges"])
         self.assertEqual((state["city"]["stock"], run["coins"]),(["brace"],0))
         self.call("skyLeave","tower",**self.identity(run))
@@ -108,7 +105,68 @@ class SkylineModes(unittest.TestCase):
         training=skyline.new_run(1,"local",None,False,"")
         skyline.award(city,training,"B01")
         skyline.award(city,training,"B01")
-        self.assertEqual(city["stock"],["brace","brace"])
+        self.assertEqual(city["stock"],["brace"])
+
+    def test_both_modes_install_the_announced_floor_without_a_card_choice(self):
+        city=skyline.new_city()
+        for plot in city["plots"][:2]:
+            plot["stamps"]=["达标"]
+        self.save_old(city)
+        for mode,site in (("district",2),("tower",3)):
+            self.assertTrue(self.call("skyStatus",mode)["autoFloors"])
+            run=self.call("skyStart",mode,site=site,fee=3)["city"]["run"]
+            for height in range(1,21):
+                expected={4:"brace",8:"damper",12:"brace",16:"damper",20:"brace"}.get(height,"normal")
+                self.assertEqual((run["nextCard"],run["offer"]),(expected,[]))
+                if height==4:
+                    attempt=dict(**self.identity(run),ticks=0,token=mode+"-miss")
+                    with patch("skyline.simulate",return_value=(1,0,0)):
+                        run=self.call("skyDrop",mode,**attempt)["city"]["run"]
+                        replay=self.call("skyDrop",mode,**attempt)["city"]["run"]
+                    self.assertEqual((replay["version"],len(run["floors"]),run["brace"],run["nextCard"]),
+                                     (run["version"],3,0,"brace"))
+                    self.assertEqual(run["log"][-1]["card"],"brace")
+                # An old browser's selection cannot change the floor that the host displayed.
+                action=dict(**self.identity(run),ticks=0,card="normal" if expected=="brace" else "brace")
+                with patch("skyline.simulate",return_value=(.1*(-1)**height,0,0)):
+                    run=self.call("skyDrop",mode,**action)["city"]["run"]
+                self.assertEqual(run["floors"][-1]["card"],expected)
+                self.assertEqual((run["brace"],run["damper"]),
+                                 (min(2,(height+4)//8),min(2,height//8)))
+            self.assertEqual(self.call("skyStatus",mode)["city"]["stock"],[])
+
+    def test_legacy_offer_full_inventory_and_warehouse_feed_the_crane_once(self):
+        city=skyline.new_city()
+        city["stock"]=["damper"]
+        old=city["run"]=skyline.new_run(0,"desk",None,False,"")
+        old.update(inv=["damper","brace","brace"],offer=["brace","damper"])
+        self.save_old(city)
+        for _ in range(2):
+            run=self.call("skyStatus","district")["city"]["run"]
+            self.assertEqual((run["nextCard"],run["inv"],run["offer"]),("damper",["damper"],[]))
+            ack=self.call("skySupply","district",**self.identity(run),token="old-choice",kind=None)["city"]["run"]
+            self.assertEqual(ack["version"],run["version"])
+        with patch("skyline.simulate",return_value=(0,0,0)):
+            for height,expected in enumerate(["damper","brace","brace","brace","damper","normal"],1):
+                self.assertEqual(run["nextCard"],expected)
+                action=dict(**self.identity(run),token=str(height),ticks=0)
+                state=self.call("skyDrop","district",**action)
+                run=self.call("skyDrop","district",**action)["city"]["run"]
+                self.assertEqual((len(run["floors"]),run["floors"][-1]["card"]),(height,expected))
+                self.assertEqual(state["city"]["stock"],["damper"] if height<5 else [])
+
+    def test_tutorial_keeps_ordinary_floors_and_leaves_old_warehouse_intact(self):
+        city=skyline.new_city()
+        city["stock"]=["brace"]
+        self.save_old(city)
+        run=self.call("skyStart","district",site=0,tutorial=True,fee=0)["city"]["run"]
+        with patch("skyline.simulate",return_value=(0,0,0)):
+            for _ in range(3):
+                self.assertEqual(run["nextCard"],"normal")
+                run=self.call("skyDrop","district",**self.identity(run),ticks=0,card="brace")["city"]["run"]
+        self.assertEqual([f["card"] for f in run["floors"]],["normal"]*3)
+        state=self.call("skySeal","district",**self.identity(run))
+        self.assertEqual((state["city"]["tutorialComplete"],state["city"]["stock"]),(True,["brace"]))
 
     def test_old_active_tower_keeps_its_receipts_inventory_and_unpaid_work(self):
         city=skyline.new_city()

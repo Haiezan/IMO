@@ -97,6 +97,37 @@ test("the final shot fits both the footing and the most offset floor",()=>{
   }
 });
 
+test("the hanging floor crosses the visible gap on the host's contact tick",()=>{
+  const scene=vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,"dist/client/skyline-art.js"),"utf8"),scene);
+  let pose,translation,floor;
+  const ctx={
+    save(){},restore(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fill(){},
+    ellipse(){},setLineDash(){},rotate(){},scale(){},translate(x,y){translation={x,y};}
+  };
+  scene.skyCanvas=()=>ctx;
+  scene.skySceneBackground=scene.skyBuilding=scene.skyHeightRuler=scene.skyHook=scene.skyRod=()=>{};
+  scene.skyGround=(_ctx,_width,_height,camera)=>{pose=camera;};
+  scene.skyFloor=()=>{floor=translation;};
+  for(const [clientWidth,clientHeight] of [[374,540],[605,342],[1325,576]]){
+    const canvas={clientWidth,clientHeight};
+    for(const [tutorial,dropTicks,driftTime] of [[false,27,.09],[true,21,.07]]){
+      const run={site:0,tutorial,dropTicks,driftTime,damage:0,age:0,floors:[{offset:0}]};
+      const motion={hook:0,velocity:1,x:0};
+      const release={tick:0,hook:0,velocity:1};
+      const draw=tick=>scene.skyConstruction(canvas,run,motion,"brace",tick,release,null,10);
+      draw(0);
+      const roof=pose.y-pose.w*.32, startX=floor.x;
+      assert.ok(roof-floor.y>=clientHeight*.30-.01,"the suspended floor leaves room above the roof");
+      draw(dropTicks-1);
+      assert.ok(floor.y<roof,"the floor is still in flight before contact");
+      draw(dropTicks);
+      assert.ok(Math.abs(floor.y-roof)<.01);
+      assert.ok(Math.abs(floor.x-startX-pose.w*driftTime)<.01);
+    }
+  }
+});
+
 test("early seal moves one roof to the built tower and retracts only after it is seated",()=>{
   const draw=vm.createContext({});
   vm.runInContext(fs.readFileSync(path.join(__dirname,"dist/client/skyline-art.js"),"utf8"),draw);

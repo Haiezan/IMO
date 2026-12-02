@@ -194,7 +194,7 @@ sudo /opt/mathatlas/.venv/bin/python -m pip install openai-whisper
 sudo -u mathatlas -H /opt/mathatlas/.venv/bin/python -c 'import whisper; whisper.load_model("base")'
 ```
 
-### 使用家庭 Windows 电脑的普通话音色
+### 使用家庭 Windows 电脑的中英文音色
 
 学生从原来的 HTTPS 网站打开「音色 → 中文音色」，可试听「晓晓」「慧慧」和「瑶瑶」。启用晓晓后，尚未手动选择音色的学生默认使用晓晓。云服务器经 SSH 把中文片段交给 Windows 电脑。晓晓通过微软的在线朗读服务合成，慧慧和瑶瑶在 Windows 本机合成。电脑需要开机并联网。
 
@@ -210,6 +210,8 @@ Environment="MATHATLAS_HOME_VOICES=Microsoft Huihui,Microsoft Yaoyao"
 4. Windows 用户可运行 `.\deploy\start-home-speech.ps1` 启动语音和隧道。需要登录后自动启动时，沿用第 4 节的登录任务设置，任务名用 `MathAtlas-HomeSpeech`、脚本用 `deploy\start-home-speech.ps1`。可传 `-Python` 指定已安装的 Python 可执行文件。将 `home_speech.py`、`host_speech.py`、`host-speech.ps1` 和 `deploy\start-home-speech.ps1` 放在固定目录，保留此目录结构。刷新学生页面即可试听。
 
 5. 要启用晓晓，在 Windows 语音服务使用的 Python 环境中安装 `edge-tts==7.3.1` 和 `imageio-ffmpeg==0.8.1`。用这个 Python 运行服务，在启动脚本或登录任务的参数中加入 `-OnlineXiaoxiao`。云端的 `MATHATLAS_HOME_VOICES` 使用 `zh-CN-XiaoxiaoNeural,Microsoft Huihui,Microsoft Yaoyao`，重启网站后刷新练习页即可试听。晓晓需要电脑能连接微软的在线服务。
+
+6. 英文在线音色与晓晓共用同一套依赖和 SSH 连接。在 Windows 启动参数中加入 `-OnlineEnglish`，并将 `en-US-JennyNeural,en-US-GuyNeural,en-GB-SoniaNeural` 追加到云端的 `MATHATLAS_HOME_VOICES`。重启 Windows 朗读任务和网站服务后，可在英语题的「音色 → 英文音色」中试听 Jenny（美式女声）、Guy（美式男声）和 Sonia（英式女声）。
 
 ### 在公网网站启用微软晓晓
 

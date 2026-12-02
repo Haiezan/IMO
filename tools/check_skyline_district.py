@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 # Observe the same crane frames a player sees. At a suitable release, send an
 # ordinary Space key to the stage; the HTTP payload and host clock are untouched.
-RELEASE = """period => new Promise((resolve,reject) => {
+RELEASE = """periods => new Promise((resolve,reject) => {
     const original = skyConstruction;
     let lastFrame = "frame pending";
     // If the host suspends the browser for over 1.5 s, the real game pauses.
@@ -21,9 +21,9 @@ RELEASE = """period => new Promise((resolve,reject) => {
     },28000);
     skyConstruction = function(canvas,run,motion,card,tick,release,...rest) {
         original(canvas,run,motion,card,tick,release,...rest);
-        if (release || run.offer.length || canvas.closest('[aria-busy=true]')) return;
-        const atContact = skyStepper(run,period)(tick+21);
-        const offset = motion.hook + .07*motion.velocity - ((run.balance?.top||0) + atContact.x);
+        if (release || canvas.closest('[aria-busy=true]')) return;
+        const atContact = skyStepper(run,periods[run.site])(tick+(run.dropTicks??21));
+        const offset = motion.hook + (run.driftTime??.07)*motion.velocity - ((run.balance?.top||0) + atContact.x);
         const [lo,hi] = run.balance.safe;
         lastFrame = JSON.stringify({tick,offset,lo,hi,floors:run.floors.length});
         if (Math.abs(offset)>.049 || offset<lo || offset>hi) return;
@@ -79,10 +79,11 @@ def skyline_receipt(page, op, trigger):
     return receipt.json()
 
 
-def place_floor(page, period):
+def place_floor(page, rules):
     from playwright.sync_api import expect
     expect(page.locator('.sky-game [data-sky="drop"]')).to_be_enabled()
-    result=skyline_receipt(page,"skyDrop",lambda:page.evaluate(RELEASE,period))
+    periods=[site["period"] for site in rules["sites"]]+[rules["towerSite"]["period"]]
+    result=skyline_receipt(page,"skyDrop",lambda:page.evaluate(RELEASE,periods))
     mark=result["city"]["run"]["log"][-1]["mark"]
     assert mark=="PERFECT",mark
     return result
@@ -235,7 +236,7 @@ def run_district(browser, url, cookie, token, database, _seed):
             return skyline_receipt(page,op,button(command).click)
 
         def release():
-            return place_floor(page,3.2)
+            return place_floor(page,base)
 
         observe_painted_map(page)
         # A keyboard-only player can reach a parcel and return there after
@@ -601,13 +602,13 @@ def run_modes(browser, url, cookie, token, output, _seed):
         expect(button("mode-tower")).to_be_visible()
         snapshot("01-mode-selection")
         button("mode-tower").focus()
-        skyline_receipt(page,"skyStatus",lambda:page.keyboard.press("Enter"))
+        rules=skyline_receipt(page,"skyStatus",lambda:page.keyboard.press("Enter"))
         view("tower")
         street_is_hidden()
         snapshot("03-tower-home")
         tower=action("tower-start","skyStart")["city"]["run"]
         assert tower["site"]==3 and not tower["tutorial"]
-        place_floor(page,2.9)
+        place_floor(page,rules)
         park_run("tower")
         assert ("skyStatus","district") not in calls
 
@@ -619,20 +620,20 @@ def run_modes(browser, url, cookie, token, output, _seed):
         snapshot("02-original-three-plots")
         button("plot-0").click()
         first=action("start","skyStart")["city"]["run"]
-        place_floor(page,3.2)
+        place_floor(page,rules)
         park_run("town")
         refresh("town")
         resumed=action("resume","skyResume")["city"]["run"]
         assert resumed["id"]==first["id"]!=tower["id"] and len(resumed["floors"])==1
         for _ in range(5):
-            place_floor(page,3.2)
+            place_floor(page,rules)
         settled=action("seal","skySeal")
         view("town")
         wallet,pop=settled["city"]["coins"],settled["district"]["population"]
         assert wallet>0 and pop==24
         button("plot-0").click()
         street=action("start","skyStart")["city"]["run"]
-        place_floor(page,3.2)
+        place_floor(page,rules)
         park_run("town")
 
         saved=switch("tower")["city"]["run"]
@@ -641,7 +642,7 @@ def run_modes(browser, url, cookie, token, output, _seed):
         street_is_hidden()
         resumed=action("resume","skyResume")["city"]["run"]
         assert resumed["id"]==tower["id"] and len(resumed["floors"])==1
-        place_floor(page,2.9)
+        place_floor(page,rules)
         button("pause").click()
         page.once("dialog",lambda dialog:dialog.accept())
         ended=action("leave","skyLeave")["city"]

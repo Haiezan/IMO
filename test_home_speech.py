@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import threading
@@ -7,6 +8,7 @@ from contextlib import contextmanager
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from io import BytesIO
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import home_speech
@@ -37,8 +39,10 @@ class HomeSpeechTests(unittest.TestCase):
     def setUp(self):
         host_speech.home_pcm.cache_clear()
         host_speech.render_wav.cache_clear()
+        host_speech.edge_pcm.cache_clear()
         self.addCleanup(host_speech.home_pcm.cache_clear)
         self.addCleanup(host_speech.render_wav.cache_clear)
+        self.addCleanup(host_speech.edge_pcm.cache_clear)
 
     @patch.dict(os.environ, {"MATHATLAS_HOME_VOICES":"Microsoft Huihui, Microsoft Yaoyao"})
     @patch("host_speech.azure_credentials", return_value=None)
@@ -113,6 +117,86 @@ class HomeSpeechTests(unittest.TestCase):
             self.assertEqual(home_speech.prepare_job({"chunks":chunks}), (
                 (host_speech.EDGE_XIAOXIAO, 0, "第一句。\n第二句。"),
                 (None, 0, ""), (host_speech.EDGE_XIAOXIAO, 0, "第三句。")))
+
+    @patch.dict(os.environ, {"MATHATLAS_HOME_VOICES":
+        "zh-CN-XiaoxiaoNeural,en-US-JennyNeural,en-US-GuyNeural,en-GB-SoniaNeural,en-US-UnknownNeural"})
+    @patch("host_speech.azure_credentials", return_value=None)
+    @patch("host_speech.installed_voices", return_value=host_speech.ESPEAK_VOICES)
+    @patch("host_speech.edge_tts")
+    @patch("host_speech.FFMPEG", "ffmpeg")
+    def test_english_choices_reach_exact_models_in_a_bilingual_reading(self, vendor, _installed, _azure):
+        models = [host_speech.XIAOXIAO_MODEL, "en-GB-SoniaNeural", "en-US-JennyNeural", "en-US-GuyNeural"]
+        samples = {model:bytes([20, i+1])*20 for i, model in enumerate(models)}
+        def communicate(text, model, rate):
+            async def stream():
+                yield {"type":"audio", "data":samples[model]}
+            return SimpleNamespace(stream=stream)
+        vendor.Communicate.side_effect = communicate
+        voices = [v for v in host_speech.choices() if v["lang"] == "en-US"]
+        self.assertEqual(voices[0], {"lang":"en-US", "name":"美式英语（离线）"})
+        self.assertEqual([v["name"] for v in voices if v.get("provider") == "home"], ["Guy", "Jenny", "Sonia"])
+        self.assertFalse(any("Unknown" in v["name"] for v in host_speech.choices()))
+        self.assertEqual(host_speech.prepare({"chunks":[{"text":"Hello", "lang":"en-US"}]})[0][0], "espeak:en-us")
+        chunks = [{"lang":"zh-CN", "text":"一起听。"}, {"lang":"en-US", "voice":"Sonia", "text":"Colour.", "rate":0.72},
+                  {"pauseMs":500}, {"lang":"en-US", "voice":"Jenny", "text":"Color."},
+                  {"lang":"en-US", "voice":"Guy", "text":"Hello."}]
+        def decode(_args, input, **kwargs):
+            return SimpleNamespace(stdout=input)
+        job = host_speech.prepare({"chunks":chunks})
+        self.assertEqual(job[1][1], -5)
+        with local_worker() as port, patch("host_speech.HOME_PORT", port), patch("host_speech.subprocess.run", side_effect=decode):
+            audio = host_speech.wav_pcm(host_speech.render(job))
+        self.assertEqual(audio, samples[models[0]] + samples[models[1]] + bytes(host_speech.RATE)
+                         + samples[models[2]] + samples[models[3]])
+        self.assertEqual([call.args[1] for call in vendor.Communicate.call_args_list], models)
+        self.assertEqual(vendor.Communicate.call_args_list[1].kwargs["rate"], "-29%")
+        with self.assertRaises(ValueError):
+            home_speech.prepare_job({"chunks":[{"lang":"zh-CN", "voice":models[1], "text":"Wrong group"}]})
+        with self.assertRaises(ValueError):
+            home_speech.prepare_job({"chunks":[{"lang":"en-US", "voice":"en-US-UnknownNeural", "text":"Unsupported voice"}]})
+
+    @patch.dict(os.environ, {"MATHATLAS_HOME_VOICES":"en-GB-SoniaNeural"})
+    @patch("host_speech.installed_voices", return_value=host_speech.ESPEAK_VOICES)
+    def test_english_home_voice_error_names_the_selected_voice(self, _installed):
+        handler = MagicMock()
+        with patch("host_speech.HTTPConnection", side_effect=OSError("offline")), patch("host_speech.espeak_pcm") as espeak:
+            host_speech.respond(handler, {"action":"speak", "chunks":[{"lang":"en-US", "voice":"Sonia", "text":"Hello"}]})
+            self.assertEqual(handler.reply.call_args.args[0], 503)
+            self.assertIn("Sonia", handler.reply.call_args.args[1]["error"])
+            espeak.assert_not_called()
+
+    @patch("host_speech.edge_tts")
+    def test_english_only_retries_a_connect_timeout_before_any_audio(self, vendor):
+        class ConnectTimeout(TimeoutError):
+            pass
+        def response(*events):
+            async def stream():
+                for event in events:
+                    if isinstance(event, Exception):
+                        raise event
+                    yield {"type":"audio", "data":event}
+            return SimpleNamespace(stream=stream)
+        sonia = "en-GB-SoniaNeural"
+        cases = [
+            (sonia, [response(ConnectTimeout()), response(b"success")], None),
+            (sonia, [response(ConnectTimeout()), response(ConnectTimeout())], ConnectTimeout),
+            (sonia, [response(b"partial", ConnectTimeout())], ConnectTimeout),
+            (sonia, [response(TimeoutError("read"))], TimeoutError),
+            (sonia, [response(PermissionError("403"))], PermissionError),
+            (host_speech.XIAOXIAO_MODEL, [response(ConnectTimeout())], ConnectTimeout),
+        ]
+        with patch("host_speech.EDGE_CONNECT_TIMEOUT", ConnectTimeout):
+            for model, responses, error in cases:
+                with self.subTest(model=model, error=error):
+                    vendor.Communicate.reset_mock()
+                    vendor.Communicate.side_effect = responses
+                    attempt = host_speech.edge_mp3("Test", 0, model)
+                    if error:
+                        with self.assertRaises(error):
+                            asyncio.run(attempt)
+                    else:
+                        self.assertEqual(asyncio.run(attempt), b"success")
+                    self.assertEqual(vendor.Communicate.call_count, len(responses))
 
     def test_worker_rejects_browser_requests_and_unknown_voices_before_synthesis(self):
         allowed = {("zh-CN", "Microsoft Huihui"):"HKEY_LOCAL_MACHINE\\voice"}

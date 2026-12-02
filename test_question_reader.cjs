@@ -137,7 +137,7 @@ test("leaving a question cancels host playback and ignores stale completions aft
   assert.equal(error.mock.callCount(),1);
 });
 
-function questionPage(media,options={}){
+function questionPage(media,options={},question={id:"one",grade:1,text:"读题。"}){
   const elements=[];
   function element(tag){
     const item={tag,children:[],dataset:{},style:{},classList:{add(){}},
@@ -157,11 +157,12 @@ function questionPage(media,options={}){
   const document={createElement:element,getElementById:id=>id==="question-audio"?panel:null,
     querySelectorAll:selector=>panel.querySelectorAll(selector),querySelector:()=>elements.find(el=>el.role==="status")};
   const {run,spoken}=reader({document,media,...options});
-  run("questionReader").mount({id:"one",grade:1,text:"读题。"},"practice",false);
+  run("questionReader").mount(question,"practice",false);
   const status=elements.find(el=>el.role==="status");
   return {read:elements.find(el=>el.title==="朗读题目").onclick,
     preview:elements.find(el=>el["aria-label"]==="试听中文音色").onclick,spoken,status,run,
-    settings:elements.find(el=>el.tag==="details"),chinese:elements.find(el=>el.dataset.voiceLang==="zh-CN")};
+    settings:elements.find(el=>el.tag==="details"),chinese:elements.find(el=>el.dataset.voiceLang==="zh-CN"),
+    english:elements.find(el=>el.dataset.voiceLang==="en-US"),previewEnglish:elements.find(el=>el["aria-label"]==="试听英文音色")?.onclick};
 }
 
 test("a standalone browser reports a failed question read with a visible recovery action",()=>{
@@ -439,4 +440,82 @@ test("Edge's localized Xiaoxiao stays distinct from the host, without relabeling
   assert.equal(fresh.chinese.querySelectorAll("input").find(input=>input.checked)["aria-label"],"晓晓");
   fresh.read();
   assert.equal(host.play.mock.calls[0].arguments[1].voiceFor("zh-CN"),"晓晓");
+});
+
+test("English previews, mixed fill-in questions and dictation use the chosen voice with or without Web Speech",async()=>{
+  const names=["Jenny","Guy","Sonia"];
+  const labels=["Jenny（美式女声）","Guy（美式男声）","Sonia（英式女声）"];
+  const deviceJenny={name:"Microsoft Jenny Online (Natural) - English (United States)",lang:"en-US",voiceURI:"native-jenny"};
+  const inventory=[{lang:"zh-CN",name:"晓晓",provider:"home"},{lang:"en-US",name:"美式英语（离线）"},
+    ...names.map(name=>({lang:"en-US",name,provider:"home"}))];
+  for(const native of [true,false]){
+    const requests=[];
+    let audio;
+    class Audio {
+      constructor(){audio=this;}
+      play(){this.paused=false;return Promise.resolve();}
+      pause(){this.paused=true;}
+      load(){}
+      removeAttribute(name){delete this[name];}
+    }
+    const fetch=async(endpoint,{body,signal})=>{
+      const data=JSON.parse(body);
+      if(data.action==="voices")return {ok:true,json:async()=>({voices:inventory})};
+      requests.push({chunks:data.chunks,signal});
+      return {ok:true,blob:async()=>new Blob(["audio"],{type:"audio/wav"})};
+    };
+    const preferences=new Map();
+    const q={id:"gap",grade:3,subject:"en",text:"I read a ___ after dinner."};
+    const page=questionPage({Audio,fetch},{native,voices:[systemChinese,deviceJenny],preferences},q);
+    page.settings.open=true;
+    page.settings.ontoggle();
+    await nextTurn();
+    const buttons=page.english.querySelectorAll("input");
+    assert.equal(buttons.find(input=>input.checked).value,native?"native-jenny":"美式英语（离线）");
+    assert.deepEqual(buttons.slice(1).map(input=>input["aria-label"]),labels);
+    page.previewEnglish();
+    await nextTurn();
+    if(native){
+      assert.equal(page.spoken.at(-1).voice,deviceJenny);
+      page.spoken.at(-1).onend();
+    }else{
+      assert.equal(requests.at(-1).chunks[0].voice,"");
+      audio.onended();
+    }
+    assert.equal(preferences.size,0);
+    for(const name of names){
+      page.english.onchange({target:buttons.find(input=>input.value===name)});
+      page.previewEnglish();
+      await nextTurn();
+      const {chunks}=requests.at(-1);
+      assert.ok(chunks.every(chunk=>chunk.lang==="en-US" && chunk.voice===name));
+      assert.match(chunks[0].text,/Let's read/);
+      audio.onended();
+    }
+    const saved=Array.from(preferences.keys());
+    assert.ok(saved.every(key=>key.includes("en-US")));
+    page.read();
+    await nextTurn();
+    const {chunks,signal}=requests.at(-1);
+    assert.deepEqual(chunks.map(c=>c.pauseMs??[c.lang,c.voice,c.text]),[
+      ["zh-CN","晓晓","听句子，停顿处需要填词。"],["en-US","Sonia","I read a"],500,["en-US","Sonia","after dinner."]]);
+    const narration=page.run("narration"), questions=page.run("questionReader");
+    narration.pause("question",true);
+    assert.equal(audio.paused,true);
+    narration.pause("question",false);
+    assert.equal(audio.paused,false);
+    const staleEnd=audio.onended;
+    questions.leave();
+    assert.equal(signal.aborted,true);
+    assert.equal(audio.src,undefined);
+    const count=requests.length;
+    staleEnd();
+    await nextTurn();
+    assert.equal(requests.length,count);
+    questions.play([questions.listeningWord({word:"sun"})],assert.fail);
+    await nextTurn();
+    assert.ok(requests.at(-1).chunks.every(c=>c.lang==="en-US" && c.voice==="Sonia"));
+    assert.match(requests.at(-1).chunks[0].text,/sun/i);
+    audio.onended();
+  }
 });

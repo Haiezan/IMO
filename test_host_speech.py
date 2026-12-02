@@ -34,7 +34,7 @@ class HostNarrationTests(unittest.TestCase):
             with wave.open(BytesIO(host_speech.render(job))) as wav:
                 self.assertEqual(wav.readframes(20), b"\x60\x01"*20)
                 self.assertEqual(wav.readframes(wav.getnframes()), bytes(host_speech.RATE))
-            online.assert_called_once_with("免密钥测试",0)
+            online.assert_called_once_with("免密钥测试", 0, host_speech.XIAOXIAO_MODEL)
         self.assertEqual(host_speech.prepare({"chunks":[{
             "lang":"zh-CN", "voice":"Microsoft Yaoyao","text":"你好"}]})[0][0],"local-token")
 

@@ -22,17 +22,30 @@ from xml.etree import ElementTree as ET
 
 try:
     import edge_tts
-    from aiohttp import ClientError
+    import aiohttp
 except ImportError:
     edge_tts = None  # Offline Windows voices remain available on other installations.
+    aiohttp = None
+
+# Older aiohttp versions have no dedicated connect-timeout type. Skip the retry on those versions.
+EDGE_CONNECT_TIMEOUT = getattr(aiohttp, "ConnectionTimeoutError", ())
 
 RATE = 22050
+MIN_SPEECH_RATE = 0.72  # English classroom slow replay
 WORKERS = threading.BoundedSemaphore(2)
 SCRIPT = Path(__file__).with_name("host-speech.ps1")
 XIAOXIAO = "Microsoft Xiaoxiao Online (Natural) - Chinese (Mainland)"
 XIAOXIAO_MODEL = "zh-CN-XiaoxiaoNeural"
 EDGE_XIAOXIAO = "edge:" + XIAOXIAO_MODEL
 HOME_XIAOXIAO = "home:" + XIAOXIAO_MODEL
+# The app uses en-US as its English group. The model ID determines the actual accent.
+ONLINE_VOICES = {
+    XIAOXIAO_MODEL: ("zh-CN", "晓晓"),
+    "en-US-JennyNeural": ("en-US", "Jenny"),
+    "en-US-GuyNeural": ("en-US", "Guy"),
+    "en-GB-SoniaNeural": ("en-US", "Sonia"),
+}
+EDGE_MODELS = {"edge:" + model: model for model in ONLINE_VOICES}
 FFMPEG = shutil.which("ffmpeg")
 if edge_tts is not None and not FFMPEG:
     try:
@@ -55,8 +68,10 @@ class AzureSpeechUnavailable(OSError):
     pass
 
 
-class XiaoxiaoUnavailable(OSError):
-    pass
+class OnlineVoiceUnavailable(OSError):
+    def __init__(self, model):
+        name = ONLINE_VOICES[model][1]
+        super().__init__(f"{name} 暂时无法连接，请稍后重试，或在「音色」中选择其他声音。")
 
 
 @lru_cache(maxsize=1)
@@ -137,7 +152,11 @@ def voice_tokens():
     elif edge_tts is not None and FFMPEG:
         tokens["zh-CN", XIAOXIAO] = EDGE_XIAOXIAO
     for name in home:
-        if name != XIAOXIAO_MODEL:
+        if name == XIAOXIAO_MODEL:
+            continue
+        if name in ONLINE_VOICES:
+            tokens[ONLINE_VOICES[name]] = "home:" + name
+        elif not name.endswith("Neural"):
             tokens["zh-CN", HOME_NAMES.get(name, name)] = "home:" + name
     return tokens
 
@@ -152,7 +171,7 @@ def choices(tokens=None):
         voice = {"lang":lang, "name":name}
         if tokens[lang, name] == XIAOXIAO_MODEL:
             voice["provider"] = "azure"
-        elif tokens[lang, name] == EDGE_XIAOXIAO:
+        elif tokens[lang, name] in EDGE_MODELS:
             voice["provider"] = "edge"
         elif tokens[lang, name].startswith("home:"):
             voice["provider"] = "home"
@@ -181,7 +200,7 @@ def prepare(data, tokens=None, *, require_voice=False):
         speed = item.get("rate", 1)
         if (lang not in ("zh-CN", "en-US") or not isinstance(name, str) or
                 not isinstance(text, str) or not text.strip() or len(text) > 200 or
-                type(speed) not in (int, float) or not 0.75 <= speed <= 1.25):
+                type(speed) not in (int, float) or not MIN_SPEECH_RATE <= speed <= 1.25):
             raise ValueError
         length += len(text)
         names = [v["name"] for v in available if v["lang"] == lang]
@@ -236,21 +255,29 @@ def xiaoxiao_pcm(text, rate):
     return pcm
 
 
-async def edge_mp3(text, rate):
-    speech = edge_tts.Communicate(text, XIAOXIAO_MODEL, rate=f"{round(100*(2**(rate/10)-1)):+d}%")
+async def edge_mp3(text, rate, model=XIAOXIAO_MODEL):
     audio = bytearray()
-    async for packet in speech.stream():
-        if packet["type"] == "audio":
-            audio.extend(packet["data"])
-    return audio
+    attempts = 2 if ONLINE_VOICES[model][0] == "en-US" else 1
+    for attempt in range(attempts):
+        speech = edge_tts.Communicate(text, model, rate=f"{round(100*(2**(rate/10)-1)):+d}%")
+        try:
+            async for packet in speech.stream():
+                if packet["type"] == "audio":
+                    audio.extend(packet["data"])
+            return audio
+        except EDGE_CONNECT_TIMEOUT:
+            if audio or attempt + 1 == attempts:
+                raise
 
 
 @lru_cache(maxsize=48)
-def edge_pcm(text, rate):
+def edge_pcm(text, rate, model=XIAOXIAO_MODEL):
+    if model not in ONLINE_VOICES:
+        raise ValueError("Unknown online voice")
     try:
-        mp3 = asyncio.run(asyncio.wait_for(edge_mp3(text, rate), timeout=22))
-    except (edge_tts.exceptions.EdgeTTSException, ClientError, TimeoutError) as exc:
-        raise XiaoxiaoUnavailable("Edge online voice unavailable") from exc
+        mp3 = asyncio.run(asyncio.wait_for(edge_mp3(text, rate, model), timeout=22))
+    except (edge_tts.exceptions.EdgeTTSException, aiohttp.ClientError, TimeoutError) as exc:
+        raise OnlineVoiceUnavailable(model) from exc
     return subprocess.run([FFMPEG, "-nostdin", "-loglevel", "error", "-f", "mp3", "-i", "pipe:0",
                            "-ar", str(RATE), "-ac", "1", "-f", "s16le", "pipe:1"],
                           input=mp3, capture_output=True, timeout=10, check=True,
@@ -286,11 +313,19 @@ def wav_pcm(data):
 
 @lru_cache(maxsize=4)
 def home_pcm(batch):
-    chunks = [{"lang":"zh-CN", "voice":token.removeprefix("home:"), "rate":2**(rate/10), "text":text}
-              for token, rate, text in batch]
+    chunks = []
+    online = False
+    for token, rate, text in batch:
+        name = token.removeprefix("home:")
+        language = "zh-CN"
+        if name in ONLINE_VOICES:
+            online = True
+            language = ONLINE_VOICES[name][0]
+        # The slowest accepted speed rounds to SAPI step -5; its inverse is just below 0.72.
+        speed = max(MIN_SPEECH_RATE, 2**(rate/10))
+        chunks.append({"lang":language, "voice":name, "rate":speed, "text":text})
     body = json.dumps({"chunks":chunks}, ensure_ascii=False).encode("utf-8")
     # A direct connection to the SSH listener never follows redirects or proxy environment variables.
-    online = any(token == HOME_XIAOXIAO for token, _, _ in batch)
     conn = HTTPConnection("127.0.0.1", HOME_PORT, timeout=35 if online else 6)
     try:
         conn.request("POST", "/speak", body, {"Content-Type":"application/json"})
@@ -312,13 +347,22 @@ def offline_chinese_job(job):
     return tuple((token, rate, text) for _, rate, text in job)
 
 
+def home_batch_key(item):
+    token, rate, _ = item
+    if token and token.startswith("home:"):
+        # Give each online synthesis its own network timeout. SAPI can render multiple voices in one batch.
+        model = token.removeprefix("home:")
+        return (model, rate) if model in ONLINE_VOICES else "sapi"
+    return None
+
+
 def render_with_home(job):
     result = BytesIO()
     home_unavailable = False
     start = 0
     with wave.open(result, "wb") as audio:
         audio.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
-        for uses_home, items in groupby(job, lambda item: bool(item[0] and item[0].startswith("home:"))):
+        for uses_home, items in groupby(job, home_batch_key):
             batch = tuple(items)
             end = start + len(batch)
             if uses_home:
@@ -328,8 +372,9 @@ def render_with_home(job):
                     except (OSError, HTTPException):
                         home_unavailable = True
                 if home_unavailable:
-                    if any(token == HOME_XIAOXIAO for token, _, _ in batch):
-                        raise XiaoxiaoUnavailable("Home Xiaoxiao unavailable")
+                    model = batch[0][0].removeprefix("home:")
+                    if model in ONLINE_VOICES:
+                        raise OnlineVoiceUnavailable(model)
                     pcm = wav_pcm(render_wav(offline_chinese_job(batch)))
                 pcm = trim(pcm, start > 0 and job[start-1][0] is None, end < len(job) and job[end][0] is None)
             else:
@@ -362,7 +407,7 @@ def render_wav(job):
     with tempfile.TemporaryDirectory(prefix="atlas-speech-") as folder:
         chunks = [{"index":i, "token":token, "rate":rate, "text":text}
                   for i, (token, rate, text) in enumerate(job)
-                  if token not in (None, EDGE_XIAOXIAO, XIAOXIAO_MODEL) and token not in ESPEAK_VOICES.values()]
+                  if token not in (None, XIAOXIAO_MODEL) and token not in EDGE_MODELS and token not in ESPEAK_VOICES.values()]
         payload = json.dumps(chunks, ensure_ascii=True).encode("ascii")
         if chunks:
             subprocess.run(["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
@@ -376,8 +421,8 @@ def render_wav(job):
                 if token is None:
                     audio.writeframesraw(bytes(RATE))  # 500 ms of 16-bit mono PCM
                 else:
-                    if token == EDGE_XIAOXIAO:
-                        pcm = edge_pcm(text, rate)
+                    if token in EDGE_MODELS:
+                        pcm = edge_pcm(text, rate, EDGE_MODELS[token])
                     elif token == XIAOXIAO_MODEL:
                         pcm = xiaoxiao_pcm(text, rate)
                     elif token in ESPEAK_VOICES.values():
@@ -408,8 +453,8 @@ def respond(handler, data):
         return handler.reply(400, {"error":"朗读内容无效。"})
     except MissingHostVoice as exc:
         return handler.reply(503, {"error":str(exc)})
-    except XiaoxiaoUnavailable:
-        return handler.reply(503, {"error":"晓晓暂时无法连接，请稍后重试，或在「音色」中选择其他声音。"})
+    except OnlineVoiceUnavailable as exc:
+        return handler.reply(503, {"error":str(exc)})
     except (OSError, subprocess.SubprocessError):
         return handler.reply(503, {"error":"家庭主机暂时无法合成语音。"})
     handler.send(200, audio, "audio/wav")

@@ -1,4 +1,4 @@
-"""Verify precision flight and construction inventory via the real LAN park in Chrome."""
+"""Verify precision flight and automatic construction floors via the LAN park."""
 import argparse
 import json
 import sys
@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from measure_studio import seed
+from check_skyline_district import place_floor, skyline_receipt
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import lan
@@ -18,7 +19,33 @@ import skyline
 from playwright.sync_api import expect, sync_playwright
 
 
-def exercise(page, dbpath):
+def build_eight_floors(page, receipt):
+    root = page.locator(".sky-game")
+    manual_controls = root.locator("[data-rig],[data-carry],[data-replace],[data-sky^='supply-']")
+    for number in range(1, 9):
+        previous = receipt["city"]["run"]
+        expect(manual_controls).to_have_count(0)
+        assert previous["offer"] == [] and (previous["dropTicks"], previous["driftTime"]) == (27, .09)
+        receipt = place_floor(page, receipt)
+        run = receipt["city"]["run"]
+        assert len(run["floors"]) == len(run["log"]) == number
+        installed = run["floors"][-1]["card"]
+        assert installed == previous["nextCard"] == run["log"][-1]["card"]
+        if number in (4, 8):
+            assert installed == {4: "brace", 8: "damper"}[number] and run[installed] > 0
+        if number == 4:
+            root.locator('[data-sky="pause"]').click()
+            expect(root.locator('[data-sky="drop"]')).to_be_disabled()
+            root.locator('[data-sky="town"]').click()
+            receipt = skyline_receipt(page, "skyResume", root.locator('[data-sky="resume"]').click)
+            resumed = receipt["city"]["run"]
+            assert resumed["id"] == run["id"] and resumed["floors"] == run["floors"]
+            assert resumed["nextCard"] == run["nextCard"]
+    expect(manual_controls).to_have_count(0)
+    expect(root.locator('[data-sky="drop"]')).to_be_enabled()
+
+
+def exercise(page):
     page.locator('nav [data-go="games"]:visible').first.click()
     expect(page.locator('[data-park="open-flight"]')).to_be_visible()
     loaded = lambda file: page.evaluate("(name)=>performance.getEntriesByType('resource').some(e=>new URL(e.name).pathname.endsWith('/'+name))",file)
@@ -66,25 +93,24 @@ def exercise(page, dbpath):
     page.locator('.flight-stage [data-park="home"]').click()
     page.locator('[data-park="open-skyline"]').click()
     page.locator('[data-sky="mode-district"]').click()
-    page.locator('[data-sky="resume"]').click()
     assert loaded("skyline.js")
-    # Seed only the hard-to-reach full inventory. Choices, cooldowns, drops and
-    # account writes go through the normal game UI and real versioned API.
-    page.locator("[data-replace]").select_option("1")
-    page.locator('[data-sky="supply-damper"]').click()
-    expect(page.locator("[data-rig]")).to_have_value("damper")
-    page.locator("[data-rig]").select_option("normal")
-    with page.expect_response(lambda r: "/api/game" in r.url and r.request.post_data_json.get("op")=="skyDrop"):
-        page.locator('[data-sky="drop"]').click()
-    expect(page.locator('[data-sky="drop"]')).to_be_enabled()
-    with closing(lan.connect(dbpath)) as db:
-        def state():
-            return json.loads(db.execute("SELECT state FROM skyline_cities WHERE owner='benchmark' AND grade=3").fetchone()[0])["run"]
-        assert state()["inv"]==["brace","damper","damper"] and state()["log"][-1]["card"]=="normal"
-        page.locator("[data-rig]").select_option("damper")
-        with page.expect_response(lambda r: "/api/game" in r.url and r.request.post_data_json.get("op")=="skyDrop"):
-            page.locator(".sky-stage").press("Space")
-        assert state()["inv"]==["brace","damper"] and state()["log"][-1]["card"]=="damper"
+    requests = []
+    def watch_game(request):
+        if request.url.endswith("/api/game"):
+            requests.append(request.post_data_json)
+    page.on("request", watch_game)
+    district = skyline_receipt(page, "skyResume", page.locator('[data-sky="resume"]').click)
+    assert district["city"]["run"]["nextCard"] == "brace"  # Old stock is usable immediately.
+    build_eight_floors(page, district)
+    page.locator('[data-sky="town"]').click()
+    page.locator('[data-sky="modes"]').click()
+    page.locator('[data-sky="mode-tower"]').click()
+    tower = skyline_receipt(page, "skyStart", page.locator('[data-sky="tower-start"]').click)
+    build_eight_floors(page, tower)
+    assert all(request["op"] != "skySupply" for request in requests)
+    drops = [request for request in requests if request["op"] == "skyDrop"]
+    assert len(drops) == 16 and all("card" not in request for request in drops)
+    page.remove_listener("request", watch_game)
     expect(page.locator('[data-sky="pause"]')).to_be_enabled()
     page.locator('[data-sky="pause"]').click()
     page.locator('[data-sky="town"]').click()
@@ -116,7 +142,9 @@ def main():
         token=seed(lan,server.database)
         city=skyline.new_city()
         run=city["run"]=skyline.new_run(1,"old-device",None,False,"")
-        run.update(inv=["brace","brace","damper"],offer=["brace","damper"],carry=None)
+        run.update(rules=2,inv=["brace","brace","damper"],offer=["brace","damper"],carry=None)
+        for key in ("dropTicks","driftTime"):
+            run.pop(key)
         with closing(lan.connect(server.database)) as db, db:
             db.execute("INSERT INTO skyline_cities VALUES(?,?,?)",("benchmark",3,json.dumps(city)))
         host=f"127.0.0.1:{server.server_port}"
@@ -133,9 +161,10 @@ def main():
                     errors=[]
                     page.on("pageerror",lambda e:errors.append(str(e)))
                     page.goto("http://"+host)
-                    exercise(page,server.database)
+                    exercise(page)
                     assert not errors,errors
-                    print(f"{args.channel} {browser.version}: four precision gates, crash review, saved streak, slot replacement, held card and equipped drop passed")
+                    print(f"{args.channel} {browser.version}: four precision gates, crash review, saved streak, "
+                          "8 district and 8 tower floors, automatic brace and damper, pause and resume passed")
                 finally:
                     browser.close()
         finally:
