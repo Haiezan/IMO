@@ -1,6 +1,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from hashlib import sha256
 from pathlib import Path
 import tempfile
 import threading
@@ -16,6 +17,10 @@ from tools.backup_family import backup
 
 
 class FamilyGrowthTests(unittest.TestCase):
+    passed = dict(verdict="pass", score=85, feedback="符合任务要求", writing=None)
+    failed = dict(verdict="fail", score=43, feedback="漏了一项", writing=None)
+    uncertain = dict(verdict="uncertain", score=None, feedback="模型暂不可用", writing=None)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -34,12 +39,15 @@ class FamilyGrowthTests(unittest.TestCase):
         self.clock = patch.object(family,"today",return_value=self.day)
         self.clock.start()
         self.addCleanup(self.clock.stop)
+        scoring = patch("family_assessment.assess", return_value=self.passed)
+        self.model = scoring.start()
+        self.addCleanup(scoring.stop)
 
-    def command(self, who, command, status=200, **fields):
+    def command(self, who, command, status=200, *, upload=None, **fields):
         data = {"action":command,"requestId":uuid4().hex,**fields}
-        if who[2]:
+        if who[2] and "owners" not in fields:
             data.setdefault("owner","child")
-        code, result = family.write(self.db,who,data)
+        code, result = family.write(self.db,who,data,media=upload)
         self.assertEqual(code,status,result)
         return result
 
@@ -48,15 +56,89 @@ class FamilyGrowthTests(unittest.TestCase):
         self.assertEqual(code,200,data)
         return data
 
-    def task(self, **values):
+    def task_fields(self, **values):
         fields = dict(title="收拾书桌",condition="把三件文具放回笔袋",category="chore",difficulty=2,
                       minutes=5,startDay=self.day,repeat="daily",review=False)
-        self.command(self.adult,"createTask",**{**fields,**values})
+        return {**fields, **values}
+
+    def task(self, **values):
+        self.command(self.adult,"createTask",**self.task_fields(**values))
         return self.db.execute("SELECT max(id) FROM family_tasks").fetchone()[0]
+
+    def test_batch_roster_and_suggestions_are_parent_only_and_include_all_real_children(self):
+        names = [f"kid-{n:02}" for n in range(30)]
+        with self.db:
+            self.db.executemany("INSERT INTO users(id,name,salt,password,grade) VALUES(?,?,X'00',X'00',4)",
+                                [(name, name) for name in names])
+            self.db.execute("INSERT INTO account_labels VALUES('sibling')")
+        self.assertEqual(family.read(self.db, None, {"batch": "1"})[0], 401)
+        self.assertEqual(family.read(self.db, self.child, {"batch": "1"})[0], 403)
+        roster = self.snapshot(self.adult, batch="1")
+        self.assertEqual(roster["today"], self.day)
+        owners = [row["id"] for row in roster["children"]]
+        self.assertEqual(owners, ["child", *names])
+        self.assertEqual(roster["children"][-1], dict(id=names[-1], name=names[-1], grade=4,
+                                                      remaining=30, pointScale=list(family.POINTS)))
+        args = dict(owners=owners, prompt="每天收拾书桌", count=2)
+        with patch.object(family_planner, "suggest_batch", return_value={"drafts": []}) as model:
+            for action in ("suggestBatch", "createBatch"):
+                self.command(self.child, action, 403, **args)
+                self.assertEqual(family.write(self.db, None, {"action": action, **args})[0], 401)
+                for invalid in ("adult", "sibling", "missing"):
+                    self.command(self.adult, action, 404, owners=["child", invalid], tasks=[self.task_fields()])
+            model.assert_not_called()
+            self.command(self.adult, "suggestBatch", **args)
+            self.assertEqual(model.call_args.args[:3], (self.db, "adult", [3, 4]))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM family_tasks").fetchone()[0], 0)
+        self.command(self.adult, "createBatch", owners=owners, tasks=[self.task_fields()])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM family_tasks").fetchone()[0], len(owners))
+
+    def test_batch_tasks_have_independent_points_checkins_and_one_receipt(self):
+        scale = [2, 4, 6, 8, 10]
+        self.command(self.adult, "setPointScale", amounts=scale, previous=list(family.POINTS))
+        tasks = [self.task_fields(points=999), self.task_fields(title="整理书包", repeat="once", review=True)]
+        args = dict(owners=["child", "sibling"], tasks=tasks, requestId=uuid4().hex)
+        for _ in range(2):
+            self.assertEqual(self.command(self.adult, "createBatch", **args), {"ok": True})
+        self.command(self.adult, "createBatch", 409, **{**args, "owners": ["child"]})
+        roster = self.snapshot(self.adult, batch="1")["children"]
+        self.assertEqual([row["remaining"] for row in roster], [28, 28])
+        self.assertEqual(roster[0]["pointScale"], scale)
+        audit = self.db.execute("SELECT target FROM admin_audit WHERE action='批量分配家庭任务' ORDER BY target")
+        self.assertEqual(audit.fetchall(), [("child",), ("sibling",)])
+        child = self.snapshot()["tasks"]
+        sibling = self.snapshot(self.sibling)["tasks"]
+        self.assertEqual([x["points"] for x in child], [4, 4])
+        self.assertEqual([x["points"] for x in sibling], [5, 5])
+        for task in child:
+            self.checkin(task["id"])
+        self.assertEqual(sorted(x["status"] for x in self.snapshot()["tasks"]), ["approved", "pending"])
+        self.assertEqual(self.snapshot(self.sibling)["tasks"], sibling)
+        self.assertEqual(family.wallet(self.db, "child"), (4, 4))
+        self.assertEqual(family.wallet(self.db, "sibling"), (0, 0))
+
+    def test_batch_validation_and_capacity_errors_roll_back_every_child_and_allow_retry(self):
+        task = self.task_fields()
+        for owners in (None, "child", [], [None], ["child", "child"]):
+            self.command(self.adult, "createBatch", 400, owners=owners, tasks=[task])
+        for tasks in (None, [], [task] * 11, [task, None], [task, self.task_fields(minutes=True)]):
+            self.command(self.adult, "createBatch", 400, owners=["child"], tasks=tasks)
+        for count in (10, 10, 9):
+            self.command(self.adult, "createBatch", owners=["sibling"], tasks=[task] * count)
+        args = dict(owners=["child", "sibling"], tasks=[task, task], requestId=uuid4().hex)
+        error = self.command(self.adult, "createBatch", 409, **args)["error"]
+        self.assertIn("sibling", error)
+        self.assertEqual(self.snapshot()["tasks"], [])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM family_receipts").fetchone()[0], 3)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM admin_audit").fetchone()[0], 3)
+        self.command(self.adult, "archiveTask", owner="sibling", task=self.snapshot(self.sibling)["tasks"][0]["id"])
+        self.command(self.adult, "createBatch", **args)
+        self.command(self.adult, "createBatch", **args)
+        self.assertEqual([r["remaining"] for r in self.snapshot(self.adult, batch="1")["children"]], [28, 0])
 
     def test_shared_points_exchange_and_refund_to_original_grade(self):
         task = self.task()
-        self.command(self.child,"checkin",task=task,day=self.day)
+        self.checkin(task)
         with self.db:
             self.db.execute("INSERT INTO progress VALUES('child','exchange:3:1','1','1')")
         self.assertEqual(lan.grade_wallet(self.db,"child",3)["redeemed"],1)
@@ -95,7 +177,227 @@ class FamilyGrowthTests(unittest.TestCase):
         return self.db.execute("SELECT max(id) FROM family_rewards").fetchone()[0]
 
     def checkin(self, task, **extra):
+        if "upload" not in extra:
+            extra.setdefault("note", "三件文具都收好了")
         return self.command(self.child,"checkin",task=task,day=self.day,**extra)
+
+    def upload(self, content, mime="image/jpeg"):
+        path = self.path.with_name(uuid4().hex)
+        path.write_bytes(content)
+        return mime, path, sha256(content).hexdigest()
+
+    def test_checkin_requires_visible_text_or_a_server_validated_upload(self):
+        task = self.task()
+        for fields in ({}, {"note": ""}, {"note": " \t\n\u3000"}, {"note": "\u200b\ufeff\u034f\ufe0f\u3164\u2800"},
+                       {"mediaType": "image/jpeg", "media": "fake"}):
+            self.command(self.child, "checkin", 400, task=task, day=self.day, **fields)
+        self.assertEqual(self.snapshot()["tasks"][0]["status"], "open")
+        self.assertEqual(self.snapshot()["ledgerTotal"], 0)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM family_receipts WHERE actor='child'").fetchone()[0], 0)
+        self.checkin(task, note="  已收好文具  ")
+        self.assertEqual(self.snapshot()["tasks"][0]["note"], "已收好文具")
+
+    def test_checkin_upload_receipt_binds_content_type_and_text_and_undo_removes_it(self):
+        task = self.task()
+        content = b"test" * (256 * 1024 + 1)
+        args = dict(task=task, day=self.day, note="已收好", requestId=uuid4().hex)
+        for _ in range(2):
+            self.command(self.child, "checkin", upload=self.upload(content), **args)
+        self.assertEqual(self.db.execute("SELECT data FROM family_media").fetchone()[0], content)
+        self.assertEqual(self.snapshot()["ledgerTotal"], 1)
+        self.command(self.child, "checkin", 409, upload=self.upload(b"other"), **args)
+        self.command(self.child, "checkin", 409, upload=self.upload(content, "image/png"), **args)
+        self.command(self.child, "checkin", 409, upload=self.upload(content), **{**args, "note": "新的文字"})
+        self.command(self.child, "checkin", 409, **args)
+        self.command(self.child, "undo", task=task, day=self.day)
+        self.command(self.child, "checkin", 400, task=task, day=self.day)
+        self.command(self.child, "checkin", upload=self.upload(content), **args)
+        undone = self.snapshot()["tasks"][0]
+        self.assertEqual((undone["status"], undone["note"], undone["mediaType"]), ("undone", "", None))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM family_media").fetchone()[0], 0)
+        self.assertEqual(family.wallet(self.db, "child"), (0, 0))
+
+    def test_rejected_checkin_retains_media_until_new_evidence_is_saved_atomically(self):
+        self.model.return_value = self.uncertain
+        task = self.task(review=True)
+        self.checkin(task, upload=self.upload(b"first"))
+        pending = self.snapshot(self.adult, owner="child")["pending"][0]
+        self.assertEqual((pending["note"], pending["mediaType"]), ("", "image/jpeg"))
+        self.assertNotIn("data", pending)
+        self.command(self.adult, "reviewTask", task=task, day=self.day, version=1, decision="reject")
+        token = uuid4().hex
+        self.checkin(task, status=400, note="", requestId=token)
+        media = self.upload(b"second", "video/mp4")
+        media[1].write_bytes(b"altered")
+        self.checkin(task, status=400, upload=media, requestId=token)
+        self.assertEqual(self.db.execute("SELECT data FROM family_media").fetchone()[0], b"first")
+        self.assertEqual(self.snapshot()["tasks"][0]["status"], "rejected")
+        media[1].write_bytes(b"second")
+        self.checkin(task, upload=media, requestId=token)
+        self.assertEqual(self.db.execute("SELECT mime,data FROM family_media").fetchall(), [("video/mp4", b"second")])
+        self.command(self.adult, "reviewTask", task=task, day=self.day, version=3, decision="reject")
+        self.checkin(task, note="重新收好了")
+        pending = self.snapshot(self.adult, owner="child")["pending"][0]
+        self.assertEqual((pending["note"], pending["mediaType"]), ("重新收好了", None))
+        self.command(self.adult, "reviewTask", task=task, day=self.day, version=5, decision="approve")
+        self.assertEqual(family.wallet(self.db, "child"), (5, 5))
+
+    def test_legacy_empty_checkin_is_still_replayable_and_reviewable(self):
+        task = self.task(review=True)
+        data = dict(action="checkin", task=task, day=self.day, requestId=uuid4().hex)
+        digest = sha256(json.dumps(data,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+        with self.db:
+            self.db.execute("DROP TABLE family_media")
+            self.db.execute("ALTER TABLE family_checkins DROP COLUMN ai")
+            self.db.execute("ALTER TABLE family_checkins DROP COLUMN parent")
+            self.db.execute("INSERT INTO family_checkins VALUES(?,?,'','pending',1,NULL)", (task, self.day))
+            self.db.execute("INSERT INTO family_receipts VALUES('child',?,?)", (data["requestId"], digest))
+        family.initialize(self.db)
+        self.assertEqual(family.write(self.db, self.child, data), (200, {"ok": True}))
+        self.model.assert_not_called()
+        pending = self.snapshot(self.adult, owner="child")["pending"][0]
+        self.assertIsNone(pending["mediaType"])
+        self.assertIsNone(pending["ai"])
+        self.assertIsNone(pending["parent"])
+        self.command(self.adult, "reviewTask", task=task, day=self.day, version=1, decision="approve")
+        self.assertEqual(family.wallet(self.db, "child"), (5, 5))
+
+    def test_only_an_ai_pass_on_an_automatic_task_can_award_without_review(self):
+        for review, result in ((True, self.passed), (False, self.failed), (False, self.uncertain)):
+            task = self.task(review=review)
+            self.model.return_value = result
+            token = uuid4().hex
+            for _ in range(2):
+                self.checkin(task, ai=self.passed, parent=self.passed, requestId=token)
+            pending = self.snapshot(self.adult, owner="child")["pending"][-1]
+            self.assertEqual((pending["task"], pending["ai"], pending["parent"]), (task, result, None))
+            self.assertEqual(family.wallet(self.db, "child"), (0, 0))
+            args = dict(task=task, day=self.day, version=1)
+            if result == self.passed:
+                self.command(self.adult, "reviewTask", 409, decision="reject", **args)
+            elif result == self.failed:
+                self.command(self.adult, "reviewTask", 409, decision="approve", **args)
+            else:
+                self.command(self.adult, "reviewTask", decision="approve", **args)
+        self.assertEqual(family.wallet(self.db, "child"), (5, 5))
+        self.assertEqual(self.model.call_count, 3)
+
+    def test_parent_correction_preserves_ai_and_adjusts_awards_only_on_status_change(self):
+        task = self.task()
+        writing = dict(verdict="fail", score=55, feedback="字形待改进")
+        original = dict(self.passed, writing=writing)
+        self.model.return_value = original
+        self.checkin(task, upload=self.upload(b"photo"))
+        args = dict(task=task, day=self.day, version=1, assessment=self.failed, requestId=uuid4().hex)
+        for _ in range(2):
+            self.command(self.adult, "correctAssessment", **args)
+        row = self.snapshot()["tasks"][0]
+        self.assertEqual((row["status"], row["ai"], row["parent"], row["mediaType"]),
+                         ("rejected", original, self.failed, "image/jpeg"))
+        self.assertEqual(family.wallet(self.db, "child"), (0, 0))
+        self.command(self.adult, "correctAssessment", 409, **{**args, "requestId": uuid4().hex})
+        result = dict(self.passed, score=60, writing=writing)
+        self.command(self.adult, "correctAssessment", task=task, day=self.day, version=2, assessment=result)
+        with patch.object(family, "today", return_value="2026-12-01"):
+            self.command(self.adult, "correctAssessment", task=task, day=self.day, version=3, assessment=self.passed)
+        self.assertEqual(self.db.execute("SELECT approvedOn FROM family_checkins").fetchone()[0], self.day)
+        self.assertEqual(family.wallet(self.db, "child"), (5, 5))
+        self.assertEqual([r["points"] for r in self.snapshot()["ledger"]], [5, -5, 5])
+        self.assertEqual(self.snapshot()["tasks"][0]["ai"], original)
+        audit = self.db.execute("SELECT actor,target,detail FROM admin_audit WHERE action='修正家庭打卡评分' ORDER BY id").fetchall()
+        self.assertEqual(len(audit), 3)
+        self.assertEqual(audit[0][:2], ("adult", "child"))
+        self.assertIn("85", audit[0][2])
+        self.assertIn("43", audit[0][2])
+        self.assertNotIn(writing["feedback"], audit[0][2])
+
+    def test_correction_requires_valid_scores_owner_and_version_and_resubmission_resets_it(self):
+        task = self.task(review=True)
+        self.checkin(task)
+        args = dict(task=task, day=self.day, version=1)
+        self.command(self.child, "correctAssessment", 403, assessment=self.passed, **args)
+        self.command(self.adult, "correctAssessment", 404, owner="sibling", assessment=self.passed, **args)
+        for invalid in (None, self.uncertain, dict(self.passed, score=59), dict(self.failed, score=60),
+                        dict(self.passed, score=101), dict(self.failed, score=True), dict(self.failed, feedback="好"*301),
+                        dict(self.passed, writing=[]), dict(self.passed, writing=dict(verdict="fail", score=-1))):
+            self.command(self.adult, "correctAssessment", 400, assessment=invalid, **args)
+        self.command(self.adult, "correctAssessment", assessment=self.failed, **args)
+        self.assertEqual(self.snapshot()["tasks"][0]["status"], "rejected")
+        self.model.return_value = self.uncertain
+        self.checkin(task, version=2)
+        pending = self.snapshot(self.adult, owner="child")["pending"][0]
+        self.assertEqual((pending["ai"], pending["parent"]), (self.uncertain, None))
+        self.command(self.adult, "correctAssessment", assessment=self.passed, **{**args, "version": 3})
+        self.assertEqual(family.wallet(self.db, "child"), (5, 5))
+
+    def test_parent_can_page_and_correct_reviewed_checkins_from_previous_months(self):
+        first = self.task(repeat="once")
+        self.checkin(first, upload=self.upload(b"photo"))
+        self.command(self.adult, "archiveTask", task=first)
+        for _ in range(25):
+            self.checkin(self.task(repeat="once"))
+        self.checkin(self.task(review=True, repeat="once"))
+        self.command(self.sibling, "checkin", task=self.task(owner="sibling"), day=self.day, note="收好")
+        with patch.object(family, "today", return_value="2027-01-01"):
+            params = dict(owner="child", checkinScope="all")
+            self.assertNotIn("checkins", self.snapshot(self.child, **params))
+            self.assertNotIn("checkins", self.snapshot(self.adult, owner="child"))
+            initial = self.snapshot(self.adult, **params)
+            self.assertEqual((initial["checkinTotal"], initial["reviewTotal"], initial["tasks"]), (26, 1, []))
+            self.assertEqual(len(initial["checkins"]), 25)
+            row, = self.snapshot(self.adult, checkinPage="2", **params)["checkins"]
+            self.assertEqual((row["task"], row["day"], row["mediaType"], row["ai"]),
+                             (first, self.day, "image/jpeg", self.passed))
+            self.command(self.adult, "correctAssessment", task=row["task"], day=row["day"],
+                         version=row["version"], assessment=self.failed)
+            row, = self.snapshot(self.adult, checkinPage="2", **params)["checkins"]
+            self.assertEqual((row["status"], row["parent"], row["version"]), ("rejected", self.failed, 2))
+
+    def test_spent_award_blocks_correction_and_retry_reverses_original_grade(self):
+        task = self.task()
+        self.checkin(task)
+        self.command(self.child, "redeem", reward=self.reward())
+        args = dict(task=task, day=self.day, version=1, assessment=self.failed, requestId=uuid4().hex)
+        self.command(self.adult, "correctAssessment", 409, **args)
+        row = self.snapshot()["tasks"][0]
+        self.assertEqual((row["status"], row["version"], row["parent"]), ("approved", 1, None))
+        with self.db:
+            self.db.execute("UPDATE users SET grade=4 WHERE id='child'")
+        self.command(self.child, "cancelReward", redemption=self.snapshot()["redemptions"][0]["id"])
+        self.command(self.adult, "correctAssessment", **args)
+        self.assertEqual(family.available_points(self.db, "child", 3), 0)
+        self.assertEqual(family.wallet(self.db, "child"), (0, 0))
+
+    def test_spent_milestone_stars_block_reversal_even_if_points_are_available(self):
+        task = self.task()
+        self.checkin(task)
+        with patch("reward_wallet.growth_rules", return_value={"test":[("award", "points", 5)]}):
+            with self.db:
+                self.db.execute("INSERT INTO progress VALUES('child','flightrevive:3:1','1','1')")
+            self.assertEqual(family.wallet(self.db, "child"), (5, 5))
+            self.command(self.adult, "correctAssessment", 409, task=task, day=self.day,
+                         version=1, assessment=self.failed)
+            self.assertEqual(self.snapshot()["ledgerTotal"], 1)
+            self.assertEqual(self.snapshot()["tasks"][0]["status"], "approved")
+
+    def test_checkin_revalidates_version_after_unlocked_inference_even_on_older_clients(self):
+        task = self.task()
+        self.checkin(task, status=400, note="")
+        self.model.assert_not_called()
+
+        def another_submission(db, *args):
+            self.assertFalse(db.in_transaction)
+            with closing(lan.connect(self.path)) as other, patch("family_assessment.assess", return_value=self.passed):
+                for action in ("checkin", "undo"):
+                    data = dict(action=action, task=task, day=self.day, note="收拾好了", requestId=uuid4().hex)
+                    self.assertEqual(family.write(other, self.child, data)[0], 200)
+            return self.passed
+
+        self.model.side_effect = another_submission
+        self.checkin(task, status=409)
+        record = self.snapshot()["tasks"][0]
+        self.assertEqual((record["status"], record["ai"], record["parent"]), ("undone", None, None))
+        self.assertEqual(family.wallet(self.db, "child"), (0, 0))
 
     def test_permissions_categories_and_server_owned_points(self):
         for category in family.CATEGORIES:
@@ -146,6 +448,7 @@ class FamilyGrowthTests(unittest.TestCase):
         self.assertEqual(family.wallet(self.db,"child"),(5,5))
 
     def test_review_rejection_retry_and_approval_across_midnight(self):
+        self.model.side_effect = [self.failed, self.passed]
         task = self.task(review=True,repeat="once")
         self.checkin(task,note="读给家长听")
         self.assertEqual(family.wallet(self.db,"child"),(0,0))
@@ -208,7 +511,7 @@ class FamilyGrowthTests(unittest.TestCase):
     def test_parallel_checkin_and_replay_never_double_credit(self):
         task = self.task()
         gate = threading.Barrier(2)
-        command = dict(action="checkin",task=task,day=self.day,requestId=uuid4().hex)
+        command = dict(action="checkin",task=task,day=self.day,note="已收好",requestId=uuid4().hex)
         def submit(_):
             with closing(lan.connect(self.path)) as db:
                 gate.wait(5)

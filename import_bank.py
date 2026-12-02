@@ -1,7 +1,7 @@
 """Rebuild the browser question bank from the four source directories (PyMuPDF, Pillow)."""
 from collections import Counter
 from functools import lru_cache
-import shutil
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -44,9 +44,40 @@ def readable_summary(text):
     return "".join(chunks)[:220]
 
 
+# SHA-256 prefixes of the inspected letterheads. Some papers embed these in
+# a Form marked /Watermark that also contains the grade and contest logo.
+LETTERHEADS = {
+    "fcd07ed0973d362b", "70fb4d0c381a5ec3", "247435b72153d086", "6a1d15e5235b59e0",
+    "62bf11c0ed117a26", "27e1b8bf1b80eeb3", "e7b0e0b15715cb62", "37fbef14a2be04e1",
+    "1ac6263726f61b47", "f76093a1c81d0a4c", "50b8ad014293b378", "b03a77397631af0d",
+    "958ea0a8e6ec25e2", "01ee41678fbd3a16", "d5e594e5682a6a46", "15dfbf1cd6710e3b",
+    "06b1d4935cf85f55", "52780611bafec997", "ce1eaa7c2f7fc4c7", "53250b25d93e9817",
+}
+# WPS repeats this single GBK text run (欧拉思维) in a separate Form.
+STAMP = re.compile(
+    rb"q\s+BT\s+/KSPF\d+ 20\.00 Tf\s+0 i\s+0 w\s+1 0 0 1 -0 -0\s+Tm\s+"
+    rb"0 0 0 rg\s+0 0 0 RG\s+\[<c5b7c0adcbbcceac>\] TJ\s+ET\s+Q\s*"
+)
+
+
+def remove_watermarks(doc):
+    forms = {obj[0] for page in doc for obj in page.get_xobjects()}
+    for xref in forms:
+        if STAMP.fullmatch(doc.xref_stream(xref)):
+            doc.update_stream(xref, b"")
+    images = {obj[0] for page in doc for obj in page.get_images()}
+    for xref in images:
+        digest = sha256(doc.xref_stream_raw(xref)).hexdigest()[:16]
+        if digest in LETTERHEADS:
+            # Make pale pixels transparent on the letterhead alone.
+            # Even faint strokes in the question artwork stay opaque.
+            doc.xref_set_key(xref, "Mask", "[225 255 225 255 225 255]")
+
+
 class Paper:
     def __init__(self, path, training, count):
         self.doc = fitz.open(path)
+        remove_watermarks(self.doc)
         self.header_end = 52 if "2年级" in path.name else 68
         self.length = len(self.doc) - (0 if training else 1)
         self.markers = []
@@ -132,7 +163,7 @@ def part_image(paper, page, rect, fullwidth=True):
 
 def save_image(im, name):
     rel = f"questions/{name}.webp"
-    im.save(DIST / rel, "WEBP", quality=86, method=3)
+    im.save(DIST / rel, "WEBP", lossless=True, method=3)
     return rel
 
 
@@ -254,13 +285,15 @@ def rate_questions(bank):
 
 
 def main():
+    # Extract the printed answer grid using its ruled lines.
+    if hasattr(fitz, "use_layout"):
+        fitz.use_layout(False)
     (DIST / "questions").mkdir(parents=True, exist_ok=True)
     (DIST / "papers").mkdir(parents=True, exist_ok=True)
     bank = []
     for path in sorted(BASE.parent.glob("*/*.pdf")):
         if "答案版" in path.name:
             continue
-        shutil.copyfile(path, DIST / "papers" / path.name)
         training = "学生版" in path.name
         grade = int(re.search(r"(\d)年级" if training else r"-([1-8])(?:-|发布)", path.name)[1])
         count = (100 if grade <= 6 else 80) if training else 25
@@ -268,6 +301,7 @@ def main():
         prefix = f"{path.name[:4]}-{series}-{grade}"
         source = path.name[:4] + (" IHC 培训题" if training else " IHC 冬令营" if series == "ihc" else " HMTC 夏令营")
         paper = Paper(path, training, count)
+        paper.doc.save(DIST / "papers" / path.name, no_new_id=True)
         if training:
             key = Paper(path.with_name(path.name.replace("学生版", "答案版")), True, count)
             answers = {n: training_answer(key, n, prefix) for n in range(1, count + 1)}

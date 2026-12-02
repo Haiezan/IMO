@@ -107,7 +107,7 @@ function stats() {
     wallet = walletFor(a, state.exchanges?.[grade], state.homework?.totals[grade], state.oralStars?.[grade], state.familyPoints?.[grade]);
   return {
     n: a.length,
-    rate: a.length ? Math.round((100 * correct.length) / a.length) : 0,
+    rate: Math.round(100 * correct.length / Math.max(1,a.filter(x=>!x.inkPending).length)),
     ...wallet,
     available: wallet.available - (state.gameSpent?.[grade] || 0),
     unique: unique.size,
@@ -126,7 +126,7 @@ function ranked() {
         const topic=reportTopic(q);
         return topic===name;
       });
-      return { name, n: l.length, miss: l.filter((a) => !a.ok).length };
+      return { name, n: l.filter(a=>!a.inkPending).length, miss: l.filter((a) => !a.ok && !a.inkPending).length };
     })
     .sort(
       (a, b) => b.miss / (b.n || 1) - a.miss / (a.n || 1) || b.miss - a.miss,
@@ -452,11 +452,11 @@ function showPastAnswers(key, id) {
   $("inside").innerHTML = '<h2>回看作答</h2><p class="meta">' + source(q) + '</p>' +
     images(q) + '<h3>我的答案</h3><ol>' +
     records.map(a => '<li><b style="white-space:pre-wrap;overflow-wrap:anywhere">' +
-      escapeHtml(a.input ?? "未记录") + '</b>　' + (a.ok ? "正确" : "错误") +
+      escapeHtml(a.input ?? "未记录") + '</b>　' + (a.inkPending ? "待家长复核" : a.ok ? "正确" : "错误") +
       ' · ' + formatDuration(a.durationMs) + '</li>').join("") + '</ol>' +
     (answered({key}, id) ? '<p>参考答案：' + escapeHtml(q.answer) + '</p>' : '');
   if(q.kind==="ink")for(const a of records.filter(a=>a.ink)){
-    const line=document.createElement("div");line.textContent="第 "+a.tryNo+" 次："+[a.inkShape,a.inkOrder,a.inkAdvice].filter(Boolean).join(" ");
+    const line=document.createElement("div");line.textContent="第 "+a.tryNo+" 次 · "+[inkRecordText(a),a.inkShape,a.inkOrder,a.inkAdvice].filter(Boolean).join(" ");
     for(const strokes of [a.firstDraft,a.ink].filter(Boolean)){
       const canvas=document.createElement("canvas");canvas.width=canvas.height=180;canvas.className="ink-history";
       line.append(canvas);inkCanvas(canvas,strokes);
@@ -512,7 +512,7 @@ function practice() {
       const timed = attemptsFor(s,id).filter(a => Number.isFinite(a.durationMs));
       return {...result, durationMs: timed.length ? timed.reduce((sum,a) => sum+a.durationMs,0) : undefined};
     });
-    const missedTopics=[...new Set(s.ids.filter(id=>attemptsFor(s,id).some(a=>!a.ok)).map(id=>questionById(id).topic))];
+    const missedTopics=[...new Set(s.ids.filter(id=>attemptsFor(s,id).some(a=>!a.ok&&!a.inkPending)).map(id=>questionById(id).topic))];
     const timed = items.filter(a => Number.isFinite(a?.durationMs));
     const timeSummary = timed.length ? "已计时 " + timed.length + " 题，合计 " +
       formatDuration(timed.reduce((sum,a) => sum + a.durationMs, 0)) + "。" : "";
@@ -537,7 +537,7 @@ function practice() {
             " 题</b><span>" +
             questionById(s.ids[i]).topic + ' ' + difficulty(questionById(s.ids[i])) + '<small>' + source(questionById(s.ids[i])) + '</small>' +
             '</span><span class="end">' +
-            (a?.ok ? "正确" : "待巩固") + historyButton(s.key,s.ids[i]) + "<small>用时 " + formatDuration(a?.durationMs) + "</small>" +
+            (a?.inkPending ? "待家长复核" : a?.ok ? "正确" : "待巩固") + historyButton(s.key,s.ids[i]) + "<small>用时 " + formatDuration(a?.durationMs) + "</small>" +
             "</span></div>",
         )
         .join("") +
@@ -574,9 +574,9 @@ function practice() {
       escapeHtml(q.hint || questionHint(q)) + '</p></details>' : '') +
     (a
       ? '<div role="status" class="feedback ' +
-        (a.ok ? "" : "wrong") +
+        (a.ok || a.inkPending ? "" : "wrong") +
         '"><b>' +
-        (a.ok ? "答对了！" : "这道题还可以再练练") +
+        (a.inkPending ? "书写已提交，等待家长复核" : a.ok ? "答对了！" : "这道题还可以再练练") +
         "</b><p>你的答案：" +
         escapeHtml(a.input) +
         (a.tryNo ? "　已作答 " + a.tryNo + " 次" : "") +
@@ -593,7 +593,7 @@ function practice() {
     const root=$("practice-draft");
     for(const t of tries.filter(t=>t.ink)){
       const label=document.createElement("p"), canvas=document.createElement("canvas");
-      label.textContent="第 "+t.tryNo+" 次书写 · "+t.inkAdvice;
+      label.textContent="第 "+t.tryNo+" 次书写 · "+(inkRecordText(t)||t.inkAdvice);
       canvas.width=canvas.height=180;canvas.className="ink-history";
       root.append(label,canvas);inkCanvas(canvas,t.ink);
     }
@@ -706,7 +706,7 @@ async function submit(q, input, expectedTry, extra={}) {
     const gain = entry.gain;
     queueRow(attemptName(entry), entry);
     save();
-    duelAudio.feedback(ok?"correct":"incorrect");
+    if(!entry.inkPending)duelAudio.feedback(ok?"correct":"incorrect");
     practice();
     if (ok) celebrate("answer","答对了！",gain ? "+"+gain+" 积分 · +"+q.difficulty+" 星" : "再次答对");
     const after = stats();
@@ -799,7 +799,7 @@ function learningAssessment(records) {
   const daily = new Map(), latest = new Map();
   for (const a of records) {
     const topic = reportTopic(questionById(a.id));
-    if (!topics.includes(topic) || (a.tryNo || 1) !== 1) continue;
+    if (a.inkPending || !topics.includes(topic) || (a.tryNo || 1) !== 1) continue;
     const day = daily.get(a.day) || {day:a.day, correct:0, total:0};
     day.total++;
     if (a.ok) day.correct++;
@@ -842,7 +842,7 @@ function assessmentPanel(records) {
 }
 function subjectSummary(records) {
   const rows=Object.entries(subjectNames).flatMap(([key,label])=>{
-    const first=records.filter(a=>(a.tryNo || 1)===1 && questionById(a.id)?.basic && subjectOf(questionById(a.id))===key);
+    const first=records.filter(a=>!a.inkPending && (a.tryNo || 1)===1 && questionById(a.id)?.basic && subjectOf(questionById(a.id))===key);
     return first.length?['<div class="topicrow"><b>'+label+'</b><span>首答正确 '+first.filter(a=>a.ok).length+' / '+first.length+'</span></div>']:[];
   });
   return rows.length?'<section class="card"><h2>基础练习分科表现</h2>'+rows.join("")+'</section>':"";
@@ -876,7 +876,7 @@ function reportPage() {
       const q = questionById(a.id);
       if (!q) return "";
       return '<div class="topicrow"><span>' + source(q) + '<small>' + escapeHtml(a.day) +
-        ' · ' + (a.ok ? '答对' : '答错') + ' · 输入：' + escapeHtml(a.input ?? '未记录') +
+        ' · ' + (a.inkPending ? '待家长复核' : a.ok ? '答对' : '答错') + ' · 输入：' + escapeHtml(a.input ?? '未记录') +
         '</small>' + historyButton(a.key,a.id) + '</span><b class="end">' +
         formatDuration(a.durationMs) + '</b></div>';
     });

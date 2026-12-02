@@ -63,12 +63,21 @@ function inkCanvas(canvas,strokes,guide="") {
   ctx.strokeStyle="#223d39";ctx.lineWidth=2.4;ctx.lineCap="round";ctx.lineJoin="round";
   for(const stroke of strokes){ctx.beginPath();ctx.moveTo(...stroke[0]);for(const p of stroke)ctx.lineTo(...p);ctx.stroke();}
 }
+function inkGradeText(grade) {
+  if(!grade)return "暂无评分";
+  const outcome = grade.score == null ? "待家长复核" : (grade.score>=60?"达标":"未达标")+" · "+grade.score+" 分";
+  return outcome+(grade.feedback?" · "+grade.feedback:"");
+}
+function inkRecordText(row) {
+  return [row.inkAI?"AI 评分 · "+inkGradeText(row.inkAI):"",row.inkParent?"家长修正 · "+inkGradeText(row.inkParent):""].filter(Boolean).join("　");
+}
 function inkControls(q) {
   return '<section class="ink-work">'+(q.mode==="copy"?'<span class="ink-model">'+q.answer+'</span>':'')+
     '<canvas id="ink-pad" width="360" height="360" aria-label="田字格写字区"></canvas></section>'+
     '<div id="ink-previous"></div><div class="ink-actions"><button type="button" id="ink-undo" data-action-icon title="撤销一笔" aria-label="撤销一笔"><svg class="action-glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="/action-icons.svg#undo"/></svg></button><button type="button" id="ink-clear">重写</button></div>'+
     '<p role="status" id="ink-note"></p><button type="button" class="primary" id="ink-check">检查书写</button>'+
-    '<div id="ink-confirm" hidden><button type="button" id="ink-right">家长确认正确</button> <button type="button" id="ink-wrong">家长确认需再练</button></div>';
+    (lan?'<p class="meta">家庭 AI 会对照范字和落笔轨迹评分，60 分达标。提交后家长可复核。</p><div id="ink-confirm" hidden><button type="button" id="ink-submit">提交书写</button></div>'
+    :'<div id="ink-confirm" hidden><button type="button" id="ink-right">家长确认正确</button> <button type="button" id="ink-wrong">家长确认需再练</button></div>');
 }
 function mountInk(q,tryNo) {
   const pad=$("ink-pad"),strokes=[];
@@ -108,7 +117,8 @@ function mountInk(q,tryNo) {
     if(lan || localServer){
       $("ink-note").textContent="正在检查字形、笔顺和结构…";$("ink-confirm").hidden=true;
       try{
-        const response=await fetch("/api/handwriting",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({strokes,target:q.answer})});
+        const response=await fetch("/api/handwriting",{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify(lan?{owner,strokes,question:q.id}:{strokes,target:q.answer})});
         if(response.ok)remote=await response.json();
       }catch{/* Template matching remains available offline. */}
     }
@@ -121,11 +131,21 @@ function mountInk(q,tryNo) {
     else if(remote.structureAspect==="基本协调")assessment.advice+=" 模型对照范字后认为结构基本协调。";
     else if(remote.structureAspect==="难以判断")assessment.advice+=" 模型对结构没有把握，请家长对照范字。";
     result=assessment;
-    $("ink-note").textContent="字形　"+result.shape+"\n笔顺　"+result.order+"\n工整度　"+result.advice+"\n请家长核对后提交，也可以重写。";
+    if(lan){
+      result.inkAI=remote.inkAI || {score:null,feedback:"暂时无法评分。可再检查一次，或提交给家长复核。"};
+      result.inkProof=remote.inkProof;
+      $("ink-note").textContent="AI 评分 · "+inkGradeText(result.inkAI)+"\n笔顺提示 · "+result.order;
+    }else $("ink-note").textContent="字形　"+result.shape+"\n笔顺　"+result.order+"\n工整度　"+result.advice+"\n请家长核对后提交，也可以重写。";
     $("ink-confirm").hidden=false;
   };
-  for(const [id,ok] of [["ink-right",true],["ink-wrong",false]]) $(id).onclick=()=>{
-    if(result)submit(q,"书写核对："+(ok?"正确":"需要再练"),tryNo,{ink:strokes,firstDraft,recognized:result.candidate,inkAdvice:result.advice,inkShape:result.shape,inkOrder:result.order,confirmed:ok});
+  function commit(ok){
+    if(!result)return;
+    const ai=result.inkAI;
+    const input=ai?"书写 · "+(ai.score==null?"待家长复核":ai.score+" 分"):"书写核对："+(ok?"正确":"需要再练");
+    submit(q,input,tryNo,{ink:strokes.map(line=>line.slice()),firstDraft,recognized:result.candidate,inkAdvice:result.advice,
+      inkShape:result.shape,inkOrder:result.order,confirmed:ok,...(ai?{inkAI:ai,inkProof:result.inkProof,inkPending:ai.score==null}:{})});
   };
+  if(lan) $("ink-submit").onclick=()=>commit(result?.inkAI.score>=60);
+  else for(const [id,ok] of [["ink-right",true],["ink-wrong",false]]) $(id).onclick=()=>commit(ok);
   draw();
 }

@@ -10,6 +10,7 @@ globalThis.replayPractice = function (records, onReward) {
     }
   }
   for (const a of records) {
+    if (a.inkPending) continue;
     const {id, day, key, tryNo} = a;
     const review = reviews.get(id);
     const due = review && day >= review.due;

@@ -36,7 +36,7 @@ class HomeworkModel(BaseHTTPRequestHandler):
             return self.send_error(404)
         packet = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.server.requests.append(packet)
-        result = dict(gradable=True, accuracy=48, completion=30, expression=18,
+        result = dict(gradable=True, coreMet=True, accuracy=48, completion=30, expression=18,
                       feedback="The addition is correct.", items=["2+3"])
         body = json.dumps({"message": {"role": "assistant", "content": json.dumps(result)}}).encode()
         self.send_response(200)
@@ -107,42 +107,53 @@ class CloudWorkflows(unittest.TestCase):
         self.assertEqual(snapshot["owner"], self.owner)
         self.assertEqual(snapshot["rows"], [{**row, "value": {**row["value"], "ok": True}}])
 
-    def test_photo_retries_after_model_reconnect_and_parent_reads_result(self):
+    def test_parent_scores_offline_homework_and_model_grades_after_reconnect(self):
         model = self.enterContext(ThreadingHTTPServer(("127.0.0.1", 0), HomeworkModel,
                                                       bind_and_activate=False))
         model.server_bind()  # Reserve the address but accept no connections during the outage.
         model.requests = []
         url = f"http://127.0.0.1:{model.server_port}/api/chat"
         self.enterContext(patch.object(homework, "URL", url))
-        photo = Image.new("RGB", (120, 60), "white")
-        ImageDraw.Draw(photo).text((8, 14), "2 + 3 = 5", fill="black")
-        encoded = BytesIO()
-        photo.save(encoded, "JPEG")
-        submission = {"owner": self.owner,
-                      "photo": "data:image/jpeg;base64," + base64.b64encode(encoded.getvalue()).decode()}
+        def photograph(expression):
+            photo = Image.new("RGB", (120, 60), "white")
+            ImageDraw.Draw(photo).text((8, 14), expression, fill="black")
+            encoded = BytesIO()
+            photo.save(encoded, "JPEG")
+            return {"owner": self.owner,
+                    "photo": "data:image/jpeg;base64," + base64.b64encode(encoded.getvalue()).decode()}
 
-        self.request(self.phone, "/api/homework", submission, status=503)
+        offline = photograph("8 - 4 = 4")
+        pending = self.request(self.phone, "/api/homework", offline)
+        self.assertEqual((pending["slot"], pending["score"], pending["stars"]), (1, None, 0))
         state = self.request(self.phone, "/api/progress")["homework"]
-        self.assertEqual((state["records"], state["totals"]), ([], {}))
+        self.assertEqual((state["records"], state["totals"]), ([pending], {"1": 0}))
         model.server_activate()
         self.start(model)
+        self.request(self.phone, "/api/homework", offline, status=409)
+        submission = photograph("2 + 3 = 5")
         saved = self.request(self.phone, "/api/homework", submission)
-        self.assertEqual((saved["slot"], saved["score"], saved["stars"]), (1, 96, 2))
+        self.assertEqual((saved["slot"], saved["score"], saved["stars"]), (2, 96, 2))
         self.request(self.phone, "/api/homework", submission, status=409)
         state = self.request(self.phone, "/api/progress")["homework"]
-        self.assertEqual((state["records"], state["totals"]), ([saved], {"1": 2}))
+        self.assertEqual((state["records"], state["totals"]), ([saved, pending], {"1": 2}))
 
         parent = SimpleCookie()
         self.request(parent, "/api/admin/login", {"name": self.parent_name, "password": self.parent_password})
         report = self.request(parent, "/api/admin/console/homework?id=" + self.owner)
-        self.assertEqual(report, {"total": 1, "items": [saved]})
+        self.assertEqual(report, {"total": 2, "items": [saved, pending]})
         self.assertEqual(report["items"][0]["feedback"], "The addition is correct.")
         media = self.request(parent, f"/api/admin/homework-photo?id={saved['id']}")
         packet, = model.requests
         self.assertEqual(packet["model"], homework.MODEL)
         self.assertEqual(base64.b64decode(packet["messages"][0]["images"][0], validate=True), media)
         with Image.open(BytesIO(media)) as parent_view:
-            self.assertEqual((parent_view.format, parent_view.size), ("JPEG", photo.size))
+            self.assertEqual((parent_view.format, parent_view.size), ("JPEG", (120, 60)))
+        correction = dict(id=pending["id"], version=pending["version"], score=90, feedback="已核对减法")
+        self.request(self.phone, "/api/admin/homework-score", correction, status=401)
+        revised = self.request(parent, "/api/admin/homework-score", correction)
+        self.assertEqual((revised["ai_score"], revised["score"], revised["stars"]), (None, 90, 2))
+        state = self.request(self.phone, "/api/progress")["homework"]
+        self.assertEqual((state["records"], state["totals"]), ([saved, revised], {"1": 4}))
 
 
 if __name__ == "__main__":

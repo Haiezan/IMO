@@ -98,18 +98,91 @@ class HomeworkTests(unittest.TestCase):
                 with self.db:
                     self.db.execute("DELETE FROM homework_checkins")
 
-    def test_retry_after_failure_and_cross_day_duplicate(self):
-        with patch.object(homework,"assess",side_effect=[OSError(),(False,0,"请重拍",[]),(True,90,"清楚",["18+24"])]) as model:
-            self.assertEqual(self.submit()[0],503)
-            self.assertEqual(self.submit()[0],422)
+    def test_missed_core_requirement_cannot_pass_on_presentation_points(self):
+        answer = dict(gradable=True,coreMet=False,accuracy=20,completion=30,expression=20,
+                      feedback="2+3 写成了 4，请重新数一数。",items=["2+3"])
+        response = json.dumps({"message":{"content":json.dumps(answer)}}).encode()
+        with patch.object(homework.LOCAL,"open",return_value=io.BytesIO(response)):
+            code, record = self.submit()
+        self.assertEqual((code, record["score"], record["stars"]), (200, 59, 0))
+
+    def test_cannot_reclaim_spent_stars_or_apply_stale_edits(self):
+        with patch.object(homework,"assess",return_value=(True,90,"完成",["18+24"])):
+            _, record = self.submit()
+        stars = dict(id=record["id"],previous=2,stars=1,version=1)
+        score = dict(id=record["id"],score=65,feedback="复核",version=1)
+        # Both purchases and revivals spend stars from this grade's wallet.
+        with self.db:
+            self.db.executemany("INSERT INTO progress VALUES('student',?,'1',?)",
+                                [("drawbatch:3:1",'{"extra":1}'),("flightrevive:3:1","1")])
+        for action, data in ((homework.correct, stars), (homework.correct_score, score)):
+            code, result = action(self.db,"admin",data)
+            self.assertEqual(code,409)
+            self.assertIn("星数不足", result["error"])
+        self.assertEqual(homework.snapshot(self.db,"student")["records"],[record])
+        self.assertEqual(admin_console.read(self.db,"audit",{})["total"],0)
+        with self.db:
+            self.db.execute("DELETE FROM progress WHERE name='flightrevive:3:1'")
+        self.assertEqual(homework.correct(self.db,"admin",dict(stars, version=True))[0],400)
+        self.assertEqual(homework.correct_score(self.db,"admin",dict(score,score=95))[0],200)
+        # The previous star count still matches, but the score has changed.
+        self.assertEqual(homework.correct(self.db,"admin",stars)[0],409)
+        self.assertEqual(homework.correct(self.db,"admin",dict(stars, version=2))[0],200)
+        self.assertEqual(homework.correct_score(self.db,"admin",dict(score,version=3,score=59))[0],409)
+
+    def test_offline_homework_can_be_reviewed_but_not_duplicated(self):
+        with patch.object(homework,"assess",side_effect=OSError) as model:
+            self.assertEqual(homework.submit(self.db, "student", 3, {"photo":"invalid"})[0], 400)
             self.assertEqual(homework.snapshot(self.db,"student")["records"],[])
-            self.assertEqual(self.submit()[0],200)
+            code, record = self.submit()
+            self.assertEqual((code, record["score"], record["ai_score"], record["stars"]), (200, None, None, 0))
+            self.assertIsNone(record["parent_score"])
+            self.assertEqual(record["version"], 1)
             self.assertEqual(self.submit(4)[0],409)
             with patch.object(homework,"today",return_value="2099-01-01"):
                 self.assertEqual(self.submit()[0],409)
-            self.assertEqual(model.call_count,3)
+            model.assert_called_once()
+        self.assertEqual(homework.correct(self.db,"admin",dict(id=record["id"],previous=0,stars=2))[0],409)
+        self.assertEqual(lan.grade_wallet(self.db,"student",3)["stars"],0)
+        correction = dict(id=record["id"], version=1, score=90, feedback="已核对原作")
+        code, revised = homework.correct_score(self.db,"admin",correction)
+        self.assertEqual((code, revised["score"], revised["feedback"], revised["version"]), (200, 90, "已核对原作", 2))
+        self.assertEqual((revised["ai_score"], revised["ai_feedback"]), (None, record["ai_feedback"]))
+        self.assertEqual(lan.grade_wallet(self.db,"student",3)["stars"],2)
         self.assertEqual(homework.totals(self.db,"student"),{3:2})
         self.assertEqual(homework.totals(self.db,"second"),{})
+
+    def test_uncertain_homework_counts_toward_daily_limit(self):
+        with patch.object(homework,"assess",return_value=(False,98,"题目被遮挡，请重拍",[])):
+            for i in range(homework.DAILY_LIMIT):
+                with patch.object(homework,"prepare_photo",return_value=(b"photo",str(i))):
+                    code, record = self.submit()
+                    self.assertEqual((code,record["slot"],record["score"],record["stars"]), (200,i+1,None,0))
+                    self.assertIn("题目被遮挡",record["feedback"])
+            self.assertEqual(self.submit(5)[0],429)
+
+    def test_corrections_preserve_original_and_check_versions(self):
+        with patch.object(homework,"assess",return_value=(True,100,"题目全对",["18+24"])):
+            _, record = self.submit()
+        command = dict(id=record["id"], version=record["version"], score=59, feedback="请检查第二题")
+        for invalid in (dict(id=True),dict(version=0),dict(score=True),dict(score=100.5),dict(score=-1),
+                        dict(score=101),dict(feedback="字"*501),dict(feedback=None),dict(feedback="\ud800")):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(homework.correct_score(self.db,"admin",dict(command,**invalid))[0],400)
+        self.assertEqual(homework.correct_score(self.db,"admin",dict(command,id=999))[0],404)
+        code, revised = homework.correct_score(self.db,"admin",command)
+        self.assertEqual((code,revised["score"],revised["stars"],revised["parent_score"]), (200,59,0,59))
+        self.assertEqual((revised["ai_score"],revised["ai_feedback"]), (100,"题目全对"))
+        self.assertEqual(revised["feedback"],revised["parent_feedback"])
+        self.assertEqual(homework.correct_score(self.db,"admin",dict(command,score=90))[0],409)
+        self.assertEqual(admin_console.read(self.db,"audit",{})["total"],1)
+        self.assertEqual(homework.correct(self.db,"admin",dict(id=record["id"],previous=0,stars=2))[0],200)
+        self.assertEqual(homework.correct_score(self.db,"admin",dict(command,version=2))[0],409)
+        code, revised = homework.correct_score(self.db,"admin",dict(command,version=3,score=60,feedback=""))
+        self.assertEqual((code,revised["version"],revised["stars"],revised["ai_score"]), (200,4,1,100))
+        self.assertEqual(lan.grade_wallet(self.db,"student",3)["stars"],1)
+        self.assertEqual(homework.snapshot(self.db,"student")["records"],[revised])
+        self.assertEqual(admin_console.read(self.db,"homework",{"id":"student"})["items"],[revised])
 
     def test_concurrent_submit_and_admin_correction(self):
         entered, release = threading.Event(), threading.Event()
@@ -178,6 +251,7 @@ class HomeworkTests(unittest.TestCase):
             self.assertEqual(self.submit()[1]["slot"],2)
         old = homework.snapshot(self.db,"student")["records"][1]
         self.assertEqual((old["id"],old["score"],old["stars"],old["feedback"]),(42,91,1,"旧评语"))
+        self.assertEqual((old["ai_score"],old["ai_feedback"],old["parent_score"],old["version"]),(91,"旧评语",None,1))
 
     def test_normalization_preserves_distinct_numbers_and_operators(self):
         self.assertEqual(homework.normalize_item("第 2 题：８ × ７＝"),"8*7")

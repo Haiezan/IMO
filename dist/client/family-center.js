@@ -80,6 +80,26 @@ const AtlasCenter = (function () {
       <p class="meta">积分 ${a.points} 分 · 连续完成任务 ${a.streak} 天</p>${latest?`<p>${icon("award")} 最近解锁 · ${esc(latest.title)}</p>`:""}`;
     }).catch(()=>{if(host.isConnected){failure(host);summary.textContent="家庭成长数据暂不可用";}});
   }
+  function checkinMedia(task) {
+    if (!task.mediaType) return "";
+    const params = new URLSearchParams({task:task.id, day:task.day, version:task.version});
+    const url = esc("/api/family/media?" + params);
+    return task.mediaType.startsWith("video/")
+      ? `<video class="atlas-evidence" src="${url}" aria-label="打卡视频" preload="none" controls playsinline></video>`
+      : `<img class="atlas-evidence" src="${url}" alt="打卡照片" loading="lazy">`;
+  }
+  function checkinScores(task) {
+    function result(label, assessment) {
+      const verdict = {pass:"达标", fail:"未达标", uncertain:"无法判定"}[assessment.verdict];
+      const score = assessment.score == null ? "" : ` · ${esc(assessment.score)} 分`;
+      return `<b>${label}${score} · ${verdict}</b>${assessment.feedback ? `<p>${esc(assessment.feedback)}</p>` : ""}`;
+    }
+    return [["家长修正",task.parent],["AI 评分",task.ai]].map(([label, assessment])=>{
+      if (!assessment) return "";
+      return `<div class="atlas-assessment">${result(label,assessment)}
+        ${assessment.writing ? result("书写",assessment.writing) : ""}</div>`;
+    }).join("");
+  }
   function taskRows(data) {
     if (!data.tasks.length) return '<p class="atlas-empty">这个时段暂无家庭任务。家长可以在管理后台分配任务。</p>';
     let list=data.tasks.filter(t=>!taskCategory||taskCategory===t.category);
@@ -90,8 +110,10 @@ const AtlasCenter = (function () {
       <label>排序 <select id="atlas-task-order"><option value="date">按日期</option><option value="minutes" ${taskOrder==="minutes"?"selected":""}>用时从短到长</option></select></label></div>`;
     const rows=list.slice((taskPage-1)*taskPageSize,taskPage*taskPageSize).map(t=>{
       const day=t.day===data.today, check=day&&["open","undone","rejected"].includes(t.status), undo=day&&["pending","approved"].includes(t.status);
-      return `<article class="atlas-task" data-task="${t.id}" data-day="${esc(t.day)}"><div class="atlas-task-main"><small>${esc(t.day)} · ${category[t.category]||"任务"} · 难度 ${t.difficulty}</small><h3>${esc(t.title)}</h3><p>${esc(t.condition)}</p><small>约 ${t.minutes} 分钟 · ${t.points} 积分${t.review?" · 家长审核":""}</small>${t.note?`<p class="atlas-note">我的记录 · ${esc(t.note)}</p>`:""}</div><div class="atlas-actions"><span class="atlas-status" data-status="${t.status}">${labels[t.status]||"待完成"}</span>
-      ${check?`${button("打卡","checkin","primary")}${button("写记录","note","textbtn")}`:""}${undo?button("撤销","undo","textbtn"):""}</div></article>`;
+      return `<article class="atlas-task" data-task="${t.id}" data-day="${esc(t.day)}"><div class="atlas-task-main"><small>${esc(t.day)} · ${category[t.category]||"任务"} · 难度 ${t.difficulty}</small><h3>${esc(t.title)}</h3><p>${esc(t.condition)}</p><small>约 ${t.minutes} 分钟 · ${t.points} 积分 · ${t.review?"家长审核":"AI 达标自动确认"}</small>
+        ${t.note?`<p class="atlas-note">我的记录 · ${esc(t.note)}</p>`:""}${checkinMedia(t)}${checkinScores(t)}</div>
+        <div class="atlas-actions"><span class="atlas-status" data-status="${t.status}">${labels[t.status]||"待完成"}</span>
+        ${check?button("打卡","checkin","primary"):""}${undo?button("撤销","undo","textbtn"):""}</div></article>`;
     }).join("");
     return inputs+(rows||'<p class="atlas-empty">这个类别还没有任务。</p>')+(pages>1?`<div class="atlas-pager">${taskPage>1?button("上一页任务","prevTask"):""}第 ${taskPage} / ${pages} 页${taskPage<pages?button("下一页任务","nextTask"):""}</div>`:"");
   }
@@ -132,25 +154,138 @@ const AtlasCenter = (function () {
     } catch { if(host.isConnected) failure(host); }
     finally { host.removeAttribute("aria-busy"); }
   }
-  async function mutate(body, trigger, message) {
-    const status=$("atlas-feedback"), origin=page;
+  async function mutate(body, trigger, message, attachment) {
+    const dialog = trigger.closest("dialog"), origin = page;
+    const status = dialog ? dialog.querySelector("[role=alert]") : $("atlas-feedback");
     const slot=cacheKey+":family-mutation:"+JSON.stringify([body.action,body.task||body.reward||body.redemption,body.day||""]);
-    const previous=JSON.parse(sessionStorage.getItem(slot)||"null"), payload=JSON.stringify(body);
-    const requestId=previous?.payload===payload?previous.id:uniqueId();
-    sessionStorage.setItem(slot,JSON.stringify({payload,id:requestId}));
     trigger.disabled=true;
     try {
-      const r=await fetch("/api/family",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...body,requestId})});
+      const previous = JSON.parse(sessionStorage.getItem(slot)||"null");
+      const payload = JSON.stringify(body) + (attachment?.id || "");
+      const requestId = previous?.payload === payload ? previous.id : uniqueId();
+      sessionStorage.setItem(slot,JSON.stringify({payload,id:requestId}));
+      const json = JSON.stringify({...body, requestId, kind:attachment?.kind});
+      const r = attachment
+        ? await fetch("/api/family/media", {
+          method:"POST", body:new Blob([json, "\n", attachment.blob], {type:"application/octet-stream"})
+        })
+        : await fetch("/api/family",{method:"POST",headers:{"Content-Type":"application/json"},body:json});
       if (!r.ok) {
         if (r.status<500) sessionStorage.removeItem(slot);
-        throw Error((await r.json()).error||"操作失败，请刷新后重试。");
+        const result = await r.json().catch(()=>({}));
+        throw Error(result.error || (r.status===413?"文件过大，请换一个较小的文件。":"操作失败，请重试。"));
       }
+      if (!(await r.json()).ok) throw Error("未收到操作结果，请重试。");
       sessionStorage.removeItem(slot);
+      if(dialog?.open && dialog.contains(trigger))dialog.close();
       cache.clear();
       await synchronize();
       if(page===origin){notice=message;await familyPage();}
-    } catch(e) {if(status?.isConnected)status.textContent=e instanceof TypeError?"连接中断。请重试刚才的操作以确认结果。":e.message; }
+    } catch(e) {
+      if(status?.isConnected)status.textContent=e instanceof TypeError || e instanceof SyntaxError
+        ? "连接中断。请重试刚才的操作以确认结果。" : e.message;
+    }
     finally { trigger.disabled=false; }
+  }
+
+  async function prepareAttachment(file) {
+    if (!file.size) throw Error("这个文件是空的，请重新选择。");
+    const video = /\.(mp4|mov|webm)$/i.test(file.name) || /^video\/(mp4|quicktime|webm)$/.test(file.type);
+    if (video) {
+      if (file.size > 50 * 1024 * 1024) throw Error("视频不能超过 50 MB，请缩短视频后重试。");
+      return {kind:"video", blob:file, id:uniqueId()};
+    }
+    if (file.type.startsWith("video/")) throw Error("请选择 MP4、MOV 或 WebM 视频。");
+    const jpeg = await compressDraft(file);
+    const blob = await (await fetch(jpeg)).blob();
+    return {kind:"photo", blob, id:uniqueId()};
+  }
+
+  function checkinForm(task, check) {
+    const dialog = $("dialog");
+    $("inside").innerHTML = `<form id="atlas-note-form">
+      <h2>打卡 · ${esc(task.title)}</h2>
+      <p>${esc(task.condition)}</p>
+      <fieldset>
+        <label>做了什么？<textarea name="note" rows="3" maxlength="300" placeholder="写下完成情况，也可以只传照片或视频。"></textarea></label>
+        <div class="atlas-media-tools">
+          <button type="button" class="outline">拍照</button><input type="file" accept="image/*" capture="environment" hidden>
+          <button type="button" class="outline">录像</button><input type="file" accept="video/*" capture="environment" hidden>
+          <button type="button" class="outline">从相册选择</button><input type="file" accept="image/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" hidden>
+        </div>
+        <p class="meta">文字、照片、视频至少选一种。每次可传一张照片或一段视频。视频支持 MP4、MOV、WebM，最大 50 MB。</p>
+        <p class="meta">本地 AI 会根据文字、照片或视频截图评分。请拍清楚完成的内容和字迹。${task.review ? "打卡后由家长确认。" : "任务达标（60 分及以上）自动确认，其余交给家长审核。"}</p>
+        <div class="atlas-preview" hidden></div>
+        <button type="submit" class="primary">保存并打卡</button>
+      </fieldset>
+      <p role="alert"></p>
+    </form>`;
+    const form = $("atlas-note-form"), controls = form.querySelector("fieldset");
+    const save = form.querySelector("[type=submit]"), preview = form.querySelector(".atlas-preview");
+    const error = form.querySelector("[role=alert]");
+    let attachment;
+    function clearAttachment() {
+      if (attachment) URL.revokeObjectURL(attachment.url);
+      attachment = null;
+      preview.replaceChildren();
+      preview.hidden = true;
+      error.textContent = "";
+    }
+    dialog.addEventListener("close",clearAttachment,{once:true});
+    for (const input of form.querySelectorAll("[type=file]")) {
+      input.previousElementSibling.onclick = () => input.click();
+      input.onchange = async () => {
+        const file = input.files[0];
+        if (!file || controls.disabled) return;
+        input.value = "";
+        clearAttachment();
+        controls.disabled = true;
+        save.textContent = "正在读取…";
+        try {
+          const selected = await prepareAttachment(file);
+          if (!dialog.open || !form.isConnected) return;
+          selected.url = URL.createObjectURL(selected.blob);
+          attachment = selected;
+          preview.innerHTML = (selected.kind==="photo"
+            ? '<img class="atlas-evidence" alt="待提交的打卡照片">'
+            : '<video class="atlas-evidence" aria-label="待提交的打卡视频" controls playsinline preload="metadata"></video>') +
+            '<button type="button" class="textbtn">移除附件</button>';
+          preview.firstElementChild.src = selected.url;
+          preview.querySelector("button").onclick = clearAttachment;
+          preview.hidden = false;
+        } catch (err) {
+          error.textContent = err.message;
+        } finally {
+          controls.disabled = false;
+          save.textContent = "保存并打卡";
+        }
+      };
+    }
+    form.elements.note.oninput = () => { error.textContent = ""; };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (controls.disabled) return;
+      error.textContent = "";
+      const text = form.elements.note.value.trim();
+      const visible = /[\p{L}\p{N}\p{P}\p{S}]/u.test(text.replace(/[\u115F\u1160\u3164\uFFA0\u2800]/g,""));
+      if (!visible && !attachment) {
+        error.textContent = "请填写文字记录，或添加一张照片或一段视频。";
+        return;
+      }
+      const close = dialog.querySelector(".close");
+      const preventCancel = event => event.preventDefault();
+      close.disabled = true;
+      dialog.addEventListener("cancel",preventCancel);
+      save.textContent = "正在提交并等待 AI 评分…";
+      try {
+        await mutate({...check, owner, note:visible?text:""}, controls, "打卡已提交，请查看任务状态和评分。", attachment);
+      } finally {
+        save.textContent = "保存并打卡";
+        close.disabled = false;
+        dialog.removeEventListener("cancel",preventCancel);
+      }
+    };
+    dialog.showModal();
   }
   function handleAction(event,data,host) {
     const b=event.target.closest("button");
@@ -172,14 +307,9 @@ const AtlasCenter = (function () {
     const row=b.closest("[data-task]"); if(!row)return;
     const t=data.tasks.find(t=>t.id===Number(row.dataset.task)&&t.day===row.dataset.day);
     if(!t)return;
-    const check={action:"checkin",task:t.id,day:t.day,version:t.version}, success=t.review?"打卡已提交，等待家长审核。":"打卡完成，积分和经验已记录。";
-    if(action==="checkin")mutate(check,b,success);
-    if(action==="undo"&&confirm("撤销这次打卡并冲回对应奖励？"))mutate({...check,action:"undo"},b,"已撤销这次打卡。");
-    if(action==="note"){
-      $("inside").innerHTML=`<h2>记录任务成果</h2><form id="atlas-note-form"><label>做了什么？<textarea name="note" maxlength="240" rows="3" required></textarea></label><button class="primary">保存并打卡</button></form>`;
-      $("atlas-note-form").onsubmit=e=>{e.preventDefault();const note=new FormData(e.target).get("note").trim();if(!note)return;$("dialog").close();mutate({...check,note},b,success);};
-      $("dialog").showModal();
-    }
+    const check={action:"checkin",task:t.id,day:t.day,version:t.version};
+    if(action==="checkin")checkinForm(t,check);
+    if(action==="undo"&&confirm("撤销后会清除本次文字和附件，并扣回已发放的奖励。确定撤销吗？"))mutate({...check,action:"undo"},b,"已撤销这次打卡。");
   }
   function profile() {
     const s=stats();

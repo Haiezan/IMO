@@ -60,6 +60,22 @@ button.primary,button.outline,.atlas-start {min-height:42px;padding:.5rem .95rem
 .atlas-medal {display:grid;place-items:center;width:43px;height:48px;clip-path:polygon(50% 0,96% 19%,90% 74%,50% 100%,10% 74%,4% 19%);background:var(--surface-2);color:var(--muted);margin-bottom:10px}
 .atlas-medal.earned {background:#f4cd76;color:#594319}
 #atlas-note-form {display:grid;gap:15px}#atlas-note-form label,#atlas-note-form textarea {display:block;width:100%}textarea {padding:10px}
+#atlas-note-form {grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+#atlas-note-form :is(p,h2){margin:0}
+#atlas-note-form fieldset{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;border:0;margin:0;padding:0}
+#atlas-note-form textarea{margin-top:5px;resize:vertical;font:inherit}
+#atlas-note-form button{min-height:44px}
+#atlas-note-form [role=alert]{color:var(--error)}
+#atlas-note-form [role=alert]:empty{display:none}
+.atlas-media-tools{display:flex;gap:8px;flex-wrap:wrap}
+.atlas-media-tools button{flex:1 0 auto}
+.atlas-task-main{min-width:0;max-width:100%}
+.atlas-evidence{display:block;max-width:min(100%,28rem);max-height:18rem;margin-top:8px;border-radius:8px;object-fit:contain}
+.atlas-preview{text-align:center}
+.atlas-preview .atlas-evidence{max-height:min(32vh,18rem);margin:auto}
+.atlas-assessment{margin-top:10px;padding:8px 12px;background:var(--surface-2);border-radius:8px;font-size:.92rem}
+.atlas-assessment b{display:block;color:var(--brand)}
+.atlas-assessment p{margin:4px 0;white-space:pre-wrap}
 #mobile-nav {display:none}#main>.atlas-panel+.atlas-panel {margin-top:16px}
 :root[data-motion=reduce] *, :root[data-motion=reduce] *::before,:root[data-motion=reduce] *::after {scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}

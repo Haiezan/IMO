@@ -2,6 +2,7 @@
 from calendar import monthrange
 from collections import Counter, defaultdict
 from datetime import date, timedelta
+import json
 from math import isqrt
 
 from admin_console import rows
@@ -28,13 +29,24 @@ def page_number(params, key):
     return int(value)
 
 
+def checkin_rows(db, sql, args):
+    records = rows(db, sql, args)
+    for record in records:
+        for field in ("ai", "parent"):
+            if record[field] is not None:
+                record[field] = json.loads(record[field])
+    return records
+
+
 def planned_tasks(db, owner, days):
     templates = rows(db,"""SELECT id,title,condition,category,difficulty,minutes,points,review,startDay,repeat,archivedOn
         FROM family_tasks WHERE owner=? AND startDay<=? AND
         ((archivedOn IS NULL OR archivedOn>=?) AND (repeat='daily' OR startDay>=?)
          OR EXISTS(SELECT 1 FROM family_checkins WHERE task=family_tasks.id AND day BETWEEN ? AND ?))
         ORDER BY id""",(owner,days[-1],days[0],days[0],days[0],days[-1]))
-    records = rows(db,"""SELECT c.task,c.day,c.status,c.note,c.version FROM family_checkins c JOIN family_tasks t ON t.id=c.task
+    records = checkin_rows(db,"""SELECT c.task,c.day,c.status,c.note,c.version,c.ai,c.parent,m.mime AS mediaType
+        FROM family_checkins c JOIN family_tasks t ON t.id=c.task
+        LEFT JOIN family_media m ON m.task=c.task AND m.day=c.day
         WHERE t.owner=? AND c.day BETWEEN ? AND ?""",(owner,days[0],days[-1]))
     by_key = {(r["task"],r["day"]):r for r in records}
     result = []
@@ -42,7 +54,8 @@ def planned_tasks(db, owner, days):
         for task in templates:
             record = by_key.get((task["id"],day))
             if record or scheduled(task,day):
-                result.append({**task,"day":day,"status":"open","note":"","version":0,**(record or {})})
+                result.append({**task,"day":day,"status":"open","note":"","mediaType":None,"version":0,
+                               "ai":None,"parent":None,**(record or {})})
     return result
 
 
@@ -141,8 +154,18 @@ def overview(db, owner, params, day, parent):
             FROM family_tasks WHERE owner=? AND archivedOn IS NULL AND (repeat='daily' OR startDay>=?)
             ORDER BY startDay,id""",(owner,day))
         review_page = page_number(params,"reviewPage")
-        pending_from = " FROM family_tasks t JOIN family_checkins c ON c.task=t.id WHERE t.owner=? AND c.status='pending'"
-        result["pending"] = rows(db,"SELECT t.id task,t.title,t.condition,c.day,c.note,c.version"+pending_from+
+        checkin_select = "SELECT t.id task,t.title,t.condition,t.points,c.day,c.status,c.note,c.version,c.ai,c.parent,m.mime AS mediaType"
+        checkin_from = """ FROM family_tasks t JOIN family_checkins c ON c.task=t.id
+            LEFT JOIN family_media m ON m.task=c.task AND m.day=c.day WHERE t.owner=?"""
+        pending_from = checkin_from + " AND c.status='pending'"
+        result["pending"] = checkin_rows(db,checkin_select+pending_from+
                                  " ORDER BY c.day,t.id LIMIT ? OFFSET ?",(owner,PAGE_SIZE,(review_page-1)*PAGE_SIZE))
         result["reviewTotal"], = db.execute("SELECT count(*)"+pending_from,(owner,)).fetchone()
+        if params.get("checkinScope") == "all":
+            reviewed_from = checkin_from + " AND c.status IN ('approved','rejected')"
+            total, = db.execute("SELECT count(*)"+reviewed_from, (owner,)).fetchone()
+            page = min(page_number(params, "checkinPage"), max(1, (total+PAGE_SIZE-1)//PAGE_SIZE))
+            result.update(checkinTotal=total, checkinPage=page)
+            result["checkins"] = checkin_rows(db, checkin_select+reviewed_from+
+                " ORDER BY c.day DESC,t.id DESC LIMIT ? OFFSET ?", (owner,PAGE_SIZE,(page-1)*PAGE_SIZE))
     return result

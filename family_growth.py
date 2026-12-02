@@ -4,10 +4,12 @@ from hashlib import sha256
 import json
 import re
 import sqlite3
+import unicodedata
 
 from admin_console import audit, rows
+from games import sticker_spent
 from homework import today
-from reward_wallet import available_points
+from reward_wallet import available_points, grade_wallet
 
 
 POINTS = (3, 5, 8, 12, 15)
@@ -32,7 +34,11 @@ CREATE INDEX IF NOT EXISTS family_tasks_owner ON family_tasks(owner,startDay);
 CREATE TABLE IF NOT EXISTS family_checkins(
  task INTEGER NOT NULL REFERENCES family_tasks(id), day TEXT NOT NULL, note TEXT NOT NULL,
  status TEXT NOT NULL CHECK(status IN ('pending','approved','undone','rejected')),
- version INTEGER NOT NULL, approvedOn TEXT, PRIMARY KEY(task,day)
+ version INTEGER NOT NULL, approvedOn TEXT, ai TEXT, parent TEXT, PRIMARY KEY(task,day)
+);
+CREATE TABLE IF NOT EXISTS family_media(
+ task INTEGER NOT NULL, day TEXT NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY(task,day),
+ FOREIGN KEY(task,day) REFERENCES family_checkins(task,day) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS family_rewards(
  id INTEGER PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id), title TEXT NOT NULL,
@@ -65,6 +71,10 @@ def initialize(db):
         if "grade" not in {r[1] for r in db.execute("PRAGMA table_info(family_ledger)")}:
             db.execute("ALTER TABLE family_ledger ADD COLUMN grade INTEGER NOT NULL DEFAULT 3")
             db.execute("UPDATE family_ledger SET grade=(SELECT grade FROM users WHERE id=family_ledger.owner)")
+        columns = {r[1] for r in db.execute("PRAGMA table_info(family_checkins)")}
+        for name in ("ai", "parent"):
+            if name not in columns:
+                db.execute(f"ALTER TABLE family_checkins ADD COLUMN {name} TEXT")
 
 
 def current_grade(db, owner):
@@ -157,6 +167,29 @@ def point_scale(db, owner):
     return json.loads(row[0]) if row else list(POINTS)
 
 
+def remaining_tasks(db, owner, day):
+    active, = db.execute("""SELECT count(*) FROM family_tasks WHERE owner=? AND archivedOn IS NULL
+        AND (repeat='daily' OR startDay>=?)""", (owner, day)).fetchone()
+    return max(0, 30 - active)
+
+
+def batch_children(db, data=None):
+    sql = """SELECT id,name,grade FROM users
+        WHERE NOT EXISTS (SELECT 1 FROM administrators WHERE owner=users.id)
+        AND NOT EXISTS (SELECT 1 FROM account_labels WHERE owner=users.id)"""
+    if data is None:
+        return rows(db, sql + " ORDER BY name")
+    owners = data.get("owners")
+    require(isinstance(owners, list) and owners, "请至少选择一个孩子。")
+    require(all(isinstance(owner, str) and 1 <= len(owner) <= 128 for owner in owners), "请选择有效的学生账号。")
+    selected = set(owners)
+    require(len(selected) == len(owners), "请勿重复选择同一个孩子。")
+    children = rows(db, sql + " AND id IN (SELECT value FROM json_each(?)) ORDER BY name",
+                    (json.dumps(owners),))
+    require({child["id"] for child in children} == selected, "所选学生账号已变更，请刷新后重新选择。", 404)
+    return children
+
+
 def set_point_scale(db, owner, actor, data, day):
     amounts = data.get("amounts")
     require(isinstance(amounts,list) and len(amounts)==5
@@ -169,7 +202,8 @@ def set_point_scale(db, owner, actor, data, day):
     return f"{previous} → {amounts}"
 
 
-def add_task(db, owner, actor, data, day):
+def task_fields(data, day):
+    require(isinstance(data, dict), "请检查任务内容。")
     title = text_value(data, "title", 60)
     condition = text_value(data, "condition", 200)
     category = choice(data, "category", CATEGORIES)
@@ -180,12 +214,37 @@ def add_task(db, owner, actor, data, day):
     require(day <= start <= (date.fromisoformat(day) + timedelta(days=366)).isoformat(), "请选择未来一年内的开始日期。")
     review = data.get("review")
     require(type(review) is bool, "请选择是否需要家长审核。")
-    active, = db.execute("""SELECT count(*) FROM family_tasks WHERE owner=? AND archivedOn IS NULL
-        AND (repeat='daily' OR startDay>=?)""", (owner, day)).fetchone()
-    require(active < 30, "已有 30 项计划，请先归档已结束的任务。", 409)
+    return dict(title=title, condition=condition, category=category, difficulty=difficulty,
+                minutes=minutes, repeat=repeat, startDay=start, review=review)
+
+
+def insert_task(db, owner, fields, scale):
     record = db.execute("""INSERT INTO family_tasks(owner,title,condition,category,difficulty,minutes,points,review,startDay,repeat)
-        VALUES(?,?,?,?,?,?,?,?,?,?)""", (owner,title,condition,category,difficulty,minutes,point_scale(db,owner)[difficulty-1],review,start,repeat))
-    return f"任务 #{record.lastrowid} · {start}"
+        VALUES(:owner,:title,:condition,:category,:difficulty,:minutes,:points,:review,:startDay,:repeat)""",
+        dict(fields, owner=owner, points=scale[fields["difficulty"]-1]))
+    return record.lastrowid
+
+
+def add_task(db, owner, actor, data, day):
+    fields = task_fields(data, day)
+    require(remaining_tasks(db, owner, day), "已有 30 项计划，请先归档已结束的任务。", 409)
+    task_id = insert_task(db, owner, fields, point_scale(db, owner))
+    return f"任务 #{task_id} · {fields['startDay']}"
+
+
+def add_batch(db, actor, data, day):
+    children = batch_children(db, data)
+    tasks = data.get("tasks")
+    require(isinstance(tasks, list) and 1 <= len(tasks) <= 10, "每次可分配 1 至 10 项任务。")
+    tasks = [task_fields(task, day) for task in tasks]
+    for child in children:
+        owner = child["id"]
+        remaining = remaining_tasks(db, owner, day)
+        require(len(tasks) <= remaining,
+                f"{child['name']} 还可添加 {remaining} 项计划。请减少任务数量或先归档已结束的任务。", 409)
+        scale = point_scale(db, owner)
+        task_ids = [insert_task(db, owner, task, scale) for task in tasks]
+        audit(db, actor, "批量分配家庭任务", owner, "任务 " + "、".join(f"#{i}" for i in task_ids))
 
 
 def archive_task(db, owner, actor, data, day):
@@ -200,43 +259,113 @@ def ledger(db, owner, actor, day, title, reason, points, grade, xp=0, task=None,
         VALUES(?,?,?,?,?,?,?,?,?,?,?)""", (owner,actor,day,title,reason,points,grade,xp,task,task_day,redemption))
 
 
-def change_task(db, owner, actor, data, day):
-    action = data["action"]
+def checkin_note(data, media):
+    note = text_value(data, "note", 300, optional=True)
+    # Hangul fillers and the braille blank are classified as letters or symbols.
+    visible = any(unicodedata.category(c)[0] in "LNPS" and c not in "\u115f\u1160\u2800\u3164\uffa0" for c in note)
+    require(visible or media is not None, "请填写文字记录，或添加一张照片或一段视频。")
+    return note if visible else ""
+
+
+def replace_media(db, task, day, media):
+    db.execute("DELETE FROM family_media WHERE task=? AND day=?", (task, day))
+    if media is None:
+        return
+    mime, path, fingerprint = media
+    size = path.stat().st_size
+    require(size > 0, "上传文件为空，请重新选择。")
+    row = db.execute("INSERT INTO family_media(task,day,mime,data) VALUES(?,?,?,zeroblob(?))",
+                     (task, day, mime, size))
+    digest = sha256()
+    with path.open("rb") as source, db.blobopen("family_media", "data", row.lastrowid) as blob:
+        while chunk := source.read(1024 * 1024):
+            blob.write(chunk)
+            digest.update(chunk)
+        require(blob.tell() == size and digest.hexdigest() == fingerprint, "上传文件不完整，请重新提交。")
+
+
+def checkin_record(db, owner, data, day):
     task = task_row(db, owner, integer(data, "task"))
     target = date_value(data, "day")
-    old = db.execute("SELECT status,note,version FROM family_checkins WHERE task=? AND day=?",
-                     (task["id"], target)).fetchone()
-    state, note, version = old or ("open", "", 0)
-    if action in STUDENT_ACTIONS and "version" in data:
-        require(integer(data,"version",0) == version, "任务状态已更新，请刷新后重试。", 409)
-    grade = current_grade(db, owner)
-    delta = 0
-    if action == "checkin":
+    found = rows(db, "SELECT * FROM family_checkins WHERE task=? AND day=?", (task["id"], target))
+    record = found[0] if found else dict(status="open", note="", version=0, approvedOn=None, ai=None, parent=None)
+    if data["action"] in PARENT_ACTIONS or "version" in data:
+        require(integer(data, "version", 0) == record["version"], "任务状态已更新，请刷新后重试。", 409)
+    if data["action"] == "checkin":
         require(target == day and scheduled(task, day), "只能打卡今天已安排的任务。", 409)
-        require(state in ("open", "undone", "rejected"), "已经提交过这项任务。", 409)
-        note = text_value(data, "note", 300, optional=True)
-        state = "pending" if task["review"] else "approved"
-        delta = task["points"] if state == "approved" else 0
+        require(record["status"] in ("open", "undone", "rejected"), "已经提交过这项任务。", 409)
+    return task, target, record
+
+
+def corrected_score(data):
+    require(isinstance(data, dict), "请填写评分结果。")
+    verdict = choice(data, "verdict", ("pass", "fail"))
+    score = integer(data, "score", 0, 100)
+    require((verdict == "pass") == (score >= 60), "60 分及以上为达标，请核对分数和结论。")
+    return dict(verdict=verdict, score=score, feedback=text_value(data, "feedback", 300, optional=True))
+
+
+def score_summary(result):
+    if result is None:
+        return "无评分"
+    score = "待判断" if result["score"] is None else f"{result['score']} 分"
+    if result.get("writing"):
+        score += f"（书写 {score_summary(result['writing'])}）"
+    return score
+
+
+def change_task(db, owner, actor, data, day, *, submission=None, media=None):
+    action = data["action"]
+    task, target, record = checkin_record(db, owner, data, day)
+    before, note, version = record["status"], record["note"], record["version"]
+    ai, parent = record["ai"], record["parent"]
+    details = ""
+    if action == "checkin":
+        assessed_task, assessed_version, note, result = submission
+        require(task == assessed_task and version == assessed_version, "任务状态已更新，请刷新后重试。", 409)
+        ai, parent = json.dumps(result, ensure_ascii=False), None
+        state = "approved" if not task["review"] and result["verdict"] == "pass" else "pending"
     elif action == "undo":
-        require(target == day and state in ("approved", "pending"), "只能撤销今天已提交的任务。", 409)
-        if state == "approved":
-            delta = -task["points"]
-            grade, = db.execute("SELECT grade FROM family_ledger WHERE task=? AND taskDay=? AND points>0 ORDER BY id DESC LIMIT 1", (task["id"],target)).fetchone()
-            require(available_points(db,owner,grade) >= -delta, "积分已用于兑换，请先取消待审核的兑换。", 409)
-        state = "undone"
+        require(target == day and before in ("approved", "pending"), "只能撤销今天已提交的任务。", 409)
+        state, note, ai, parent = "undone", "", None, None
+    elif action == "correctAssessment":
+        require(before in ("approved", "pending", "rejected"), "这项任务没有可修正的打卡记录。", 409)
+        result = corrected_score(data.get("assessment"))
+        writing = data["assessment"].get("writing")
+        result["writing"] = corrected_score(writing) if writing is not None else None
+        previous = json.loads(parent or ai or "null")
+        details = f" · {score_summary(previous)} → {score_summary(result)}"
+        parent = json.dumps(result, ensure_ascii=False)
+        state = "approved" if result["verdict"] == "pass" else "rejected"
     else:
-        require(state == "pending" and integer(data, "version") == version, "此记录已更新，请刷新后审核。", 409)
+        require(before == "pending", "此记录已更新，请刷新后审核。", 409)
         decision = choice(data, "decision", ("approve", "reject"))
+        verdict = "pass" if decision == "approve" else "fail"
+        require(not ai or json.loads(ai)["verdict"] in ("uncertain", verdict),
+                "审核决定与 AI 评分不一致，请先修正评分。", 409)
         state = "approved" if decision == "approve" else "rejected"
-        delta = task["points"] if state == "approved" else 0
-    db.execute("""INSERT INTO family_checkins(task,day,status,note,version,approvedOn) VALUES(?,?,?,?,?,?)
+    delta = task["points"] * ((state == "approved") - (before == "approved"))
+    approved_on = (record["approvedOn"] or day) if state == "approved" else None
+    db.execute("""INSERT INTO family_checkins(task,day,status,note,version,approvedOn,ai,parent) VALUES(?,?,?,?,?,?,?,?)
         ON CONFLICT(task,day) DO UPDATE SET status=excluded.status,note=excluded.note,
-        version=excluded.version,approvedOn=excluded.approvedOn""",
-        (task["id"],target,state,note,version+1,day if state == "approved" else None))
+        version=excluded.version,approvedOn=excluded.approvedOn,ai=excluded.ai,parent=excluded.parent""",
+        (task["id"], target, state, note, version+1, approved_on, ai, parent))
+    if action in ("checkin", "undo"):
+        replace_media(db, task["id"], target, media)
     if delta:
-        ledger(db,owner,actor,day,task["title"],"任务完成" if delta > 0 else "撤销打卡",
-               delta,grade,delta,task=task["id"],task_day=target)
-    return f"任务 #{task['id']} · {target} · {state}"
+        grade = current_grade(db, owner)
+        if delta < 0:
+            grade, = db.execute("""SELECT grade FROM family_ledger WHERE task=? AND taskDay=? AND points>0
+                ORDER BY id DESC LIMIT 1""", (task["id"],target)).fetchone()
+            require(available_points(db, owner, grade) >= -delta, "积分已用于兑换，请先取消待审核的兑换或补足积分。", 409)
+        reason = "家长修正评分" if action == "correctAssessment" else ("任务完成" if delta > 0 else "撤销打卡")
+        ledger(db, owner, actor, day, task["title"], reason, delta, grade, delta, task=task["id"], task_day=target)
+        if delta < 0:
+            # Withdrawing earned points can also reverse a growth milestone's bonus stars.
+            balance = grade_wallet(db, owner, grade)
+            require(balance["stars"] >= balance["revivalSpent"] + sticker_spent(db, owner, grade),
+                    "成长奖励的星星已使用，请补足本年级星星后重试。", 409)
+    return f"任务 #{task['id']} · {target} · {state}{details}"
 
 
 def add_reward(db, owner, actor, data, day):
@@ -284,35 +413,68 @@ def resolve_reward(db, owner, actor, data, day):
 
 STUDENT_ACTIONS = {"checkin":change_task,"undo":change_task,"redeem":change_reward,"cancelReward":resolve_reward}
 PARENT_ACTIONS = {"setPointScale":set_point_scale,"createTask":add_task,"archiveTask":archive_task,"reviewTask":change_task,
+                  "correctAssessment":change_task,
                   "createReward":add_reward,"archiveReward":change_reward,"reviewReward":resolve_reward}
 AUDIT_LABELS = {"setPointScale":"调整家庭任务积分","createTask":"分配家庭任务", "archiveTask":"归档家庭任务", "reviewTask":"审核家庭打卡",
+                "correctAssessment":"修正家庭打卡评分",
                 "createReward":"新增家庭奖励", "archiveReward":"下架家庭奖励", "reviewReward":"处理家庭兑换"}
 
 
-def write(db, account, data):
+def already_saved(db, actor, token, digest):
+    receipt = db.execute("SELECT fingerprint FROM family_receipts WHERE actor=? AND token=?", (actor,token)).fetchone()
+    require(not receipt or receipt[0] == digest, "请求标识已用于其他操作。", 409)
+    return receipt is not None
+
+
+def write(db, account, data, *, media=None):
     try:
-        owner = student_owner(db, account, data)
+        require(account, "请先登录。", 401)
+        actor = account[0]
         action = text_value(data, "action", 32)
+        require(action == data["action"], "操作名称无效。")
+        require(media is None or action == "checkin", "只有打卡时可以上传凭证。")
+        if action == "suggestBatch":
+            require(account[2], "只允许家长生成任务建议。", 403)
+            from family_planner import suggest_batch
+            grades = sorted({child["grade"] for child in batch_children(db, data)})
+            return 200, suggest_batch(db, actor, grades, data)
         if action == "suggest":
             require(account[2], "只允许家长生成任务建议。", 403)
             from family_planner import suggest
-            return 200, suggest(db, owner, data)
+            return 200, suggest(db, student_owner(db, account, data), data)
         commands = PARENT_ACTIONS if account[2] else STUDENT_ACTIONS
-        require(action in commands, "当前身份无法执行这项操作。", 403)
+        require(action in commands or (account[2] and action == "createBatch"), "当前身份无法执行这项操作。", 403)
         token = text_value(data, "requestId", 80)
         require(re.fullmatch(r"[A-Za-z0-9_-]{8,80}", token), "请求标识无效。")
-        digest = sha256(json.dumps(data,sort_keys=True,separators=(",",":")).encode()).hexdigest()
-        actor = account[0]
+        # Preserve existing JSON-only receipts. Uploads also bind the validated MIME type and bytes.
+        payload = data if media is None else [data, media[0], media[2]]
+        digest = sha256(json.dumps(payload,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+        options = {}
+        if action == "checkin":
+            from family_assessment import assess
+            with db:
+                db.execute("BEGIN")
+                if already_saved(db, actor, token, digest):
+                    return 200, {"ok":True}
+                owner = student_owner(db, account, data)
+                task, _, record = checkin_record(db, owner, data, today())
+                note = checkin_note(data, media)
+            # Release the read snapshot during inference. Recheck the receipt, schedule and
+            # version in the write transaction, including for clients that omitted a version.
+            result = assess(db, owner, task, note, media)
+            options = dict(media=media, submission=(task, record["version"], note, result))
         with db:
             db.execute("BEGIN IMMEDIATE")
-            receipt = db.execute("SELECT fingerprint FROM family_receipts WHERE actor=? AND token=?", (actor,token)).fetchone()
-            if receipt:
-                require(receipt[0] == digest, "请求标识已用于其他操作。", 409)
+            if already_saved(db, actor, token, digest):
+                return 200, {"ok":True}
+            if action == "createBatch":
+                add_batch(db, actor, data, today())
             else:
-                detail = commands[action](db,owner,actor,data,today())
-                db.execute("INSERT INTO family_receipts VALUES(?,?,?)",(actor,token,digest))
+                owner = student_owner(db, account, data)
+                detail = commands[action](db,owner,actor,data,today(),**options)
                 if account[2]:
                     audit(db,actor,AUDIT_LABELS[action],owner,detail)
+            db.execute("INSERT INTO family_receipts VALUES(?,?,?)",(actor,token,digest))
         return 200, {"ok":True}
     except Invalid as error:
         return error.status, {"error":str(error)}
@@ -326,6 +488,15 @@ def read(db, account, params):
         with db:
             if not db.in_transaction:
                 db.execute("BEGIN")
+            if params.get("batch") == "1":
+                require(account, "请先登录。", 401)
+                require(account[2], "只允许家长查看孩子名单。", 403)
+                day = today()
+                children = batch_children(db)
+                for child in children:
+                    child["remaining"] = remaining_tasks(db, child["id"], day)
+                    child["pointScale"] = point_scale(db, child["id"])
+                return 200, {"today": day, "children": children}
             owner = student_owner(db, account, params)
             return 200, overview(db,owner,params,today(),bool(account[2]))
     except Invalid as error:

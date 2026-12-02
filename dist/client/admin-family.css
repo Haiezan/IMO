@@ -12,10 +12,35 @@
 .family-admin .family-list li{padding:12px 0;border-bottom:1px solid var(--family-line)}
 .family-admin .family-list li:last-child{border:0}
 .family-admin .family-list p{margin:4px 0;color:var(--family-secondary);white-space:pre-line}
+.family-admin .family-list .family-checkin-note{color:inherit;border-left:3px solid var(--family-line);padding:4px 10px;white-space:pre-wrap}
+.family-checkins{border-top:1px solid var(--family-line)}
+.family-assessment{margin:8px 0;padding:8px 12px;background:var(--surface-2);border-radius:8px}
+.family-assessment b{display:block;color:var(--brand)}
+.family-assessment p{margin:4px 0;white-space:pre-wrap}
+.family-form textarea{min-width:0;resize:vertical;border-radius:5px}
+.family-admin .family-form [role=alert]{grid-column:1/-1;color:var(--error)}
+.family-media-preview{overflow-wrap:anywhere}
+.family-media-preview p{white-space:pre-wrap}
+.family-media-preview :is(img,video):not([hidden]){display:block;width:100%;max-height:68vh;object-fit:contain;border-radius:6px}
 .family-admin .family-list button{margin:4px 6px 0 0}
 .family-admin .family-notice{background:var(--family-tint);padding:8px 12px;border-radius:8px;color:var(--family-accent)}
 .family-trend{display:flex;gap:4px;height:72px;align-items:stretch}
 .family-trend>div{display:flex;align-items:end;flex:1;background:var(--family-tint);border-radius:4px;overflow:hidden}
 .family-trend span{display:block;width:100%;background:var(--family-accent)}
 .family-trend-axis{display:flex;justify-content:space-between;gap:1em}
+.family-admin .batch-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.batch-actions :is(h1,h2,h3){margin:0}
+.batch-actions button,.family-batch button{min-height:44px}
+.family-batch fieldset{border:0;min-width:0;margin:0;padding:0}
+.family-batch .family-columns{margin-bottom:20px}
+.family-batch .family-form{margin-top:14px}
+.family-batch .family-form button{grid-column:auto}
+.family-batch textarea,.family-batch input[type=search]{width:100%;min-height:44px;font:inherit;border-radius:5px}
+.family-batch textarea{resize:vertical}
+.family-batch .batch-choice:not([hidden]){display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 0;cursor:pointer}
+.batch-choice input{flex:none;width:18px;height:18px;min-height:0;accent-color:var(--brand)}
+.batch-choice small{flex:none;margin-left:auto}
+.batch-roster{max-height:20rem;overflow:auto}
+.batch-roster .batch-choice{border-top:1px solid var(--line)}
+.family-batch [role=alert]{color:var(--error)}
 @media(max-width:480px){.family-form{grid-template-columns:minmax(0,1fr)}.family-admin .metrics{gap:6px}.family-admin .family-columns{gap:0}}

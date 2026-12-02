@@ -51,17 +51,19 @@ def accounts(db, params):
     today = datetime.now(BEIJING).date()
     since = (today - timedelta(days=6)).isoformat()
     base = """WITH activity AS (
-        SELECT owner,json_extract(value,'$.day') AS day,json_extract(value,'$.ok') AS ok
+        SELECT owner,json_extract(value,'$.day') AS day,json_extract(value,'$.ok') AS ok,
+            json_extract(value,'$.inkPending') AS pending
         FROM progress WHERE name LIKE 'attempt:%'
     ), accounts AS (
         SELECT u.id,u.name,u.grade,CASE WHEN a.owner IS NOT NULL THEN 'admin'
             WHEN l.owner IS NOT NULL THEN 'test' ELSE 'student' END AS role,
             MAX(day) AS lastDay,COUNT(CASE WHEN day BETWEEN ? AND ? THEN 1 END) AS attempts,
-            COUNT(CASE WHEN day BETWEEN ? AND ? AND ok THEN 1 END) AS correct
+            COUNT(CASE WHEN day BETWEEN ? AND ? AND ok THEN 1 END) AS correct,
+            COUNT(CASE WHEN day BETWEEN ? AND ? AND pending THEN 1 END) AS pending
         FROM users u LEFT JOIN administrators a ON a.owner=u.id LEFT JOIN account_labels l ON l.owner=u.id
         LEFT JOIN activity t ON t.owner=u.id GROUP BY u.id)
         SELECT * FROM accounts WHERE instr(lower(name),lower(?))>0"""
-    args = [since, today.isoformat(), since, today.isoformat(), params.get("search","")]
+    args = [since, today.isoformat()] * 3 + [params.get("search","")]
     for key in ("role","grade","id"):
         if params.get(key):
             base += f" AND {key}=?"
@@ -150,6 +152,12 @@ def read(db, name, params):
             FROM progress WHERE owner=? AND name LIKE 'attempt:%')
             SELECT name,value FROM records WHERE 1=1"""
         args=[params.get("id")]
+        if params.get("result") == "0":
+            base+=" AND coalesce(json_extract(value,'$.inkPending'),0)=0"
+        if params.get("ink") == "pending":
+            base+=" AND json_extract(value,'$.inkPending')=1"
+        elif params.get("ink") == "all":
+            base+=" AND json_type(value,'$.ink')='array'"
         for key,clause in (("level","grade=CAST(? AS INTEGER)"),("from","day>=?"),("to","day<=?"),("result","ok=CAST(? AS INTEGER)")):
             if params.get(key):
                 base+=" AND "+clause
@@ -171,7 +179,7 @@ def read(db, name, params):
                 AND json_extract(value,'$.id') IN ({marks}) ORDER BY stamp,name""", (params["id"],*questions))
             records = (dict(json.loads(value), row_name=name) for name,value in history)
             points = {a["row_name"]: 1 if a["id"].startswith("basic-") else 10 for a,_ in awarded_attempts(records)}
-        return dict(total=total,items=[dict(a,points=points.get(name,0)) for name,a in page])
+        return dict(total=total,items=[dict(a,points=points.get(name,0),rowName=name) for name,a in page])
     if name == "usage":
         return usage(db,params)
     if name == "call":

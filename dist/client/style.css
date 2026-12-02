@@ -491,6 +491,10 @@ h3 {
   object-fit: contain;
   margin: 12px auto;
 }
+/* The 2027 answer scans include a faint watermark. Limit this to reference images. */
+.questionimg[src^="questions/2027-ihc-"][src$="-key.webp"] {
+  filter: contrast(1.25);
+}
 .practice {
   max-width: 900px;
   margin: auto;

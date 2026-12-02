@@ -2,6 +2,7 @@
 const familyCategories={chinese:"语文",math:"数学",english:"英语",reading:"阅读",sport:"运动",music:"乐器",art:"艺术",chore:"家务",habit:"生活习惯",custom:"自定义"};
 const familyDifficulty=["单步","独立常规","多步骤","迁移挑战","持续探究"];
 const familyRewardStates={pending:"待确认",fulfilled:"已兑现",rejected:"已退回",cancelled:"已取消"};
+const familyAutoReview="AI 达标自动确认，其余交家长审核";
 
 function familyMutation(owner){
   // Keep the same token after a lost response, including on plain HTTP LAN origins.
@@ -83,18 +84,38 @@ function familyScaleEditor(owner,scale) {
   return details;
 }
 
-function familyTaskEditor(owner,snapshot){
-  const box=panel("分配任务"),form=node("form",null,"family-form");
+function familyTaskFields(form,today,scale){
   const name=familyField(form,"任务名称","title",null,"",{wide:true,required:true,maxLength:60});
   familyField(form,"怎样算完成","condition",null,"",{wide:true,required:true,maxLength:200});
   familyField(form,"类别","category",Object.entries(familyCategories),"reading");
-  familyField(form,"难度与积分","difficulty",familyDifficulty.map((text,i)=>[i+1,text+" · "+snapshot.pointScale[i]+" 分"]),1);
+  const levels=familyDifficulty.map((text,i)=>[i+1,scale?text+" · "+scale[i]+" 分":text]);
+  familyField(form,scale?"难度与积分":"难度","difficulty",levels,1);
   familyField(form,"预计分钟","minutes",null,5,{type:"number",min:1,max:180,required:true});
-  familyField(form,"打卡后","review",[["1","等待家长审核"],["0","立即确认"]],"1");
-  familyField(form,"开始日期","startDay",null,snapshot.today,{type:"date",min:snapshot.today,required:true});
+  familyField(form,"打卡后","review",[["1","家长审核"],["0","AI 达标自动确认"]],"1");
+  const lastDay=new Date(today);
+  lastDay.setUTCDate(lastDay.getUTCDate()+366);
+  familyField(form,"开始日期","startDay",null,today,{type:"date",min:today,max:lastDay.toISOString().slice(0,10),required:true});
   familyField(form,"重复","repeat",[["once","仅当天"],["daily","每天"]],"once");
+  return name;
+}
+
+function fillFamilyTask(form,draft){
+  for(const [key,value] of Object.entries(draft)){
+    const input=form.elements.namedItem(key);
+    if(input)input.value=key==="review"?(value?"1":"0"):value;
+  }
+}
+
+function familyTaskData(data){
+  return {...data,title:data.title.trim(),condition:data.condition.trim(),
+    minutes:Number(data.minutes),difficulty:Number(data.difficulty),review:data.review==="1"};
+}
+
+function familyTaskEditor(owner,snapshot){
+  const box=panel("分配任务"),form=node("form",null,"family-form");
+  const name=familyTaskFields(form,snapshot.today,snapshot.pointScale);
   familySubmit(form,"分配给这个孩子",async(data,send)=>{
-    await send({...data,action:"createTask",minutes:Number(data.minutes),difficulty:Number(data.difficulty),review:data.review==="1"});
+    await send({...familyTaskData(data),action:"createTask"});
     await renderRoute();
   },owner);
   const helper=node("details"),plan=node("form",null,"family-form"),notice=node("p",null,"family-notice");
@@ -110,24 +131,389 @@ function familyTaskEditor(owner,snapshot){
     const result=await send({...data,action:"suggest",age:data.age?Number(data.age):null,available:Number(data.available)});
     notice.hidden=false;notice.textContent=result.message;
     if(result.draft){
-      for(const [key,value] of Object.entries(result.draft))form.elements.namedItem(key).value=key==="review"?(value?"1":"0"):value;
+      fillFamilyTask(form,result.draft);
       name.focus();
     }
   },owner);
-  helper.append(plan);box.append(helper,notice,form);
+  helper.append(plan);
+  box.append(helper,notice,node("p","本地 AI 会按完成条件评分。选择自动确认后，未达标或无法判定的打卡仍由家长审核。","muted"),form);
   return box;
+}
+
+function familyBatchRoster(children,host){
+  const box = panel("选择学生");
+  const controls = node("div",null,"batch-actions");
+  const list = node("div",null,"batch-roster");
+  function checkbox(parent,label){
+    const row = node("label",null,"batch-choice");
+    const input = node("input");
+    input.type = "checkbox";
+    row.append(input,node("span",label));
+    parent.append(row);
+    return input;
+  }
+  const all = checkbox(controls,"全选学生");
+  const count = node("span",null,"muted");
+  controls.append(count);
+  const choices = children.map(child=>{
+    const input = checkbox(list,child.name+" · "+child.grade+" 年级");
+    input.parentNode.append(node("small","可添加 "+child.remaining+" 项"));
+    return {child,input};
+  });
+  function selected(){
+    return choices.filter(row=>row.input.checked).map(row=>row.child);
+  }
+  function update(){
+    const total = selected().length;
+    all.checked = total === children.length;
+    all.indeterminate = total > 0 && !all.checked;
+    count.textContent = "已选 "+total+" / "+children.length+" 人";
+  }
+  all.onchange = ()=>{
+    for(const {input} of choices)input.checked = all.checked;
+    update();
+  };
+  list.onchange = update;
+  update();
+  box.append(controls);
+  if(children.length > 6){
+    const search = node("input");
+    search.type = "search";
+    search.placeholder = "搜索学生";
+    search.setAttribute("aria-label","搜索学生");
+    const hint = node("small");
+    search.oninput = ()=>{
+      const term = search.value.trim().toLowerCase();
+      for(const {input,child} of choices){
+        input.parentNode.hidden = !child.name.toLowerCase().includes(term);
+      }
+      const matches = choices.filter(row=>!row.input.parentNode.hidden).length;
+      hint.textContent = term ? "找到 "+matches+" 人。全选包括搜索结果以外的学生。" : "";
+    };
+    box.append(search,hint);
+  }
+  box.append(list);
+  host.append(box);
+  return selected;
+}
+
+function familyBatchReview(editor,children,tasks,send){
+  const box = panel("核对分配");
+  const total = children.length * tasks.length;
+  box.append(node("p",children.length+" 名学生 · 每人 "+tasks.length+" 项任务 · 共 "+total+" 项","family-notice"));
+  box.append(familyList(tasks,(li,task)=>{
+    li.append(node("strong",task.title),node("p",task.condition),node("p",[
+      familyCategories[task.category],familyDifficulty[task.difficulty-1],task.minutes+" 分钟",
+      task.startDay,task.repeat==="daily"?"每天":"仅当天",task.review?"AI 评分后由家长审核":familyAutoReview
+    ].join(" · ")));
+  }));
+  const levels = [...new Set(tasks.map(task=>task.difficulty))].sort();
+  box.append(node("h3","每位学生完成一项任务可得的积分"),
+    node("p","积分按分配时每位学生的规则计算。","muted"),
+    familyList(children,(li,child)=>{
+      const points = levels.map(level=>familyDifficulty[level-1]+" "+child.pointScale[level-1]+" 分");
+      li.append(node("strong",child.name+" · "+child.grade+" 年级"),node("p",points.join(" · ")));
+    }));
+  const actions = node("fieldset",null,"batch-actions");
+  const back = action("返回修改",()=>{
+    box.remove();
+    editor.hidden = false;
+    editor.querySelector("button[type=submit]").focus();
+  });
+  const save = node("button","确认分配","primary");
+  actions.append(back,save);
+  box.append(actions);
+  save.onclick = async ()=>{
+    if(actions.disabled)return;
+    actions.disabled = true;
+    save.textContent = "正在分配…";
+    box.querySelector("[role=alert]")?.remove();
+    try{
+      await send({action:"createBatch",owners:children.map(child=>child.id),tasks});
+      editor.remove();
+      const notice = node("p","已向 "+children.length+" 名学生分配任务，每人 "+tasks.length+" 项，共 "+total+" 项。","family-notice");
+      notice.setAttribute("role","status");
+      box.replaceChildren(notice,node("h2","查看学生计划"),
+        familyList(children,(li,child)=>li.append(link(child.name,routeUrl("family",{owner:child.id})))),
+        action("继续安排",renderRoute));
+      if(box.isConnected)window.scrollTo(0,0);
+    }catch(error){
+      errorAt(box,error instanceof TypeError || error instanceof SyntaxError
+        ? Error("未收到分配结果。请留在此页，再点「确认分配」重试，任务只会分配一次。") : error);
+      actions.disabled = false;
+      save.textContent = "确认分配";
+    }
+  };
+  editor.hidden = true;
+  editor.after(box);
+  const heading = box.querySelector("h2");
+  heading.tabIndex = -1;
+  heading.focus();
+  window.scrollTo(0,0);
+}
+
+async function familyBatchView(view){
+  view.classList.add("family-batch");
+  view.append(link("← 家庭任务",routeUrl("family")),node("h1","批量安排任务"));
+  const {children,today} = await api("/api/admin/family?batch=1");
+  if(!children.length){
+    view.append(node("p","还没有学生账号。"),link("前往账号管理新增学生",routeUrl("accounts")));
+    return;
+  }
+  const send = familyMutation();
+  const editor = node("fieldset");
+  const setup = node("div",null,"family-columns");
+  const selected = familyBatchRoster(children,setup);
+  const generator = panel("按提示词生成任务");
+  const plan = node("form",null,"family-form");
+  const promptLabel = node("label","任务提示词","wide");
+  const prompt = node("textarea");
+  prompt.name = "prompt";
+  prompt.required = true;
+  prompt.maxLength = 500;
+  prompt.rows = 3;
+  prompt.placeholder = "每天阅读 10 分钟、练英语口语 5 分钟、整理书桌 5 分钟";
+  promptLabel.append(prompt);
+  plan.append(promptLabel);
+  const count = familyField(plan,"生成数量","count",null,3,{type:"number",min:1,max:10,required:true});
+  const generate = node("button","生成草稿");
+  const notice = node("p",null,"family-notice");
+  notice.hidden = true;
+  notice.setAttribute("role","status");
+  plan.append(generate);
+  generator.append(node("p","草稿会追加到下方列表。分配前请核对开始日期和重复安排。","muted"),plan,notice);
+  setup.append(generator);
+
+  const form = node("form");
+  const heading = node("div",null,"batch-actions");
+  const counter = node("h2");
+  const add = node("button","添加任务");
+  add.type = "button";
+  const list = node("div",null,"family-columns");
+  const review = node("button","核对分配","primary");
+  review.type = "submit";
+  heading.append(counter,add);
+  form.append(heading,list,review);
+  editor.append(setup,form);
+  view.append(editor);
+
+  function updateTasks(){
+    const size = list.childElementCount;
+    list.querySelectorAll("h3").forEach((title,i)=>{ title.textContent = "任务 "+(i+1); });
+    counter.textContent = "待分配任务（"+size+" / 10）";
+    review.hidden = !size;
+    add.disabled = generate.disabled = count.disabled = size === 10;
+    count.max = Math.max(1,10-size);
+    if(count.valueAsNumber > Number(count.max))count.value = count.max;
+    form.querySelector("[role=alert]")?.remove();
+  }
+  function appendDraft(draft){
+    const card = panel();
+    const bar = node("div",null,"batch-actions");
+    const fields = node("fieldset",null,"family-form");
+    const name = familyTaskFields(fields,today);
+    if(draft)fillFamilyTask(fields,draft);
+    bar.append(node("h3"),action("删除任务",()=>{
+      card.remove();
+      updateTasks();
+    }));
+    card.append(bar,fields);
+    list.append(card);
+    return name;
+  }
+  add.onclick = ()=>{
+    appendDraft().focus();
+    updateTasks();
+  };
+  updateTasks();
+
+  plan.onsubmit = async event=>{
+    event.preventDefault();
+    if(editor.disabled || generate.disabled)return;
+    notice.hidden = true;
+    generator.querySelector("[role=alert]")?.remove();
+    const owners = selected().map(child=>child.id);
+    if(!owners.length)return errorAt(generator,Error("请先选择学生。"));
+    if(!prompt.value.trim())return errorAt(generator,Error("请填写任务提示词。"));
+    editor.disabled = true;
+    generate.textContent = "正在生成…";
+    try{
+      const result = await api("/api/admin/family",{
+        action:"suggestBatch",owners,prompt:prompt.value.trim(),count:count.valueAsNumber
+      });
+      result.drafts.forEach(appendDraft);
+      updateTasks();
+      notice.textContent = result.message;
+      notice.hidden = false;
+    }catch(error){
+      errorAt(generator,error);
+    }finally{
+      editor.disabled = false;
+      generate.textContent = "生成草稿";
+    }
+  };
+  form.onsubmit = event=>{
+    event.preventDefault();
+    if(editor.disabled || editor.hidden || !list.childElementCount)return;
+    form.querySelector("[role=alert]")?.remove();
+    const recipients = selected();
+    if(!recipients.length)return errorAt(form,Error("请先选择学生。"));
+    const tasks = Array.from(list.querySelectorAll("fieldset"),fields=>{
+      const entries = Array.from(fields.elements,input=>[input.name,input.value]);
+      return familyTaskData(Object.fromEntries(entries));
+    });
+    const blank = tasks.findIndex(task=>!task.title || !task.condition);
+    if(blank>=0)return errorAt(form,Error("请填写任务 "+(blank+1)+" 的名称和完成条件。"));
+    const full = recipients.filter(child=>child.remaining<tasks.length);
+    if(full.length){
+      return errorAt(form,Error(full.map(child=>child.name).join("、")+"的计划将超过 30 项。请减少任务，或先归档旧计划。"));
+    }
+    familyBatchReview(editor,recipients,tasks,send);
+  };
+}
+
+function familyMediaPreview(record,video){
+  const kind = video ? "视频" : "照片";
+  const box = node("div",null,"family-media-preview");
+  const media = node(video ? "video" : "img");
+  const label = record.day+" · "+record.title+" · 打卡"+kind;
+  if(video){
+    media.controls = true;
+    media.playsInline = true;
+    media.preload = "metadata";
+    media.setAttribute("aria-label",label);
+  }else{
+    media.alt = label;
+  }
+  media.onerror = ()=>{
+    media.hidden = true;
+    errorAt(box,Error("无法加载"+kind+"。打卡可能已更新，请刷新页面后重试。"));
+  };
+  box.append(node("strong",record.title),node("p",record.day,"muted"),media);
+  if(record.note)box.append(node("p",record.note));
+  const dialog = document.querySelector("#drawer");
+  dialog.setAttribute("aria-label",label);
+  showDrawer("打卡"+kind,box);
+  dialog.addEventListener("close",()=>{
+    media.onerror = null;
+    if(video)media.pause();
+    media.removeAttribute("src");
+    if(video)media.load();
+    box.remove();
+    dialog.removeAttribute("aria-label");
+  },{once:true});
+  const params = new URLSearchParams({task:record.task ?? record.id,day:record.day,version:record.version});
+  media.src = "/api/admin/family/media?"+params;
+}
+
+function familyCheckinEvidence(li,record){
+  if(record.note)li.append(node("p",record.note,"family-checkin-note"));
+  if(!record.mediaType)return;
+  const video = record.mediaType.startsWith("video/");
+  const button = node("button",video ? "查看视频" : "查看照片");
+  button.type = "button";
+  button.setAttribute("aria-haspopup","dialog");
+  button.onclick = ()=>familyMediaPreview(record,video);
+  li.append(button);
+}
+
+function familyScores(host,record){
+  function result(box,label,assessment){
+    const verdict = {pass:"达标",fail:"未达标",uncertain:"无法判定"}[assessment.verdict];
+    const score = assessment.score == null ? "" : " · "+assessment.score+" 分";
+    box.append(node("b",label+score+" · "+verdict));
+    if(assessment.feedback)box.append(node("p",assessment.feedback));
+  }
+  for(const [label,assessment] of [["家长修正",record.parent],["AI 评分",record.ai]]){
+    if(!assessment)continue;
+    const box = node("div",null,"family-assessment");
+    result(box,label,assessment);
+    if(assessment.writing)result(box,"书写",assessment.writing);
+    host.append(box);
+  }
+}
+
+function familyCorrectScore(owner,record){
+  const box = node("div",null,"family-admin");
+  const form = node("form",null,"family-form");
+  box.append(node("strong",record.title),node("p",record.day+" · "+record.condition));
+  familyScores(box,record);
+  box.append(node("p","任务评分满分 100，60 分及以上确认完成，低于 60 分退回。书写单独评分。","muted"),form);
+  const current = record.parent || record.ai;
+  const attrs = {type:"number",min:0,max:100,step:1};
+  const score = familyField(form,"任务评分","score",null,current?.score,{...attrs,required:true});
+  const writing = familyField(form,"书写评分（选填）","writing",null,current?.writing?.score,attrs);
+  function comment(label,name,value){
+    const row = node("label",label,"wide");
+    const input = node("textarea");
+    input.name = name;
+    input.value = value || "";
+    input.rows = 2;
+    input.maxLength = 300;
+    row.append(input);
+    form.append(row);
+    return input;
+  }
+  comment("任务评语（选填）","feedback",record.parent?.feedback);
+  const writingNote = comment("书写评语（选填）","writingFeedback",record.parent?.writing?.feedback);
+  const status = node("div",null,"wide family-notice");
+  status.setAttribute("role","status");
+  form.append(status);
+  function update(){
+    writingNote.disabled = writing.value === "";
+    status.hidden = !score.validity.valid;
+    status.textContent = score.valueAsNumber >= 60
+      ? "保存后确认完成。" : record.status==="approved" ? "保存后退回打卡，并扣回已发放的奖励。" : "保存后退回打卡。";
+  }
+  form.oninput = update;
+  update();
+  function grade(score,feedback){
+    return {score,verdict:score>=60?"pass":"fail",feedback:feedback.trim()};
+  }
+  familySubmit(form,"保存修正",async(values,send)=>{
+    const assessment = grade(Number(values.score),values.feedback);
+    assessment.writing = values.writing === "" ? null : grade(Number(values.writing),values.writingFeedback);
+    if(record.status==="approved" && assessment.verdict==="fail" && !confirm("退回这次打卡并扣回已发放的奖励？"))return;
+    await send({action:"correctAssessment",task:record.task??record.id,day:record.day,version:record.version,assessment});
+    await renderRoute();
+  },owner);
+  showDrawer("修正评分",box);
+  score.focus();
 }
 
 function familyApprovals(owner,data,p){
   const box=panel("打卡审核");
+  if(data.pending.length)box.append(node("p","本地 AI 参考文字、照片或视频截图。请核对打卡内容，如有误判可修正评分。","muted"));
   box.append(familyList(data.pending,(li,r)=>{
     const command={action:"reviewTask",task:r.task,day:r.day,version:r.version};
     li.append(node("strong",r.title),node("p",r.day+" · "+r.condition));
-    if(r.note)li.append(node("p",r.note));
-    li.append(familyAction("确认完成",owner,{...command,decision:"approve"}),
-              familyAction("请再试试",owner,{...command,decision:"reject"},"退回这次打卡，今天的任务可以重新提交。"));
+    familyCheckinEvidence(li,r);
+    familyScores(li,r);
+    const verdict = r.ai?.verdict;
+    if(verdict!=="fail")li.append(familyAction("确认完成",owner,{...command,decision:"approve"}));
+    if(verdict!=="pass")li.append(familyAction("请再试试",owner,{...command,decision:"reject"},"退回这次打卡，今天的任务可以重新提交。"));
+    li.append(action("修正评分",()=>familyCorrectScore(owner,r)));
   },"当前没有待审核的打卡。"),familyPager("reviewPage",Number(p.reviewPage)||1,data.reviewTotal,p));
   return box;
+}
+
+function familyCheckinHistory(data,p){
+  const section = node("section",null,"family-checkins");
+  const all = p.checkinScope==="all";
+  const records = all ? data.checkins : data.tasks.filter(t=>t.status==="approved" || t.status==="rejected").reverse();
+  const page = all ? data.checkinPage : Math.max(1,Math.min(Math.ceil(records.length/25),parseInt(p.checkinPage,10)||1));
+  const scopes = [["","当前时段"],["all","全部日期"]];
+  section.append(node("h3","打卡记录"),
+    tabs(scopes.map(([key,label])=>[key,label,routeUrl("family",{...p,checkinScope:key,checkinPage:""})]),all?"all":""),
+    familyList(all ? records : records.slice((page-1)*25,page*25),(li,t)=>{
+      const status = t.status==="rejected" ? "已退回" : "已确认";
+      li.append(node("strong",t.title),node("p",t.day+" · "+status+" · "+t.condition));
+      familyCheckinEvidence(li,t);
+      familyScores(li,t);
+      li.append(action("修正评分",()=>familyCorrectScore(p.owner,t)));
+    },"所选日期内没有已确认或已退回的打卡。"),
+    familyPager("checkinPage",page,all ? data.checkinTotal : records.length,p));
+  return section;
 }
 
 function familyRewardEditor(owner,data){
@@ -147,11 +533,11 @@ function familyRewardEditor(owner,data){
 
 function familyTrends(data,p){
   const box=panel("家庭成长记录");
-  const windows=[["today","近七天"],["week","本周"],["month","本月"]];
-  box.append(tabs(windows.map(([key,title])=>[key,title,routeUrl("family",{...p,period:key})]),data.period));
+  const windows=[["today","今天"],["week","本周"],["month","本月"]];
+  box.append(tabs(windows.map(([key,title])=>[key,title,routeUrl("family",{...p,period:key,checkinScope:"",checkinPage:""})]),data.period));
   const days=data.trend.filter(d=>d.day<=data.today);
   const total=days.reduce((a,d)=>({completed:a.completed+d.completed,minutes:a.minutes+d.minutes}),{completed:0,minutes:0});
-  box.append(node("p","完成 "+total.completed+" 项 · 按任务预计用时合计 "+total.minutes+" 分钟"));
+  box.append(node("p",(data.period==="today"?"近七天":"")+"完成 "+total.completed+" 项 · 按任务预计用时合计 "+total.minutes+" 分钟"));
   const peak=Math.max(1,...days.map(d=>d.completed)),bars=node("div",null,"family-trend");
   bars.setAttribute("aria-label","各日已确认的任务数量");
   for(const d of days){
@@ -168,12 +554,17 @@ function familyTrends(data,p){
   const detail=node("details");
   detail.append(node("summary","查看每日明细与等级变化"),table(["日期","已完成","预计分钟","经验变化","累计经验","等级"],
     days.map(d=>[d.day,d.completed,d.minutes,d.xp,d.totalXp,d.level])));
-  box.append(detail);return box;
+  box.append(detail,familyCheckinHistory(data,p));return box;
 }
 
 async function familyView(view,p){
   view.classList.add("family-admin");
-  view.append(node("h1","家庭任务"));
+  if(p.batch==="1")return familyBatchView(view);
+  const heading = node("div",null,"batch-actions");
+  const batch = action("批量安排任务",()=>{ location.hash = routeUrl("family",{batch:1}); });
+  batch.className = "primary";
+  heading.append(node("h1","家庭任务"),batch);
+  view.append(heading);
   if(!p.owner){
     const box=panel("为哪个孩子安排任务");
     box.append(filterForm("family",p,[["搜索学生","search",null,p.search]]));view.append(box);
@@ -189,7 +580,7 @@ async function familyView(view,p){
              ["今日已完成",data.summary.completedToday+" / "+data.summary.plannedToday],["待审核打卡",data.reviewTotal]]));
   const columns=node("div",null,"family-columns"),plans=panel("当前计划");
   plans.append(familyList(data.plans,(li,t)=>{
-    li.append(node("strong",t.title),node("p",t.condition),node("p",[familyCategories[t.category],t.minutes+" 分钟",t.points+" 积分",t.startDay,t.repeat==="daily"?"每天":"一次"].join(" · ")),
+    li.append(node("strong",t.title),node("p",t.condition),node("p",[familyCategories[t.category],t.minutes+" 分钟",t.points+" 积分",t.startDay,t.repeat==="daily"?"每天":"一次",t.review?"家长审核":familyAutoReview].join(" · ")),
       familyAction("归档",owner,{action:"archiveTask",task:t.id},"归档这项计划？新的打卡将关闭，历史记录会保留。"));
   },"还没有计划，可先分配一件孩子原本就要做的事。"));
   const history=panel("奖励兑现");

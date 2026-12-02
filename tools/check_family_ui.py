@@ -1,10 +1,14 @@
 """Exercise the parent/child household workflow in a temporary LAN instance."""
 import argparse
+from io import BytesIO
 from pathlib import Path
 import secrets
+import shutil
+import subprocess
 import sys
 import tempfile
 from threading import Thread
+from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import lan
@@ -14,6 +18,141 @@ from lan_tls import FamilyServer
 class QuietHandler(lan.Handler):
     def log_message(self, *_):
         pass
+
+
+def fixture_assessment(db, owner, task, note, media):
+    if task["title"] == "整理画笔":
+        return dict(verdict="fail", score=45, feedback="还少一支画笔。", writing=None)
+    return dict(verdict="pass", score=80, feedback="已完成阅读。",
+                writing=dict(verdict="pass", score=70, feedback="摘录清晰。"))
+
+
+def check_batch(adult, student, base):
+    """Exercise prompt drafts, a manual edit, and retrying a committed assignment."""
+    from playwright.sync_api import expect
+    import family_planner
+
+    def create(name):
+        response = adult.request.post(base+"/api/admin/accounts",headers={"Origin":base},
+                                      data={"name":name,"grade":6,"password":secrets.token_urlsafe(18)})
+        assert response.status == 201, response.status
+        return response.json()["id"]
+
+    included, excluded = create("一起练习"), create("本次不参加")
+    def plans(owner):
+        return adult.request.get(base+"/api/admin/family?owner="+owner).json()["plans"]
+
+    def layout():
+        for width,height in ((1366,900),(768,1024),(390,844),(320,568)):
+            adult.set_viewport_size({"width":width,"height":height})
+            assert adult.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+
+    adult.get_by_role("link",name="家庭任务",exact=True).click()
+    adult.get_by_text("批量安排任务",exact=True).click()
+    adult.get_by_role("checkbox",name="全选学生").check()
+    adult.get_by_role("checkbox",name="本次不参加").uncheck()
+    expect(adult.get_by_role("checkbox",name="一起练习")).to_be_checked()
+    adult.get_by_label("任务提示词").fill("阅读 10 分钟、整理书桌 5 分钟")
+    adult.get_by_label("生成数量").fill("2")
+    # Occupy the planner to exercise the offline path without a model dependency.
+    with family_planner._available:
+        adult.get_by_role("button",name="生成草稿").click()
+        titles = adult.get_by_label("任务名称",exact=True)
+        expect(titles).to_have_count(2)
+    titles.first.fill("一起阅读")
+    adult.get_by_role("button",name="添加任务").click()
+    titles.last.fill("整理画笔")
+    adult.get_by_label("怎样算完成").last.fill("把三支画笔放回笔筒。")
+    adult.get_by_label("打卡后").last.select_option("0")
+    layout()
+    adult.get_by_role("button",name="核对分配").click()
+    confirm = adult.get_by_role("button",name="确认分配")
+    expect(confirm).to_be_visible()
+    assert plans(included) == []
+    layout()
+
+    def lose_reply(route):
+        assert route.fetch().ok
+        route.abort()
+
+    adult.route("**/api/admin/family",lose_reply,times=1)
+    confirm.click()
+    expect(adult.get_by_role("alert")).to_be_visible()
+    confirm.click()
+    expect(adult.get_by_text("继续安排",exact=True)).to_be_visible()
+    assigned = plans(included)
+    assert len(assigned) == 3 and plans(excluded) == []
+    expected = {t["title"] for t in assigned}
+    assert {"一起阅读","整理画笔"} <= expected
+    own = student.request.get(base+"/api/family").json()["tasks"]
+    assert len(own) == 4 and expected <= {t["title"] for t in own}
+
+
+def check_video(adult, child, base):
+    """Submit a video-only check-in and play it from the parent account."""
+    from playwright.sync_api import expect
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+        print("缺少 FFmpeg 或 ffprobe，跳过视频播放检查。")
+        return
+    child.goto(base+"/#tasks")
+    child.reload()
+    task = child.locator("article[data-task]").filter(has_text="整理画笔")
+    task.get_by_role("button",name="打卡",exact=True).click()
+    with tempfile.TemporaryDirectory() as directory:
+        movie = Path(directory)/"clip.mp4"
+        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=blue:s=160x100:d=2",
+                        "-c:v","libx264","-pix_fmt","yuv420p",str(movie)],check=True)
+        child.locator("#atlas-note-form input[accept='video/*']").set_input_files(movie)
+        expect(child.locator("#atlas-note-form video")).to_be_visible()
+        child.get_by_role("button",name="保存并打卡").click()
+        expect(task.locator("[data-status=pending]")).to_be_visible()
+        expect(task).to_contain_text("AI 评分 · 45 分 · 未达标")
+    adult.get_by_role("link",name="家庭测试学生",exact=True).click()
+    adult.get_by_role("button",name="查看视频").click()
+    adult.locator("#drawer video").evaluate("el => {el.muted = true; return el.play()}")
+    adult.wait_for_function("document.querySelector('#drawer video').currentTime > 0")
+    adult.get_by_role("button",name="关闭详情").click()
+    pending = adult.locator("li").filter(has_text="还少一支画笔")
+    expect(pending.get_by_role("button",name="确认完成",exact=True)).to_have_count(0)
+    pending.get_by_role("button",name="修正评分").click()
+    adult.get_by_label("任务评分").fill("60")
+    adult.get_by_role("button",name="保存修正").click()
+    expect(adult.get_by_text("当前没有待审核的打卡。")).to_be_visible()
+    child.reload()
+    expect(task.locator("[data-status=approved]")).to_be_visible()
+    expect(task).to_contain_text("家长修正 · 60 分 · 达标")
+
+
+def check_homework(adult, child, base, image):
+    """An ungraded photo counts toward the quota and awaits a parent score for stars."""
+    from playwright.sync_api import expect
+    child.goto(base+"/#basic")
+    card = child.locator("#homework-card")
+    with patch("homework.assess", return_value=(False, 0, "无法辨认作答。", [])):
+        card.locator("input[type=file]:not([capture])").set_input_files(
+            dict(name="work.png", mimeType="image/png", buffer=image))
+        card.get_by_role("button",name="提交评分").click()
+        expect(card.locator(".chip")).to_contain_text("今日 1 /")
+        expect(card).to_contain_text("待家长评分 · 暂未发星")
+
+    adult.get_by_role("link",name="账号管理",exact=True).click()
+    adult.get_by_role("link",name="家庭测试学生",exact=True).click()
+    adult.get_by_role("link",name="作业打卡").click()
+    adult.get_by_role("button",name="查看与修正").click()
+    drawer = adult.get_by_role("dialog")
+    expect(drawer.get_by_role("button",name="保存星数")).to_be_disabled()
+    expect(drawer.get_by_label("作业评分")).to_have_value("")
+    drawer.get_by_label("作业评分").fill("90")
+    drawer.get_by_label("家长评语").fill("答案正确。")
+    expect(drawer.get_by_role("status")).to_contain_text("2 颗星")
+    assert drawer.evaluate("el => el.scrollWidth <= el.clientWidth")
+    drawer.get_by_role("button",name="保存评分").click()
+    expect(adult.get_by_text("家长 90 分 · 达标",exact=True)).to_be_visible()
+    child.reload()
+    expect(card.get_by_text("最近一次 · 90 分 · 达标 · 2 颗星")).to_be_visible()
+    card.locator("summary").click()
+    for result in ("AI 评分 · 无法判定","无法辨认作答。","家长修正 · 90 分 · 达标","答案正确。"):
+        expect(card.locator("details")).to_contain_text(result)
 
 
 def check(browser, base, password):
@@ -71,14 +210,44 @@ def check(browser, base, password):
         child.goto(base+"/#tasks")
         expect(child.get_by_text("暂时无法读取家庭记录",exact=False)).to_be_visible()
         child.get_by_role("button",name="重试",exact=True).click()
-        child.get_by_role("button",name="写记录").click()
+        child.get_by_role("button",name="打卡",exact=True).click()
+        child.get_by_label("做了什么").fill("  \u200b ")
+        child.get_by_role("button",name="保存并打卡").click()
+        expect(child.locator("#atlas-note-form [role=alert]")).to_contain_text("请填写")
+        assert student.request.get(base+"/api/family").json()["tasks"][0]["status"] == "open"
         child.get_by_label("做了什么").fill("我喜欢末尾的句子 <书>。")
+        from PIL import Image
+        image = BytesIO()
+        Image.new("RGB",(120,80),"green").save(image,format="PNG")
+        album = child.locator("#atlas-note-form input[type=file]:not([capture])")
+        album.set_input_files(dict(name="book.png",mimeType="image/png",buffer=image.getvalue()))
+        expect(child.get_by_alt_text("待提交的打卡照片")).to_be_visible()
+        assert child.locator("#dialog").evaluate("el => el.scrollWidth <= el.clientWidth")
+        child.route("**/api/family/media",lambda route:route.abort(),times=1)
+        child.get_by_role("button",name="保存并打卡").click()
+        expect(child.locator("#atlas-note-form [role=alert]")).to_contain_text("重试")
+        expect(child.get_by_alt_text("待提交的打卡照片")).to_be_visible()
         child.get_by_role("button",name="保存并打卡").click()
         expect(child.locator("[data-status=pending]")).to_be_visible()
+        expect(child.get_by_text("书写 · 70 分 · 达标")).to_be_visible()
         adult.reload()
         expect(adult.get_by_text("我喜欢末尾的句子 <书>。",exact=True)).to_be_visible()
+        adult.get_by_role("button",name="查看照片").click()
+        adult.wait_for_function("document.querySelector('#drawer img')?.naturalWidth > 0")
+        adult.get_by_role("button",name="关闭详情").click()
         adult.get_by_role("button",name="确认完成",exact=True).click()
         expect(adult.get_by_text("当前没有待审核的打卡。")).to_be_visible()
+        expect(adult.locator(".family-checkins").get_by_role("button",name="查看照片")).to_be_visible()
+        adult.get_by_role("button",name="修正评分").click()
+        expect(drawer.get_by_label("任务评分")).to_have_value("80")
+        drawer.get_by_label("任务评分").fill("94")
+        drawer.get_by_label("书写评分").fill("90")
+        drawer.get_by_label("书写评语").fill("摘录了完整句子。")
+        drawer.get_by_role("button",name="保存修正").click()
+        expect(adult.locator(".family-checkins")).to_contain_text("家长修正 · 94 分 · 达标")
+        child.reload()
+        for result in ("AI 评分 · 80 分 · 达标","家长修正 · 94 分 · 达标","书写 · 90 分 · 达标","摘录了完整句子。"):
+            expect(child.get_by_text(result,exact=True)).to_be_visible()
 
         child.goto(base+"/#shop")
         child.reload()
@@ -104,6 +273,9 @@ def check(browser, base, password):
         adult.get_by_role("link",name="系统设置").click()
         adult.get_by_label("网站外观").select_option("dark")
         expect(adult.locator("html")).to_have_attribute("data-theme","dark")
+        check_batch(adult,student,base)
+        check_video(adult,child,base)
+        check_homework(adult,child,base,image.getvalue())
         assert not errors, errors
     except Exception:
         print("Browser errors:", errors, "Failed requests:", failed_requests)
@@ -130,7 +302,7 @@ def main():
             thread = Thread(target=server.serve_forever,daemon=True)
             thread.start()
             try:
-                with sync_playwright() as engine:
+                with patch("family_assessment.assess", side_effect=fixture_assessment), sync_playwright() as engine:
                     browser = (engine.webkit.launch(headless=True) if args.channel=="webkit" else engine.chromium.launch(channel=args.channel,headless=True))
                     try:
                         check(browser,"http://"+host,password)

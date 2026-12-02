@@ -1,11 +1,26 @@
 import unittest
+from io import BytesIO
+import json
 from unittest.mock import patch
 
 from ink_recognition import recognize_ink
 from ink_vision import exemplars, vision_assessment
+import ink_assessment
 
 
 class TestLocalInk(unittest.TestCase):
+    def test_score_checks_order_and_does_not_depend_on_pen_speed(self):
+        self.assertEqual(ink_assessment.samples([[0,0],[8,0],[16,0]]),
+                         ink_assessment.samples([[0,0],[16,0]]))
+        def model(*args, **kwargs):
+            answer = dict(uncertain=False,score=95,feedback="结构正确。")
+            return BytesIO(json.dumps({"message":{"content":json.dumps(answer)}}).encode())
+        with patch.object(ink_assessment.LOCAL,"open",side_effect=model):
+            lines = exemplars()["十"]
+            self.assertEqual(ink_assessment.grade_ink(lines,"十")["score"],95)
+            self.assertIsNone(ink_assessment.grade_ink(lines[::-1],"十")["score"])
+            self.assertIsNone(ink_assessment.grade_ink(lines,"木")["score"])
+
     def test_wrong_glyph_does_not_receive_target_in_blind_pass(self):
         with patch("ink_vision.choose", return_value="本") as choose:
             result = vision_assessment(exemplars()["本"], "木")

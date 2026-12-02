@@ -35,6 +35,18 @@ function mountHomework() {
   paintHomework();
 }
 
+function homeworkResult(record) {
+  if (record.score == null) return "待家长评分 · 暂未发星";
+  return record.score+" 分 · "+(record.score >= 60 ? "达标" : "未达标")+" · "+record.stars+" 颗星";
+}
+
+function homeworkAssessment(host, label, score, feedback) {
+  const result = document.createElement("p");
+  const description = score == null ? "无法判定" : score+" 分 · "+(score >= 60 ? "达标" : "未达标");
+  result.textContent = label+" · "+description+(feedback ? "　"+feedback : "");
+  host.append(result);
+}
+
 function paintHomework() {
   const card = $("homework-card");
   if (!card) return;
@@ -47,24 +59,34 @@ function paintHomework() {
   card.querySelector(".chip").textContent = day+" · 今日 "+records.length+" / "+limit+" 次";
   if (records.length) {
     const history = document.createElement("details"), summary = document.createElement("summary");
-    summary.textContent = "今日打卡记录 · 共 "+records.reduce((sum,r)=>sum+r.stars,0)+" 颗星";
+    const pending = records.filter(r=>r.score == null).length;
+    summary.textContent = "今日打卡记录 · 共 "+records.reduce((sum,r)=>sum+r.stars,0)+" 颗星"+
+      (pending ? " · "+pending+" 份待家长评分" : "");
     history.append(summary);
     for (const record of records) {
-      const detail = document.createElement("p");
-      detail.textContent = "第 "+record.slot+" 次 · "+record.score+" 分 · "+record.stars+" 颗星　"+record.feedback;
+      const detail = document.createElement("div"), title = document.createElement("b");
+      detail.className = "atlas-assessment";
+      detail.style.overflowWrap = "anywhere";
+      title.textContent = "第 "+record.slot+" 次 · "+(record.score == null ? "待家长评分 · 暂未发星" : record.stars+" 颗星");
+      detail.append(title);
+      if (record.parent_score != null) homeworkAssessment(detail,"家长修正",record.parent_score,record.parent_feedback);
+      const aiScore = record.ai_score === undefined ? record.score : record.ai_score;
+      homeworkAssessment(detail,"AI 评分",aiScore,record.ai_feedback ?? record.feedback);
       history.append(detail);
     }
-    card.append(history);
+    const latest = document.createElement("p");
+    latest.textContent = "最近一次 · "+homeworkResult(records[0]);
+    card.append(latest, history);
   }
   if (records.length >= limit) {
     clearHomeworkDraft();
     homeworkMessage = "";
     const result = document.createElement("p");
-    result.textContent = "今日 "+limit+" 次已完成。最近一次 "+records[0].score+" 分，获得 "+records[0].stars+" 颗星。";
+    result.textContent = "今日已提交 "+limit+" 份作业。";
     card.append(result);
     return;
   }
-  card.insertAdjacentHTML("beforeend", `<p>每天最多提交 ${limit} 份不同的作业。同一份作业只计一次。60–89 分得 1 颗星，90–100 分得 2 颗星。</p>
+  card.insertAdjacentHTML("beforeend", `<p>每天最多提交 ${limit} 份不同的作业。60–89 分得 1 颗星，90–100 分得 2 颗星。AI 无法判定时，由家长评分后发星，仍计入今天的提交次数。</p>
     <div class="draft-actions"><button type="button">拍照</button><input type="file" accept="image/*" capture="environment" hidden>
     <button type="button">录像</button><input type="file" accept="video/*" capture="environment" hidden>
     <button type="button">从相册选择</button><input type="file" accept="image/*,video/mp4,video/quicktime,video/webm,.mov,.mp4,.webm" hidden></div>
@@ -121,7 +143,7 @@ function paintHomework() {
         throw Error(result.error || "提交失败，请重试。");
       }
       clearHomeworkDraft();
-      homeworkMessage = result.day+" 第 "+result.slot+" 次打卡 · "+result.score+" 分 · 已获 "+result.stars+" 颗星";
+      homeworkMessage = result.day+" 第 "+result.slot+" 次打卡已提交。";
       await synchronize();
     } catch (err) { homeworkMessage = err instanceof TypeError ? "连接失败，请检查网络后重试。" : err.message; }
     finally { homeworkBusy = false; paintHomework(); }

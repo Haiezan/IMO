@@ -2,6 +2,8 @@
 import argparse
 import admin_console
 import family_growth
+import family_media
+import ink_assessment
 from datetime import date, timedelta
 from itertools import groupby
 import games
@@ -100,6 +102,7 @@ def initialize(path):
         db.executescript(review_cards.SCHEMA)
         db.executescript(model_usage.SCHEMA)
         db.executescript(admin_console.SCHEMA)
+        db.executescript(ink_assessment.SCHEMA)
         homework.initialize(db)
         db.executescript(oral.SCHEMA)
         family_growth.initialize(db)
@@ -321,6 +324,13 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path in ("/api/family/media", "/api/admin/family/media"):
+            with closing(connect(self.server.database)) as db:
+                account = self.account(db)
+                if not account or bool(account[2]) != self.admin_entry():
+                    return self.reply(403 if account else 401, {})
+                params = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
+                return family_media.serve(self, db, account, params)
         if path == "/family-root.cer" and getattr(self.server,"tls",None):
             return self.send(200,lan_tls.PUBLIC.read_bytes(),"application/x-x509-ca-cert")
         if not path.startswith("/api/admin/console/") and path not in ("/", "/oral", "/index.html", "/login", "/api/progress", "/api/family", "/api/admin/family", "/admin", "/api/admin/accounts", "/api/admin/history", "/api/admin/rewards", "/api/admin/homework-photo", "/api/admin/entertainment", "/api/admin/model-usage", "/api/admin/subscription"):
@@ -397,18 +407,7 @@ class Handler(SimpleHTTPRequestHandler):
         html = html.replace(b'<script defer src="narration.js">', b'<script defer src="host-narration.js"></script><script defer src="narration.js">', 1)
         self.send(200, html, "text/html; charset=utf-8")
 
-    def homework_media(self, db, uid):
-        row = db.execute("SELECT media_type,length(photo) FROM homework_checkins WHERE id=?", (uid,)).fetchone()
-        if not row:
-            return self.reply(404, {})
-        mime, inline_size = row
-        size = inline_size
-        if not size:
-            last = db.execute("""SELECT part,length(data) FROM homework_video_chunks
-                WHERE checkin=? ORDER BY part DESC LIMIT 1""", (uid,)).fetchone()
-            if not last:
-                return self.reply(404, {})
-            size = last[0] * homework.VIDEO_CHUNK + last[1]
+    def begin_media(self, mime, size):
         start, end = 0, size - 1
         requested = self.headers.get("Range")
         if requested:
@@ -435,6 +434,24 @@ class Handler(SimpleHTTPRequestHandler):
         if requested:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         self.end_headers()
+        return start, end
+
+    def homework_media(self, db, uid):
+        row = db.execute("SELECT media_type,length(photo) FROM homework_checkins WHERE id=?", (uid,)).fetchone()
+        if not row:
+            return self.reply(404, {})
+        mime, inline_size = row
+        size = inline_size
+        if not size:
+            last = db.execute("""SELECT part,length(data) FROM homework_video_chunks
+                WHERE checkin=? ORDER BY part DESC LIMIT 1""", (uid,)).fetchone()
+            if not last:
+                return self.reply(404, {})
+            size = last[0] * homework.VIDEO_CHUNK + last[1]
+        interval = self.begin_media(mime, size)
+        if interval is None:
+            return
+        start, end = interval
         try:
             while start <= end:
                 part, offset = divmod(start, homework.VIDEO_CHUNK)
@@ -487,6 +504,15 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(403, {"error":"学生注册已关闭，请使用已有家庭账号登录。"})
         if self.path == "/api/homework/video":
             return self.upload_homework_video()
+        if self.path == "/api/family/media":
+            if self.headers.get_content_type() != "application/octet-stream":
+                return self.reply(415, {})
+            with closing(connect(self.server.database)) as db:
+                account = self.account(db)
+                if not account or account[2]:
+                    return self.reply(403 if account else 401, {})
+                return self.reply(*family_media.submit(db, account, self.rfile,
+                                  self.headers.get("Content-Length"), self.server.database))
         if self.headers.get_content_type() != "application/json":
             return self.reply(415, {})
         try:
@@ -531,6 +557,11 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.reply(403,{})
                 with model_usage.account_scope(db,account[0],"作业打卡",track=True):
                     return self.reply(*homework.submit(db,account[0],account[3],data))
+            if self.path in ("/api/admin/ink-score", "/api/admin/homework-score"):
+                if not account[2]:
+                    return self.reply(403, {})
+                correct = ink_assessment.correct if self.path.endswith("/ink-score") else homework.correct_score
+                return self.reply(*correct(db, account[0], data))
             if self.path == "/api/admin/homework-stars":
                 if not account[2]:
                     return self.reply(403,{})
@@ -556,6 +587,10 @@ class Handler(SimpleHTTPRequestHandler):
                 with model_usage.account_scope(db, account[0], "直接讲题", data.get("id"), track=True):
                     return self.reply(*explain(data))
             if self.path == "/api/handwriting":
+                if "question" in data:
+                    if account[2] or data.get("owner") != account[0]:
+                        return self.reply(403, {})
+                    return self.reply(*ink_assessment.preview(db,account[0],data))
                 with model_usage.account_scope(db, account[0], "手写识别", track=True):
                     return self.reply(*recognize_ink(data))
             if self.path in ("/api/logout","/api/admin/logout"):
@@ -698,6 +733,8 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.reply(400,{})
                 try:
                     value = validated(n, v, question_assets()[1])
+                    if n.startswith("attempt:"):
+                        ink_assessment.bind(db,account[0],value)
                     encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
                     encoded.encode("utf-8")
                     s.encode("utf-8")
@@ -775,6 +812,11 @@ def lan_address():
 
 
 if __name__ == "__main__":
+    # Optional per-user FFmpeg tools for the Windows family server.
+    if os.name == "nt":
+        media_bin = DEFAULT_DATABASE.parent / "media" / "bin"
+        if media_bin.is_dir():
+            os.environ["PATH"] = os.pathsep.join((os.environ.get("PATH", ""), str(media_bin)))
     parser = argparse.ArgumentParser()
     parser.add_argument("--bind")
     parser.add_argument("--port", type=int, default=8766)

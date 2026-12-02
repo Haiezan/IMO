@@ -7,7 +7,7 @@ function attemptsFor(s, id) {
 function answered(s, id) {
   const tries = attemptsFor(s, id);
   // Older versions closed the question on its first submission.
-  return tries.find(a => a.ok || !a.tryNo || a.tryNo >= TRY_LIMIT);
+  return tries.find(a => a.ok || a.inkPending || !a.tryNo || a.tryNo >= TRY_LIMIT);
 }
 
 function attemptName(a) {

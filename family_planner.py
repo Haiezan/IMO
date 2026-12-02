@@ -1,11 +1,12 @@
-"""Preview one small, parent-editable task using the household's local Ollama."""
+"""Preview parent-editable tasks using the household's local Ollama or templates."""
 from datetime import date, timedelta
 from http.client import HTTPException
 import json
+import re
 from threading import BoundedSemaphore
 from urllib.request import Request
 
-from family_growth import CATEGORIES, choice, integer, text_value
+from family_growth import CATEGORIES, choice, integer, require, task_fields, text_value
 from family_overview import planned_tasks
 from homework import today
 from ink_vision import LOCAL, MODEL, URL
@@ -85,3 +86,186 @@ def suggest(db, owner, data):
             _available.release()
     return {"source":source,"message":message,"draft":{"title":title,"condition":condition,"minutes":minutes,
             "category":category,"difficulty":difficulty,"review":True,"repeat":"once","startDay":day}}
+
+
+def _topic_key(title, start):
+    return "".join(title.casefold().split()), start
+
+
+def _checked_batch(drafts, count, day):
+    require(isinstance(drafts, list) and len(drafts) == count, "草稿数量不符。")
+    result, seen = [], set()
+    for item in drafts:
+        require(isinstance(item, dict), "草稿格式有误。")
+        task = task_fields(dict(item, review=True), day)
+        key = _topic_key(task["title"], task["startDay"])
+        require(key not in seen, "同一天的草稿标题重复。")
+        seen.add(key)
+        result.append(task)
+    return result
+
+
+def batch_with_model(grades, prompt, count, day):
+    fields = {
+        "title": {"type":"string"}, "condition": {"type":"string"},
+        "minutes": {"type":"integer","minimum":1,"maximum":180},
+        "category": {"type":"string","enum":list(CATEGORIES)},
+        "difficulty": {"type":"integer","minimum":1,"maximum":5},
+        "repeat": {"type":"string","enum":["once","daily"]}, "startDay": {"type":"string"},
+    }
+    item = {"type":"object","properties":fields,"required":list(fields),"additionalProperties":False}
+    schema = {"type":"object","properties":{"drafts":{"type":"array","items":item,"minItems":count,"maxItems":count}},
+              "required":["drafts"],"additionalProperties":False}
+    instructions = ("按家长描述拟定指定数量的中文家庭任务，每项都适合所列年级。标题简短明确，"
+                    "同一天的任务内容各不相同。用一句话写出可观察的完成条件，遵守指定时长。"
+                    "优先拆分已有安排，不增加购物、危险动作，不写姓名、积分或排名。"
+                    "难度1最易，5最难。开始日期用YYYY-MM-DD，默认今天、一次性(once)。"
+                    "明确要求长期每天重复才用daily。一周等短期计划用once并按日期分配。"
+                    "类别取以下英文键 " + json.dumps(CATEGORIES, ensure_ascii=False))
+    context = dict(年级=grades, 家长描述=prompt, 数量=count, 今天=day, 星期=date.fromisoformat(day).isoweekday())
+    body = {"model":MODEL,"stream":False,"think":False,"format":schema,
+            "messages":[{"role":"system","content":instructions},{"role":"user","content":json.dumps(context,ensure_ascii=False)}],
+            "options":{"temperature":0.3,"num_predict":256*count+64,"num_ctx":6144}}
+    request = Request(URL, data=json.dumps(body).encode(), headers={"Content-Type":"application/json"})
+    with attempt("ollama", MODEL) as usage, LOCAL.open(request, timeout=45) as response:
+        result = json.load(response)
+        require(isinstance(result, dict), "模型回复格式有误。")
+        usage.update(input=result.get("prompt_eval_count"), output=result.get("eval_count"))
+        data = json.loads(result["message"]["content"])
+        drafts = _checked_batch(data["drafts"], count, day)
+        usage.update(status="ok")
+        return drafts
+
+
+# Specific activities come first so e.g. 整理书桌 stays a chore and 英语阅读 stays English.
+_ACTIVITIES = (
+    ("chore", r"整理|收拾|家务|打扫|洗碗|叠衣|扫地|擦桌|拖地", "请家人查看完成后的样子。"),
+    ("english", r"口语|对话", "用英语和家人完成一轮问答。"),
+    ("english", r"英语|英文|单词|听力", "选一个刚练过的词或句子，读给家人听并说出意思。"),
+    ("math", r"数学|口算|计算|应用题|算术|奥数|九九乘法", "核对答案，向家人讲清一道题的做法。"),
+    ("chinese", r"练字|写字|生字|书法", "圈出一个写得满意的字，给家人看。"),
+    ("chinese", r"语文|课文|古诗|唐诗|拼音|背诵|作文", "把练过的一句读给家人听，说出它的意思。"),
+    ("reading", r"阅读|读书|读绘本|朗读|看书|课外书|读《", "用自己的话向家人讲一个读到的细节。"),
+    ("sport", r"运动|体育|跳绳|跑步|散步|踢球|篮球|足球|体操|拉伸|锻炼", "按舒服的节奏活动，记下实际时长或次数。"),
+    ("music", r"练琴|钢琴|提琴|弹琴|吉他|乐器|音乐|唱歌|古筝", "把练过的一小段表演给家人听。"),
+    ("art", r"艺术|美术|画画|绘画|手工|折纸|舞蹈", "给家人展示成果，说说最满意的一处。"),
+    ("habit", r"习惯|刷牙|洗手|起床|睡觉|早睡|喝水|书包", "记下完成时间，请家人核对。"),
+)
+_DURATION = re.compile(r"(\d+|[一二三四五六七八九两]?十[一二三四五六七八九]?|[一二三四五六七八九两])\s*分钟")
+_WHEN = re.compile(r"今天|今日|明天|明日|后天|周末|(?:周|星期)[一二三四五六日天]")
+_DAILY = re.compile(r"每天|每日|天天")
+_WEEK = re.compile(r"一周|七天|7\s*天")
+_PHASES = (
+    ("选目标", "选一个今天能做到的小目标，说给家人听。"),
+    ("准备", "找齐需要用的物品或资料，给家人看。"),
+    ("列步骤", "按顺序说出两个具体步骤。"),
+    ("先试一步", "尝试第一步，给家人看结果。"),
+    ("找难点", "指出一处不熟悉的地方，说说难在哪里。"),
+    ("想办法", "和家人讨论一个能解决难点的办法。"),
+    ("改进", "试用讨论过的办法，说说结果有什么变化。"),
+    ("检查", "对照目标检查一遍，指出一处做得好的地方。"),
+    ("总结", "用一句话说说下次想保留哪种做法。"),
+)
+
+
+def _activity(part):
+    for category, pattern, condition in _ACTIVITIES:
+        if re.search(pattern, part):
+            return category, condition
+    return "custom", "向家人展示完成的结果，或说出完成了哪一步。"
+
+
+def _minutes(match):
+    raw = match[1].replace("两", "二")
+    if raw.isdecimal():
+        return max(1, min(180, int(raw)))
+    digits = "零一二三四五六七八九"
+    if "十" in raw:
+        tens, units = raw.split("十")
+        return 10 * digits.index(tens or "一") + digits.index(units or "零")
+    return digits.index(raw)
+
+
+def _topics(prompt):
+    # Commas can separate tasks or introduce constraints such as 每项5分钟.
+    topics = []
+    for line in re.split(r"[\n；;。]+", prompt):
+        line = re.sub(r"^\s*\d+、", "", line)
+        for part in re.split(r"[，,、]+", line):
+            part = re.sub(r"^\s*(?:[-*•]|\d+[.)）])?\s*", "", part).strip()
+            split = re.split(r"以及|和|与", part)
+            if not all(_activity(p)[0] != "custom" for p in split):
+                split = [part]
+            for piece in split:
+                label = re.sub(r"^(明天|今天)(起|开始)", "", piece.strip())
+                label = _DURATION.sub("", _DAILY.sub("", _WHEN.sub("", label))).strip().strip("：:").strip()
+                label = re.sub(r"^.*?(安排|生成|设计|包括|包含|围绕)(一周|[一二三四五六七八九十\d]+[个项])?(的)?", "", label).strip()
+                if not label or re.fullmatch(r"(每项|每个任务|每次|各)?\s*(以内|左右)?", label):
+                    continue
+                category, condition = _activity(label)
+                if category == "custom" and re.search(r"安排|生成|设计|任务|计划|年级", label):
+                    continue
+                topics.append((label, piece, category, condition))
+    return topics or [(prompt, prompt, *_activity(prompt))]
+
+
+def _start_date(base, marker):
+    if not marker:
+        return base
+    word = marker.group()
+    offset = {"今天":0, "今日":0, "明天":1, "明日":1, "后天":2, "周末":max(0, 5-base.weekday())}.get(word)
+    if offset is None:
+        weekday = "一二三四五六日".index(word[-1].replace("天", "日"))
+        offset = (weekday-base.weekday()) % 7
+    return base + timedelta(days=offset)
+
+
+def _template_batch(grades, prompt, count, day):
+    topics = _topics(prompt)
+    base = date.fromisoformat(day)
+    week = _WEEK.search(prompt)
+    daily = _DAILY.search(prompt) and not week
+    when = _WHEN.search(prompt)
+    default = 5 if min(grades) <= 2 else 10
+    common = re.search(r"(?:每项|每个任务|每次|各)\s*" + _DURATION.pattern, prompt)
+    drafts, seen = [], set()
+    for i in range(count):
+        label, piece, category, check = topics[i % len(topics)]
+        explicit = _WHEN.search(piece)
+        start = _start_date(base, explicit or when)
+        if week and not explicit:
+            start += timedelta(days=min(6, i * 7 // count))
+        repeat = "daily" if daily and (not explicit or _DAILY.search(piece)) and "一次性" not in piece else "once"
+        duration = _DURATION.search(piece) or common
+        minutes = _minutes(duration) if duration else default
+        title = label[:60].strip()
+        condition = f"完成「{label[:100]}」。{check}"
+        for step, detail in _PHASES:
+            if _topic_key(title, start) not in seen:
+                break
+            title = f"{label[:48]} · {step}"
+            condition = f"围绕「{label[:100]}」，{detail}"
+        seen.add(_topic_key(title, start))
+        drafts.append(dict(title=title, condition=condition, minutes=minutes, category=category,
+                           difficulty=1, review=True, repeat=repeat, startDay=start.isoformat()))
+    return _checked_batch(drafts, count, day)
+
+
+def suggest_batch(db, actor, grades, data):
+    """Preview shared tasks without reading student profiles or assigning any tasks."""
+    prompt = text_value(data, "prompt", 500)
+    count = integer(data, "count", 1, 10)
+    require(grades and all(type(g) is int and 1 <= g <= 8 for g in grades), "请选择有效的学生年级。")
+    grades = sorted(set(grades))
+    day = today()
+    if _available.acquire(blocking=False):
+        try:
+            with account_scope(db, actor, "家庭任务规划"):
+                drafts = batch_with_model(grades, prompt, count, day)
+            return {"source":"ollama", "message":"本地模型已生成草稿，请核对内容和日期后分配。", "drafts":drafts}
+        except (ValueError, KeyError, TypeError, OSError, HTTPException):
+            pass
+        finally:
+            _available.release()
+    return {"source":"template", "message":"本地模型未生成可用草稿，已按文字和模板整理。请核对任务、时长和日期后再分配。",
+            "drafts":_template_batch(grades, prompt, count, day)}

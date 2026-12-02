@@ -7,6 +7,8 @@ def awarded_attempts(records):
     pending = set()
     intervals = (1, 3, 7)
     for a in records:
+        if a.get("inkPending"):
+            continue
         question, day = a["id"], a["day"]
         session, attempt = a.get("key") or "", a.get("tryNo")
         review = reviews.get(question)

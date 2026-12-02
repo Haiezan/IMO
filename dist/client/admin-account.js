@@ -35,11 +35,40 @@ function renderRewards(host,rows,selected,draws,exchanges,catalog,homeworkStars,
   }
 }
 
-function attemptRow(a,openLesson){
+function reviewInk(owner,a){
+  const box=node("div"),form=node("form",null,"family-form");
+  const q=questionById(a.id), canvas=node("canvas",null,"ink-history");
+  canvas.width=canvas.height=240;
+  inkCanvas(canvas,a.ink);
+  box.append(node("p","目标字 · "+q.answer+"　"+q.topic),canvas,
+    node("p",inkRecordText(a)||"旧版记录，暂无 AI 评分。"),
+    node("p","60 分达标。保存将更新本次作答结果，并重新计算练习奖励和错题记录。"));
+  const current=a.inkParent || a.inkAI;
+  const score=field(form,"手写分数","score",null,current?.score??"","number");
+  score.required=true;score.min=0;score.max=100;
+  const feedback=field(form,"手写评语","feedback",null,a.inkParent?.feedback||"");
+  feedback.maxLength=300;
+  const save=node("button","保存手写评分","primary");form.append(save);
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(save.disabled)return;
+    save.disabled=true;
+    box.querySelector("[role=alert]")?.remove();
+    try{
+      await api("/api/admin/ink-score",{owner,name:a.rowName,version:a.inkVersion||0,score:score.valueAsNumber,feedback:feedback.value.trim()});
+      await renderRoute();
+    }catch(err){errorAt(box,err);}finally{save.disabled=false;}
+  };
+  box.append(form);
+  showDrawer("修正手写评分",box);
+}
+
+function attemptRow(a,openLesson,owner){
     const q=questionById(a.id),li=document.createElement("li");
     const time=Number.isFinite(a.durationMs)?" · "+Math.round(a.durationMs/1000)+" 秒":"";
     const record=node("details");record.className="attempt";
-    record.append(node("summary",[a.day,a.grade+" 年级",(q.basic?subjectNames[subjectOf(q)]+"基础练习":q.paper)+" 第 "+q.num+" 题",a.ok?"答对":"答错"].join(" · ")+time));
+    record.append(node("summary",[a.day,a.grade+" 年级",(q.basic?subjectNames[subjectOf(q)]+"基础练习":q.paper)+" 第 "+q.num+" 题",
+      a.inkPending?"待家长复核":a.ok?"答对":"答错",a.inkParent?"家长修正 "+a.inkParent.score+" 分":a.inkAI?.score!=null?"AI "+a.inkAI.score+" 分":""].filter(Boolean).join(" · ")+time));
     if(q.text)record.append(node("p",q.text));
     if(q.diagram==="street")record.insertAdjacentHTML("beforeend",streetMap());
     if(q.options)record.append(node("p","选项："+q.options.join("　/　")));
@@ -52,6 +81,8 @@ function attemptRow(a,openLesson){
         record.append(node("p",label),canvas);inkCanvas(canvas,ink);
       }
       if(a.inkShape)record.append(node("p","字形："+a.inkShape),node("p","笔顺："+a.inkOrder));
+      if(q.kind==="ink" && a.rowName)record.append(node("p",inkRecordText(a)||"旧版记录，暂无 AI 评分。"),
+        action("修正手写评分",()=>reviewInk(owner,a)));
       record.append(node("p",(a.recognized && !a.inkShape?"识别为“"+a.recognized+"”。":"")+a.inkAdvice));
     }
     record.append(node("p","作答："+(a.input??"—")+"　参考答案："+(q.answer??"见题面")),
@@ -136,7 +167,7 @@ async function accountsView(view,p){
   const data=await query("accounts",{...p,role:role==="all"?"":role});
   box.append(table(["账号","角色","年级","最近练习日期","近 7 天作答","近 7 天正确率"],data.items.map(a=>[
     link(a.name,routeUrl("account",{id:a.id,back})),roleNames[a.role],a.grade,a.lastDay||"暂无",a.attempts,
-    a.attempts?Math.round(100*a.correct/a.attempts)+"%":"—"])),pager("accounts",p,data.total));
+    a.attempts>(a.pending||0)?Math.round(100*a.correct/(a.attempts-(a.pending||0)))+"%":"—"])),pager("accounts",p,data.total));
 }
 function manageAccount(a){
   const box=node("div"),gradeForm=node("form",null,"toolbar"),passwordForm=node("form",null,"toolbar");
@@ -154,24 +185,77 @@ function manageAccount(a){
   showDrawer("管理账号 · "+a.name,box);
 }
 function reviewHomework(row){
-  const isVideo=row.media_type?.startsWith("video/");
-  const box=node("div"), photo=node(isVideo?"video":"img"), form=node("form",null,"toolbar");
-  photo.src="/api/admin/homework-photo?id="+encodeURIComponent(row.id);
-  if(isVideo){photo.controls=true;photo.playsInline=true;}
-  else photo.alt=row.day+" 提交的作业照片";
-  photo.style.maxWidth="100%";
-  const stars=field(form,"本次奖励","stars",[[0,"0 颗星"],[1,"1 颗星"],[2,"2 颗星"]],row.stars);
-  const save=node("button","保存星数","primary");
-  form.append(save);
-  form.onsubmit=async e=>{
-    e.preventDefault();save.disabled=true;
-    try{
-      await api("/api/admin/homework-stars",{id:row.id,stars:Number(stars.value),previous:row.stars});
-      await renderRoute();
-    }catch(err){errorAt(box,err);}finally{save.disabled=false;}
+  const isVideo = row.media_type?.startsWith("video/");
+  const box = node("div",null,"family-admin");
+  const media = node(isVideo ? "video" : "img");
+  media.src = "/api/admin/homework-photo?id="+encodeURIComponent(row.id);
+  if(isVideo){
+    media.controls = true;
+    media.playsInline = true;
+    media.preload = "metadata";
+    media.setAttribute("aria-label","作业视频");
+  }else media.alt = row.day+" 提交的作业照片";
+  media.style.maxWidth = "100%";
+
+  function assessment(label,value,feedback){
+    const block = node("div",null,"family-assessment");
+    const description = value == null ? "无法判定" : value+" 分 · "+(value>=60?"达标":"未达标");
+    block.append(node("b",label+" · "+description));
+    if(feedback)block.append(node("p",feedback));
+    box.append(block);
+  }
+  if(row.parent_score != null)assessment("家长修正",row.parent_score,row.parent_feedback);
+  const aiScore = row.ai_score === undefined ? row.score : row.ai_score;
+  assessment("AI 评分",aiScore,row.ai_feedback ?? row.feedback);
+
+  const form = node("form",null,"family-form");
+  const score = field(form,"作业评分","score",null,row.score,"number");
+  Object.assign(score,{min:0,max:100,step:1,required:true});
+  const label = node("label","家长评语（选填）","wide");
+  const feedback = node("textarea");
+  feedback.rows = 2;
+  feedback.maxLength = 500;
+  feedback.value = row.parent_feedback || "";
+  label.append(feedback);
+  const result = node("div",null,"family-notice");
+  result.setAttribute("role","status");
+  score.oninput = ()=>{
+    const n = score.valueAsNumber;
+    const award = n>=90 ? 2 : n>=60 ? 1 : 0;
+    result.hidden = !score.validity.valid;
+    result.textContent = (n>=60?"达标":"未达标")+" · "+award+" 颗星";
   };
-  box.append(node("p","AI 评分 "+row.score+" 分"),node("p",row.feedback),form,photo);
+  score.oninput();
+  const saveScore = node("button","保存评分","primary");
+  form.append(result,label,saveScore);
+
+  const rewards = node("form",null,"toolbar");
+  const stars = field(rewards,"本次奖励","stars",[[0,"0 颗星"],[1,"1 颗星"],[2,"2 颗星"]],row.stars);
+  const saveStars = node("button","保存星数");
+  stars.disabled = saveStars.disabled = row.score == null;
+  rewards.append(saveStars);
+  const error = node("p");
+  error.setAttribute("role","alert");
+  async function save(event,path,data){
+    event.preventDefault();
+    if(saveScore.disabled)return;
+    saveScore.disabled = saveStars.disabled = true;
+    error.textContent = "";
+    try{
+      await api("/api/admin/homework-"+path,{id:row.id,version:row.version,...data});
+      await renderRoute();
+    }catch(err){
+      error.textContent = err.message;
+      saveScore.disabled = false;
+      saveStars.disabled = row.score == null;
+    }
+  }
+  form.onsubmit = event=>save(event,"score",{score:score.valueAsNumber,feedback:feedback.value.trim()});
+  rewards.onsubmit = event=>save(event,"stars",{stars:Number(stars.value),previous:row.stars});
+  box.append(node("p","保存评分会重算星数。60–89 分得 1 颗星，90–100 分得 2 颗星。评分后可单独调整星数。","muted"),
+    form,rewards,error,media);
   showDrawer(row.day+" · 第 "+row.slot+" 次作业打卡",box);
+  if(isVideo)box.closest("dialog").addEventListener("close",()=>media.pause(),{once:true});
 }
 async function accountView(view,p){
   const account=(await query("accounts",{id:p.id})).items[0];
@@ -216,16 +300,20 @@ async function accountView(view,p){
   if(tab==="homework"){
     box.append(filterForm("account",p,[["打卡年级","level",gradeChoices,p.level]]));
     const data=await query("homework",p);
-    box.append(table(["日期","年级","AI 评分","奖励","操作"],data.items.map(r=>[
-      r.day+" · 第 "+r.slot+" 次",r.grade,r.score+" 分",r.stars+" 颗星",action("查看与修正",()=>reviewHomework(r))
+    box.append(table(["日期","年级","当前评分","奖励","操作"],data.items.map(r=>[
+      r.day+" · 第 "+r.slot+" 次",r.grade,
+      r.score == null ? "待家长评分" : (r.parent_score == null ? "AI " : "家长 ")+r.score+" 分 · "+(r.score>=60?"达标":"未达标"),
+      r.score == null ? "暂未发星" : r.stars+" 颗星",action("查看与修正",()=>reviewHomework(r))
     ])),pager("account",p,data.total));
     return;
   }
   if(tab==="history"){
     box.append(filterForm("account",p,[["年级","level",gradeChoices,p.level],["科目","subject",[["","全部科目"],...Object.entries(subjectNames)],p.subject],
-      ["结果","result",[["","全部结果"],["1","答对"],["0","答错"]],p.result],["开始日期","from",null,p.from,"date"],["结束日期","to",null,p.to,"date"]]));
+      ["结果","result",[["","全部结果"],["1","答对"],["0","答错"]],p.result],
+      ["手写筛选","ink",[["","全部作答"],["all","全部手写"],["pending","待复核手写"]],p.ink],
+      ["开始日期","from",null,p.from,"date"],["结束日期","to",null,p.to,"date"]]));
     const result=await query("history",p),list=node("ol");list.start=((Number(p.page)||1)-1)*25+1;
-    for(const row of result.items)list.append(questionById(row.id)?attemptRow(row,id=>showLesson(a.id,id)):node("li",row.day+" · "+row.id));
+    for(const row of result.items)list.append(questionById(row.id)?attemptRow(row,id=>showLesson(a.id,id),a.id):node("li",row.day+" · "+row.id));
     box.append(result.total?list:node("p","当前条件下暂无作答记录"),pager("account",p,result.total));return;
   }
   const q="?id="+encodeURIComponent(a.id);
@@ -238,12 +326,13 @@ async function accountView(view,p){
     const content=node("div");content.innerHTML='<p id="wallet"></p><div id="milestones"></div><h3>贴图收藏</h3><div id="collection" class="collection"></div>';
     box.append(content);renderRewards(content,records,p.level,rewards.draws,rewards.exchanges,new Map(cards.map(c=>[c.id,c])),rewards.homeworkStars,rewards.oralStars,rewards.familyPoints);return;
   }
-  const right=records.filter(r=>r.ok).length;
-  view.append(metrics([["作答次数",records.length],["答对次数",right],["正确率",records.length?Math.round(100*right/records.length)+"%":"—"],
+  const right=records.filter(r=>r.ok).length,graded=records.filter(r=>!r.inkPending).length;
+  if(graded<records.length)view.append(link("待复核手写 · "+(records.length-graded)+" 次",routeUrl("account",{...base,tab:"history",level:p.level,ink:"pending"})));
+  view.append(metrics([["作答次数",records.length],["答对次数",right],["正确率",graded?Math.round(100*right/graded)+"%":"—"],
     ["练习所得积分",walletFor(records,0).points]]));
   const detail=panel("各科学习情况");
   detail.append(table(["科目","作答次数","答对次数","基础练习首答正确"],Object.entries(subjectNames).map(([k,v])=>{
-    const group=records.filter(r=>subjectOf(questionById(r.id))===k),first=group.filter(r=>questionById(r.id).basic&&(r.tryNo||1)===1);
+    const group=records.filter(r=>subjectOf(questionById(r.id))===k),first=group.filter(r=>!r.inkPending&&questionById(r.id).basic&&(r.tryNo||1)===1);
     return [v,group.length,group.filter(r=>r.ok).length,first.filter(r=>r.ok).length+" / "+first.length];
   })));view.append(detail);
 }
