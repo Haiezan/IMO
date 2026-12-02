@@ -6,18 +6,48 @@ function skylineWind(site, floor, age, strong=false) {
   return site===2 && peak && age<60 ? peak*Math.sin(Math.PI*age/60) : 0;
 }
 
+// Wind impulse integrated over the descent. The artwork can request a partial flight.
+function skyFlightDrift(run,startTick,elapsedTicks){
+  const rig=run.balance,load=rig?.suspension;
+  if(!load || run.site===0)return 0;
+  if(rig.wind!=null)return load.windDrag*rig.wind*Math.abs(rig.wind)*elapsedTicks**2/7200;
+  let drift=0;
+  for(let i=0;i<elapsedTicks;i++){
+    const w=skylineWind(run.site,run.floors.length+1,run.age+startTick+i+1,run.strong);
+    const dt=Math.min(1,elapsedTicks-i);
+    drift+=load.windDrag*w*Math.abs(w)*dt*(elapsedTicks-i-dt/2)/3600;
+  }
+  return drift;
+}
+
+function skyLandingOffset(run,release,contact){
+  const roof=(run.balance?.top??0)+contact.x;
+  return Number((release.hook+run.driftTime*release.velocity+release.windDrift-roof).toFixed(9));
+}
+
 function skyStepper(run, period) {
   const n=run.floors.length, mass=1+Math.min(n,40)/20;
-  const balance=run.balance;
+  const balance=run.balance, suspension=balance?.suspension;
   const phaseStart=balance && (balance.phaseStart??(run.clock*balance.phaseStep+(balance.phase0??run.seed*Math.PI/180)));
   const k=balance?.stiffness??(40/mass*(1+.30*run.brace)*(1-.35*run.damage/100));
   const c=2*(balance?.dampingRatio??(.025+.025*run.damper))*Math.sqrt(k*mass);
-  let x=run.x, v=run.v, tick=0;
+  const speed=2*Math.PI/period,seed=run.seed*Math.PI/180;
+  const amp=run.tutorial?(n ? .35 : 0):.65,extension=(balance?.travel??amp)-amp;
+  const fixedBase=suspension && !n;
+  let x=fixedBase?0:run.x, v=fixedBase?0:run.v, tick=0,sway=0,swayRate=0;
   return function(t) {
-    if(t<tick){x=run.x;v=run.v;tick=0;}
+    if(t<tick){x=fixedBase?0:run.x;v=fixedBase?0:run.v;tick=0;sway=0;swayRate=0;}
     while(tick<t){
       tick++;
       const w=balance?.wind??skylineWind(run.site,n+1,run.age+tick,run.strong);
+      if(suspension){
+        const s=Math.sin((run.clock+tick)*speed/60+seed);
+        const accel=speed*speed*s*(extension*(6-9*s*s)-amp);
+        swayRate+=(suspension.windDrag*w*Math.abs(w)-suspension.coupling*accel
+          -suspension.damping*swayRate-suspension.stiffness*sway)/60;
+        sway+=swayRate/60;
+        if(fixedBase)continue;
+      }
       let force=.025*w*Math.abs(w);
       if(balance){
         const phase=phaseStart+tick*balance.phaseStep;
@@ -26,19 +56,18 @@ function skyStepper(run, period) {
       v+=(force-c*v-k*x)/(60*mass);
       x+=v/60;
     }
-    const speed=2*Math.PI/period, angle=(run.clock+t)*speed/60+run.seed*Math.PI/180;
-    const amp=run.tutorial?(n ? .35 : 0):.65;
+    const angle=(run.clock+t)*speed/60+seed;
     const s=Math.sin(angle),ds=speed*Math.cos(angle);
-    let hook=amp*s,velocity=amp*ds;
+    let trolley=amp*s,velocity=amp*ds;
     if(balance?.travel!=null){
       const delta=balance.trolleyGoal-balance.trolleyStart,limit=balance.trolleySpeed*t/60;
       const station=balance.trolleyStart+Math.sign(delta)*Math.min(limit,Math.abs(delta));
       const travelSpeed=Math.abs(delta)>limit?Math.sign(delta)*balance.trolleySpeed:0;
-      const extension=balance.travel-amp;
-      hook+=station+extension*s**3;
+      trolley+=station+extension*s**3;
       velocity+=travelSpeed+3*extension*s*s*ds;
     }
-    return {x,hook,velocity};
+    const windDrift=skyFlightDrift(run,t,run.dropTicks);
+    return {x,trolley,hook:trolley+sway,velocity:velocity+swayRate,windDrift};
   };
 }
 
@@ -170,7 +199,7 @@ function mountSkyline(box, partners, request, modeStorageKey) {
   clockFrame=requestAnimationFrame(sceneFrame);
   const types={normal:"普通层",brace:"加强层",damper:"减震层"};
   const engineeringEffect={brace:"减轻侧偏",damper:"减小摆幅"};
-  const engineeringRule="每四层自动吊装一层工程构件。第 4 层是加强层，减轻侧偏。第 8 层是减震层，减小摆幅。之后依次交替，落稳后从下一钩起生效，每种效果最多叠加两次。";
+  const constructionRule="看准吊物和楼顶的移动方向，提前松钩。楼层下落时仍带着横向速度，侧风也会影响落点。每四层自动吊装一层工程构件。第 4 层是加强层，减轻侧偏。第 8 层是减震层，减小摆幅。之后依次交替，落稳后从下一钩起生效，每种效果最多叠加两次。";
   const marks={PERFECT:"正中",GREAT:"精准",GOOD:"接稳",BAD:"偏载",MISS:"掉落"};
   const winds=["全程静风","第 7 层起持续右风 8 m/s","第 9、15、21 层阵风 12 m/s"];
   const goals=["至少 3 次正中","起风前装好加强层","阵风前已有减震层，阵风层达到精准"];
@@ -290,7 +319,7 @@ function mountSkyline(box, partners, request, modeStorageKey) {
     if(busy||!mode||(!data&&op!=="skyStatus"))return;
     busy=true;error="";const r=data?.city.run;
     const epoch=modeEpoch;
-    const payload={op,mode,...streetPosition(),client,id:r?.id,version:r?.version,token:uniqueId(),sceneMs:Math.floor(sceneMs),dropTiming:true,...extra};
+    const payload={op,mode,...streetPosition(),client,id:r?.id,version:r?.version,token:uniqueId(),sceneMs:Math.floor(sceneMs),dropTiming:true,hoistSway:true,...extra};
     async function attempt(){
       busy=true;
       root.setAttribute("aria-busy","true");
@@ -496,7 +525,7 @@ function mountSkyline(box, partners, request, modeStorageKey) {
       '<div class="sky-contract-actions">'+(p.height?btn("inspect-lot","逐层近看"):'')+
       (r?.phase==="play"?districtWorkAction(r,p):
         leaderPicker()+btn("start-lot",(p.height?"重建":"开工")+' · '+ticket(),!data.unlocked||data.balance<data.fee,true))+'</div>'+
-      '<details><summary>施工规则</summary>'+winds[p.site]+'。'+engineeringRule+s.minimum+' 层可封顶，'+s.target+' 层达标。重建保留亮窗更多的一栋，同等亮窗保留更高的一栋。</details>';
+      '<details><summary>施工规则</summary>'+winds[p.site]+'。'+constructionRule+s.minimum+' 层可封顶，'+s.target+' 层达标。重建保留亮窗更多的一栋，同等亮窗保留更高的一栋。</details>';
   }
   function districtWorkAction(r,target){
     if(sameProject(r,target))return resumeButton(r);
@@ -702,7 +731,7 @@ function mountSkyline(box, partners, request, modeStorageKey) {
       '<div class="sky-tower-rig">'+rig+'</div></section>'+
       '<p class="sky-map-status" role="status">'+(gate||(!s.strongOpen?'落稳第 '+s.windFloors+' 层（'+s.windFloors*3+' 米）解锁风况选择。':'对准屋顶中线，越准入住越多。'))+'</p>'+
       '<div class="sky-tower-links">'+btn("launch",data.voyageOpen?"屋顶启航 · 科幻航图":"科幻航图 · 第 276 层开放",!data.voyageOpen)+(r?.phase==="done"?btn("receipt","上次结算"):"")+'</div>'+
-      '<details class="sky-tower-notes"><summary>吊装规则与挑战纪录</summary><p>'+engineeringRule+'单层偏差超过半个楼宽会掉一层。最近三层净偏移超过半个楼宽会垮三层，累计损失三层结束。</p>'+
+      '<details class="sky-tower-notes"><summary>吊装规则与挑战纪录</summary><p>'+constructionRule+'单层偏差超过半个楼宽会掉一层。最近三层净偏移超过半个楼宽会垮三层，累计损失三层结束。</p>'+
       (record?.floors?'<p>最高完工纪录 · '+record.floors.floors+' 层 / '+record.floors.residents+' 人　最多入住 · '+record.residents.residents+' 人 / '+record.residents.floors+' 层</p>':'')+'</details></div>';
   }
   function plot(){
@@ -714,7 +743,7 @@ function mountSkyline(box, partners, request, modeStorageKey) {
     return '<p>'+(p.height?'已封顶 '+p.height+' 层'+(district?' · '+contribution(site,district.originalWindows[site]):''):'空地 · '+s.minimum+' 层可封顶，'+s.target+' 层交付')+'</p>'+
       '<div class="sky-contract-actions">'+(p.height?btn("inspect-"+site,"逐层近看"):'')+
       (r?.phase==="play"?districtWorkAction(r,{site}):leaderPicker()+btn("start",(p.height?'重建':'开工')+" · "+ticket(),!data.unlocked||data.balance<data.fee,true))+'</div>'+
-      '<details><summary>合同与施工章</summary><p>'+winds[site]+'。'+engineeringRule+s.minimum+' 层可封顶，'+s.target+' 层达标。质量章要求损伤不超过 '+s.quality+'，技巧章要求'+goals[site]+'。</p>'+
+      '<details><summary>合同与施工章</summary><p>'+winds[site]+'。'+constructionRule+s.minimum+' 层可封顶，'+s.target+' 层达标。质量章要求损伤不超过 '+s.quality+'，技巧章要求'+goals[site]+'。</p>'+
       (p.stamps.length?'<p>施工章 · '+p.stamps.map(esc).join(' · ')+'</p>':'')+
       (district?'<p>原街优先保留更高的楼，同高保留亮窗更多的楼。楼更高、亮窗更少时人口可能减少。</p>':'')+light+'</details>';
   }
@@ -856,6 +885,7 @@ function mountSkyline(box, partners, request, modeStorageKey) {
     const weather=wind?(wind>0?"向右 → ":"向左 ← ")+Math.abs(wind)+" m/s":r.strong&&n<35?"第 36 层起强风":r.site===1&&n>=6?"持续右风 → 8 m/s":r.site===2&&[9,15,21].includes(n+1)?"阵风 "+(n===14?"←":"→")+" 12 m/s":r.site===2&&[8,14,20].includes(n+1)?"下一层起阵风":r.site===1&&n===5?"下一层起持续右风":"静风";
     const advice=r.tutorial&&n===3?"练习完成，点封顶亮灯":r.tutorial&&n===0?"等吊钩对准中线，点一下放楼层":landing?safeLandingLabel(landing.safe):weather;
     const partNote=engineeringNote(r,previous,t);
+    const firstHint=r.balance?.suspension?"看准吊物的摆向，提前点按工地或按空格松钩。":"对准屋顶中线，点按工地或按空格放下楼层。";
     return '<div class="sky-head sky-work-head"><div><h2 data-sky-context>'+(landmark?'摩天大楼':'街区经营 · '+esc(runName(r)))+'</h2>'+
       '<div class="sky-work-meta">'+(!landmark&&r.leader?'<small>'+esc((partners.find(p=>p.id===r.leader)?.name||"伙伴")+"领班")+'</small>':"")+clockBadge()+'</div></div>'+
       '<div class="sky-work-nav">'+btn("pause",paused?"继续施工":"暂停")+btn("town",landmark?"暂存并回大楼":"暂存并回街区图")+'</div></div>'+
@@ -866,7 +896,7 @@ function mountSkyline(box, partners, request, modeStorageKey) {
       '<canvas class="sky-stage" tabindex="0" aria-label="吊装工地。点按或按空格放楼层"></canvas>'+
       '<div class="sky-readout"><div><strong>'+advice+'</strong><span>'+[partNote,occupancyNote,heightNote].filter(Boolean).join(' · ')+'</span></div>'+
       '<div class="sky-drop-controls">'+btn("drop",n+1===t?"吊装屋顶层":"放楼层",paused||n>=t,true)+'</div></div>'+
-      '<div class="sky-work-panel"><p class="sky-feedback" role="status">'+(previous?.collapsed?seamName(previous.support)+'断开 · 垮塌 '+previous.collapsed+' 层':previous?(previous.steadied?(landmark?"稳楼 · 入住 6 人":"稳楼 · 60 金币"):marks[previous.mark])+' · '+(previous.offset>=0?"右":"左")+'偏 '+(Math.abs(previous.offset)*100).toFixed(1)+'% 楼宽 · 连击 '+r.combo:"对准屋顶中线，点按工地或按空格放下楼层。")+'</p>'+
+      '<div class="sky-work-panel"><p class="sky-feedback" role="status">'+(previous?.collapsed?seamName(previous.support)+'断开 · 垮塌 '+previous.collapsed+' 层':previous?(previous.steadied?(landmark?"稳楼 · 入住 6 人":"稳楼 · 60 金币"):marks[previous.mark])+' · '+(previous.offset>=0?"右":"左")+'偏 '+(Math.abs(previous.offset)*100).toFixed(1)+'% 楼宽 · 连击 '+r.combo:firstHint)+'</p>'+
       (landing?.zone?'<small>落在绿色「稳楼」标记可减轻余摆，按精准发奖。安全区内正中落座可延续连击。</small>':'')+
       milestoneNote+'<div class="sky-actions">'+
       (landmark && data.voyageOpen?btn("launch","屋顶启航 · 科幻航图"):"")+
@@ -925,8 +955,7 @@ function mountSkyline(box, partners, request, modeStorageKey) {
       // visual on time even if the authoritative receipt is still in transit.
       if(release && tick===release.contactTick){
         if(!release.impact){
-          const roof=(data.city.run.balance?.top??0)+step(tick).x;
-          const offset=Number((release.hook+data.city.run.driftTime*release.velocity-roof).toFixed(9));
+          const offset=skyLandingOffset(data.city.run,release,step(tick));
           const landing=data.city.run.balance??data.city.run.practiceLanding;
           const mark=Math.abs(offset)>(landing?.limit??.6)?"MISS":["","BAD","GOOD","GREAT","PERFECT"][skyLampCount(offset)];
           const zone=data.city.run.balance?.zone;
@@ -1033,7 +1062,8 @@ function mountSkyline(box, partners, request, modeStorageKey) {
     const r=data.city.run;
     if(busy||paused||release||(r.tutorial&&r.floors.length===3))return;
     const m=step(tick),started=performance.now();
-    release={tick,hook:m.hook,velocity:m.velocity,started,contactTick:tick+r.dropTicks,contactTime:started+r.dropTicks*1000/60};
+    release={tick,hook:m.hook,trolley:m.trolley,velocity:m.velocity,windDrift:m.windDrift,
+      started,contactTick:tick+r.dropTicks,contactTime:started+r.dropTicks*1000/60};
     send("skyDrop",{ticks:tick},"work");
   }
   function openMapPanel(cmd){

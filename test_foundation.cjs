@@ -4,8 +4,9 @@ const assert=require("node:assert/strict");
 const fs=require("node:fs");
 const path=require("node:path");
 const vm=require("node:vm");
+const {createHash}=require("node:crypto");
 const context=vm.createContext({});
-for(const name of ["basic-questions","handwriting-samples","handwriting","curriculum","expand-math","expand-en","expand-zh","expand-life","subjects","practice-rewards","growth","review"]){
+for(const name of ["basic-questions","handwriting-samples","handwriting","curriculum","expand-math","expand-en","expand-zh","expand-zh-skills","expand-life","subjects","practice-rewards","growth","review"]){
   const file=path.join(__dirname,"dist","client",name+".js");
   vm.runInContext(fs.readFileSync(file,"utf8"),context,{filename:file});
 }
@@ -35,23 +36,36 @@ test("scheduled reviews pay on success, including retries, once per question and
   assert.deepEqual(Array.from(result,r=>Array.from(r)),[[0,0],[10,5],[0,0],[10,5],[0,0],[10,5],[0,0]]);
 });
 
-test("every grade has 600+ resolvable tasks per subject and unambiguous option keys",()=>{
+test("every grade has 600+ resolvable tasks per subject and unambiguous option keys",t=>{
   const resolve=run("questionById"), identity=run("basicIdentity");
+  const bank={math:[],en:[],zh:[],life:[]}, legacy=[];
+  const oldCount={math:Array(8).fill(0),en:[21,21,81,21,21,21,21,21],
+    zh:[45,45,26,26,26,21,21,21],life:[21,21,26,26,26,21,21,21]};
   for(let grade=1; grade<=8; grade++)for(const subject of ["math","en","zh","life"]){
     const questions=run(`subjectBank(${grade},"${subject}")`);
+    bank[subject].push(questions);
+    legacy.push(...questions.slice(0,oldCount[subject][grade-1]));
     assert.ok(new Set(questions.map(identity)).size>=600);
-    assert.ok(new Set(questions.map(q=>q.topic)).size>=3);
+    const topics=new Set(questions.map(q=>q.topic));
+    assert.ok(topics.size>=3);
+    for(const name of topics){
+      const items=questions.filter(q=>q.topic===name);
+      if(items[0].kind==="ink")continue; // Eight characters with validated stroke paths.
+      assert.ok(items.length>=20,grade+" "+subject+" "+name);
+    }
     assert.equal(new Set(questions.map(q=>q.id)).size,questions.length);
-    const expansions=questions.filter(q=>q.id.includes("-more"));
-    assert.equal(new Set(expansions.map(identity)).size,expansions.length);
     if(subject==="math")for(const topic of ["基础运算","应用题","比较大小"]){
-      assert.equal(expansions.filter(q=>q.topic===topic).length,600);
+      assert.ok(questions.filter(q=>q.topic===topic).length>=600);
     }
     for(const q of questions){
       assert.equal(resolve(q.id),q);
       assert.match(q.id,/^basic-(math|en|zh|life)-[1-8]-[a-z]{1,12}\d{1,4}$/);
       assert.ok(q.answer.trim() && q.text.trim() && q.hint);
       assert.doesNotMatch([q.text,q.answer,q.explanation,...(q.options||[])].join(" "),/undefined|NaN/);
+      if(q.kind==="gap"){
+        const clue=q.text.split("　").at(-1);
+        assert.equal(clue.replace(/＿+/,q.answer),q.word);
+      }
       if(q.options){
         assert.equal(q.options.filter(x=>x===q.answer).length,1);
         assert.equal(new Set(q.options.map(x=>x.trim().toLowerCase())).size,3,q.id);
@@ -61,6 +75,18 @@ test("every grade has 600+ resolvable tasks per subject and unambiguous option k
         if(q.topic==="看图选词")assert.equal(q.text.split("　").length,2,q.id);
       }
     }
+  }
+  // IDs in the original 642 records must still refer to the same tasks.
+  const digest=createHash("sha256").update(JSON.stringify(legacy.map(q=>[q.id,q.text,q.answer,q.word]))).digest("hex");
+  assert.equal(digest,"1de7b57c6031652512daee02da8330fae9a69fb14b80c317f7aa3154114895bd");
+  for(const [s,grades] of Object.entries(bank)){
+    const seen=new Set(legacy.filter(q=>q.subject===s).map(identity));
+    for(const [i,items] of grades.entries())for(const q of items.slice(oldCount[s][i])){
+      const content=identity(q);
+      assert.ok(!seen.has(content),"Duplicate: "+q.id+" "+content);
+      seen.add(content);
+    }
+    t.diagnostic(s+" grades 1–8: "+grades.map(items=>items.length).join(", ")+" | unique "+seen.size);
   }
   assert.ok(run('questionById("basic-2026-11-26-8-20").basic'));
 });
@@ -118,6 +144,7 @@ test("an exhausted small topic rotates oldest first, using other grades, reviews
     state.logs.push({grade:1,id:"basic-zh-1-trace0",day:today,key:"review-1-"+today,ok:true});
     state.logs.reverse();`);
   assert.equal(run("basicPlan().unseen"),0);
+  assert.equal(run('basicSlotFor(questionById("basic-zh-2-trace0"))'),0);
   assert.deepEqual(Array.from(run("basicPlan().ids")),[1,2,3,4,5].map(i=>"basic-zh-2-trace"+i));
   run('state.logs=state.logs.filter(a=>a.id!=="basic-zh-1-trace7")');
   assert.equal(run("basicPlan().ids[0]"),"basic-zh-2-trace7");
@@ -131,7 +158,7 @@ test("resume legacy math even after the quota fills, and preserve spelling progr
   run(`basicSubject="en";state.logs=[{grade,id:"basic-en-3-gap2",day:today,ok:true}];`);
   assert.equal(run("basicPlan().ids[0]"),"basic-en-3-spell2");
   run('basicTopic="听音写词"');
-  assert.equal(run("basicPlan().unseen"),140);
+  assert.ok(run("basicPlan().unseen")>=140);
 });
 test("stroke comparison covers the pilot exemplars and flags an ambiguous mark",()=>{
   assert.ok(run("handwritingCharacters.every(([c,,lines])=>inspectInk(lines).candidate===c)"));

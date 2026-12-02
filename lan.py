@@ -138,7 +138,7 @@ def account_name(name, password):
     return name.strip()
 
 
-def insert_student(db, name, password, grade):
+def insert_student(db, name, password, grade, *, actor=None):
     """Insert a student after account_name has validated the login credentials."""
     if type(grade) is not int or not 1 <= grade <= 8:
         raise ValueError("请选择一至八年级。")
@@ -146,6 +146,8 @@ def insert_student(db, name, password, grade):
     with db:
         db.execute("INSERT INTO users(id,name,salt,password,grade) VALUES(?,?,?,?,?)",
                    (uid, name, salt, digest(password, salt), grade))
+        if actor is not None:
+            admin_console.audit(db, actor, "新增学生", uid, f"{grade} 年级")
     return uid
 
 
@@ -588,6 +590,20 @@ class Handler(SimpleHTTPRequestHandler):
                         db.execute("DELETE FROM account_labels WHERE owner=?",(uid,))
                     admin_console.audit(db,account[0],"测试账号标记",uid,"已标记" if enabled else "已取消")
                 return self.reply(200,{})
+            if self.path == "/api/admin/accounts":
+                if not account[2]:
+                    return self.reply(403, {})
+                password, grade = data.get("password"), data.get("grade")
+                try:
+                    name = account_name(data.get("name"), password)
+                    uid = insert_student(db, name, password, grade, actor=account[0])
+                except ValueError as err:
+                    return self.reply(400, {"error":str(err)})
+                except sqlite3.IntegrityError as err:
+                    if err.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+                        raise
+                    return self.reply(409, {"error":"这个用户名已注册，请换一个名字。"})
+                return self.reply(201, {"id":uid, "name":name, "grade":grade})
             if self.path == "/api/admin/grade":
                 if not account[2]:
                     return self.reply(403, {})

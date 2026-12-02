@@ -179,7 +179,7 @@ async function familyView(view,p){
     box.append(filterForm("family",p,[["搜索学生","search",null,p.search]]));view.append(box);
     const accounts=await query("accounts",{...p,role:"student",sort:"name"});
     box.append(familyList(accounts.items,(li,a)=>li.append(link(a.name+" · "+a.grade+" 年级",routeUrl("family",{owner:a.id}))),
-                           "没有匹配的学生账号。孩子可以从家庭登录页注册。"),pager("family",p,accounts.total));
+                           "没有匹配的学生账号。可在「账号管理」中点击「新增学生」。"),pager("family",p,accounts.total));
     return;
   }
   const owner=p.owner,params=new URLSearchParams(p);

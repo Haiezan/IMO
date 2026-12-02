@@ -29,14 +29,27 @@ def check(browser, base, password):
         page.on("dialog",lambda dialog: dialog.accept())
         page.set_default_timeout(10000)
     try:
-        # Register through the normal JSON endpoint so the child receives a real session cookie.
-        response = student.request.post(base+"/api/register",headers={"Origin":base},
-                                        data={"name":"家庭测试学生","grade":3,"password":secrets.token_urlsafe(18)})
-        assert response.ok, response.status
         adult.goto(base+"/admin")
         adult.get_by_label("用户名").fill("admin")
         adult.get_by_label("密码").fill(password)
         adult.get_by_role("button",name="登录",exact=True).click()
+        adult.get_by_role("link",name="账号管理",exact=True).click()
+        adult.get_by_role("button",name="新增学生").click()
+        drawer = adult.get_by_role("dialog")
+        student_password = secrets.token_urlsafe(18)
+        drawer.get_by_label("用户名").fill("家庭测试学生")
+        drawer.get_by_label("所在年级").select_option("3")
+        drawer.get_by_label("密码（8 至 128 位）").fill(student_password)
+        drawer.get_by_label("确认密码").fill(student_password+"x")
+        drawer.get_by_role("button",name="创建账号").click()
+        expect(drawer.get_by_role("alert")).to_contain_text("密码不一致")
+        drawer.get_by_label("确认密码").fill(student_password)
+        drawer.get_by_role("button",name="创建账号").click()
+        expect(adult.get_by_role("status")).to_contain_text("学生账号已创建")
+        expect(adult.get_by_role("heading",name="家庭测试学生",exact=True)).to_be_visible()
+        response = student.request.post(base+"/api/login",headers={"Origin":base},
+                                        data={"name":"家庭测试学生","password":student_password})
+        assert response.ok, response.status
         adult.get_by_role("link",name="家庭任务",exact=True).click()
         adult.get_by_role("link",name="家庭测试学生 · 3 年级").click()
         adult.get_by_label("任务名称",exact=True).fill("复习手边的书")

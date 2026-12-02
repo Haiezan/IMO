@@ -67,8 +67,66 @@ function attemptRow(a,openLesson){
     return li;
 }
 
+let createdStudentId;
+function addStudent(back){
+  const form = node("form", null, "family-form account-create");
+  const name = field(form, "用户名", "name");
+  name.required = true;
+  name.maxLength = 48;
+  name.autocomplete = "off";
+  const grade = field(form, "所在年级", "grade", [["", "请选择年级"], ...gradeChoices.slice(1)]);
+  grade.required = true;
+  const password = field(form, "密码（8 至 128 位）", "password", null, "", "password");
+  const confirmPassword = field(form, "确认密码", "confirmPassword", null, "", "password");
+  for(const input of [password, confirmPassword]){
+    input.required = true;
+    input.minLength = 8;
+    input.maxLength = 128;
+    input.autocomplete = "new-password";
+  }
+  const error = node("p", null, "wide");
+  error.setAttribute("role", "alert");
+  const submit = node("button", "创建账号", "primary");
+  form.append(submit, error);
+  form.oninput = () => { error.textContent = ""; };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if(submit.disabled) return;
+    if(!name.value.trim()){
+      error.textContent = "请填写用户名。";
+      name.focus();
+      return;
+    }
+    if(password.value !== confirmPassword.value){
+      error.textContent = "两次输入的密码不一致，请重新输入。";
+      confirmPassword.focus();
+      return;
+    }
+    submit.disabled = true;
+    error.textContent = "";
+    try{
+      const student = await api("/api/admin/accounts", {
+        name: name.value.trim(), grade: Number(grade.value), password: password.value
+      });
+      createdStudentId = student.id;
+      location.hash = routeUrl("account", {id: student.id, back});
+    }catch(err){
+      error.textContent = err.message;
+      submit.disabled = false;
+    }
+  };
+  showDrawer("新增学生", form);
+  form.closest("dialog").addEventListener("close", () => form.reset(), {once: true});
+  name.focus();
+}
+
 async function accountsView(view,p){
-  view.append(node("h1","账号管理"));
+  const back = new URLSearchParams(p).toString();
+  const heading = node("div", null, "accounts-heading");
+  const add = action("新增学生", () => addStudent(back));
+  add.className = "primary";
+  heading.append(node("h1", "账号管理"), add);
+  view.append(heading);
   const role=p.role??"student";
   const box=panel();
   const fields=[["搜索账号","search",null,p.search],["角色","role",[["all","全部角色"],...Object.entries(roleNames)],role],
@@ -76,7 +134,6 @@ async function accountsView(view,p){
     ["排序","sort",[["recent","最近练习"],["name","账号名称"],["attempts","作答次数"]],p.sort||"recent"]];
   box.append(filterForm("accounts",p,fields));view.append(box);
   const data=await query("accounts",{...p,role:role==="all"?"":role});
-  const back=new URLSearchParams(p).toString();
   box.append(table(["账号","角色","年级","最近练习日期","近 7 天作答","近 7 天正确率"],data.items.map(a=>[
     link(a.name,routeUrl("account",{id:a.id,back})),roleNames[a.role],a.grade,a.lastDay||"暂无",a.attempts,
     a.attempts?Math.round(100*a.correct/a.attempts)+"%":"—"])),pager("accounts",p,data.total));
@@ -122,6 +179,12 @@ async function accountView(view,p){
   const a=account,tab=p.tab||"summary",base={id:a.id,back:p.back||""};
   view.append(link("← 账号列表",routeUrl("accounts",Object.fromEntries(new URLSearchParams(p.back||"")))),node("h1",a.name),
     node("p",roleNames[a.role]+" · "+a.grade+" 年级"+(a.lastDay?" · 最近练习 "+a.lastDay:""),"muted"));
+  if(a.id === createdStudentId){
+    createdStudentId = undefined;
+    const notice = node("p", "学生账号已创建，可以在学生入口登录。");
+    notice.setAttribute("role", "status");
+    view.append(notice);
+  }
   if(a.role!=="admin")view.append(action("管理账号",()=>manageAccount(a)),link("家庭任务与兑换",routeUrl("family",{owner:a.id})));
   const items=[["summary","学习概况"],["history","作答记录"],["homework","作业打卡"],["rewards","成长与奖励"],["usage","模型用量"]];
   if(a.role!=="admin")items.push(["games","游戏时长"]);

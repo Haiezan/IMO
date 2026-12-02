@@ -71,7 +71,7 @@ function subjectCatalog(grade, subject) {
   const choices=grade>=3 && grade<=5 && (subject==="zh"?chineseChoices:subject==="life"?lifeChoices:null);
   function addChoice(prefix,[topic,text,answer,b,c,explanation],i){
     // Mix expanded positions independently of template strides.
-    const rotation=prefix==="more" ? (Math.imul(i+1,2654435761)>>>16)%3 : (i*7+1)%3;
+    const rotation=prefix==="choice" || prefix==="course" ? (i*7+1)%3 : (Math.imul(i+1,2654435761)>>>16)%3;
     const options=[answer,b,c]; options.push(...options.splice(0,rotation));
     add(prefix+i,{kind:"choice",topic,text,options,answer,diagram:text.startsWith("读下面的街区示意图")?"street":null,explanation,hint:"仔细读题，再比较三个选项。"});
   }
@@ -83,6 +83,7 @@ function subjectCatalog(grade, subject) {
   curriculumRows(grade,subject).forEach((row,i)=>addChoice("course",row,i));
   const expand={en:expandEn,zh:expandZh,life:expandLife}[subject];
   if(expand)expand(grade).forEach((row,i)=>addChoice("more",row,i));
+  if(subject==="zh")expandZhSkills(grade).forEach((row,i)=>addChoice("skill",row,i));
   if(subject==="en" && grade===3)extraVocabulary().forEach((word,i)=>addWord(word,vocabulary.length+i));
   return list;
 }

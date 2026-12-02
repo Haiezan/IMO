@@ -244,7 +244,108 @@ function skyCrescent(ctx,x,y,r,aspect){
   ctx.arc(offset*r,0,r,tip-Math.PI,Math.PI-tip,true);
   ctx.closePath();ctx.fillStyle="#e5efff";ctx.fill();ctx.restore();
 }
-function skyPaintLandscape(ctx,W,H,floors,ms,reduced=false,landmarks=[],album=false){
+function skyAircraft(ctx,p,seed){
+  const ink="#28475a",glass="#487990",cream="#ffe8bc";
+  const paint=(seed&4)?"#2ca4a1":"#d95c40",spin=Math.cos(108*Math.PI*p);
+  if(seed&2){
+    // A tail rotor, twin skids and a turning main rotor above the glazed cabin.
+    skyPath(ctx,[[-34,-9],[-29,-3],[1,0],[0,7],[-31,0],[-37,-8]],paint);
+    skyOval(ctx,-32,-4,6,6,"#def6ff60");
+    skyPath(ctx,[[-33,-4+6*spin],[-31,-4+6*spin],[-31,-4-6*spin],[-33,-4-6*spin]],ink);
+    skyOval(ctx,-32,-4,2,2,cream);
+    for(const x of [-3,11])skyPath(ctx,[[x,7],[x+3,7],[x+1,13],[x-1,13]],ink);
+    skyPath(ctx,[[-11,12],[17,12],[22,10],[19,14],[-11,14]],ink);
+    skyOval(ctx,5,0,17,10,paint);skyOval(ctx,5,-2,16,8,cream);
+    skyOval(ctx,10,-2,10,6,glass);
+    skyPath(ctx,[[6,-8],[8,-8],[10,4],[8,4]],cream);
+    skyPath(ctx,[[10,-6],[14,-5],[17,-2],[12,-4]],"#b3e7ee");
+    ctx.fillStyle=ink;ctx.fillRect(1,-16,3,7);
+    skyOval(ctx,2,-15,29,2.7,"#d9eef764");
+    skyOval(ctx,2,-15,4+24*Math.abs(spin),1.3,ink);
+  }else{
+    // Swept wings show the bank of the plane. A translucent disc softens the propeller.
+    skyPath(ctx,[[-4,-2],[-14,-12],[-6,-12],[10,-2]],paint);
+    skyPath(ctx,[[-25,-1],[-30,-12],[-24,-11],[-14,0]],paint);
+    skyOval(ctx,7,-3,9,5,glass);
+    skyPath(ctx,[[5,-7],[10,-7],[13,-4],[7,-5]],"#b3e7ee");
+    skyOval(ctx,2,1,25,5,cream);
+    skyPath(ctx,[[-30,0],[24,1],[19,5],[5,7],[-24,3]],paint);
+    skyPath(ctx,[[-24,0],[-32,5],[-26,5],[-18,1]],cream);
+    const bank=14+4*Math.sin(p*4*Math.PI);
+    skyPath(ctx,[[12,1],[-5,bank],[-17,bank],[-3,0]],ink);
+    skyPath(ctx,[[11,0],[-6,bank-2],[-16,bank-2],[-3,-1]],cream);
+    skyPath(ctx,[[-3,bank-5],[-6,bank-2],[-16,bank-2],[-13,bank-5]],paint);
+    skyOval(ctx,25,1,3,12,"#d9eef76b");
+    skyOval(ctx,25,1,1.4,2+9*Math.abs(spin),ink);
+    skyOval(ctx,26,1,3,2,paint);
+  }
+}
+function skyFlock(ctx,p,seed){
+  const count=4+seed%3;
+  for(let i=0;i<count;i++){
+    const row=Math.ceil(i/2),side=i%2?1:-1,phase=p*6*Math.PI-i*.9;
+    const flap=8*Math.sin(phase*3.3)*Math.min(1,1+Math.cos(phase));
+    ctx.save();ctx.translate(32-row*22+side*3,row*side*9+2*Math.sin(phase));
+    skyPath(ctx,[[1,1],[0,-4-flap],[-6,-6-flap],[-3,0]],"#55758c");
+    skyPath(ctx,[[-1,0],[-10,-2],[-7,1],[-10,3],[-2,2]],"#29435c");
+    skyOval(ctx,0,1,5.5,2.1,"#f3e8ce");
+    skyOval(ctx,4,-.4,2.5,2,"#28425a");
+    skyPath(ctx,[[6,-.7],[9,.3],[6,1]],"#d89145");
+    skyPath(ctx,[[2,0],[-2,4-flap],[-11,6-flap],[-5,1],[-1,-1]],"#243f56");
+    skyPath(ctx,[[2,0],[-2,4-flap],[-9,5.5-flap],[-3,3-flap]],"#99baca");
+    ctx.restore();
+  }
+}
+function skyParachute(ctx,swing,seed){
+  const pilot=4*swing,ink="#264459",paint=(seed&2)?"#e56b45":"#26a2a3";
+  ctx.lineWidth=1.2;ctx.strokeStyle=ink;ctx.beginPath();
+  for(const x of [-25,-15,15,25]){
+    ctx.moveTo(x,0);ctx.lineTo(pilot+Math.sign(x)*4,23);
+  }
+  ctx.stroke();
+  // The canopy panels meet at the crown and form a scalloped hem.
+  for(let i=0;i<5;i++){
+    const left=i*10-25,right=left+10;
+    ctx.beginPath();ctx.moveTo(left,0);
+    ctx.quadraticCurveTo(left*.9,-19,0,-20);
+    ctx.quadraticCurveTo(right*.9,-19,right,0);
+    ctx.quadraticCurveTo(left+5,-4,left,0);
+    ctx.fillStyle=i%2?"#ffe6ac":paint;ctx.fill();
+  }
+  skyOval(ctx,0,-19,4,1.4,"#fff3ce");
+  ctx.translate(pilot,23);
+  for(const side of [-1,1]){
+    skyPath(ctx,[[0,3],[side*4,3],[side*4-swing,12],[side*2-swing,12]],ink);
+    skyPath(ctx,[[0,1],[side*5,-6],[side*6,-5],[side*4,2]],"#ee9c47");
+  }
+  skyOval(ctx,0,2,4,5,paint);
+  skyOval(ctx,0,-4,4.3,4.4,"#ffe6ac");skyOval(ctx,0,-4,3.5,1.8,ink);
+}
+function skyAirCameo(ctx,W,H,event){
+  if(!event || W<=0 || H<=0)return;
+  const {kind,p,seed}=event;
+  if(p<=0 || p>=1)return;
+  const direction=(seed&1)?-1:1,scale=Math.min(1.2,.5+W/1500,H/410);
+  ctx.save();
+  if(kind==="parachute"){
+    // Descend along a flank, fading into the distant city above the landing guide.
+    const swing=Math.sin(p*5*Math.PI);
+    ctx.translate(W*(.5+direction*(.3+.037*swing)), -40*scale+p*(.46*H+40*scale));
+    ctx.scale(direction*scale,scale);ctx.rotate(-.12*swing);
+    ctx.globalAlpha*=Math.min(1,(1-p)*6);
+    skyParachute(ctx,swing,seed);
+  }else{
+    // Cross above the load. The margin lets the whole flock enter and leave the scene.
+    const travel=W+110*scale;
+    ctx.translate(W/2+direction*travel*(p-.5),H*(.22-.045*Math.sin(Math.PI*p)));
+    ctx.scale(direction*scale,scale);
+    ctx.rotate(Math.atan(-.045*H*Math.PI*Math.cos(Math.PI*p)/travel));
+    if(kind==="aircraft")skyAircraft(ctx,p,seed);
+    else if(kind==="birds")skyFlock(ctx,p,seed);
+  }
+  ctx.restore();
+}
+function skyPaintLandscape(ctx,W,H,floors,ms,reduced=false,landmarks=[],album=false,work=false){
   if(W<=0 || H<=0)return;
   const h=Math.max(0,Math.min(60,floors)),t=ms/1000,{second,season}=skySceneTime(ms);
   const index=skyLightStops.findIndex(s=>s[0]>second),a=skyLightStops[index-1],b=skyLightStops[index];
@@ -301,7 +402,7 @@ function skyPaintLandscape(ctx,W,H,floors,ms,reduced=false,landmarks=[],album=fa
       for(let j=0;j<3;j++)ctx.fillRect(x+6+j*14,y+10+(j%2)*15,5,6);
     }ctx.globalAlpha=1;
   }
-  if(!reduced){
+  if(!reduced && !work){
     // Wildlife stays in the distant side of the view; only one encounter at a time.
     const sweep=(t%27)/27,x=650+sweep*415,y=96+10*Math.sin(sweep*4);
     if(h>=9 && h<16 && t%27<10){

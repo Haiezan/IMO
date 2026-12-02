@@ -80,6 +80,9 @@ TOWER_SITE = dict(name="摩天大楼", period=HOOK_PERIOD)
 TOWER_WIND_FLOORS = 12
 TOWER_HOOK_TRAVEL = 1.16  # Half stroke, in floor widths.
 TROLLEY_SPEED = .26  # Floor widths per second, in foundation coordinates.
+# The suspended load is a damped pendulum driven by trolley acceleration and wind.
+# Send the same coefficients to the renderer; wind also acts during free fall.
+SUSPENSION = dict(stiffness=12., damping=2.4, coupling=.105, windDrag=.0035)
 LANDING_LIMIT = .50
 WIND_SPEEDS = (0, 5, 10, 15)
 WIND_BADGE = ["风中屹立", "强风挑战达到 40 层，第 36～40 层均在持续 15 m/s 风中落座"]
@@ -201,21 +204,22 @@ def award(city, run, badge):
     run["earned"].append(badge)
 
 
-def set_drop_timing(run, extended):
+def set_drop_timing(run, extended, hoist_sway=False):
     # Negotiate on opening/taking control so an older page can still animate its own lift.
+    run["hoistSway"] = extended and hoist_sway and not run["tutorial"]
     if extended and not run["tutorial"]:
         run.update(dropTicks=27, driftTime=.09)
     else:
         run.update(dropTicks=21, driftTime=.07)
 
 
-def new_run(site, client, carry, tutorial, leader, extended=True):
+def new_run(site, client, carry, tutorial, leader, extended=True, hoist_sway=True):
     run = dict(id=secrets.token_hex(10), version=0, rules=3, site=site, client=client,
                 phase="play", tutorial=tutorial, leader=leader, seed=secrets.randbelow(360), floors=[],
                 log=[], earned=[], inv=[carry] if carry else [], offer=[], coins=0,
                 damage=0, danger=False, chances=3, lostFloors=0, combo=0, skill=False,
                 x=0., v=0., age=0, clock=0, brace=0, damper=0, ready=time.time())
-    set_drop_timing(run, extended)
+    set_drop_timing(run, extended, hoist_sway)
     if site == LANDMARK:
         run["residents"] = 0
         run["trolley"] = 0.
@@ -310,7 +314,8 @@ def building_balance(run):
                 phaseStep=omega/60, phaseStart=phase % math.tau,
                 phase0=(phase-run["clock"]*omega/60) % math.tau, dampingRatio=ratio,
                 trolleyStart=run.get("trolley",goal), trolleyGoal=goal,
-                trolleySpeed=TROLLEY_SPEED, travel=TOWER_HOOK_TRAVEL)
+                trolleySpeed=TROLLEY_SPEED, travel=TOWER_HOOK_TRAVEL,
+                suspension=SUSPENSION if run.get("hoistSway") else None)
 
 
 def trolley_pose(balance, ticks):
@@ -329,29 +334,48 @@ def simulate(run, ticks):
     stiffness = balance["stiffness"] if balance else 40/mass*(1+.30*run["brace"])*(1-.35*run["damage"]/100)
     ratio = balance["dampingRatio"] if balance else .025+.025*run["damper"]
     damping = 2*ratio*math.sqrt(stiffness*mass)
+    suspension = balance and balance["suspension"]
+    speed = math.tau/HOOK_PERIOD
+    seed = math.radians(run["seed"])
+    amp = (.0 if n == 0 else .35) if run["tutorial"] else .65
+    extension = balance["travel"]-amp if balance else 0.
+    contact = ticks+run.get("dropTicks",21)
+    sway = sway_rate = wind_drift = 0.
     x, v = run["x"], run["v"]
-    for step in range(1, ticks+run.get("dropTicks",21)+1):
+    for step in range(1, contact+1):
         w = balance["wind"] if balance and balance["wind"] is not None else wind(run["site"], n+1, run["age"]+step)
+        if suspension:
+            wind_accel = suspension["windDrag"]*w*abs(w)
+            if step <= ticks:
+                s = math.sin((step+run["clock"])*speed/60+seed)
+                # Second derivative of amp*sin(angle) + extension*sin(angle)^3.
+                accel = speed*speed*s*(extension*(6-9*s*s)-amp)
+                sway_rate += (wind_accel - suspension["coupling"]*accel
+                              - suspension["damping"]*sway_rate - suspension["stiffness"]*sway)/60
+                sway += sway_rate/60
+            else:
+                # An impulse earlier in the descent acts for more of the remaining flight.
+                wind_drift += wind_accel*(contact-step+.5)/3600
+            if not n:
+                x = v = 0.  # A load can swing over a stationary foundation.
+                continue
         force = .025*w*abs(w)
         if balance:
             phase = balance["phaseStart"] + step*balance["phaseStep"]
             force += balance["bias"] + balance["swing"]*math.sin(phase)
         v += (force-damping*v-stiffness*x)/(60*mass)
         x += v/60
-    speed = math.tau/HOOK_PERIOD
-    angle = (ticks+run["clock"])*speed/60+math.radians(run["seed"])
-    amp = (.0 if n == 0 else .35) if run["tutorial"] else .65
+    angle = (ticks+run["clock"])*speed/60+seed
     s = math.sin(angle)
     hook, velocity = amp*s, amp*speed*math.cos(angle)
     if balance:
         station, travel_speed = trolley_pose(balance,ticks)
         # Retain the familiar crossing speed at the foundation centreline;
         # the outer portion of the stroke provides reach for recovery.
-        extension = balance["travel"]-amp
         hook += station + extension*s**3
         velocity += travel_speed + 3*extension*s*s*speed*math.cos(angle)
     roof = x + (balance["top"] if balance else 0.)
-    offset = hook+run.get("driftTime",.07)*velocity-roof
+    offset = hook+sway+run.get("driftTime",.07)*(velocity+sway_rate)+wind_drift-roof
     return round(offset, 9), x, v
 
 
@@ -776,7 +800,8 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
         if carry:
             require(site and carry in city["stock"], "当前合同无法携带这张工程卡。")
             city["stock"].remove(carry)
-        run = city[slot] = new_run(site, client, carry, tutorial, leader, d.get("dropTiming") is True)
+        run = city[slot] = new_run(site, client, carry, tutorial, leader,
+                                   d.get("dropTiming") is True, d.get("hoistSway") is True)
         run["carry"] = carry
         if "lot" in d:
             run["lot"]=d["lot"]
@@ -816,7 +841,7 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
                 type(d.get("version")) is int and d["version"] == run["version"], "工地进度已更新，请重新读取。")
         if op == "skyResume":
             run["client"] = client
-            set_drop_timing(run, d.get("dropTiming") is True)
+            set_drop_timing(run, d.get("dropTiming") is True, d.get("hoistSway") is True)
         else:
             require(run["client"] == client, "请先接管工地再继续。")
             if op == "skyDrop":

@@ -23,7 +23,7 @@ RELEASE = """periods => new Promise((resolve,reject) => {
         original(canvas,run,motion,card,tick,release,...rest);
         if (release || canvas.closest('[aria-busy=true]')) return;
         const atContact = skyStepper(run,periods[run.site])(tick+(run.dropTicks??21));
-        const offset = motion.hook + (run.driftTime??.07)*motion.velocity - ((run.balance?.top||0) + atContact.x);
+        const offset = skyLandingOffset(run,motion,atContact);
         const [lo,hi] = run.balance.safe;
         lastFrame = JSON.stringify({tick,offset,lo,hi,floors:run.floors.length});
         if (Math.abs(offset)>.049 || offset<lo || offset>hi) return;

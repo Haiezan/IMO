@@ -1,8 +1,11 @@
 """Exercise street contracts through the park command path using only crane inputs."""
 import itertools
 import math
+import shutil
 import sqlite3
+import subprocess
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import games
@@ -344,17 +347,76 @@ class StreetContracts(unittest.TestCase):
                                (legacy+(tick+21)*balance["phaseStep"]) % math.tau)
 
     def test_drop_timing_follows_controller_and_tutorial(self):
-        run = self.start(0, dropTiming=True)
+        run = self.start(0, dropTiming=True, hoistSway=True)
         self.assertEqual((run["dropTicks"], run["driftTime"]), (27,.09))
+        self.assertTrue(run["balance"]["suspension"])
         self.client = "older-tablet"
         run = self.call("skyResume")
         self.assertEqual((run["dropTicks"], run["driftTime"]), (21,.07))
+        self.assertIsNone(run["balance"]["suspension"])
         self.client = "new-tablet"
         run = self.call("skyResume", dropTiming=True)
         self.assertEqual((run["dropTicks"], run["driftTime"]), (27,.09))
+        self.assertIsNone(run["balance"]["suspension"])
+        run = self.call("skyResume", dropTiming=True, hoistSway=True)
+        self.assertTrue(run["balance"]["suspension"])
         self.call("skyLeave")
-        run = self.start(0, tutorial=True, dropTiming=True)
+        run = self.start(0, tutorial=True, dropTiming=True, hoistSway=True)
         self.assertEqual((run["dropTicks"], run["driftTime"]), (21,.07))
+        self.assertFalse(run["hoistSway"])
+        self.assertEqual(skyline.simulate(run,78)[0],0)
+
+    def test_first_lift_wind_pushes_the_load_over_a_fixed_foundation(self):
+        run=skyline.new_run(3,"child",None,False,"")
+        calm=skyline.simulate(run,0)[0]
+        for speed in (-15,-10,5,15):
+            windy=dict(run,windSpeed=speed)
+            offset,x,v=skyline.simulate(windy,0)
+            self.assertEqual((x,v),(0,0))
+            # Releasing immediately isolates the constant wind acceleration in flight.
+            drift=.5*skyline.SUSPENSION["windDrag"]*speed*abs(speed)*.45**2
+            self.assertAlmostEqual(offset-calm,drift)
+            # After hanging in the wind, its displacement and velocity also contribute.
+            self.assertGreater(abs(skyline.simulate(windy,48)[0]-skyline.simulate(run,48)[0]),abs(drift))
+
+    @unittest.skipUnless(shutil.which("node"), "Node is needed to compare the browser and host")
+    def test_browser_and_host_agree_on_windy_landing_offsets(self):
+        import json
+        cases=[]
+        ticks=[0,13,32,59,60,96,240,3600,9]
+        for site,n,speed,sway in [(0,0,0,True),(1,6,0,True),(2,8,0,True),(2,14,0,True),
+                                  (3,0,-15,True),(3,45,15,True),(3,10,5,False)]:
+            r=skyline.new_run(site,"child",None,False,"",hoist_sway=sway)
+            r.update(windSpeed=speed,clock=89763,seed=221,damage=19,brace=1,damper=1,
+                     floors=[dict(offset=.08,card="normal") for _ in range(n)])
+            r["balance"]=skyline.building_balance(r)
+            cases.append(r)
+        script="""
+          const fs=require('node:fs'), vm=require('node:vm');
+          const {runs,ticks,period}=JSON.parse(fs.readFileSync(0,'utf8'));
+          const api=vm.createContext({});
+          vm.runInContext(fs.readFileSync('dist/client/skyline.js','utf8'),api);
+          const results=runs.map(run=>{
+            const step=api.skyStepper(run,period);
+            return ticks.map(t=>{
+              const move=step(t),contact=step(t+run.dropTicks);
+              return [api.skyLandingOffset(run,move,contact),move.hook-move.trolley,move.windDrift];
+            });
+          });
+          console.log(JSON.stringify(results));
+        """
+        stdout=subprocess.check_output(["node","-e",script],cwd=Path(__file__).parent,
+            input=json.dumps(dict(runs=cases,ticks=ticks,period=skyline.HOOK_PERIOD)).encode())
+        samples=json.loads(stdout)
+        for run,group in zip(cases,samples):
+            for t,(offset,sway,drift) in zip(ticks,group):
+                self.assertAlmostEqual(offset,skyline.simulate(run,t)[0],delta=1.1e-9)
+                if not run["hoistSway"]:
+                    self.assertEqual((sway,drift),(0,0))
+        self.assertGreater(max(abs(s[1]) for s in samples[0]),.04)
+        self.assertGreater(samples[2][0][2],0)  # Gust starts during flight.
+        self.assertLess(samples[3][0][2],0)
+        self.assertEqual(samples[3][4][2],0)    # Gust has passed.
 
     def test_new_builds_share_crane_in_calm_weather(self):
         runs=[]

@@ -159,6 +159,60 @@ class PublicOriginTests(unittest.TestCase):
         with closing(lan.connect(self.database)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM users").fetchone()[0], 0)
 
+    def admin_login(self):
+        name = lan.provision_admin(self.database, "parent-password")
+        status, headers, _ = self.request("POST", "/api/admin/login",
+                                          data={"name": name, "password": "parent-password"})
+        self.assertEqual(status, 200)
+        return name, {"Cookie": headers["Set-Cookie"].split(";")[0]}
+
+    def test_admin_creates_student_without_opening_public_registration(self):
+        admin, session = self.admin_login()
+        path = "/api/admin/accounts"
+        status, headers, body = self.request("POST", path, override=session,
+                                             data={**self.user, "name": "  student  "})
+        self.assertEqual(status, 201)
+        self.assertNotIn("Set-Cookie", headers)
+        created = json.loads(body)
+        self.assertEqual(created, {"id": created["id"], "name": "student", "grade": 3})
+        for name in ("student", admin):
+            duplicate = {"name": name, "password": "other-password", "grade": 8}
+            self.assertEqual(self.request("POST", path, data=duplicate, override=session)[0], 409)
+        self.assertIn(b'data-registration="closed"', self.request("GET", "/")[2])
+        self.assertEqual(self.request("POST", "/api/register", data=self.user)[0], 403)
+        status, _, body = self.request("GET", "/api/admin/console/accounts?role=student", override=session)
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in json.loads(body)["items"]], [created["id"]])
+        with closing(lan.connect(self.database)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM sessions").fetchone()[0], 1)
+            audits = db.execute("SELECT u.name,a.action,a.target,a.detail FROM admin_audit a "
+                                "JOIN users u ON u.id=a.actor").fetchall()
+            self.assertEqual([row[:3] for row in audits], [(admin, "新增学生", created["id"])])
+            self.assertNotIn(self.user["password"], audits[0][3])
+        status, headers, _ = self.request("POST", "/api/login", data=self.user)
+        self.assertEqual(status, 200)
+        student = {"Cookie": headers["Set-Cookie"].split(";")[0]}
+        status, _, body = self.request("GET", "/api/progress", override=student)
+        self.assertEqual((status, json.loads(body)["grade"]), (200, 3))
+        self.assertEqual(self.request("POST", path, data=self.user, override=student)[0], 401)
+        legacy = {"Cookie": student["Cookie"].replace("_student=", "=", 1)}
+        self.assertEqual(self.request("POST", path, data=self.user, override=legacy)[0], 403)
+
+    def test_admin_student_creation_rejects_unauthorized_or_invalid_requests(self):
+        _, session = self.admin_login()
+        path = "/api/admin/accounts"
+        self.assertEqual(self.request("POST", path, data=self.user)[0], 401)
+        foreign = {**session, "Origin": "https://other.example.org"}
+        self.assertEqual(self.request("POST", path, data=self.user, override=foreign)[0], 403)
+        for invalid in ({"name": " "}, {"name": "a" * 49}, {"password": "short"},
+                        {"password": "a" * 129}, {"grade": True}, {"grade": 0}, {"grade": 9}):
+            with self.subTest(invalid=invalid):
+                status, _, _ = self.request("POST", path, data={**self.user, **invalid}, override=session)
+                self.assertEqual(status, 400)
+        with closing(lan.connect(self.database)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM users").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM admin_audit").fetchone()[0], 0)
+
     def test_lan_keeps_local_origin_cookies_and_ignores_forwarded_headers(self):
         self.server.public_origin = None
         local = {"Host": self.local_host, "Origin": "http://" + self.local_host}

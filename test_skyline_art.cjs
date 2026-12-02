@@ -177,6 +177,59 @@ test("only a safe landing animates the engineering fittings on both lighting pas
   }
 });
 
+test("the hook swings below its trolley and the curved flight reaches the predicted contact",()=>{
+  const scene=vm.createContext({skylineWind:()=>0});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,"dist/client/skyline-art.js"),"utf8"),scene);
+  let pose,angle,position,hook,rail;
+  const ctx={save(){},restore(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fill(){},
+    setLineDash(){},ellipse(){},scale(){},rotate(a){angle=a;},translate(x,y){position={x,y};}};
+  scene.skyCanvas=()=>ctx;
+  scene.skySceneBackground=scene.skyBuilding=scene.skyHeightRuler=scene.skyFloor=scene.skyRod=()=>{};
+  scene.skyGround=(_ctx,W,H,camera)=>{pose=camera;};
+  scene.skyHook=(_ctx,x,y,s,trolley)=>{hook=x;rail=trolley;};
+  const run={site:3,dropTicks:27,driftTime:.09,damage:0,age:0,floors:[{offset:0}]};
+  for(const [clientWidth,clientHeight] of [[320,410],[605,342],[1325,576]]){
+    for(const side of [-1,1]){
+      const motion={hook:side*.13,trolley:0,velocity:-side,x:0,windDrift:side*.08};
+      function frame(tick,release){
+        scene.skyConstruction({clientWidth,clientHeight},run,motion,"damper",tick,release,null,10);
+      }
+      frame(0,null);
+      assert.ok((hook-rail)*side>0 && (position.x-hook)*side>0);
+      assert.ok(angle*side<0);
+      const start=position,release={tick:0,...motion};
+      frame(0,release);assert.deepEqual(position,start);
+      for(const t of [9,18,27]){
+        motion.trolley+=.12;motion.hook-=.22;
+        frame(t,release);
+        const fraction=t/27;
+        const expected=side*(.13-.09*fraction+.08*fraction**2);
+        assert.ok(Math.abs((position.x-pose.x)/pose.w-expected)<1e-9);
+      }
+      assert.ok(Math.abs(position.y-(pose.y-pose.w*.32))<1e-9);
+      assert.ok(Math.abs(angle)<1e-9);
+      assert.equal(hook,rail);
+    }
+  }
+});
+
+test("work encounters rotate with quiet gaps and survive the change to the next floor",()=>{
+  const run={clock:0,seed:42,floors:[{},{}]};
+  const kinds=new Set();
+  for(let sec=0;sec<87;sec++){
+    const event=art.skyWorkCameo(run,sec*60,false);
+    assert.deepEqual(event,art.skyWorkCameo({...run,clock:sec*60},0,false));
+    assert.equal(art.skyWorkCameo(run,sec*60,true),null);
+    assert.equal(art.skyWorkCameo({...run,tutorial:true},sec*60,false),null);
+    if(sec<3 || (sec-3)%12>9)assert.equal(event,null);
+    if(!event)continue;
+    kinds.add(event.kind);
+    assert.ok(event.p>=0 && event.p<1);
+    if(event.kind==="resident")assert.equal(art.skyWorkCameo({...run,floors:[]},sec*60,false),null);
+  }
+  assert.deepEqual(kinds,new Set(["climbUp","climbDown","talk","resident","birds","aircraft","parachute"]));
+});
+
 test("early seal moves one roof to the built tower and retracts only after it is seated",()=>{
   const draw=vm.createContext({});
   vm.runInContext(fs.readFileSync(path.join(__dirname,"dist/client/skyline-art.js"),"utf8"),draw);

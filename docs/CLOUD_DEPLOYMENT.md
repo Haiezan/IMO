@@ -38,13 +38,15 @@ sudo install -d -m 0755 /etc/mathatlas
 sudo -u mathatlas -H .venv/bin/python admin_setup.py --database /var/lib/mathatlas/lan.sqlite3
 ```
 
-已有学生可以使用原账号登录。新增学生时，运维人员登录云主机，在项目目录运行以下命令，依次输入用户名、年级和密码。密码通过终端隐藏输入。每个学生执行一次，网站运行期间也可以添加。
+网站启动后，家长用管理员账号登录 `/admin`，选择「账号管理 → 新增学生」，填写用户名，选择年级，输入并确认密码后提交。新学生即可在站点首页登录，已有学生继续使用原账号。
+
+公网模式默认关闭学生自助注册。管理员在后台新增学生无需开启自助注册。若在启动命令中添加 `--allow-registration`，所有能访问该站点的人均可自行注册。
+
+如果网站尚未启动或无法使用后台，运维人员也可以登录云主机，在项目目录运行以下命令。每名学生执行一次，按提示输入用户名、年级和密码，再确认密码。终端不会显示输入的密码。网站运行期间也可以使用此命令。
 
 ```sh
 sudo -u mathatlas -H .venv/bin/python student_setup.py --database /var/lib/mathatlas/lan.sqlite3
 ```
-
-学生在站点首页登录，家长使用管理员账号进入 `/admin`。公网模式默认关闭学生自助注册。显式添加 `--allow-registration` 后，所有能访问该站点的人均可自行开户。
 
 ## 3. 启用网站服务和 HTTPS
 
