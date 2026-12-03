@@ -127,7 +127,7 @@ class BudgetPreviewTests(unittest.TestCase):
         with patch.object(family,"today",return_value="2026-12-04"), patch("growth_budget.trial_active",return_value=False):
             for _ in range(2):
                 self.command(self.parent,"reviewTask",**approve)
-            self.assertEqual((family.available_points(self.db,"child",4),family.wallet(self.db,"child")),(3,(0,5)))
+            self.assertEqual((family.available_points(self.db,"child",4),family.wallet(self.db,"child")),(3,(3,5)))
             args=dict(task=task,day=self.day)
             self.command(self.parent,"correctAssessment",**args,version=2,assessment=dict(verdict="fail",score=40))
             self.command(self.parent,"correctAssessment",**args,version=3,assessment=dict(verdict="pass",score=65))
@@ -137,7 +137,7 @@ class BudgetPreviewTests(unittest.TestCase):
             with patch("family_assessment.assess",return_value=dict(verdict="pass",score=80,feedback="达标",writing=None)):
                 self.command(self.child,"checkin",task=task,day="2026-12-04",note="收拾好了")
             self.command(self.parent,"reviewTask",task=task,day="2026-12-04",version=1,decision="approve")
-            self.assertEqual(family.wallet(self.db,"child"),(3,10))
+            self.assertEqual(family.wallet(self.db,"child"),(6,10))
 
     def test_active_trial_requires_accepted_terms_and_respects_old_promises(self):
         self.enterContext(patch("growth_budget.trial_active",return_value=True))
@@ -219,6 +219,19 @@ class BudgetPreviewTests(unittest.TestCase):
         self.command(self.child,"undo",409,task=task,day=self.day,version=1)
         self.assertEqual(self.db.execute("SELECT task,status,version FROM family_checkins").fetchall(),[(task,"approved",1)])
         self.assertEqual(family.wallet(self.db,"child"),(0,0))
+
+    def test_basic_subject_link_uses_reserved_question_subject(self):
+        from growth_budget import evidence_terms,subject_category
+        with self.db:
+            self.db.execute("""INSERT INTO growth_learning_goals(id,owner,grade,day,purpose,domain,session_key,state)
+                VALUES('unit','child',4,?,'new','basic','session','open')""",(self.day,))
+            self.db.execute("""INSERT INTO growth_learning_items(goal,item,content_key,stage,idx)
+                VALUES('unit','basic-zh-4-word3','word',0,0)""")
+        self.assertEqual(subject_category(self.db,"unit","basic"),("chinese","基础语文"))
+        task=dict(category="chinese",startDay=self.day,repeat="once")
+        self.assertEqual(evidence_terms(self.db,"child",task,{"linkedGoal":"unit"},"subject")[2],"unit")
+        with self.assertRaises(family.Invalid):
+            evidence_terms(self.db,"child",dict(task,category="math"),{"linkedGoal":"unit"},"subject")
 
     def test_compatibility_host_cannot_issue_new_b_contracts_via_family_or_batch(self):
         with self.db:

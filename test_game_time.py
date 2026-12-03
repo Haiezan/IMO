@@ -29,7 +29,7 @@ class FamilyPlayTime(unittest.TestCase):
         self.addCleanup(self.clock.stop)
 
     def call(self, op, owner="child", grade=3, **data):
-        return games.command(self.db,(owner,owner),dict(op=op,grade=grade,**data),lan.grade_wallet)
+        return games.command(self.db,(owner,owner),dict(op=op,grade=grade,**data),lan.account_snapshot)
 
     def limit(self, minutes, actor="parent"):
         return game_time.configure(self.db, actor, {"id":"child","minutes":minutes})[0]

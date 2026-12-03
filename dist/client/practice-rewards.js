@@ -42,3 +42,54 @@ globalThis.replayPractice = function (records, onReward, onReview) {
   }
   return reviews;
 };
+
+// Shared by the browser and hosted D1 worker. A grade remains provenance for study and receipts.
+globalThis.accountPracticeFacts = function(records, lookup, family={}) {
+  const facts={originals:0,basic:0,practiceStars:0,points:0,days:0};
+  const days=new Set();
+  function count(entry,first,points,stars) {
+    const q=lookup(entry.id,entry.grade);
+    if (!q) return;
+    if (first) facts[q.basic?"basic":"originals"]++;
+    facts.points+=points; facts.practiceStars+=stars;
+  }
+  replayPractice(records.filter(a=>!a.growthPolicy || a.growthPolicy==="A"),(a,first)=>{
+    const q=lookup(a.id,a.grade);
+    if (q) count(a,first,q.basic?1:10,q.difficulty || 0);
+  });
+  for (const a of records) {
+    if (a.growthPolicy==="B" && a.growthFirst) count(a,true,0,a.growthStars);
+    if (!a.growthPolicy || a.growthPolicy==="A" || a.growthVerified) days.add(a.growthDay || a.day);
+  }
+  facts.days=days.size;
+  const net=facts.points+(family.net || 0);
+  facts.points+=family.earned || 0;
+  return {...facts,net};
+};
+
+globalThis.rewardOpening = function(records,lookup,rules,exchanges={},family={}) {
+  const facts=accountPracticeFacts(records,lookup,{earned:Object.values(family).reduce((n,f)=>n+(f.earned||0),0)});
+  const perGrade=Array.from({length:8},(_,i)=>accountPracticeFacts(records.filter(a=>a.grade===i+1),lookup,family[i+1]));
+  const bonusOffsets={};
+  for (const [name,metric,threshold] of Object.values(rules).flat()) {
+    const old=perGrade.filter(f=>f[metric]>=threshold).length;
+    const offset=old-Number(facts[metric]>=threshold);
+    if (offset) bonusOffsets[name]=offset;
+  }
+  const paidByGrade={};
+  for(const [i,f] of perGrade.entries()) {
+    const paid=Math.min(exchanges[i+1]||0,Math.max(0,Math.floor(f.net/5)));
+    if(paid) paidByGrade[i+1]=paid;
+  }
+  const redeemed=Object.values(paidByGrade).reduce((n,paid)=>n+paid,0);
+  return {bonusOffsets,exchangeSlots:{...exchanges},paidByGrade,redeemed};
+};
+
+globalThis.accountRewardTotals = function(facts,rules,opening,exchanges={}) {
+  const offsets=opening.bonusOffsets;
+  const bonus=Object.values(rules).flat().reduce((n,[name,metric,threshold])=>
+    n+5*Math.max(0,Number(facts[metric]>=threshold)+(offsets[name]||0)),0);
+  const redeemed=Object.entries(exchanges).reduce((n,[g,slot])=>
+    n+Math.max(0,slot-(opening.exchangeSlots[g]||0)),opening.redeemed);
+  return {bonus,redeemed,stars:facts.practiceStars+bonus+redeemed,available:facts.net-redeemed*5};
+};

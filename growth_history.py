@@ -5,7 +5,7 @@ from heapq import nlargest
 import json
 import re
 
-from reward_wallet import growth_rules, practice_awards, practice_days, snapshot
+from reward_wallet import account_snapshot, growth_rules, practice_awards, practice_days, snapshot
 import growth_math
 
 BEIJING = timezone(timedelta(hours=8))
@@ -16,11 +16,10 @@ def parent_summary(db,owner,day):
     current = date.fromisoformat(day)
     wish = db.execute("""SELECT w.grade,r.cost FROM growth_wishes w JOIN family_rewards r ON r.id=w.reward
         WHERE w.owner=? AND w.status='active' AND r.archived=0""",(owner,)).fetchone()
-    grade = wish[0] if wish else db.execute("SELECT grade FROM users WHERE id=?",(owner,)).fetchone()[0]
     periods = [dict(start=(current-timedelta(days=d)).isoformat(),
                     end=(current-timedelta(days=d-27)).isoformat(),income=0,spent=0) for d in (56,28)]
     undated = 0
-    for r in entries(db,owner,grade):
+    for r in account_entries(db,owner):
         if not r["points"] and not r["earnedPoints"]:
             continue
         if not r["day"]:
@@ -30,14 +29,14 @@ def parent_summary(db,owner,day):
             if w["start"]<=r["day"]<=w["end"]:
                 w["income"] += r["earnedPoints"]
                 w["spent"] += r["earnedPoints"]-r["points"]
-    balance = snapshot(db,owner,grade)["points"]
+    balance = account_snapshot(db,owner)["points"]
     pending,late = db.execute("""SELECT count(CASE WHEN c.approvedOn IS NULL AND c.day<=? THEN 1 END),
         count(CASE WHEN c.approvedOn IS NOT NULL AND c.dueDay<? THEN 1 END) FROM family_redemptions c
         JOIN family_rewards r ON r.id=c.reward WHERE r.owner=? AND c.status='pending'""",
         ((current-timedelta(days=7)).isoformat(),day,owner)).fetchone()
     saving = bool(wish and not undated and balance>3*wish[1]
                   and all(w["income"]>0 and 2*w["spent"]<w["income"] for w in periods))
-    return dict(grade=grade,periods=periods,unknownDates=undated,pending=pending,overdue=late,
+    return dict(scope="account",periods=periods,unknownDates=undated,pending=pending,overdue=late,
                 checkRewards=saving,balance=balance)
 
 
@@ -87,9 +86,14 @@ def entries(db, owner, grade):
     prefix = f"exchange:{grade}:"
     exchanges = [(int(name[len(prefix):]), event_day(stamp)) for name,stamp in db.execute(
         "SELECT name,stamp FROM progress WHERE owner=? AND name LIKE ?",(owner,prefix+"%"))]
-    effective = min(max((slot for slot,_ in exchanges), default=0), net_points//5)
+    signed = db.execute("SELECT paid,inherited_high,inherited_paid FROM account_exchanges WHERE owner=? AND grade=?",
+                        (owner,grade)).fetchone()
+    effective = signed[0] if signed else min(max((slot for slot,_ in exchanges), default=0), max(0,net_points)//5)
     # Imports may retain only the highest slot. Such gaps have no transaction dates.
-    slots = [(slot, day) for slot,day in exchanges if 0 < slot <= effective]
+    if signed:
+        slots = [(slot,day) for slot,day in exchanges if 0<slot<=signed[2] or slot>signed[1]]
+    else:
+        slots = [(slot,day) for slot,day in exchanges if 0<slot<=effective]
     for slot, day in slots:
         yield line(prefix+str(slot),day,"exchange","积分换星",points=-5,stars=1)
     missing = effective-len(slots)
@@ -117,6 +121,20 @@ def entries(db, owner, grade):
             yield line(source+":"+str(key),day,source,title,stars=stars)
 
 
+def account_entries(db,owner):
+    for g in range(1,9):
+        for r in entries(db,owner,g):
+            if r["kind"]!="achievement":
+                yield {**r,"sourceGrade":g}
+    wallet = account_snapshot(db,owner)
+    for category,rules in growth_rules().items():
+        for title,_,_ in rules:
+            copies = wallet["bonusCounts"][title]
+            if copies:
+                yield dict(key=category+":"+title,day="",kind="achievement",label=category+" · "+title,
+                           points=0,xp=0,earnedPoints=0,stars=5*copies,sourceGrade=None)
+
+
 def history(db, owner, grade, params):
     scope = params.get("kind","")
     if scope and scope not in KINDS:
@@ -133,7 +151,8 @@ def history(db, owner, grade, params):
             after = (day,key)
         except (TypeError, ValueError, UnicodeError):
             raise ValueError("请刷新账本分页。") from None
-    items = (row for row in entries(db,owner,grade) if (not scope or row["kind"]==scope)
+    source = account_entries(db,owner) if grade is None else entries(db,owner,grade)
+    items = (row for row in source if (not scope or row["kind"]==scope)
              and (after is None or (row["day"],row["key"]) < after))
     page = nlargest(26,items,key=lambda row:(row["day"],row["key"]))
     cursor = None
@@ -141,4 +160,4 @@ def history(db, owner, grade, params):
         page.pop()
         last = page[-1]
         cursor = base64.urlsafe_b64encode(json.dumps([grade,scope,last["day"],last["key"]]).encode()).decode()
-    return dict(items=page, cursor=cursor, wallet=snapshot(db,owner,grade))
+    return dict(items=page, cursor=cursor, wallet=account_snapshot(db,owner) if grade is None else snapshot(db,owner,grade))

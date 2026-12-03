@@ -59,8 +59,13 @@ def run(browser, url, cookie, token, idle_only):
             page.locator(".flight-primary").click()
             page.locator(".flight-pause:visible").click()
             page.reload()
-            page.get_by_role("button",name="恢复上次飞行").click()
-            expect(page.locator(".flight-pause")).to_be_visible()
+            with page.expect_response(lambda r:r.url.endswith("/api/game") and
+                    r.request.post_data_json["op"]=="flightSettle") as settled:
+                page.get_by_role("button",name="恢复上次飞行").click()
+                expect(page.locator(".flight-pause")).to_be_visible()
+            assert settled.value.ok, settled.value.status
+            page.evaluate("synchronize()")
+            page.wait_for_function("!syncing")
             expect(page.get_by_role("button",name="再飞一次")).to_be_visible(timeout=10000)
             assert not page.evaluate("Object.keys(sessionStorage).some(k=>k.endsWith(':checkpoint'))")
         assert not errors, errors

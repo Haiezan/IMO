@@ -156,7 +156,7 @@ class FamilyGrowthTests(unittest.TestCase):
         with self.db:
             self.db.execute("UPDATE users SET grade=4 WHERE id='child'")
         self.command(self.child,"cancelReward",redemption=redemption)
-        self.assertEqual(self.snapshot()["summary"]["points"],0)
+        self.assertEqual(self.snapshot()["summary"]["points"],10)
         self.assertEqual(family.available_points(self.db,"child",3),10)
 
     def test_family_point_scale_is_scoped_and_prices_only_future_assignments(self):
@@ -373,7 +373,7 @@ class FamilyGrowthTests(unittest.TestCase):
         self.checkin(task)
         with patch("reward_wallet.growth_rules", return_value={"test":[("award", "points", 5)]}):
             with self.db:
-                self.db.execute("INSERT INTO progress VALUES('child','flightrevive:3:1','1','1')")
+                self.db.execute("INSERT INTO progress VALUES('child','flightrevive:4:1','1','1')")
             self.assertEqual(family.wallet(self.db, "child"), (5, 5))
             self.command(self.adult, "correctAssessment", 409, task=task, day=self.day,
                          version=1, assessment=self.failed)

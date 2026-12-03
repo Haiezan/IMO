@@ -88,7 +88,7 @@ function familyScaleEditor(owner,scale) {
 function familyTaskFields(form,today,scale,trial=false,goals=[]){
   const name=familyField(form,"任务名称","title",null,"",{wide:true,required:true,maxLength:60});
   familyField(form,"怎样算完成","condition",null,"",{wide:true,required:true,maxLength:200});
-  familyField(form,"类别","category",Object.entries(familyCategories),"reading");
+  const category=familyField(form,"类别","category",Object.entries(familyCategories),"reading");
   const levels=familyDifficulty.map((text,i)=>[i+1,scale?text+" · "+scale[i]+" 分":text]);
   familyField(form,scale?"难度与积分":"难度","difficulty",levels,1);
   if(trial){
@@ -100,9 +100,20 @@ function familyTaskFields(form,today,scale,trial=false,goals=[]){
       ["platform","站内学科练习、课堂或复习"],["paper","纸笔答卷或学校作业"],
       ["separate","另做一件可由家长核验的独立作品"]],"");
     familyField(form,"独立作品要交付什么（如适用）","separateWork",null,"",{wide:true,maxLength:160});
-    if(goals.length)familyField(form,"关联今天的学科目标（选填）","linkedGoal",
-      [["","不关联"],...goals.map(g=>[g.id,(g.domain==="english"?"英语":g.domain==="basic"?"数学基础":"奥数原题")
-        +" · "+(g.purpose==="new"?"新学习":"复习")+" · "+g.day])],"");
+    if(goals.length){
+      const linked=familyField(form,"关联今天的学科目标（选填）","linkedGoal",[["","不关联"]],"");
+      function showMatchingGoals(){
+        const selected=linked.value;
+        linked.replaceChildren(new Option("不关联",""));
+        for(const goal of goals.filter(g=>g.category===category.value)){
+          const label=goal.subjectLabel+" · "+(goal.purpose==="new"?"新学习":"复习")+" · "+goal.day;
+          linked.add(new Option(label,goal.id,false,goal.id===selected));
+        }
+        linked.closest("label").hidden=linked.options.length===1;
+      }
+      category.addEventListener("change",showMatchingGoals);
+      showMatchingGoals();
+    }
     form.append(node("p","学科练习和已有答卷可留记录。有奖的学科或自定义任务须提交另外约定的家庭作品，由家长核验。","muted trial-help"));
   }
   familyField(form,"预计分钟","minutes",null,5,{type:"number",min:1,max:180,required:true});
@@ -119,6 +130,7 @@ function fillFamilyTask(form,draft){
     const input=form.elements.namedItem(key);
     if(input)input.value=key==="review"?(value?"1":"0"):value;
   }
+  if(draft.category)form.elements.namedItem("category")?.dispatchEvent(new Event("change"));
 }
 
 function familyTaskData(data){
@@ -624,7 +636,7 @@ function familyBudgetPreview(owner,data){
 function familyOrderRow(li,r,owner,today){
   const pending=r.status==="pending", agreed=pending&&r.approvedOn;
   const state=r.correction?"兑现记录已更正":agreed?(r.cancelAskedOn?"学生申请取消":"已同意 · 待兑现"):familyRewardStates[r.status];
-  li.append(node("strong",r.title),node("p",[r.day,r.grade?r.grade+" 年级":"",r.cost+" 积分",state,
+  li.append(node("strong",r.title),node("p",[r.day,r.cost+" 积分",state,
     r.dueDay?"约定 "+r.dueDay:""].filter(Boolean).join(" · ")));
   if(r.instructions)li.append(node("p",r.instructions,"muted"));
   if(r.feedback)li.append(node("p",r.feedback,"muted"));
@@ -633,7 +645,7 @@ function familyOrderRow(li,r,owner,today){
     const details=node("details"), form=node("form",null,"family-form");
     details.append(node("summary","更正兑现记录"),form);
     familyField(form,"更正原因","reason",null,"",{required:true,maxLength:200,wide:true});
-    familyField(form,"原扣积分","refund",[["0","保留扣款"],["1","全额退回原年级"]],"0");
+    familyField(form,"原扣积分","refund",[["0","保留扣款"],["1","全额退回账号"]],"0");
     familyField(form,"库存","restock",[["0","维持现状"],["1","补回本单占用库存"]],"0");
     familySubmit(form,"保存兑现更正",async(fields,send)=>{
       if(!confirm("确认记录这次更正？同一订单只能更正一次。"))return;
@@ -659,7 +671,7 @@ function familyOrderRow(li,r,owner,today){
   }
   const cmd={action:"reviewReward",redemption:r.id,version:r.version};
   li.append(familyAction("确认已兑现",owner,{...cmd,decision:"fulfilled"},"确认已将这项奖励交给孩子？"),
-    familyAction(agreed?"取消并退还积分":"退还积分",owner,{...cmd,decision:agreed?"cancelled":"rejected"},"结束本次兑换并将原扣款退回原年级？"));
+    familyAction(agreed?"取消并退还积分":"退还积分",owner,{...cmd,decision:agreed?"cancelled":"rejected"},"结束本次兑换并将原扣款退回孩子的账号？"));
 }
 
 function familyTrends(data,p){
@@ -722,7 +734,7 @@ async function familyView(view,p){
   columns.append(familyTaskEditor(owner,data),familyApprovals(owner,data,p),plans,familyRewardEditor(owner,data),history);
   view.append(columns,familyScaleEditor(owner,data.pointScale),familyBudgetPreview(owner,data),familyTrends(data,p));
   const ledger=panel("家庭任务与兑换流水");
-  ledger.append(table(["日期","年级","项目","原因","积分变化","经验变化"],data.ledger.map(e=>[e.day,e.grade,e.title,e.reason,e.points,e.xp])),
+  ledger.append(table(["日期","记录时年级","项目","原因","积分变化","经验变化"],data.ledger.map(e=>[e.day,e.grade,e.title,e.reason,e.points,e.xp])),
                 familyPager("ledgerPage",data.ledgerPage,data.ledgerTotal,p));
   view.append(ledger);
 }

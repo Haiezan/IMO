@@ -45,6 +45,21 @@ def sync_subject(db,owner,goal):
         ON CONFLICT(task,day) DO NOTHING""",(owner,goal))
 
 
+def subject_category(db,goal,domain):
+    if domain in ("original","english"):
+        return ("math","奥数原题") if domain=="original" else ("english","教材英语")
+    if domain!="basic":
+        return None,None
+    from basic_grading import STABLE, DAILY
+    labels={"math":("math","基础数学"),"zh":("chinese","基础语文"),
+            "en":("english","基础英语"),"life":("habit","生活常识")}
+    codes=set()
+    for item, in db.execute("SELECT item FROM growth_learning_items WHERE goal=?",(goal,)):
+        match=STABLE.fullmatch(item)
+        codes.add(match[1] if match else "math" if DAILY.fullmatch(item) else None)
+    return labels.get(codes.pop(),(None,None)) if len(codes)==1 else (None,None)
+
+
 def evidence_terms(db,owner,task,terms,source):
     origin = terms.get("evidenceOrigin") or None
     separate = text_value(terms,"separateWork",160,optional=True)
@@ -56,7 +71,7 @@ def evidence_terms(db,owner,task,terms,source):
             AND state!='cancelled'""",(linked,owner)).fetchone()
         require(goal,"未找到这个孩子可关联的目标。",404)
         require(goal[1]==task["startDay"] and task["repeat"]=="once"
-                and task["category"]==("english" if goal[0]=="english" else "math"),
+                and task["category"]==subject_category(db,linked,goal[0])[0],
                 "关联目标应为同一天、同学科的一次任务。")
         require(not db.execute("SELECT 1 FROM family_tasks WHERE owner=? AND linkedGoal=?",(owner,linked)).fetchone(),
                 "这个目标已经关联到一项家庭任务。",409)

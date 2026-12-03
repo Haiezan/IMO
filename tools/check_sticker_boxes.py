@@ -28,12 +28,12 @@ def seed(path, password):
         sticker_boxes.initialize(db)
         for i in range(33):
             day = (date.today()-timedelta(days=i)).isoformat()
-            db.execute("INSERT INTO progress VALUES(?,?,?,?)",(student,f"flightstar:3:{day}:legacy","0","10"))
+            db.execute("INSERT INTO progress VALUES(?,?,?,?)",(student,f"flightstar:2:{day}:legacy","0","10"))
         card = "pokemon-25"
         legacy = dict(box="middle",cards=[card],card=card,choice=None,extra=10)
-        db.execute("INSERT INTO progress VALUES(?,'draw:3:1','0',?)",(student,json.dumps(card)))
-        db.execute("INSERT INTO progress VALUES(?,'drawbatch:3:1','0',?)",(student,json.dumps(legacy)))
-        db.execute("INSERT INTO progress VALUES(?,'flightrevive:3:legacy','0','1')",(student,))
+        db.execute("INSERT INTO progress VALUES(?,'draw:2:1','0',?)",(student,json.dumps(card)))
+        db.execute("INSERT INTO progress VALUES(?,'drawbatch:2:1','0',?)",(student,json.dumps(legacy)))
+        db.execute("INSERT INTO progress VALUES(?,'flightrevive:2:legacy','0','1')",(student,))
     return parent,student
 
 
@@ -84,18 +84,26 @@ def check(browser, base, parent_name, student_id, password):
         with child.expect_response(lambda r:r.url.endswith("/api/draw") and r.request.method=="POST") as result:
             child.locator("[data-confirm-box]").click()
         receipt = result.value.json()
+        payload = result.value.request.post_data_json
         assert result.value.ok and len(receipt["cards"])==10 and receipt["cost"]==300, result.value.status
         verify_faces(child,receipt["cards"])
         child.locator("[data-cabinet]").click()
         child.reload()
         child.locator("[data-last-batch]").click()
         verify_faces(child,receipt["cards"])
+        changed=parent.request.post(base+"/api/admin/grade",headers={"Origin":base},
+                                    data=dict(id=student_id,grade=4,previousGrade=3))
+        assert changed.ok, changed.status
         with browser.new_context(reduced_motion="reduce") as other:
             second = other.new_page()
             second.on("pageerror",lambda err:errors.append(str(err)))
             login(second,"/#rewards","box-child")
+            expect(second.locator("#available-stars")).to_have_text("9")
+            expect(second.locator("#sticker-pokemon-25")).to_contain_text("×")
             second.locator("[data-last-batch]").click()
             verify_faces(second,receipt["cards"])
+            replay=second.request.post(base+"/api/draw",headers={"Origin":base},data=payload)
+            assert replay.ok and replay.json()==receipt
         parent.reload()
         expect(wallet).to_contain_text("累计获星 330 颗 · 已用 321 颗 · 可用 9 颗")
         assert not errors, errors
@@ -128,8 +136,8 @@ def main():
                 with closing(lan.connect(path)) as db:
                     assert sticker_boxes.star_balance(db,student,3)==9
                     assert db.execute("SELECT count(*) FROM sticker_box_batches WHERE owner=?",(student,)).fetchone()[0]==1
-                    assert db.execute("SELECT count(*) FROM progress WHERE owner=? AND name LIKE 'draw:3:%'",(student,)).fetchone()[0]==11
-                print("家庭盲盒验收通过：家长开关、十连价格、重复查看、旧星余额 309 → 9，一次扣款。")
+                    assert db.execute("SELECT count(*) FROM progress WHERE owner=? AND name LIKE 'draw:%'",(student,)).fetchone()[0]==11
+                print("家庭盲盒验收通过：二年级余额 309 星，三年级十连后余 9 星，四年级设备复看原卡和重试原收据。")
             finally:
                 server.shutdown()
                 thread.join()

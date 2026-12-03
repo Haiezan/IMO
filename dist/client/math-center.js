@@ -69,8 +69,8 @@ function mathDailySession(plan, keepPosition = false) {
   return s;
 }
 
-function mathDailyPlans() {
-  const prefix = grade+"-";
+function mathDailyPlans(level=grade) {
+  const prefix = level+"-";
   return Object.entries(state.plans).filter(([key,ids]) => key.startsWith(prefix) && ids.length)
     .sort(([a],[b]) => b.localeCompare(a))
     .map(([key,ids]) => ({key:"daily-"+key, ids, title:"每日练习", date:key.slice(2)}));

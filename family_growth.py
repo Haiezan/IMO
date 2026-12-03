@@ -7,9 +7,9 @@ import sqlite3
 import unicodedata
 
 from admin_console import audit, rows
-from games import sticker_spent
 from homework import today
-from reward_wallet import available_points, grade_wallet
+import reward_wallet
+from reward_wallet import available_points
 import family_shop
 
 
@@ -153,8 +153,8 @@ def student_owner(db, account, data):
 
 
 def wallet(db, owner):
-    xp, = db.execute("SELECT coalesce(sum(xp),0) FROM family_ledger WHERE owner=?", (owner,)).fetchone()
-    return available_points(db, owner, current_grade(db, owner)), xp
+    balance = reward_wallet.account_snapshot(db,owner)
+    return balance["points"], balance["xp"]
 
 
 def task_row(db, owner, task):
@@ -385,9 +385,8 @@ def change_task(db, owner, actor, data, day, *, submission=None, media=None):
         ledger(db, owner, actor, day, task["title"], reason, delta, grade, xp, task=task["id"], task_day=target)
         if delta < 0:
             # Withdrawing earned points can also reverse a growth milestone's bonus stars.
-            balance = grade_wallet(db, owner, grade)
-            require(balance["stars"] >= balance["revivalSpent"] + sticker_spent(db, owner, grade),
-                    "成长奖励的星星已使用，请补足本年级星星后重试。", 409)
+            require(reward_wallet.account_snapshot(db,owner)["stars"] >= 0,
+                    "成长奖励的星星已使用，请补足账号星星后重试。", 409)
     return f"任务 #{task['id']} · {target} · {state}{details}"
 
 

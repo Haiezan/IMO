@@ -1,25 +1,17 @@
-function renderRewards(host,rows,selected,draws,exchanges,catalog,wallets,familyPoints){
+function renderRewards(host,draws,catalog,wallet){
   const el=id=>host.querySelector("#"+id);
-  const boxes=draws.filter(d=>!selected || String(d.grade)===selected);
-  const levels=Object.values(wallets).filter(w=>!selected || String(w.grade)===selected);
-  const total=key=>levels.reduce((n,w)=>n+w[key],0);
-  el("wallet").textContent="累计获星 "+total("earnedStars")+" 颗 · 已用 "+(total("stickerCost")+total("revivalCost"))+
-    " 颗 · 可用 "+total("stars")+" 颗 · 可用积分 "+total("points")+" 分 · 成长经验 "+total("xp")+" XP";
-  const grades=selected?[Number(selected)]:[...new Set([...rows.map(a=>a.grade), ...Object.keys(familyPoints||{}).map(Number)])].sort((a,b)=>a-b);
+  el("wallet").textContent="账号累计获星 "+wallet.earnedStars+" 颗 · 已用 "+(wallet.stickerCost+wallet.revivalCost)+
+    " 颗 · 可用 "+wallet.stars+" 颗 · 可用积分 "+wallet.points+" 分 · 成长经验 "+wallet.xp+" XP";
+  const facts=wallet.facts;
   const list=el("milestones");
-  list.replaceChildren();
-  if(!grades.length)list.textContent="尚未获得勋章";
-  for(const g of grades){
-    const wallet=walletFor(rows.filter(a=>a.grade===g),exchanges[g],0,0,familyPoints?.[g]);
-    const unlocked=growthRules["里程碑"].filter(([,m,n])=>wallet[m]>=n);
-    list.append(node("h3",g+" 年级 · "+activeTitle(wallet)));
-    const badges=node("div"); badges.className="badges";
-    for(const [medal] of unlocked){const badge=node("span",medal);badge.className="chip";badges.append(badge);}
-    if(!unlocked.length)badges.textContent="尚未获得勋章";
-    list.append(badges);
-  }
+  list.replaceChildren(node("h3",activeTitle(facts)));
+  const unlocked=growthRules["里程碑"].filter(([,metric,target])=>facts[metric]>=target);
+  const badges=node("div",null,"badges");
+  for(const [name] of unlocked)badges.append(node("span",name,"chip"));
+  if(!unlocked.length)badges.textContent="尚未获得勋章";
+  list.append(badges);
   const copies=new Map();
-  for(const {card} of boxes)copies.set(card,(copies.get(card)||0)+1);
+  for(const {card} of draws)copies.set(card,(copies.get(card)||0)+1);
   const shelf=el("collection");shelf.replaceChildren();
   if(!copies.size)shelf.textContent="尚未收藏贴图";
   for(const [id,count] of copies){
@@ -365,17 +357,13 @@ async function accountView(view,p){
     box.append(result.total?list:node("p","当前条件下暂无作答记录"),pager("account",p,result.total));return;
   }
   const q="?id="+encodeURIComponent(a.id);
-  const attempts=(await api("/api/admin/history"+q)).filter(r=>r&&questionById(r.id));
-  box.append(filterForm("account",p,[["历史年级","level",gradeChoices,p.level]]));
-  // Wallet scoring replays submissions oldest first. The history API returns newest first.
-  const records=attempts.filter(r=>!p.level||String(r.grade)===p.level).reverse();
   if(tab==="rewards"){
     if(document.documentElement.dataset.growthPreview==="1" && a.role!=="admin"){
       await trialPreferences(box,a.id);await boxPreferences(box,a.id);
     }
     const [rewards,cards]=await Promise.all([api("/api/admin/rewards"+q),api("/stickers/catalog.json")]);
     const content=node("div");content.innerHTML='<p id="wallet"></p><div id="milestones"></div><h3>贴图收藏</h3><div id="collection" class="collection"></div>';
-    box.append(content);renderRewards(content,records,p.level,rewards.draws,rewards.exchanges,new Map(cards.map(c=>[c.id,c])),rewards.wallets,rewards.familyPoints);
+    box.append(content);renderRewards(content,rewards.draws,new Map(cards.map(c=>[c.id,c])),rewards.wallet);
     if(a.role!=="admin"){
       const details=node("details"),body=node("div");
       details.append(node("summary","积分收支与待办提醒"),body);box.append(details);
@@ -384,9 +372,9 @@ async function accountView(view,p){
         details.dataset.loaded="1";body.textContent="正在读取已确认的收支…";
         try {
           const s=await api("/api/admin/growth?view=summary&owner="+encodeURIComponent(a.id));
-          body.replaceChildren(node("p",s.grade+" 年级 · 当前可用 "+s.balance+" 分"),
+          body.replaceChildren(node("p","账号当前可用 "+s.balance+" 分"),
             table(["已过的 28 天","净获分","净支出（已扣退款）"],s.periods.map(w=>[w.start+" 至 "+w.end,w.income,w.spent])),
-            node("p","此孩子各年级有 "+s.pending+" 笔申请已等待至少七天，"+s.overdue+" 笔待兑现订单超过约定日。"));
+            node("p",s.pending+" 笔申请已等待至少七天，"+s.overdue+" 笔待兑现订单超过约定日。"));
           if(s.unknownDates)body.append(node("small",s.unknownDates+" 笔历史记录日期未知，已留在账本，不参与按期统计。"));
           if(s.checkRewards)body.append(node("p","连续两期支出不足收入一半，余额已超过当前心愿价格三倍。可以和孩子核对是否在攒更大的心愿，或有想兑却无法兑现的奖励。"));
         }catch(e){delete details.dataset.loaded;body.textContent=e.message;}
@@ -397,6 +385,9 @@ async function accountView(view,p){
     globalThis.GrowthJourney?.mount(journey,a.id,true);
     return;
   }
+  const attempts=(await api("/api/admin/history"+q)).filter(r=>r&&questionById(r.id));
+  box.append(filterForm("account",p,[["历史年级","level",gradeChoices,p.level]]));
+  const records=attempts.filter(r=>!p.level||String(r.grade)===p.level).reverse();
   const right=records.filter(r=>r.ok).length,graded=records.filter(r=>!r.inkPending).length;
   if(graded<records.length)view.append(link("待复核手写 · "+(records.length-graded)+" 次",routeUrl("account",{...base,tab:"history",level:p.level,ink:"pending"})));
   view.append(metrics([["作答次数",records.length],["答对次数",right],["正确率",graded?Math.round(100*right/graded)+"%":"—"],

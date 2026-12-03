@@ -7,9 +7,9 @@ import json
 import re
 import secrets
 
-import games
+import reward_wallet
 from admin_console import audit
-from reward_wallet import grade_wallet, reward_assets
+from reward_wallet import reward_assets
 
 TIERS = ("N", "R", "SR", "SSR", "UR")
 BOXES = {
@@ -69,22 +69,24 @@ def controls(db, owner):
 
 
 def star_balance(db, owner, grade):
-    earned = grade_wallet(db, owner, grade)
-    return earned["stars"] - earned["revivalSpent"] - games.sticker_spent(db, owner, grade)
+    return reward_wallet.account_snapshot(db,owner)["stars"]
 
 
 def info(db, owner, grade):
     with (nullcontext() if db.in_transaction else db):
         if not db.in_transaction:
             db.execute("BEGIN")
-        rows = db.execute("SELECT value FROM progress WHERE owner=? AND name LIKE ?",
-                          (owner, f"draw:{grade}:%")).fetchall()
+        rows = collection(db,owner)
         pools, version = catalog()
-        owned = {json.loads(v) for v, in rows}
+        owned = {json.loads(v) for _,v in rows}
         return dict(ruleVersion=VERSION, catalogVersion=version, grade=grade, balance=star_balance(db, owner, grade),
-                    nextSlot=len(rows)+1, controls=controls(db, owner), tiers=TIERS,
+                    nextSlot=1+sum(name.startswith(f"draw:{grade}:") for name,_ in rows), controls=controls(db, owner), tiers=TIERS,
                     pools={t:dict(size=len(ids), missing=sum(i not in owned for i in ids)) for t, ids in pools.items()},
                     boxes={k:dict(name=n, price=p, weights=w) for k, (n, p, w) in BOXES.items()})
+
+
+def collection(db,owner):
+    return db.execute("SELECT name,value FROM progress WHERE owner=? AND name GLOB 'draw:[1-8]:*'",(owner,)).fetchall()
 
 
 def admin_access(db, actor, owner):
@@ -187,9 +189,9 @@ def draw(db, account, data):
             return 403, {"error":"家长已关闭本次抽取方式。"}
         if count > limits["remaining"]:
             return 409, {"error":f"本周还可获得 {limits['remaining']} 张，本批未扣星。"}
-        records = db.execute("SELECT name,value FROM progress WHERE owner=? AND name LIKE ?",
-                             (owner,f"draw:{grade}:%")).fetchall()
-        names = {name for name, _ in records}
+        records = collection(db,owner)
+        # The grade is the immutable receipt namespace, independent of ownership.
+        names = {name for name, _ in records if name.startswith(f"draw:{grade}:")}
         if (slot != len(names)+1 or any(f"draw:{grade}:{i}" not in names for i in range(1,len(names)+1)) or
                 db.execute("SELECT 1 FROM progress WHERE owner=? AND name=?", (owner,batch_key)).fetchone()):
             return 409, {"error":"收藏位置已变化，请刷新并核对收据。"}
@@ -197,7 +199,7 @@ def draw(db, account, data):
         cost = price*count
         balance = star_balance(db, owner, grade)
         if balance < cost:
-            return 422, {"error":f"本年级还差 {cost - balance} 星。"}
+            return 422, {"error":f"账号还差 {cost - balance} 星。"}
         cards = choose_cards(weights, pools, {json.loads(v) for _,v in records}, count)
         stamp = datetime.now(ZONE).isoformat()
         result = dict(box=box, cards=cards, card=cards[0], choice=None, extra=cost-10*count, cost=cost,

@@ -14,7 +14,6 @@ import growth_budget
 import sticker_boxes
 import ink_assessment
 from datetime import date, timedelta
-from itertools import groupby
 import games
 import hashlib
 import hmac
@@ -25,7 +24,8 @@ import english_api
 import host_speech
 import review_cards
 import model_usage
-from reward_wallet import family_balances, grade_wallet, practice_totals, question_assets, reward_assets, snapshot as wallet_snapshot
+from reward_wallet import family_balances, grade_wallet, question_assets, reward_assets
+from reward_wallet import account_snapshot, account_snapshots, exchange, initialize_accounts
 from progress_validation import exam_attempts, validated
 from explanation import explain
 from ink_recognition import recognize_ink
@@ -123,6 +123,7 @@ def initialize(path):
         growth_trial.initialize(db)
         growth_learning.initialize(db)
         growth_math.initialize(db)
+        initialize_accounts(db)
 
 
 def provision_admin(path, password):
@@ -188,8 +189,10 @@ def draw_reward(db, owner, grade, slot, choice=None, box="basic", count=1):
         owned, = db.execute("SELECT count(*) FROM progress WHERE owner=? AND name LIKE ?", (owner,prefix+"%")).fetchone()
         if slot != owned+1:
             return 409, {}
-        wallet = grade_wallet(db,owner,grade)
-        if wallet["stars"] - wallet["revivalSpent"] - games.sticker_spent(db,owner,grade) < price*count:
+        current = db.execute("SELECT grade FROM users WHERE id=?",(owner,)).fetchone()
+        if not current or grade!=current[0]:
+            return 409, {"error":"账号年级已更新，请刷新后兑换。"}
+        if sticker_boxes.star_balance(db,owner,grade) < price*count:
             return 422, {}
         if count != 1 or box != "basic" or not any(c["id"] == choice for c in cards):
             return 422, {"error":"请选择要兑换的角色，每张 10 星。"}
@@ -201,44 +204,10 @@ def draw_reward(db, owner, grade, slot, choice=None, box="basic", count=1):
 
 
 def account_overview(db):
-    users = {uid: {"id": uid, "name": name, "grade": grade, "attempts": 0, "correct": 0,
-                  "points": 0, "stars": 0, "draws": 0}
-             for uid, name, grade in db.execute("""SELECT id,name,grade FROM users WHERE id NOT IN
-                 (SELECT owner FROM administrators) ORDER BY name COLLATE NOCASE""")}
-    exchanges = {(uid, int(grade)): slot for uid, grade, slot in db.execute("""
-        SELECT owner, substr(name,10,1), max(CAST(substr(name,12) AS INTEGER))
-        FROM progress WHERE name LIKE 'exchange:_:%' AND substr(name,10,1) BETWEEN '1' AND '8'
-        GROUP BY owner, substr(name,10,1)""")}
-    family = {(uid, g): {"net":n, "earned":xp} for uid, g, n, xp in db.execute(
-        "SELECT owner,grade,sum(points),sum(coalesce(earned_delta,xp)) FROM family_ledger GROUP BY owner,grade")}
-    # Match grade_wallet's per-grade submission order while retaining only one group in memory.
-    attempts = db.execute("""SELECT p.owner,json_extract(p.value,'$.grade') AS grade,p.value,r.value
-        FROM progress p LEFT JOIN progress r ON r.owner=p.owner AND r.name='growth-math:'||p.name
-        WHERE p.name LIKE 'attempt:%' AND json_extract(p.value,'$.grade') BETWEEN 1 AND 8
-        ORDER BY p.owner,grade,p.stamp,p.name""")
-    for (uid, grade), records in groupby(attempts, key=lambda record: (record[0], record[1])):
-        if uid in users and grade in range(1,9):
-            rows = [growth_math.economic_attempt(record[2],record[3]) for record in records]
-            totals = practice_totals(rows, int(grade), exchanges.get((uid, grade), 0), family.pop((uid, grade), None))
-            for key in ("points", "stars", "attempts", "correct"):
-                users[uid][key] += totals["earnedPoints" if key=="points" else key]
-    for (uid, grade), points in family.items():
-        if uid in users:
-            totals = practice_totals([], grade, exchanges.get((uid, grade), 0), points)
-            users[uid]["points"] += totals["earnedPoints"]
-            users[uid]["stars"] += totals["stars"]
-    # These are earned stars, which include awards for students without a practice attempt.
-    for uid, stars in db.execute("""
-        SELECT owner,sum(stars) FROM homework_checkins WHERE grade BETWEEN 1 AND 8 GROUP BY owner
-        UNION ALL SELECT owner,sum(stars) FROM oral_lessons WHERE grade BETWEEN 1 AND 8 GROUP BY owner
-        UNION ALL SELECT owner,sum(CAST(value AS INTEGER)) FROM progress
-        WHERE name LIKE 'flightstar:_:%:%' AND substr(name,12,1) BETWEEN '1' AND '8' GROUP BY owner"""):
-        if uid in users:
-            users[uid]["stars"] += stars
-    for uid, count in db.execute("SELECT owner,count(*) FROM progress WHERE name LIKE 'draw:%' GROUP BY owner"):
-        if uid in users:
-            users[uid]["draws"] = count
-    return list(users.values())
+    accounts = account_snapshots(db)
+    fields = ("id","name","grade","attempts","correct","draws")
+    return [{**{k:w[k] for k in fields},"points":w["earnedPoints"],"stars":w["earnedStars"]}
+            for w in sorted(accounts.values(),key=lambda w:w["name"].casefold())]
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -369,14 +338,11 @@ class Handler(SimpleHTTPRequestHandler):
                         return self.reply(200,growth_history.parent_summary(db,uid,homework.today()))
                     if path not in ("/api/growth","/api/admin/growth") or view not in ("ledger","postings"):
                         return self.reply(404,{})
-                    grade = int(params.get("grade",family_growth.current_grade(db,uid)))
-                    if grade not in range(1,9):
-                        raise ValueError
                     if view=="postings":
                         if not growth_accounting.observed(self.server.database):
                             return self.reply(404,{})
-                        return self.reply(200,growth_accounting.page(db,uid,grade,params))
-                    return self.reply(200,growth_history.history(db,uid,grade,params))
+                        return self.reply(200,growth_accounting.page(db,uid,0,params))
+                    return self.reply(200,growth_history.history(db,uid,None,params))
                 except family_growth.Invalid as error:
                     return self.reply(error.status,{"error":str(error)})
                 except ValueError:
@@ -440,12 +406,15 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.homework_media(db, uid)
                 if path == "/api/admin/rewards":
                     db.execute("BEGIN")
-                    wallets = {g:wallet_snapshot(db,uid,g) for g in range(1,9)}
+                    if not db.execute("SELECT 1 FROM users WHERE id=?",(uid,)).fetchone():
+                        return self.reply(404,{})
+                    wallet = account_snapshot(db,uid)
                     draws = db.execute("SELECT name,value FROM progress WHERE owner=? AND name LIKE 'draw:%' ORDER BY name", (uid,))
                     return self.reply(200, {"draws":[{"grade": int(name.split(":")[1]), "card": json.loads(value)} for name,value in draws],
                         "homeworkStars":homework.totals(db,uid),"oralStars":oral.totals(db,uid),
-                        "familyPoints":family_balances(db,uid), "wallets":wallets,
-                        "exchanges":{g:w["redeemed"] for g,w in wallets.items()}})
+                        "familyPoints":family_balances(db,uid), "wallet":wallet,
+                        "wallets":{wallet["grade"]:wallet},  # Older parent screens sum this collection.
+                        "exchanges":wallet["exchangeSlots"]})
                 rows = db.execute("""SELECT value FROM progress WHERE owner=? AND name LIKE 'attempt:%'
                     ORDER BY stamp DESC,name DESC""",(uid,))
                 return self.reply(200,[json.loads(row[0]) for row in rows])
@@ -455,7 +424,7 @@ class Handler(SimpleHTTPRequestHandler):
                 db.execute("BEGIN")
                 rows = db.execute("SELECT name,stamp,value FROM progress WHERE owner=? AND name NOT LIKE 'draft:%' ORDER BY stamp,name", (account[0],))
                 return self.reply(200, {"owner":account[0], "username":account[1], "grade":account[3],
-                    "wallet":{**wallet_snapshot(db,account[0],account[3]),
+                    "wallet":{**account_snapshot(db,account[0]),
                               "policy":"B" if growth_trial.is_active(db,account[0]) else "A"},
                     "englishStudy":english_api.learning_days(db,account[0]),
                     "familyPoints":family_balances(db,account[0]), "oralStars":oral.totals(db,account[0]), "homework":homework.snapshot(db,account[0]), "rows":[
@@ -782,17 +751,14 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.reply(403, {})
                 try:
                     if self.path == "/api/game":
-                        result = games.command(db, account, data, grade_wallet,
+                        result = games.command(db, account, data, account_snapshot,
                                                growth_preview=getattr(self.server,"growth_preview",False))
                     else:
                         grade, slot = data.get("grade"), data.get("slot")
-                        games.require(type(grade) is int and 1<=grade<=8 and type(slot) is int,"兑换参数无效。")
+                        games.require(type(grade) is int and 1<=grade<=8 and type(slot) is int and 1<=slot<2**31,"兑换参数无效。")
                         with db:
                             db.execute("BEGIN IMMEDIATE")
-                            w = grade_wallet(db,account[0],grade)
-                            if slot != w["redeemed"]:
-                                games.require(slot == w["redeemed"]+1 and w["points"]-5*w["redeemed"]-games.spent(db,account[0],grade)>=5,"积分余额已更新。")
-                                db.execute("INSERT INTO progress VALUES(?,?,?,?)",(account[0],f"exchange:{grade}:{slot}",str(time.time_ns()),str(slot)))
+                            games.require(exchange(db,account[0],grade,slot,str(time.time_ns())),"账号余额或换星记录已更新。")
                         result = {}
                     return self.reply(200,result)
                 except games.Rule as err:
@@ -842,7 +808,6 @@ class Handler(SimpleHTTPRequestHandler):
                 db.execute("BEGIN IMMEDIATE")
                 day = homework.today()
                 trial = growth_math.active(db,account[0],day)
-                protected_exchanges = trial or growth_math.enrolled(db,account[0])
                 skipped_exchanges = 0
                 validate_basic = trial or getattr(self.server,"growth_preview",False)
                 scheduled = {f"basic-{day}-{account[3]}-{i}" for i in range(1,21)}
@@ -871,7 +836,7 @@ class Handler(SimpleHTTPRequestHandler):
                             growth_math.settle(db,owner,name,day)
 
                 for row in batch:
-                    if protected_exchanges and row[1].startswith("exchange:"):
+                    if row[1].startswith("exchange:"):
                         continue
                     store("""INSERT INTO progress VALUES(?,?,?,?) ON CONFLICT(owner,name) DO UPDATE
                     SET stamp=excluded.stamp,value=excluded.value
@@ -907,29 +872,11 @@ class Handler(SimpleHTTPRequestHandler):
                         for i,key,entry in exam_attempts(value, question_assets()[1]):
                             store("INSERT OR IGNORE INTO progress VALUES(?,?,?,?)",
                                   (account[0],key,f"{stamp}:{i:04}",json.dumps(entry,ensure_ascii=False)),policy)
-                if protected_exchanges:
-                    for row in batch:
-                        if not row[1].startswith("exchange:"):
-                            continue
-                        owner,name,stamp,encoded = row
+                for owner,name,stamp,_ in batch:
+                    if name.startswith("exchange:"):
                         _,g,n = name.split(":")
-                        level,slot = int(g),int(n)
-                        wallet = grade_wallet(db,owner,level)
-                        cap = max(0,(wallet["points"]-games.spent(db,owner,level))//5)
-                        if slot <= cap:
-                            db.execute("INSERT OR IGNORE INTO progress VALUES(?,?,?,?)",row)
-                        else:
+                        if not exchange(db,owner,int(g),int(n),stamp,imported=True):
                             skipped_exchanges += 1
-                for level in {int(n.split(":")[1]) for _,n,_,_ in batch if n.startswith("exchange:")}:
-                    if protected_exchanges:
-                        continue
-                    used = games.spent(db,account[0],level)
-                    if not used:
-                        continue
-                    w = grade_wallet(db,account[0],level)
-                    limit = (w["points"] - used) // 5
-                    db.execute("DELETE FROM progress WHERE owner=? AND name LIKE ? AND CAST(substr(name,12) AS INTEGER)>?",
-                               (account[0], f"exchange:{level}:%", limit))
             return self.reply(200, {"owner":account[0],"skippedExchanges":skipped_exchanges})
 
     def clear_entry_sessions(self, db):

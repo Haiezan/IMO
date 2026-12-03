@@ -156,7 +156,7 @@ function mountPaperFlight(box, recordKey, request) {
   const models=paperFleet;
   let boards, boardType="grade", expanded=false, run, segment, seed, limit, ticks, flaps, collected;
   let model=0, offset=0, alertUntil=0, spark=null, rankAtStart=null, recordOnly=false;
-  const verifiedBest=()=>boards?.grade.mine?.score || 0;
+  const verifiedBest=()=>boards?.overall.mine?.score || 0;
   const midpoint=i=>240+(i>=3 ? wave(i) : Math.trunc(wave(i)*i/6));
   const wave=i=>Math.abs((i*39+seed)%260-130)-65;
   const gap=i=>Math.max(rules.minGap,rules.gap-Math.max(0,i-2)*rules.gapStep);
@@ -217,7 +217,7 @@ function mountPaperFlight(box, recordKey, request) {
   function renderDock(){
     if(!boards) return;
     const list=boards[boardType], best=verifiedBest();
-    dock.querySelector(".flight-personal").textContent=boards.grade.mine?"个人最佳 · "+best+" 分 · 连续穿心 "+(boards.grade.bestPrecision||0)+" 门":"穿过第一道门，就能留下自己的第一份飞行纪录。";
+    dock.querySelector(".flight-personal").textContent=boards.overall.mine?"个人最佳 · "+best+" 分 · 连续穿心 "+(boards.overall.bestPrecision||0)+" 门":"穿过第一道门，就能留下自己的第一份飞行纪录。";
     dock.querySelectorAll("[data-board]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.board===boardType)));
     const oldRank=rankAtStart?.[boardType]?.mine?.rank;
     dock.querySelector(".flight-standing").textContent=(list.mine?

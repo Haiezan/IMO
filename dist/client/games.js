@@ -185,8 +185,11 @@ async function gamePage() {
     return ({"攻击型":secondSkills.a,"防御型":secondSkills.g,"均衡型":secondSkills.p,"辅助型":["应急治疗","恢复 3 点生命。"]})[card.role];
   }
   function updateWallet() {
-    if ((state.gameSpent?.[level] || 0)===data.spent) return;
+    if (!Number.isFinite(data.spent) || !Number.isFinite(data.balance)) return;
+    if ((state.gameSpent?.[level] || 0)===data.spent && (!state.confirmedWallet?.accountScope ||
+        state.confirmedWallet.points===data.balance)) return;
     (state.gameSpent ||= {})[level]=data.spent;
+    if (state.confirmedWallet?.accountScope) state.confirmedWallet.points=data.balance;
     save();
   }
   function fee(kind){return data.prices?.[kind]??(kind==="lesson"?0:kind==="maze"?5:3);}
@@ -394,7 +397,7 @@ async function gamePage() {
     if(screen==="skyline"){
       if(!data.skylineEnabled){box.innerHTML=btn("游戏乐园","home")+"<h2>摩天之城</h2><p>家庭主机需重启数学习径服务以加载新游戏。重启后刷新此页即可开工。</p>";return;}
       if(!box.querySelector(".sky-game")){
-        const owned=new Set(Object.entries(ownedStickers()).filter(([k])=>k.startsWith("draw:"+level+":")).map(([,v])=>v));
+        const owned=new Set(Object.values(ownedStickers()));
         releaseMiniGame=mountSkyline(box, cards.filter(c=>owned.has(c.id)), async payload=>{
           const result=await requestGame(payload);
           if(live() && Number.isFinite(result.balance) && Number.isFinite(result.spent)){
@@ -417,6 +420,7 @@ async function gamePage() {
             for (const [field,value] of [["flightEarned",result.earned],["revivalSpent",result.revivalSpent]]) {
               if(value != null) (state[field] ||= {})[level] = Math.max(state[field][level] || 0,value);
             }
+            if (state.confirmedWallet?.accountScope && Number.isFinite(result.stars)) synchronize();
             save();
           }
           return result;
@@ -424,7 +428,7 @@ async function gamePage() {
       }
       return;
     }
-    const owned=new Set(Object.entries(ownedStickers()).filter(([k])=>k.startsWith("draw:"+level+":")).map(([,v])=>v));
+    const owned=new Set(Object.values(ownedStickers()));
     const borrowing=data.starterLoan&&!owned.has("pokemon-25");
     if(data.starterLoan)owned.add("pokemon-25");
     const aiOptions=screen==="expedition"?cards.filter(c=>owned.has(c.id)):[];
@@ -480,7 +484,7 @@ async function gamePage() {
     const roomControls='<p>每人'+priceLabel(roomKind)+'，双方准备后开局。</p>'+btn("创建房间","start-"+roomKind,roomDisabled)+
       '<form id="park-join-form"><label>房间码 <input id="park-code" size="9" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" autocomplete="off" aria-describedby="park-join-note"></label> '+
       '<button type="submit" class="outline" data-park="join" '+(roomDisabled?'disabled':'')+'>加入房间</button>'+
-      '<p id="park-join-note" role="status">'+(rest?'今天的游戏时间已用完。':!data.unlocked?'完成今日每日练习后即可加入。':!chosen?'请先收藏本年级的出场伙伴。':
+      '<p id="park-join-note" role="status">'+(rest?'今天的游戏时间已用完。':!data.unlocked?'完成今日每日练习后即可加入。':!chosen?'请先收藏出场伙伴。':
         (fee(roomKind)>0 && data.balance<fee(roomKind))?'当前积分不足。':'输入好友的 6 位房间码，按回车或点「加入房间」。')+'</p></form>';
     if(screen==="maze"){
       html+='<label>路线 <select id="maze-contract">'+Object.entries(mazeContracts).map(([key,name])=>
@@ -493,7 +497,7 @@ async function gamePage() {
         aiOptions.find(c=>c.id!==chosen?.id)||aiOptions[0];
       html+='<p>点地面移动，点敌人追击，点队友护援。敌方会在倒计时结束时出招。</p><div class="park-list"><section><h3>单人远征</h3>'+
         (ai?'<label>AI 队友 <select id="exp-ai-card">'+aiOptions.map(c=>'<option value="'+escapeHtml(c.id)+'"'+(c===ai?' selected':'')+'>'+escapeHtml(c.name)+'</option>').join("")+'</select></label><div id="exp-ai-preview"></div><div id="exp-team-preview"></div>':
-        '<p>收藏本年级的第一名角色后即可选择 AI 队友。</p>')+
+        '<p>收藏第一名角色后即可选择 AI 队友。</p>')+
         btn("带 AI 出发 · "+priceLabel("expedition"),"solo-expedition",roomDisabled||!ai)+
         '<p>你指挥自己的角色，队友自动作战。选路、强化和收队由你决定。</p></section>'+
         '<section><h3>好友组队</h3>'+roomControls+'</section></div>'+

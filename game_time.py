@@ -153,7 +153,7 @@ def hub(db, owner, grade):
     recent = dict(db.execute("SELECT app,stamp FROM park_visits WHERE owner=? AND grade=?", args))
     best = dict(db.execute("""SELECT app,min(score) FROM park_finishes
                               WHERE owner=? AND grade=? GROUP BY app""", args))
-    flight = db.execute("SELECT score FROM flight_records WHERE owner=? AND grade=?", args).fetchone()
+    flight = db.execute("SELECT max(score) FROM flight_records WHERE owner=?",(owner,)).fetchone()
     sky = db.execute("""SELECT json_extract(c.state,'$.peak'), json_extract(c.state,'$.badges'), p.population,
                                CASE WHEN p.population IS NULL THEN json_extract(c.state,'$.plots') END,
                                json_extract(c.state,'$.towerPeak'),

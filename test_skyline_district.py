@@ -35,7 +35,7 @@ class Builder:
         payload = dict(grade=self.grade, client=self.client, parkClient=self.client, token=uuid4().hex, op=op)
         payload.update(data)
         with closing(lan.connect(self.path)) as db:
-            return games.command(db, (self.owner,self.owner), payload, lan.grade_wallet)
+            return games.command(db, (self.owner,self.owner), payload, lan.account_snapshot)
 
     def district(self, page=0):
         return self.call("skyDistrict", page=page)["district"]

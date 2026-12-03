@@ -418,9 +418,9 @@ function mathPanels(host,data,student) {
   span.onchange();
 }
 
-function mathHistoryRows(data) {
-  const saved=new Map(mathSessions().map(s=>[s.session.key,s]));
-  for (const plan of mathDailyPlans()) {
+function mathHistoryRows(data,level=grade) {
+  const saved=new Map(mathSessions(level).map(s=>[s.session.key,s]));
+  for (const plan of mathDailyPlans(level)) {
     if (data.groups.has(plan.key) || saved.has(plan.key)) {
       const row=saved.get(plan.key);
       saved.set(plan.key,{...row,page:"daily",session:{...row?.session,...plan}});
@@ -523,14 +523,27 @@ function mathAchievementCounts(data,rows) {
   };
 }
 function mathAchievements(data,rows) {
-  const counts=mathAchievementCounts(data,rows);
+  const allQuestions=bank.filter(q=>q.answer!=null);
+  const ids=new Set(allQuestions.map(q=>q.id));
+  const records=state.logs.filter(a=>ids.has(a.id));
+  const accountData=mathAnalysis.analyze(records,allQuestions,data.today);
+  const accountRows=[],levelCounts=[];
+  for (const level of new Set([grade,...records.map(a=>a.grade)])) {
+    const study=level===grade?data:mathAnalysis.analyze(records.filter(a=>a.grade===level),
+      allQuestions.filter(q=>q.grade===level),data.today);
+    const sessions=level===grade?rows:mathHistoryRows(study,level);
+    accountRows.push(...sessions);levelCounts.push(mathAchievementCounts(study,sessions));
+  }
+  const counts=mathAchievementCounts(accountData,accountRows);
+  counts.proficient=Math.max(counts.proficient,...levelCounts.map(c=>c.proficient));
   const earned=mathHonours.filter(([,metric,threshold])=>counts[metric]>=threshold);
-  const growth=Object.values(growthRules).flat().filter(([,metric,n])=>metric==="originals" && counts.originals>=n);
+  const account=stats();
+  const growth=Object.values(growthRules).flat().filter(([,metric,n])=>metric==="originals" && account.originals>=n);
   return `<section class="ma-box">
     <div class="ma-line"><h2>积分与成就</h2>${navbutton("成长奖励","rewards")}</div>
-    <p class="ma-note">本年级答对 ${counts.originals} 道不同原题 · 答题累计 ${counts.total.points} 分、${counts.total.stars} 星</p>
+    <p class="ma-note">本年级答对 ${data.summary.originals} 道不同原题 · 本年级作答累计 ${data.summary.total.points} 分、${data.summary.total.stars} 星</p>
     <p>原题成长奖励 · ${growth.length?growth.map(([name])=>name).join("、"):"答对第一题可获得里程碑和称号"}</p>
-    <details><summary>奥数学习荣誉 · 达成 ${earned.length} / ${mathHonours.length} 项</summary>
+    <details><summary>账号奥数学习荣誉 · 达成 ${earned.length} / ${mathHonours.length} 项</summary>
       <div class="ma-honours">${mathHonours.map(([name,metric,n,label])=>{
         const count=Math.min(n,counts[metric]||0);
         return `<article><strong>${name}</strong> · ${count===n?"已达成":count+" / "+n}

@@ -7,14 +7,14 @@ function ownedStickers() {
 }
 function stickerWallet(draws, level, wallet) {
   const count = Object.keys(draws).filter(key => key.startsWith(`draw:${level}:`)).length;
-  if (!wallet) {
-    const saved=read();
-    wallet=walletFor((saved.logs||[]).filter(a=>a.grade===level),saved.exchanges?.[level],saved.homework?.totals[level],saved.oralStars?.[level],saved.familyPoints?.[level]);
-  }
-  const batches = cloud ? state.drawBatches || {} : localDrawBook();
-  const extra = Object.entries(batches).reduce((sum,[key,batch])=>sum+(key.startsWith("drawbatch:"+level+":") ? (batch?.extra ?? 0) : 0),0);
-  const earnedAfterDraws = wallet.stars + (state.flightEarned?.[level] || 0) - count*10 - extra - (state.revivalSpent?.[level] || 0);
-  return {count, balance:Math.max(0,earnedAfterDraws)};
+  const saved = cloud ? state : read();
+  if (saved.confirmedWallet?.accountScope) return {count,balance:saved.confirmedWallet.stars};
+  const owned=Object.keys(draws).filter(key=>key.startsWith("draw:")).length;
+  const batches=cloud ? saved.drawBatches || {} : localDrawBook();
+  const extra=Object.entries(batches).reduce((sum,[key,batch])=>sum+(key.startsWith("drawbatch:") ? batch.extra || 0 : 0),0);
+  const sum=values=>Object.values(values || {}).reduce((total,n)=>total+n,0);
+  const balance=(wallet || accountWalletFrom(saved)).stars+sum(saved.flightEarned)-owned*10-extra-sum(saved.revivalSpent);
+  return {count,balance:Math.max(0,balance)};
 }
 
 const rewardPages = ["陈列柜", "里程碑", "称号", ...(lan ? ["奖励商店","成长徽章"] : [])];
@@ -126,7 +126,7 @@ function achievementSection(group,s) {
   const unlocked=rules.filter(r=>r.done).length;
   if(group==="里程碑") rules.sort((a,b)=>Number(a.done)-Number(b.done)||Math.min(1,b.value/b.n)-Math.min(1,a.value/a.n));
   const shown=rules.filter(r=>matchesFilter(group,r.done));
-  const cards=shown.map(r=>`<article class="topic"><h3>${r.name}</h3><p class="meta">${growthLabels[r.m]} ${Math.min(r.value,r.n)} / ${r.n}</p><span class="chip">${r.done?"已解锁 · 已获 5 星":"奖励 5 星"}</span></article>`).join("");
+  const cards=shown.map(r=>`<article class="topic"><h3>${r.name}</h3><p class="meta">${growthLabels[r.m]} ${Math.min(r.value,r.n)} / ${r.n}</p><span class="chip">${r.done?"已解锁":"奖励 5 星"}</span></article>`).join("");
   return `<section class="card sectiongap" aria-label="${group}"><div class="cardtop"><h2>${group}</h2><small>${unlocked} / ${rules.length}</small></div>${group==="称号"?'<p>当前称号：'+activeTitle(s)+'</p>'+filterSelect(group):""}${cards?'<div class="topicgrid">'+cards+'</div>':'<p class="empty">当前筛选下暂无称号。</p>'}</section>`;
 }
 
@@ -161,7 +161,7 @@ function paintRewards() {
     } else if(b.dataset.character) characterCard(b.dataset.character);
     else if(b.hasAttribute("data-show-cabinet")) openCabinet();
     else if(b.hasAttribute("data-retry")) renderStickers();
-    else if(b.hasAttribute("data-last-batch") && cards.length) replayLastStickers(cards,grade);
+    else if(b.hasAttribute("data-last-batch") && cards.length) replayLastStickers(cards);
     else if(b.dataset.draw) requestSticker(cards,grade,wallet,Number(b.dataset.draw));
   };
   panel.onchange=e=>{

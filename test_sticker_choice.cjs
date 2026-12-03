@@ -22,3 +22,21 @@ test("local redemption saves the chosen sticker and a receipt for exactly ten st
   assert.equal(shown[0][0].id,"otter");
 });
 
+test("collection counts all grade costs and finds the last account receipt after promotion",()=>{
+  const book={"draw:2:1":"a","draw:2:2":"a","draw:3:1":"b",
+    "drawbatch:2:1":{cards:["a","a"],extra:20},"drawbatch:3:1":{cards:["b"],extra:0}};
+  const state={flightEarned:{2:11,3:3},revivalSpent:{2:2,3:1},drawBatches:book,
+    draws:{"draw:2:1":"a","draw:2:2":"a","draw:3:1":"b"},
+    drawTimes:{"draw:2:1":"2026-05-01T12:00:00Z","draw:3:1":"1700000000000000000"}};
+  const context=vm.createContext({cloud:true,lan:true,state,accountWalletFrom:()=>({stars:80}),addEventListener(){}});
+  for (const file of ["stickers.js","sticker-draw.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname,"dist/client",file),"utf8"),context);
+  }
+  const evaluate=script=>vm.runInContext(script,context);
+  assert.equal(evaluate("stickerWallet(ownedStickers(),4).balance"),41);
+  assert.equal(evaluate("stickerWallet(ownedStickers(),4).count"),0);
+  assert.equal(evaluate("latestStickerBatch().level"),2);
+  state.confirmedWallet={accountScope:true,stars:39};
+  assert.equal(evaluate("stickerWallet(ownedStickers(),4).balance"),39);
+});
+

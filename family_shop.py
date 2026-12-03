@@ -5,7 +5,7 @@ from statistics import quantiles
 
 from admin_console import rows
 import family_growth as family
-from growth_history import entries
+import growth_history
 from reward_wallet import available_points
 
 
@@ -103,13 +103,12 @@ def change_wish(db, owner, actor, data, day):
         return
     r = product(db,owner,family.integer(data,"reward"))
     check_version(data,"rewardVersion",r["version"],required=True)
-    grade = family.integer(data,"grade",1,8)
-    if wish and wish[1:] == (r["id"],grade):
+    if wish and wish[1] == r["id"]:
         return
     if wish:
         db.execute("UPDATE growth_wishes SET status='replaced',endedOn=? WHERE id=?", (day,wish[0]))
     db.execute("""INSERT INTO growth_wishes(owner,reward,grade,title,createdOn,status)
-        VALUES(?,?,?,?,?,'active')""", (owner,r["id"],grade,r["title"],day))
+        VALUES(?,?,?,?,?,'active')""", (owner,r["id"],family.current_grade(db,owner),r["title"],day))
 
 
 def request_order(db, owner, actor, data, day):
@@ -133,12 +132,15 @@ def request_order(db, owner, actor, data, day):
             (r["id"],week_start(day).isoformat(),day)).fetchone()
         family.require(used < r["weeklyLimit"], "本周这项奖励的兑换名额已用完。",409)
     family.require(r["stock"] is None or r["stock"] > 0,"这项奖励暂时没有库存。",409)
-    grade = family.integer(data,"grade",1,8) if "grade" in data else family.current_grade(db,owner)
-    family.require(available_points(db,owner,grade) >= r["cost"], "所选年级可用积分不足。",409)
-    wish = db.execute("""SELECT id FROM growth_wishes WHERE owner=? AND reward=? AND grade=? AND status='active'""",
-                      (owner,r["id"],grade)).fetchone()
+    grade = family.current_grade(db,owner)
+    family.require(available_points(db,owner,grade) >= r["cost"], "账号可用积分不足。",409)
+    wish = db.execute("""SELECT id,grade FROM growth_wishes WHERE owner=? AND reward=? AND status='active'""",
+                      (owner,r["id"])).fetchone()
     if "wish" in data:
-        family.require((wish[0] if wish else 0) == family.integer(data,"wish",0), "相关心愿已更新，请刷新。",409)
+        requested = family.integer(data,"wish",0)
+        # Previous clients sent zero for an existing wish created under a different grade.
+        legacy_wish = wish and requested==0 and "grade" in data and wish[1]!=data["grade"]
+        family.require(requested==(wish[0] if wish else 0) or legacy_wish, "相关心愿已更新，请刷新。",409)
     order = db.execute("""INSERT INTO family_redemptions(reward,day,status,grade,cost,title,rewardVersion,
         instructions,wish,heldStock) VALUES(?,?,'pending',?,?,?,?,?,?,?)""",
         (r["id"],day,grade,r["cost"],r["title"],r["version"],r["instructions"],wish[0] if wish else None,
@@ -237,13 +239,13 @@ def week_range(totals, remaining):
     return [max(1,ceil(remaining/high)),max(1,ceil(remaining/low))]
 
 
-def estimate(db, owner, grade, day, remaining):
+def estimate(db, owner, day, remaining):
     if remaining <= 0:
         return None
     end = week_start(day)
     start = end-timedelta(weeks=4)
     changed = db.execute("""SELECT 1 FROM admin_audit WHERE target=? AND action IN
-        ('调整家庭任务积分','调整家庭奖励','修改年级','设置英语学习计划','调整成长奖励规则') AND
+        ('调整家庭任务积分','调整家庭奖励','设置英语学习计划','调整成长奖励规则') AND
         date(stamp,'unixepoch','+8 hours')>=? LIMIT 1""",(owner,start.isoformat())).fetchone()
     policy_change = db.execute("SELECT 1 FROM growth_enrolments WHERE owner=? AND start_day>=?",
                                (owner,start.isoformat())).fetchone()
@@ -262,10 +264,10 @@ def estimate(db, owner, grade, day, remaining):
 
     excluded = {"family:"+str(row[0]) for row in db.execute("""SELECT l.id FROM family_ledger l
         LEFT JOIN family_redemptions c ON c.id=l.redemption
-        WHERE l.owner=? AND l.grade=? AND (l.reason='家长修正评分' OR c.wish IS NOT NULL OR EXISTS
+        WHERE l.owner=? AND (l.reason='家长修正评分' OR c.wish IS NOT NULL OR EXISTS
         (SELECT 1 FROM family_delivery_corrections x WHERE x.redemption=c.id AND x.refunded)
-        OR c.status IN ('cancelled','rejected'))""",(owner,grade))}
-    for entry in entries(db,owner,grade):
+        OR c.status IN ('cancelled','rejected'))""",(owner,))}
+    for entry in growth_history.account_entries(db,owner):
         if entry["points"] and entry["key"] not in excluded:
             if not entry["day"]:
                 return None
@@ -278,16 +280,6 @@ def estimate(db, owner, grade, day, remaining):
 
 def snapshot(db, owner, params, day, points):
     grade = family.current_grade(db,owner)
-    selected = str(params.get("shopGrade",grade))
-    family.require(selected in tuple("12345678"),"请选择有效的钱包年级。")
-    selected = int(selected)
-    balances = {grade:points}
-
-    def balance(g):
-        if g not in balances:
-            balances[g] = available_points(db,owner,g)
-        return balances[g]
-
     rewards = rows(db,"""SELECT r.*,EXISTS(SELECT 1 FROM family_redemptions c
             WHERE c.reward=r.id AND c.status='pending') AS pending,
         (SELECT count(*) FROM family_redemptions c WHERE c.reward=r.id AND c.status IN ('pending','fulfilled')
@@ -302,10 +294,10 @@ def snapshot(db, owner, params, day, points):
         JOIN family_rewards r ON r.id=w.reward WHERE w.owner=? AND w.status='active'""",(owner,))
     wish = current[0] if current else None
     if wish:
-        wish["points"] = balance(wish["grade"])
+        wish["points"] = points
         wish["remaining"] = max(0,wish["cost"]-wish["points"])
         want_estimate = params.get("wishEstimate","0")=="1" and not wish["archived"]
-        wish["etaWeeks"] = estimate(db,owner,wish["grade"],day,wish["remaining"]) if want_estimate else None
+        wish["etaWeeks"] = estimate(db,owner,day,wish["remaining"]) if want_estimate else None
     from family_overview import page_number
     page = page_number(params,"redemptionPage")
     source = """ FROM family_redemptions c JOIN family_rewards r ON c.reward=r.id
@@ -323,4 +315,4 @@ def snapshot(db, owner, params, day, points):
     past_count, = db.execute("SELECT count(*) FROM growth_wishes WHERE owner=? AND status='fulfilled'",(owner,)).fetchone()
     return dict(rewards=rewards,redemptions=history,redemptionPage=page,redemptionTotal=count,
                 wish=wish,pastWishes=past,pastWishTotal=past_count,wishPage=wish_page,
-                currentGrade=grade,shopGrade=selected,shopPoints=balance(selected))
+                currentGrade=grade,shopGrade=grade,shopPoints=points)

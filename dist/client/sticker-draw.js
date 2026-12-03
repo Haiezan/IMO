@@ -1,10 +1,10 @@
 function boxControls(wallet,cards) {
   if(document.documentElement.dataset.growthPreview==="1") {
-    return '<div id="family-box-controls" aria-live="polite">正在核对本年级星数…</div>'+
-      (latestStickerBatch(grade)?'<button type="button" class="outline" data-last-batch>查看上次获得</button>':"");
+    return '<div id="family-box-controls" aria-live="polite">正在核对账号星数…</div>'+
+      (latestStickerBatch()?'<button type="button" class="outline" data-last-batch>查看上次获得</button>':"");
   }
   const options=cards.map(c=>`<option value="${c.id}">${escapeHtml(c.name)} · ${c.tier}${c.count?" · 已收藏":""}</option>`).join("");
-  const latest=latestStickerBatch(grade);
+  const latest=latestStickerBatch();
   return `<p>选择喜欢的角色，每张 10 星。可用 ${wallet.balance} 星。</p>
     <label>选择角色 <select id="sticker-choice">${options}</select></label>
     <button class="primary" data-draw="1" ${wallet.balance<10||drawingSticker||!cards.length?"disabled":""}>${wallet.balance<10?"星星不足":"兑换所选角色"}</button>
@@ -59,12 +59,12 @@ function renderFamilyBoxes(host,info,cards) {
   const pools=find("[data-pools]");
   for(const tier of info.tiers){
     const line=document.createElement("p");
-    line.textContent=tier+"（本年级未集齐 "+info.pools[tier].missing+" / "+info.pools[tier].size+"） · "+
+    line.textContent=tier+"（还缺 "+info.pools[tier].missing+" / "+info.pools[tier].size+"） · "+
       cards.filter(c=>c.tier===tier).map(c=>c.name).join("、");
     pools.append(line);
   }
   const rule=document.createElement("p");
-  rule.textContent="先抽品质，再从本年级该品质未拥有的角色中等概率选择。若还缺 k 个，每个缺失角色的概率为品质概率除以 k。该品质集齐后等概率抽取全部角色，重复只增加收藏份数。十连每张独立，无额外保底。";
+  rule.textContent="先抽品质，再从账号该品质尚未拥有的角色中等概率选择。若还缺 k 个，每个缺失角色的概率为品质概率除以 k。该品质集齐后等概率抽取全部角色，重复只增加收藏份数。十连每张独立，无额外保底。";
   pools.prepend(rule);
   function probability(p,n){return ((1-(1-p/100)**n)*100).toFixed(2)+"%";}
   function describe(){
@@ -77,7 +77,7 @@ function renderFamilyBoxes(host,info,cards) {
     const high=box.weights[3]+box.weights[4];
     find("[data-weights]").textContent=info.tiers.map((t,i)=>t+" "+box.weights[i]+"%").join(" · ")+
       "。单张 SSR 或 UR "+high+"%。十连至少一张 SSR 或 UR "+probability(high,10)+"，至少一张 UR "+probability(box.weights[4],10)+"。";
-    find("[data-price]").textContent="每张 "+box.price+" 星 · 本批 "+cost+" 星 · 本年级可用 "+info.balance+
+    find("[data-price]").textContent="每张 "+box.price+" 星 · 本批 "+cost+" 星 · 账号可用 "+info.balance+
       (cost>info.balance?" 星，还差 "+(cost-info.balance)+" 星。":" 星，抽取后剩 "+(info.balance-cost)+" 星。");
     const status=limits.enabled?"本周已用 "+limits.weekUsed+" / "+limits.weeklyLimit+" 张，剩余 "+limits.remaining+" 张。":"家长已关闭盲盒。";
     find("[data-limit]").textContent=status+"按北京时间周一重置。";
@@ -113,13 +113,14 @@ function renderFamilyBoxes(host,info,cards) {
       result.cards.forEach((id,i)=>{
         delete before[prefix+(result.slot+i)];
         (state.draws||={})[prefix+(result.slot+i)]=id;
-        (state.drawTimes||={})[prefix+(result.slot+i)]=new Date().toISOString();
+        (state.drawTimes||={})[prefix+(result.slot+i)] ??= new Date().toISOString();
       });
       (state.drawBatches||={})["drawbatch:"+result.grade+":"+result.slot]=result;
       save();
       sessionStorage.removeItem(pendingKey);
       loadedBoxes=null;
-      if(page==="rewards"&&grade===result.grade){
+      await synchronize();
+      if(page==="rewards"&&owner===payload.owner){
         updateHeaderWallet();paintRewards();
         showStickerBatch(cards,result.grade,result.slot,result,before);
       }
@@ -177,6 +178,7 @@ async function openSticker(cards,level,slot,count,box,choice){
         (state.drawTimes||={})[prefix+(slot+i)]=new Date().toISOString();
       });
       save();
+      await synchronize();
     }else{
       function commit(){
         const book=localDrawBook(), old=book[receipt];
@@ -200,25 +202,28 @@ async function openSticker(cards,level,slot,count,box,choice){
   showStickerBatch(cards,level,slot,result,before);
 }
 
-function latestStickerBatch(level){
+function latestStickerBatch(){
   const book=cloud ? state.drawBatches||{} : localDrawBook();
-  const prefix="drawbatch:"+level+":";
   let latest=null;
   for(const [key,batch] of Object.entries(book)){
-    if(!key.startsWith(prefix)) continue;
-    const slot=Number(key.slice(prefix.length));
-    if(!latest || slot>latest.slot) latest={slot,batch};
+    const parts=/^drawbatch:([1-8]):([1-9]\d*)$/.exec(key);
+    if(!parts)continue;
+    const level=Number(parts[1]),slot=Number(parts[2]);
+    const stamp=cloud ? state.drawTimes?.["draw:"+level+":"+slot] || "" : "";
+    const time=/^\d+$/.test(stamp)?Number(stamp)/(stamp.length===19?1e6:1):Date.parse(stamp)||0;
+    if(!latest || time>latest.time || (time===latest.time && (level!==latest.level || slot>=latest.slot)))
+      latest={slot,batch,level,time};
   }
   return latest;
 }
 
-function replayLastStickers(cards,level){
-  const latest=latestStickerBatch(level);
+function replayLastStickers(cards){
+  const latest=latestStickerBatch();
   if(!latest) return;
   const before={...ownedStickers()};
-  latest.batch.cards.forEach((_,i)=>delete before["draw:"+level+":"+(latest.slot+i)]);
+  latest.batch.cards.forEach((_,i)=>delete before["draw:"+latest.level+":"+(latest.slot+i)]);
   duelAudio.unlock();
-  showStickerBatch(cards,level,latest.slot,latest.batch,before,true);
+  showStickerBatch(cards,latest.level,latest.slot,latest.batch,before,true);
 }
 
 function showStickerBatch(cards,level,slot,result,before,replay=false){

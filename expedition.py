@@ -147,13 +147,14 @@ def offer_boons(e, picks):
     advance(e, "reward")
 
 
-def keepsakes(db, owner, grade):
-    row = db.execute("SELECT card FROM expedition_keepsakes WHERE owner=? AND grade=?", (owner, grade)).fetchone()
-    if not row:
-        return []
-    saved = json.loads(row[0])
-    # The first release stored its single chapter card directly.
-    return saved if isinstance(saved, list) else [saved]
+def keepsakes(db, owner, grade=None):
+    cards = []
+    for source,raw in db.execute("SELECT grade,card FROM expedition_keepsakes WHERE owner=? ORDER BY grade",(owner,)):
+        if grade is None or grade==source:
+            saved = json.loads(raw)
+            # The first release stored its single chapter card directly.
+            cards.extend(saved if isinstance(saved,list) else [saved])
+    return cards
 
 
 def settle(g, reason):
@@ -219,8 +220,8 @@ def boss_history_page(db, owner, grade, chapter, before=None):
     require(type(chapter) is int and chapter in CHAPTERS, "请选择有效章节。")
     require(before is None or (type(before) is int and 0 < before < 2**63), "无效的战报页码。")
     rows = db.execute("""SELECT id,room,ended,snapshot FROM expedition_boss_history
-                         WHERE owner=? AND grade=? AND chapter=? AND id<=? ORDER BY id DESC LIMIT 11""",
-                      (owner, grade, chapter, before-1 if before is not None else 2**63-1)).fetchall()
+                         WHERE owner=? AND chapter=? AND id<=? ORDER BY id DESC LIMIT 11""",
+                      (owner, chapter, before-1 if before is not None else 2**63-1)).fetchall()
     return dict(reports=[dict(room=room, ended=ended, **json.loads(snapshot)) for _, room, ended, snapshot in rows[:10]],
                 nextCursor=rows[9][0] if len(rows)>10 else None)
 
@@ -260,8 +261,8 @@ def victory(db, g):
     for p in g["players"]:
         if p["owner"] is None:
             continue
-        album = keepsakes(db, p["owner"], p["grade"])
-        if not any(saved.get("chapter", 1) == chapter for saved in album):
+        if not any(saved.get("chapter",1)==chapter for saved in keepsakes(db,p["owner"])):
+            album = keepsakes(db,p["owner"],p["grade"])
             db.execute("INSERT OR REPLACE INTO expedition_keepsakes VALUES(?,?,?)",
                        (p["owner"], p["grade"], json.dumps([*album, card])))
     if chapter + 1 in CHAPTERS:

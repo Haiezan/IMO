@@ -122,6 +122,21 @@ async function run() {
     const wallet=await (await trial.request.get(base+"/api/family")).json();
     assert.equal(wallet.summary.points,5);assert.equal(wallet.summary.xp,4);
     assert.equal(wallet.ledgerTotal,1);
+    const before=(await (await trial.request.get(base+"/api/progress")).json()).wallet;
+    const studentId=await trial.evaluate(()=>owner);
+    const promote=await parent.request.post(base+"/api/admin/grade",{headers:{Origin:base},
+      data:{id:studentId,previousGrade:3,grade:4}});
+    assert.equal(promote.status(),200,await promote.text());
+    await trial.reload();
+    await trial.waitForFunction(()=>mounted && grade===4);
+    const after=(await (await trial.request.get(base+"/api/progress")).json()).wallet;
+    assert.deepEqual([after.points,after.xp,after.stars,after.facts],[before.points,before.xp,before.stars,before.facts]);
+    assert.deepEqual(await trial.evaluate(()=>[stats().n,stats().originals,stats().available]),[0,1,5]);
+    await trial.goto(base+"/#rewards");
+    await trial.locator("#exchange-one").click();
+    await trial.waitForFunction(()=>mounted && !syncing && state.confirmedWallet?.redeemed===1);
+    assert.equal(await trial.locator("#header-points").textContent(),"0");
+    assert.equal(Number(await trial.locator("#header-stars").textContent()),before.stars+1);
     const english=await browser.newPage({serviceWorkers:"block"});
     await login(english,base,"journey-english",password);
     await english.locator(".growth-journey").waitFor();

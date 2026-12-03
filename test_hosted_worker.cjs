@@ -40,16 +40,102 @@ async function fixture(t){
     return worker.fetch(new Request(origin+route,{method:"POST",headers:{"Origin":origin,"Content-Type":"application/json",
       "oai-authenticated-user-id":owner},body:JSON.stringify({owner,...body})}),{ASSETS,DB});
   }
-  const read=()=>db.prepare("SELECT name,value FROM progress ORDER BY name").all().map(r=>({...r,value:JSON.parse(r.value)}));
+  const read=()=>db.prepare("SELECT name,value FROM progress WHERE name NOT LIKE 'account-rewards:%' ORDER BY name")
+    .all().map(r=>({...r,value:JSON.parse(r.value)}));
+  const snapshot=async (owner="student")=>(await worker.fetch(new Request(origin+"/api/progress",{
+    headers:{"oai-authenticated-user-id":owner}}),{ASSETS,DB})).json();
   const send=rows=>post("/api/progress",{rows});
   const draw=(slot,choice=cardIds[0],extra={})=>post("/api/draw",{grade:3,slot,choice,...extra});
-  return {send,draw,read,post,db};
+  return {send,draw,read,post,db,snapshot,handle:request=>worker.fetch(request,{ASSETS,DB})};
 }
 function record(q,overrides={}){
   const key="daily-3-"+day;
   const value={grade:3,id:q.id,day,key,tryNo:1,input:q.answer,ok:true,...overrides};
   return {name:"attempt:"+key+":"+q.id,stamp:"2025-01-01T00:00:00Z",value};
 }
+
+test("老账号合并保留赠星与真实换星，换年级共享余额与消费上限",async t=>{
+  const {db,post,draw,snapshot}=await fixture(t);
+  const insert=db.prepare("INSERT INTO progress VALUES(?,?,?,?)");
+  const q4=bank.find(q=>q.grade===4 && q.answer!=null && q.difficulty===5);
+  for (const q of [questions[0],q4]) {
+    const r=record(q,{grade:q.grade});
+    insert.run("student",r.name,r.stamp,JSON.stringify(r.value));
+  }
+  insert.run("student","exchange:3:9","0","9"); // Legacy highest sequence, only two affordable.
+  const first=(await snapshot()).wallet;
+  assert.deepEqual([first.earnedPoints,first.points,first.redeemed,first.earnedStars],[20,10,2,32]);
+  assert.equal(first.facts.days,1);
+  assert.equal(first.bonusOffsets["第一束星光"],1);
+  assert.equal(first.bonusOffsets["积分小袋"],-1);
+  const exchange=(grade,slot)=>post("/api/exchange",{grade,slot});
+  assert.equal((await exchange(7,1)).status,200);
+  const competing=await Promise.all([exchange(4,1),exchange(8,1)]);
+  assert.deepEqual(competing.map(r=>r.status).sort(),[200,409]);
+  assert.equal((await exchange(7,1)).status,200);
+  assert.equal((await exchange(3,11)).status,409);
+  assert.equal((await snapshot()).wallet.points,0);
+  assert.equal((await snapshot("sibling")).wallet.points,0);
+  const shop=await Promise.all([draw(1,cardIds[0],{grade:1}),draw(1,cardIds[0],{grade:2}),
+    draw(1,cardIds[0],{grade:4}),draw(1,cardIds[0],{grade:5})]);
+  assert.deepEqual(shop.map(r=>r.status).sort(),[200,200,200,422]);
+  const final=(await snapshot()).wallet;
+  assert.equal(final.stars,4);assert.deepEqual(final.bonusOffsets,first.bonusOffsets);
+});
+
+test("旧离线累计换星与新年级兑换并发，积分只足够一方时保留一方",async t=>{
+  const {send,post,snapshot}=await fixture(t);
+  await send([record(questions[0])]);
+  const legacy={name:"exchange:4:2",stamp:"0",value:2};
+  const [old,fresh]=await Promise.all([send([legacy]),post("/api/exchange",{grade:7,slot:1})]);
+  const skipped=(await old.json()).skippedExchanges, wallet=(await snapshot()).wallet;
+  assert.ok((skipped===0 && fresh.status===409 && wallet.redeemed===2) ||
+    (skipped===1 && fresh.status===200 && wallet.redeemed===1));
+  assert.ok(wallet.points>=0);
+  if (!skipped) {
+    assert.equal((await (await send([legacy])).json()).skippedExchanges,0);
+    assert.equal((await snapshot()).wallet.redeemed,2);
+  }
+});
+
+test("从托管学生页切换年级、换星并重新加载", {skip:!process.env.IMO_WALLET_BROWSER},async t=>{
+  const {chromium}=require("playwright");
+  const {db,handle}=await fixture(t);
+  const q=questions[0], attempt=record(q);
+  db.prepare("INSERT INTO progress VALUES(?,?,?,?)").run("student",attempt.name,attempt.stamp,JSON.stringify(attempt.value));
+  const browser=await chromium.launch({channel:process.env.IMO_WALLET_BROWSER});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({serviceWorkers:"block"});
+  const errors=[];page.on("pageerror",e=>errors.push(e.message));
+  await page.route("**/*",async route=>{
+    const r=route.request(),url=new URL(r.url());
+    if(url.origin!==origin)return route.abort();
+    if(url.pathname.startsWith("/api/")) {
+      const headers={...r.headers(),"oai-authenticated-user-id":"student"};
+      const res=await handle(new Request(url,{method:r.method(),headers,body:r.postData()||undefined}));
+      return route.fulfill({status:res.status,contentType:"application/json",body:await res.text()});
+    }
+    const filename=path.resolve(root,"."+(url.pathname==="/" ? "/index.html":url.pathname));
+    if(!filename.startsWith(root+path.sep)) return route.abort();
+    try {
+      await route.fulfill({path:filename});
+    } catch {
+      await route.fulfill({status:404,body:""});
+    }
+  });
+  await page.goto(origin+"/#rewards");
+  await page.waitForFunction(()=>mounted && state.confirmedWallet?.accountScope);
+  assert.equal(await page.locator("#header-points").textContent(),"10");
+  await page.locator("#grade").selectOption("4");
+  assert.deepEqual(await page.evaluate(()=>[stats().n,stats().originals,stats().available]),[0,1,10]);
+  await page.waitForFunction(()=>!syncing && pendingRows().length===0);
+  await page.locator("#exchange-one").click();
+  await page.waitForFunction(()=>state.confirmedWallet?.redeemed===1);
+  await page.reload();
+  await page.waitForFunction(()=>mounted);
+  assert.deepEqual(await page.evaluate(()=>[grade,stats().available,stats().redeemed]),[4,5,1]);
+  assert.deepEqual(errors,[]);
+});
 
 test("托管原题按提交答案复核，保留首次提交和旧基础题槽位键",async t=>{
   const {send,read}=await fixture(t);

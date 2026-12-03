@@ -85,6 +85,11 @@ class AccountOverviewTests(unittest.TestCase):
                 with db:
                     fixture(db)
                 reference = legacy_totals(db)
+                # Exercise a v1 household's first open with activity across all eight source grades.
+                with db:
+                    db.execute("DROP TABLE account_reward_carry")
+                    db.execute("DROP TABLE account_exchanges")
+                lan.initialize_accounts(db)
                 statements = []
                 db.set_trace_callback(statements.append)
                 try:

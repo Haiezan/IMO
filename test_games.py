@@ -55,23 +55,22 @@ class RoomTests(unittest.TestCase):
 
     def call(self, owner, op, **data):
         with closing(lan.connect(self.path)) as db:
-            return games.command(db,(owner,owner),dict(grade=3,op=op,**data),lan.grade_wallet)
+            return games.command(db,(owner,owner),dict(grade=3,op=op,**data),lan.account_snapshot)
 
     def test_flight_revival_shares_draw_wallet_and_retries_once(self):
-        earned = lan.grade_wallet
-        def wallet(db, owner, grade):
-            return dict(earned(db, owner, grade), stars=20)
-        with patch.object(lan, "grade_wallet", wallet):
-            with ThreadPoolExecutor(2) as pool:
-                receipts = list(pool.map(lambda _: self.call("A","flightRevive",token="crash-one"), range(2)))
-            for receipt in receipts:
-                self.assertEqual(receipt, dict(paid=True, stars=9, revivalSpent=1))
-            with closing(lan.connect(self.path)) as db:
-                self.assertEqual(lan.draw_reward(db,"A",3,2)[0],422)
-            for i in range(9):
-                self.assertTrue(self.call("A","flightRevive",token=str(i))["paid"])
-            self.assertFalse(self.call("A","flightRevive",token="empty")["paid"])
-            self.assertTrue(self.call("A","flightRevive",token="crash-one")["paid"])
+        with closing(lan.connect(self.path)) as db, db:
+            top_up=10-lan.account_snapshot(db,"A")["stars"]
+            db.execute("INSERT INTO progress VALUES('A','flightstar:2:2020-01-01:fixture','0',?)",(str(top_up),))
+        with ThreadPoolExecutor(2) as pool:
+            receipts = list(pool.map(lambda _: self.call("A","flightRevive",token="crash-one"), range(2)))
+        for receipt in receipts:
+            self.assertEqual(receipt, dict(paid=True, stars=9, revivalSpent=1))
+        with closing(lan.connect(self.path)) as db:
+            self.assertEqual(lan.draw_reward(db,"A",3,2)[0],422)
+        for i in range(9):
+            self.assertTrue(self.call("A","flightRevive",token=str(i))["paid"])
+        self.assertFalse(self.call("A","flightRevive",token="empty")["paid"])
+        self.assertTrue(self.call("A","flightRevive",token="crash-one")["paid"])
 
     def test_ranked_flight_replays_collects_and_continues_atomically(self):
         # Fixed-step input trace for a course with a star in the very first gate, passing fifteen gates and touching three stars.
@@ -320,23 +319,50 @@ class RoomTests(unittest.TestCase):
             self.assertIsNone(old["ended"])
             self.assertEqual(second["reports"][0]["battle"], boss)
             self.assertEqual(second["reports"][0]["outcome"], "收队")
-            self.assertEqual(games.expedition.boss_history_page(db, "A", 4, 1)["reports"], [])
+            self.assertEqual(games.expedition.boss_history_page(db,"A",4,1),first)
+            self.assertEqual(games.expedition.boss_history_page(db,"B",4,1)["reports"],[])
 
     def test_solo_requires_owned_teammate_and_charges_once(self):
         start=dict(kind="expedition",mode="solo",token="one",card="pokemon-25")
         with closing(lan.connect(self.path)) as db,db:
             db.execute("INSERT INTO progress VALUES('A','draw:4:2','2',?)",(json.dumps("db-4"),))
         with self.assertRaisesRegex(games.Rule,"AI"):
-            self.call("A","start",aiCard="db-4",**start)
+            self.call("A","start",aiCard="pokemon-7",**start)
         self.assertEqual(self.call("A","status")["balance"],10)
-        first=self.call("A","start",aiCard="pokemon-25",**start)
+        first=self.call("A","start",aiCard="db-4",**start)
         code=first["game"]["id"]
         self.assertEqual((first["game"]["phase"],first["balance"]),("play",7))
-        replay=self.call("A","start",aiCard="pokemon-25",**start)
+        replay=self.call("A","start",aiCard="db-4",**start)
         self.assertEqual((replay["game"]["id"],replay["balance"]),(code,7))
         with self.assertRaises(games.Rule):
             self.call("B","join",kind="expedition",token="invite",card="pokemon-25",code=code)
         self.assertEqual(self.call("A","leave",id=code)["balance"],10)
+
+    def test_promoted_student_uses_old_points_cards_badges_and_receipts(self):
+        with closing(lan.connect(self.path)) as db:
+            with db:
+                db.execute("UPDATE users SET grade=4 WHERE id='A'")
+                q=next(q for q,(g,_) in lan.reward_assets()[0].items() if g==4)
+                day=date.today().isoformat()
+                db.execute("INSERT INTO progress VALUES('A','target:4','0','1')")
+                db.execute("INSERT INTO progress VALUES('A',?,'2',?)",("attempt:day4:"+q,
+                    json.dumps(dict(grade=4,id=q,day=day,key="daily-4-"+day,ok=False))))
+                db.execute("INSERT INTO duel_badges VALUES('A',2,'pierce')")
+                db.execute("INSERT INTO expedition_keepsakes VALUES('A',2,?)",(json.dumps({"chapter":2}),))
+                db.execute("INSERT INTO flight_records VALUES('A',2,15)")
+                db.execute("INSERT INTO progress VALUES('A','flightrevive:2:old-trip','1','1')")
+            def play(op,**data):
+                return games.command(db,("A","A",False,4),dict(op=op,grade=4,**data),lan.account_snapshot)
+            s=play("status")
+            self.assertEqual((s["balance"],s["duelBadges"],s["expeditionCards"]),(10,["pierce"],[{"chapter":2}]))
+            self.assertEqual(play("flightBoards")["overall"]["mine"]["score"],15)
+            before=lan.account_snapshot(db,"A")
+            self.assertTrue(play("flightRevive",token="old-trip")["paid"])
+            self.assertEqual(lan.account_snapshot(db,"A")["stars"],before["stars"])
+            game=play("start",kind="expedition",mode="solo",card="pokemon-25",aiCard="pokemon-25",token="old-funds")
+            self.assertEqual(game["balance"],7)
+            self.assertEqual((games.spent(db,"A",3),games.spent(db,"A",4)),(0,3))
+            self.assertEqual(play("leave",id=game["game"]["id"])["balance"],10)
 
     def test_solo_rescue_absence_and_checkpoint_return(self):
         with patch("time.time",return_value=datetime.combine(date.today(),datetime.min.time()).timestamp()+36000) as clock:

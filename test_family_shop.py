@@ -51,10 +51,14 @@ class FamilyShopTests(unittest.TestCase):
         self.cmd(self.adult,"createReward",title=title,cost=cost,**extra)
         return self.view()["rewards"][-1]
 
-    def test_wish_older_grade_order_approval_exact_refund_and_idempotence(self):
+    def test_existing_wish_and_points_follow_account_across_grade_changes(self):
         r = self.reward(kind="experience",stock=1,weeklyLimit=1,instructions="周末一起出发")
-        self.cmd(self.child,"selectWish",reward=r["id"],rewardVersion=r["version"],grade=3,previousWish=0)
-        wish = self.view(shopGrade="3")["wish"]
+        with self.db:
+            wish_id=self.db.execute("""INSERT INTO growth_wishes(owner,reward,grade,title,createdOn,status)
+                VALUES('child',?,3,?,?,'active')""",(r["id"],r["title"],self.day)).lastrowid
+        self.cmd(self.child,"selectWish",reward=r["id"],rewardVersion=r["version"],previousWish=wish_id)
+        wish = self.view()["wish"]
+        self.assertEqual(wish["id"],wish_id)
         self.assertEqual((wish["points"],wish["remaining"]), (30,0))
         self.cmd(self.other,"clearWish",403,owner="child",previousWish=wish["id"])
         self.cmd(self.child,"clearWish",409,previousWish=0)
@@ -63,7 +67,10 @@ class FamilyShopTests(unittest.TestCase):
             self.cmd(self.child,"redeem",**fields)
         snapshot = self.view(shopGrade="3")
         order = snapshot["redemptions"][0]
-        self.assertEqual((order["grade"],order["cost"],order["wish"],snapshot["shopPoints"]), (3,5,wish["id"],25))
+        self.assertEqual((order["grade"],order["cost"],order["wish"],snapshot["shopPoints"]), (4,5,wish["id"],25))
+        with self.db:
+            self.db.execute("UPDATE users SET grade=6 WHERE id='child'")
+        self.assertEqual(self.view()["summary"]["points"],25)
         self.assertEqual(snapshot["rewards"][0]["stock"],0)
         self.cmd(self.adult,"updateReward",reward=r["id"],title="新活动",cost=10,kind="experience",
                  instructions="新约定",stock=0,weeklyLimit=1,rewardVersion=snapshot["rewards"][0]["version"])
@@ -77,8 +84,8 @@ class FamilyShopTests(unittest.TestCase):
         self.cmd(self.adult,"reviewReward",redemption=order["id"],decision="cancelled",version=3)
         self.cmd(self.adult,"reviewReward",409,redemption=order["id"],decision="cancelled",version=3)
         final = self.view(shopGrade="3")
-        self.assertEqual((final["shopPoints"],final["rewards"][0]["stock"],final["summary"]["points"],final["summary"]["xp"]), (30,1,0,30))
-        self.assertEqual([(l["grade"],l["points"]) for l in final["ledger"][:2]], [(3,5),(3,-5)])
+        self.assertEqual((final["shopPoints"],final["rewards"][0]["stock"],final["summary"]["points"],final["summary"]["xp"]), (30,1,30,30))
+        self.assertEqual([(l["grade"],l["points"]) for l in final["ledger"][:2]], [(4,5),(4,-5)])
         self.assertEqual(final["rewards"][0]["usedThisWeek"],0)
 
     def test_changed_wish_does_not_close_new_one_and_correction_is_audited(self):
@@ -150,13 +157,32 @@ class FamilyShopTests(unittest.TestCase):
         self.assertFalse(any(c["reward"]==item["id"] for c in result["redemptions"]))
         self.assertEqual(result["rewards"][0]["stock"],0)
 
+    def test_simultaneous_orders_for_different_rewards_share_one_balance(self):
+        rewards=[self.reward("拼图",20),self.reward("周末出游",20)]
+        gate=Barrier(2)
+        def order(fields):
+            grade,reward=fields
+            with closing(lan.connect(self.path)) as db:
+                gate.wait(5)
+                return family.write(db,self.child,dict(action="redeem",requestId=uuid4().hex,
+                    reward=reward["id"],rewardVersion=1,grade=grade))[0]
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sorted(pool.map(order,zip((2,7),rewards))),[200,409])
+        data=self.view()
+        self.assertEqual((len(data["redemptions"]),data["summary"]["points"]),(1,10))
+        bought=data["redemptions"][0]
+        self.assertEqual(bought["grade"],4)
+        self.cmd(self.child,"cancelReward",redemption=bought["id"])
+        self.assertEqual(self.view()["shopPoints"],30)
+
     def test_estimate_complete_weeks_and_unknown_sources(self):
         r = self.reward(cost=101)
         self.cmd(self.child,"selectWish",reward=r["id"],rewardVersion=1,previousWish=0,grade=3)
         self.assertIsNone(self.view(wishEstimate="1")["wish"]["etaWeeks"])
         with self.db:
-            for d in ("2026-11-02","2026-11-09","2026-11-16","2026-11-23"):
-                family.ledger(self.db,"child","adult",d,"家务","任务完成",5,3,xp=5)
+            for g,d in enumerate(("2026-11-02","2026-11-09","2026-11-16","2026-11-23"),start=1):
+                family.ledger(self.db,"child","adult",d,"家务","任务完成",5,g,xp=5)
+            self.db.execute("INSERT INTO admin_audit(stamp,actor,action,target,detail) VALUES(strftime('%s','2026-11-20'),'adult','修改年级','child','3 → 4')")
         # 101 - 30 - 4*5 = 51, typical weekly saving 5.
         self.assertEqual(self.view(wishEstimate="1")["wish"]["etaWeeks"],[11,11])
         with self.db:

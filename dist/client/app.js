@@ -89,12 +89,12 @@ function save() {
 }
 function updateHeaderWallet() {
   const s = stats();
-  const confirmed = lan && state.confirmedWallet?.grade === grade ? state.confirmedWallet : null;
+  const confirmed = state.confirmedWallet?.accountScope ? state.confirmedWallet : null;
   $("header-points").textContent = confirmed?.points ?? s.available;
   $("header-stars").textContent = confirmed?.stars ?? stickerWallet(ownedStickers(),grade,s).balance;
   const extraDays = state.englishStudy?.days || [];
-  $("header-days").textContent = extraDays.length ? new Set([...logs().map(a=>a.day),...extraDays]).size : s.days;
-  if (lan) $("header-days").parentNode.title = "本年级题库与英语练习的学习天数（同日只算一次）";
+  $("header-days").textContent = extraDays.length ? new Set([...state.logs.map(a=>a.day),...extraDays]).size : s.days;
+  $("header-days").parentNode.title = "账号各年级练习天数（同日只算一次）";
   $("header-wallet").hidden = false;
 }
 const pool = () => bank.filter((q) => q.grade === grade);
@@ -103,12 +103,11 @@ function stats() {
   const a = logs(),
     correct = a.filter((x) => x.ok),
     unique = new Set(correct.map((x) => x.id)),
-    wallet = walletFor(a, state.exchanges?.[grade], state.homework?.totals[grade], state.oralStars?.[grade], state.familyPoints?.[grade]);
+    wallet = accountWalletFrom(state);
   return {
     n: a.length,
     rate: Math.round(100 * correct.length / Math.max(1,a.filter(x=>!x.inkPending).length)),
     ...wallet,
-    available: wallet.available - (state.gameSpent?.[grade] || 0),
     unique: unique.size,
   };
 }
@@ -306,11 +305,11 @@ function statCards() {
   return (
     '<div class="stats">' +
     [
-      ["star", "amber", "累计获星", (lan && state.confirmedWallet?.grade===grade) ? state.confirmedWallet.earnedStars : s.stars+(state.flightEarned?.[grade]||0), "星"],
-      ["award", "mint", "累计积分", s.points, "分"],
-      ["book", "mint", "完成练习", s.n, "题次"],
-      ["target", "sky", "答题正确率", s.rate, "%"],
-      ["fire", "plum", "学习天数", s.days, "天"],
+      ["star", "amber", "账号累计获星", s.stars+Object.values(state.flightEarned||{}).reduce((sum,n)=>sum+n,0), "星"],
+      ["award", "mint", "账号累计积分", s.points, "分"],
+      ["book", "mint", "本年级完成练习", s.n, "题次"],
+      ["target", "sky", "本年级答题正确率", s.rate, "%"],
+      ["fire", "plum", "账号练习天数", s.days, "天"],
     ]
       .map(
         ([i, c, l, v, u]) =>
@@ -708,8 +707,8 @@ async function submit(q, input, expectedTry, extra={}) {
 function rewardPage() {
   const s = stats();
   main.innerHTML = head("成长奖励", "每解锁一个里程碑或称号，自动获得 5 颗星。") +
-    '<div class="stats reward-totals" aria-label="当前年级学习统计">'+
-    '<div class="stat"><small>当前积分</small><strong>'+s.available+'</strong><small>分</small></div>'+
+    '<div class="stats reward-totals" aria-label="账号成长统计">'+
+    '<div class="stat"><small>账号可用积分</small><strong>'+s.available+'</strong><small>分</small></div>'+
     '<div class="stat"><small>可用星星</small><strong id="available-stars">'+stickerWallet(ownedStickers(),grade).balance+'</strong><small>颗</small></div>'+
     '<div class="stat"><small>学习天数</small><strong>'+s.days+'</strong><small>天</small></div></div>'+
     growthPanel(s) + '<section id="recent-stickers" class="card sectiongap" hidden></section>' +

@@ -76,14 +76,16 @@ def sticker_spent(db, owner, grade):
     return base + extra
 
 
-def revive_flight(db, uid, grade, token, wallet):
+def revive_flight(db, uid, grade, token, wallet, *, legacy_retry=False):
     require(isinstance(token, str) and 1 <= len(token) <= 80, "请重新选择复活。")
     receipt = f"flightrevive:{grade}:{token}"
-    paid = db.execute("SELECT 1 FROM progress WHERE owner=? AND name=?", (uid, receipt)).fetchone()
-    funds = wallet(db, uid, grade)
-    spent = sticker_spent(db, uid, grade)
-    used = funds["revivalSpent"]
-    balance = funds["stars"] - spent - used
+    paid = db.execute("SELECT 1 FROM progress WHERE owner=? AND name=?",(uid,receipt)).fetchone()
+    if not paid and legacy_retry:
+        paid = db.execute("""SELECT 1 FROM progress WHERE owner=? AND name GLOB 'flightrevive:[1-8]:*'
+                             AND substr(name,length('flightrevive:1:')+1)=? LIMIT 1""",(uid,token)).fetchone()
+    funds = wallet(db,uid)
+    used = revival_spent(db,uid,grade)
+    balance = funds["stars"]
     if not paid and balance >= 1:
         game_time.allow_next(db, uid)
         require(eligibility(db, uid, grade, wallet)[0], "请先完成今天的每日练习。")
@@ -95,8 +97,7 @@ def revive_flight(db, uid, grade, token, wallet):
 
 
 def eligibility(db, owner, grade, wallet):
-    w = wallet(db, owner, grade)
-    balance = w["points"] - 5*w["redeemed"] - spent(db, owner, grade)
+    balance = wallet(db,owner)["points"]
     if entertainment_enabled(db):
         return True, balance
     import growth_math
@@ -126,8 +127,8 @@ def fighter(g, owner, name, grade, card, reserve=None):
 
 def owns_card(db, owner, grade, card):
     return isinstance(card,str) and card in roster() and db.execute(
-        "SELECT 1 FROM progress WHERE owner=? AND name LIKE ? AND value=?",
-        (owner,f"draw:{grade}:%",json.dumps(card))).fetchone() is not None
+        "SELECT 1 FROM progress WHERE owner=? AND name GLOB 'draw:[1-8]:*' AND value=? LIMIT 1",
+        (owner,json.dumps(card))).fetchone() is not None
 
 
 def check_player(db, p, kind, wallet, fee, loan=False):
@@ -141,7 +142,7 @@ def check_player(db, p, kind, wallet, fee, loan=False):
             require(kind in ("ai","friend","challenge") and isinstance(reserve,str) and reserve!=p["card"],"请选择另一名已收藏伙伴接力。")
         for card in [p["card"]]+([reserve] if reserve is not None else []):
             require((card == "pokemon-25" and (loan or entertainment_enabled(db))) or
-                    owns_card(db,p["owner"],p["grade"],card), "请使用本年级已收藏的角色。")
+                    owns_card(db,p["owner"],p["grade"],card), "请使用账号已收藏的角色。")
 
 
 def charge(db, g, wallet, fee):
@@ -349,7 +350,9 @@ def award_duel_badges(db, g):
         if reads >= 2:
             earned.add("reader")
         for badge in sorted(earned):
-            inserted = db.execute("INSERT OR IGNORE INTO duel_badges VALUES(?,?,?)", (player["owner"], player["grade"], badge))
+            inserted = db.execute("""INSERT OR IGNORE INTO duel_badges SELECT ?,?,?
+                WHERE NOT EXISTS(SELECT 1 FROM duel_badges WHERE owner=? AND badge=?)""",
+                (player["owner"],player["grade"],badge,player["owner"],badge))
             if inserted.rowcount:
                 player.setdefault("newBadges", []).append(badge)
 
@@ -591,9 +594,9 @@ def command(db,account,d,wallet,*,growth_preview=False):
             db.execute("BEGIN")
             if op == "hub":
                 return game_time.hub(db, uid, grade)
-            require(len(account)<4 or grade==account[3], "请选择账号所属年级。")
             if op == "flightResume":
-                return paper_flight.command(db,uid,grade,d,wallet,eligibility,revive_flight,sticker_spent)
+                return paper_flight.command(db,uid,grade,d,wallet,eligibility,revive_flight)
+            require(len(account)<4 or grade==account[3], "请选择账号所属年级。")
             return paper_flight.boards(db, uid, grade)
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -605,15 +608,19 @@ def command(db,account,d,wallet,*,growth_preview=False):
             require(len(account)<4 or grade==account[3], "请选择账号所属年级。")
             return dict(sceneMs=skyline.scene_clock(db,uid,grade,d.get("sceneMs")))
         if op in ("flightStart","flightSettle","flightContinue"):
-            require(len(account)<4 or grade==account[3], "请选择账号所属年级。")
-            result = paper_flight.command(db,uid,grade,d,wallet,eligibility,revive_flight,sticker_spent)
+            if len(account)>=4 and grade!=account[3]:
+                key = d.get("run")
+                require(isinstance(key,str) and db.execute(
+                    "SELECT 1 FROM flight_runs WHERE owner=? AND grade=? AND id=?",(uid,grade,key)).fetchone(),
+                    "请从当前年级开始新的飞行。")
+            result = paper_flight.command(db,uid,grade,d,wallet,eligibility,revive_flight)
             if op == "flightStart" or (op == "flightContinue" and result.get("paid")):
                 game_time.pulse(db, uid, client, source=(grade,"flight"))
             elif op == "flightSettle":
                 game_time.pulse(db, uid, client, stop=True, source=(grade,"flight"))
             return result
         if op == "flightRevive":
-            return revive_flight(db, uid, grade, d.get("token"), wallet)
+            return revive_flight(db, uid, grade, d.get("token"), wallet,legacy_retry=True)
         entertainment = entertainment_enabled(db)
         prices = dict.fromkeys(PRICE, 0) if entertainment else game_prices()
         if op in ("skyStatus","skyDistrict","skyBuyLot","skyStart","skyResume","skyDrop","skySupply","skySeal","skyLeave","skyPin","skyLight",
@@ -804,11 +811,11 @@ def command(db,account,d,wallet,*,growth_preview=False):
         pair_bests=dict(db.execute("SELECT level,turns FROM pair_records WHERE owner=? AND grade=?",(uid,grade)))
         best=db.execute("SELECT min(turns) FROM game_bests WHERE owner=? AND grade=?",(uid,grade)).fetchone()[0]
         pair_bests["normal"]=best
-        album=expedition.keepsakes(db,uid,grade)
+        album=expedition.keepsakes(db,uid)
         return dict(duelFormats=DUEL_FORMATS,duelRules=DUEL_RULES,pairBests=pair_bests,walked=walked,expandedSkills=True,elementalEnabled=True,relayEnabled=True,entertainmentMode=entertainment,prices=prices,freeUntil=int(datetime(2026,11,27,tzinfo=BEIJING).timestamp()) if not entertainment and prices["ai"]==0 else None,
                     puzzleBests=park_puzzles.records(db,uid,grade),puzzleRules=park_puzzles.PUBLIC_RULES,
                     skylineEnabled=True,challenge=challenge,game=public(g,i) if g else None, unlocked=unlocked,balance=balance,
-                    duelBadges=[r[0] for r in db.execute("SELECT badge FROM duel_badges WHERE owner=? AND grade=? ORDER BY badge",(uid,grade))],
+                    duelBadges=[r[0] for r in db.execute("SELECT DISTINCT badge FROM duel_badges WHERE owner=? ORDER BY badge",(uid,))],
                     lessonUsed=bool(db.execute("SELECT 1 FROM progress WHERE owner=? AND name=?",(uid,f"lesson:{grade}")).fetchone()),
                     expeditionCard=album[0] if album else None,expeditionCards=album,expeditionBoons=expedition.BOON_DESCRIPTIONS,
                     expeditionCombos=expedition_combo.RULES,best=best,

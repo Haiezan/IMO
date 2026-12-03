@@ -19,7 +19,7 @@ class Handler(lan.Handler):
         pass
 
     def do_GET(self):
-        if self.path == "/practice-rewards.js":
+        if self.path.partition("?")[0] == "/practice-rewards.js":
             self.server.rule_requests += 1
             time.sleep(.25)
             if self.server.failures_left:

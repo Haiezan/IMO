@@ -343,13 +343,11 @@ def _can_adjust_stars(db, owner, grade, before, after):
     if after >= before:
         return True
     # Import here because the game and wallet modules also depend on homework.
-    from games import sticker_spent
-    from reward_wallet import grade_wallet
-    wallet = grade_wallet(db, owner, grade)
-    return wallet["stars"] - wallet["revivalSpent"] - sticker_spent(db, owner, grade) >= before - after
+    from reward_wallet import account_snapshot
+    return account_snapshot(db,owner)["stars"] >= before - after
 
 
-_SPENT = "作业奖励已使用，本年级可用星数不足以扣回。请补足星数后再修正。"
+_SPENT = "作业奖励已使用，账号可用星数不足以扣回。请补足星数后再修正。"
 
 
 def correct(db, actor, data):

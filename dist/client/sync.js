@@ -22,7 +22,8 @@ function queueRow(name, value, time = stamp()) {
 function pendingRows() {
   return Object.keys(localStorage).filter(k => k.startsWith(pendingPrefix()))
     .map(k => JSON.parse(localStorage.getItem(k))).filter(Boolean)
-    .sort((a,b) => (a.value?.tryNo || 1) - (b.value?.tryNo || 1) || a.stamp.localeCompare(b.stamp));
+    .sort((a,b) => Number(a.name.startsWith("exchange:"))-Number(b.name.startsWith("exchange:")) ||
+      (a.value?.tryNo || 1) - (b.value?.tryNo || 1) || a.stamp.localeCompare(b.stamp));
 }
 function importHistory(old) {
   (old.logs || []).forEach((a,i) => {
@@ -33,7 +34,11 @@ function importHistory(old) {
     const row = JSON.parse(localStorage.getItem(key));
     queueRow(row.name, row.value, row.stamp);
   }
-  for (const [k,n] of Object.entries(old.exchanges || {})) if(n>0) queueRow("exchange:"+k+":"+n,n,"0");
+  const opening=old.rewardOpening || rewardOpening(old.logs || [],questionById,growthRules,old.exchanges,old.familyPoints);
+  for (const [level,last] of Object.entries(old.exchanges || {})) {
+    const paid=(opening.paidByGrade?.[level] || 0)+Math.max(0,last-(opening.exchangeSlots[level]||0));
+    if (paid>0) queueRow("exchange:"+level+":"+paid,paid,"0");
+  }
   for (const [k,v] of Object.entries(old.dailyTargets || {})) queueRow("target:"+k,v,"0");
   for (const [k,v] of Object.entries(old.plans || {})) queueRow("plan:"+k,v,"0");
   if (!lan && old.grade) queueRow("grade",old.grade,"0");
@@ -65,7 +70,7 @@ function applyRows(remote, accountGrade, homework, oralStars, familyPoints, engl
   const slotOwners = new Map();
   next.exchanges = {};
   if (lan && familyPoints) next.familyPoints = familyPoints;
-  if (lan && wallet) next.confirmedWallet = wallet;
+  if (wallet) next.confirmedWallet = wallet;
   if (lan && englishStudy) next.englishStudy = englishStudy;
   if (lan && homework) next.homework = homework;
   if (lan && oralStars) next.oralStars = oralStars;
@@ -145,7 +150,7 @@ function reloadPracticeRules() {
   // A failed deferred script does not block subsequent scripts from running.
   return new Promise(resolve => {
     const script = document.createElement("script");
-    script.src = "practice-rewards.js";
+    script.src = "practice-rewards.js?v=20261203-account1";
     script.onload = script.onerror = () => {
       script.remove();
       resolve(typeof globalThis.replayPractice === "function");
@@ -225,7 +230,7 @@ async function synchronize() {
     } else {
       const editing = reportBusy || $("dialog").open || document.querySelector(
         "#answerform :focus, #answerform input:checked, #ink-pad[data-started], main .voice-settings[open], " +
-        "main .sky-game, main form :focus, main select:focus, main textarea:focus");
+        "main .sky-game, main .flight-stage, main form :focus, main select:focus, main textarea:focus");
       if (refreshMathSession() || (changed && !editing)) {
         if (page === "daily" && session?.key === "daily-"+grade+"-"+dayKey()) session = mathDailySession(daily(),true);
         render();
@@ -244,7 +249,13 @@ async function synchronize() {
   } finally { syncing = false; }
 }
 function launch() {
-  if (!cloud) { startApp(); dailyCelebration(); return; }
+  if (!cloud) {
+    if (!state.rewardOpening) {
+      state.rewardOpening=rewardOpening(state.logs,questionById,growthRules,state.exchanges,state.familyPoints);
+      localStorage.setItem(cacheKey,JSON.stringify(state));
+    }
+    startApp(); dailyCelebration(); return;
+  }
   $("sync-status").hidden = false;
   $("sync-status").onclick = synchronize;
   $("grade").disabled = true;

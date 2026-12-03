@@ -26,9 +26,8 @@ class FamilyStickerBoxes(TestCase):
             self.db.executemany("INSERT INTO users(id,name,salt,password) VALUES(?,?,X'',X'')",
                                 [(uid,uid) for uid in ("child","parent","sibling")])
             self.db.execute("INSERT INTO administrators VALUES('parent')")
-        self.proceeds = patch.object(boxes, "grade_wallet", return_value=dict(stars=600,revivalSpent=2))
-        self.proceeds.start()
-        self.addCleanup(self.proceeds.stop)
+            self.db.executemany("INSERT INTO progress VALUES('child',?,'0',?)",
+                [("flightstar:2:2020-01-01:fixture","600"),("flightrevive:2:a","1"),("flightrevive:1:b","1")])
 
     def payload(self, **values):
         return dict(dict(owner="child", grade=3, slot=1, box="advanced", count=10, requestId="req-1",
@@ -81,7 +80,7 @@ class FamilyStickerBoxes(TestCase):
         for values in [dict(catalogVersion="stale"),dict(ruleVersion="stale"),dict(slot=2)]:
             self.assertEqual(self.submit(**values)[0],409)
         self.assertEqual(self.submit(owner="sibling")[0],403)
-        with patch.object(boxes,"grade_wallet",return_value=dict(stars=299,revivalSpent=0)):
+        with patch.object(boxes,"star_balance",return_value=299):
             self.assertEqual(self.submit()[0],422)
         self.assertEqual(self.db.execute("SELECT count(*) FROM sticker_box_batches").fetchone()[0],0)
 
@@ -112,6 +111,25 @@ class FamilyStickerBoxes(TestCase):
             self.assertEqual((result["card"],result["cost"],result["extra"]), (pools["UR"][i-1],price,price-10))
         self.assertEqual(games.sticker_spent(self.db,"child",3),80)
 
+    def test_promotion_inherits_copies_and_a_ten_pull_uses_the_whole_album(self):
+        (pools,_)=boxes.catalog()
+        card=pools["UR"][0]
+        with self.db:
+            self.db.executemany("INSERT INTO progress VALUES('child',?,'old',?)",
+                                [(key,json.dumps(card)) for key in ("draw:1:1","draw:2:1")])
+        info=boxes.info(self.db,"child",3)
+        self.assertEqual((info["nextSlot"],info["balance"],info["pools"]["UR"]["missing"]),(1,578,len(pools["UR"])-1))
+        with patch.object(boxes.secrets,"randbelow",side_effect=[99,0]*10):
+            status,receipt=self.submit()
+        self.assertEqual((status,receipt["cards"][0],receipt["balance"]),(200,pools["UR"][1],278))
+        with self.db:
+            self.db.execute("UPDATE users SET grade=4 WHERE id='child'")
+        self.assertEqual(self.submit(),(200,receipt))
+        self.assertEqual(boxes.info(self.db,"child",4)["balance"],278)
+        self.assertTrue(games.owns_card(self.db,"child",4,card))
+        self.assertFalse(games.owns_card(self.db,"sibling",4,card))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM progress WHERE owner='child' AND name LIKE 'draw:%'").fetchone()[0],12)
+
     def test_each_quality_weight_and_same_tier_completion(self):
         pools, _ = boxes.catalog()
         for _,(_,_,weights) in boxes.BOXES.items():
@@ -134,8 +152,8 @@ class FamilyStickerBoxes(TestCase):
         with patch.object(games, "eligibility", return_value=(True,100)):
             request=dict(grade=3,op="start",kind="friend",card="pokemon-25",token="friend")
             with self.assertRaises(games.Rule):
-                games.command(self.db,self.account,request,lan.grade_wallet)
-            result=games.command(self.db,self.account,request,lan.grade_wallet,growth_preview=True)
+                games.command(self.db,self.account,request,lan.account_snapshot)
+            result=games.command(self.db,self.account,request,lan.account_snapshot,growth_preview=True)
         self.assertTrue(result["game"]["equalRanks"])
         self.assertTrue(result["starterLoan"])
         self.assertFalse(games.owns_card(self.db,"child",3,"pokemon-25"))

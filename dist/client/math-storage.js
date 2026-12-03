@@ -65,14 +65,14 @@ function preserveMathResume() {
   if (!mathRow(name)) writeMathRow(name, {grade:old.grade, page:old.page, session:old.session});
 }
 
-function mathSessions() {
-  const prefix = cacheKey + ":" + mathSessionName("");
+function mathSessions(level=grade) {
+  const prefix = cacheKey + ":" + mathSessionName("",level);
   const records = Object.keys(localStorage).filter(k => k.startsWith(prefix))
     .map(k => JSON.parse(localStorage.getItem(k)))
     .sort((a,b) => b.stamp.localeCompare(a.stamp))
     .map(row => ({...row.value, updated:row.stamp.slice(0,24)}));
   const old = legacyMathResume();
-  if (old?.grade === grade && !records.some(r => r.session.key === old.session.key)) {
+  if (old?.grade === level && !records.some(r => r.session.key === old.session.key)) {
     records.push({...old, session:JSON.parse(JSON.stringify(old.session)), updated:old.updated || ""});
   }
   return records;

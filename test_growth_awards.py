@@ -81,11 +81,11 @@ class GrowthAwardsTests(TestCase):
                 key="review-1-"+day
                 row=dict(id=qid,grade=1,input=attempt,key=key,day=day,tryNo=1,ok=False)
                 self.db.execute("INSERT INTO progress VALUES('child',?,?,?)",("attempt:"+key+":"+qid,day,json.dumps(row)))
-        badge = next(b for b in self.snapshot()[1]["awards"] if b["key"]=="review.math/1/1/")
+        badge = next(b for b in self.snapshot()[1]["awards"] if b["key"]=="review.math/1/0/")
         self.assertEqual(badge["unlockedOn"],"2026-11-12")
         with self.db:
             self.db.execute("UPDATE progress SET value=json_set(value,'$.tryNo',2) WHERE owner='child' AND stamp='2026-11-05'")
-        badge = next(b for b in self.snapshot()[1]["awards"] if b["key"]=="review.math/1/1/")
+        badge = next(b for b in self.snapshot()[1]["awards"] if b["key"]=="review.math/1/0/")
         self.assertTrue(badge["corrected"])
         self.assertIsNone(badge["unlockedOn"])
 
@@ -105,9 +105,49 @@ class GrowthAwardsTests(TestCase):
         data=self.snapshot()[1]
         self.assertEqual({b["period"] for b in data["awards"] if b["key"].startswith("journal.year/") and b["unlockedOn"]},
                          {"2025","2026"})
-        oral = next(b for b in data["awards"] if b["key"]=="oral.topics/3/2/")
+        oral = next(b for b in data["awards"] if b["key"]=="oral.topics/3/0/")
         self.assertEqual(oral["unlockedOn"],"2026-11-04")
         self.assertEqual(len(data["gameKeepsakes"]),3)
         self.assertNotIn("private",json.dumps(data))
         self.assertEqual(self.db.execute("SELECT count(*) FROM park_time_days").fetchone()[0],0)
         self.assertFalse(self.db.execute("SELECT 1 FROM progress WHERE name LIKE 'draw:%'").fetchone())
+
+    def test_merge_old_award_rows_without_second_grant_and_restore_on_account_evidence(self):
+        def lesson(grade,topic,day):
+            review=dict(completedOn=day,scores=[1,1,1,1])
+            self.db.execute("""INSERT INTO oral_lessons(id,owner,grade,topic,turns,review)
+                VALUES(?,'child',?,?,'[]',?)""",(str(grade)+"-"+str(topic),grade,topic,json.dumps(review)))
+        with self.db:
+            for g,day,active in [(1,"2026-08-03",1),(2,"2026-09-23",0)]:
+                aid=self.db.execute("""INSERT INTO growth_awards(owner,series,stage,grade,period,rule_version,
+                    first_earned,current_proof,witness,active) VALUES('child','oral.topics',3,?,'',1,?,?,?,?)""",
+                    (g,day,day,"旧结课凭证",active)).lastrowid
+                self.db.execute("INSERT INTO growth_award_history(award,action,changed_at,proof_day,witness) VALUES(?,?,?,?,?)",
+                                (aid,"earned" if active else "corrected",day,day,"旧结课凭证"))
+            self.db.execute("UPDATE users SET grade=7 WHERE id='child'")
+        def badge():
+            matches=[a for a in self.snapshot()[1]["awards"] if a["key"].startswith("oral.topics/")]
+            self.assertEqual(len(matches),1)
+            return matches[0]
+        old=badge()
+        self.assertTrue(old["retained"])
+        self.assertEqual([o["wasActive"] for o in old["origins"]],[True,False])
+        with self.db:
+            lesson(1,0,"2026-10-01")
+            lesson(2,0,"2026-10-02") # The same slot in two grades has two different named topics.
+            lesson(4,2,"2026-10-03")
+            lesson(6,2,"2026-10-04") # Free conversation is one topic across grades.
+        now=badge()
+        self.assertFalse(now["retained"])
+        self.assertEqual((now["firstEarned"],now["unlockedOn"]),("2026-08-03","2026-10-03"))
+        with self.db:
+            self.db.execute("UPDATE oral_lessons SET review=NULL WHERE grade=2")
+        self.assertTrue(badge()["corrected"])
+        with self.db:
+            lesson(7,1,"2026-11-02")
+        self.assertEqual(badge()["unlockedOn"],"2026-11-02")
+        recorded=self.db.execute("SELECT count(*) FROM growth_award_history").fetchone()
+        badge()
+        self.assertEqual(self.db.execute("SELECT count(*) FROM growth_award_history").fetchone(),recorded)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM growth_awards WHERE series='oral.topics'").fetchone()[0],2)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM family_ledger").fetchone()[0],0)

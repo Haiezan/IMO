@@ -19,10 +19,6 @@ def active(db, owner, day=None):
     return is_active(db, owner, day)
 
 
-def enrolled(db, owner):
-    return bool(db.execute("SELECT 1 FROM growth_enrolments WHERE owner=?", (owner,)).fetchone())
-
-
 def strip_terms(value):
     return {k:v for k,v in value.items() if not k.startswith("growth")}
 

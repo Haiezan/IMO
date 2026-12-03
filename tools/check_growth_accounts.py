@@ -19,7 +19,7 @@ def check(path):
         accounts = 0
         for owner, in db.execute("SELECT id FROM users WHERE id NOT IN (SELECT owner FROM administrators)"):
             accounts += 1
-            for grade in range(1,9):
+            for grade in range(9):
                 diff = growth_accounting.compare(db,owner,grade)
                 if diff:
                     differences.append((grade,diff))
@@ -33,7 +33,7 @@ if __name__ == "__main__":
         accounts,dirty,differences = check(parser.parse_args().database)
     except (ValueError,OSError,sqlite3.Error) as error:
         parser.exit(2,str(error)+"\n")
-    print(f"核对 {accounts} 个账号、{accounts*8} 个年级钱包，待结算 {dirty} 项，差异 {len(differences)} 项。")
+    print(f"核对 {accounts} 个账号钱包及 {accounts*8} 组历史来源记录，待结算 {dirty} 项，差异 {len(differences)} 项。")
     for grade,diff in differences:
-        print(f"{grade} 年级",diff)
+        print(f"{grade} 年级来源" if grade else "账号钱包",diff)
     sys.exit(bool(differences or dirty))

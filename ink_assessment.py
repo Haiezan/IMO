@@ -9,10 +9,9 @@ from threading import BoundedSemaphore
 from urllib.request import Request
 
 import admin_console
-import games
 from ink_vision import LOCAL, MODEL, URL, exemplars, ink_image
 import model_usage
-from reward_wallet import grade_wallet
+from reward_wallet import account_snapshot
 
 
 SCHEMA = """
@@ -177,10 +176,8 @@ def correct(db, actor, data):
         apply_grade(value,value["inkParent"])
         db.execute("UPDATE progress SET value=? WHERE owner=? AND name=?",(json.dumps(value),owner,name))
         if was_correct and not value["ok"]:
-            grade = value["grade"]
-            wallet = grade_wallet(db,owner,grade)
-            if (wallet["points"] - wallet["redeemed"]*5 < games.spent(db,owner,grade)
-                    or wallet["stars"] < wallet["revivalSpent"] + games.sticker_spent(db,owner,grade)):
+            wallet = account_snapshot(db,owner)
+            if wallet["points"]<0 or wallet["stars"]<0:
                 db.rollback()
                 return 409, {"error":"奖励已使用，余额不足以扣回。请补足余额后再修正。"}
         old = "未评分" if previous is None else str(previous)

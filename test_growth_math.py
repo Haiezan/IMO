@@ -107,7 +107,7 @@ class TrialMath(unittest.TestCase):
     def test_game_entry_accepts_approved_household_even_without_points(self):
         self.activate()
         def eligible():
-            return games.eligibility(self.db,"sample",3,lan.grade_wallet)[0]
+            return games.eligibility(self.db,"sample",3,lan.account_snapshot)[0]
         with self.db:
             self.db.execute("""INSERT INTO family_tasks(owner,title,condition,category,difficulty,minutes,points,
                 review,startDay,repeat,growthPolicy,settlementSource) VALUES('sample','整理','整理','chore',
@@ -156,7 +156,7 @@ class TrialMath(unittest.TestCase):
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO park_settings VALUES(1,1)")
         def call(op,key,**args):
-            return games.command(self.db,("sample","Student",False,3),dict(op=op,grade=3,run=key,**args),lan.grade_wallet)
+            return games.command(self.db,("sample","Student",False,3),dict(op=op,grade=3,run=key,**args),lan.account_snapshot)
         with patch("time.time",return_value=100), patch("secrets.randbelow",return_value=138840):
             call("flightStart","old",starVersion=2)
             self.activate()

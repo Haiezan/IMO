@@ -157,6 +157,9 @@ def overview(db, owner, params, day, parent):
                 WHERE owner=? AND day=? AND state!='cancelled' AND NOT EXISTS
                 (SELECT 1 FROM family_tasks WHERE owner=? AND linkedGoal=growth_learning_goals.id)
                 ORDER BY id""",(owner,day,owner))
+            from growth_budget import subject_category
+            for goal in result["subjectGoals"]:
+                goal["category"],goal["subjectLabel"]=subject_category(db,goal["id"],goal["domain"])
         result["pointScale"] = point_scale(db, owner)
         result["plans"] = rows(db,"""SELECT id,title,condition,difficulty,
             CASE WHEN settlementSource IN ('household','contribution') THEN points ELSE 0 END AS points,

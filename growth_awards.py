@@ -23,6 +23,10 @@ CREATE TABLE IF NOT EXISTS growth_award_history(
  id INTEGER PRIMARY KEY, award INTEGER NOT NULL REFERENCES growth_awards(id), action TEXT NOT NULL,
  changed_at TEXT NOT NULL, proof_day TEXT NOT NULL, witness TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS growth_award_changes ON growth_award_history(award,id);
+CREATE TABLE IF NOT EXISTS growth_award_origins(
+ award INTEGER PRIMARY KEY REFERENCES growth_awards(id), grade INTEGER NOT NULL, first_earned TEXT NOT NULL,
+ proof_day TEXT NOT NULL, witness TEXT NOT NULL, active INTEGER NOT NULL,
+ retained INTEGER NOT NULL DEFAULT 0 CHECK(retained IN (0,1)));
 """
 
 
@@ -38,9 +42,9 @@ class Rule:
 # Stage IDs are permanent. Append revised thresholds to the tuple so a receipt
 # can always be checked against the threshold in effect when it was earned.
 RULES = (
-    Rule("review.math", "数学", "grade", "不同原题曾答错，按到期日分别首试通过三轮",
+    Rule("review.math", "数学", "account", "不同原题曾答错，按到期日分别首试通过三轮",
          ((1,(1,),"重逢一道题","普通"),(5,(5,),"错题再会","稀有"),(20,(20,),"反思手记","史诗"))),
-    Rule("oral.topics", "英语", "grade", "不同口语主题已结课，四项评分合计至少 4 分",
+    Rule("oral.topics", "英语", "account", "不同口语主题已结课，四项评分合计至少 4 分",
          ((3,(3,),"用英语聊三件事","稀有"),)),
     Rule("active.days", "习惯", "account", "按天累计经核对的原题、教材客观练习、达标口语或已确认家庭任务",
          ((7,(7,),"七日成长","普通"),(30,(30,),"一个月的足迹","稀有"),(100,(100,),"百日探索","史诗"))),
@@ -91,7 +95,7 @@ def observations(db, owner, end):
             yield dict(id=qid,grade=grade,day=day,key=key,tryNo=number,ok=matches(answer,q["answer"]))
 
     def mastered(row):
-        note("review.math",row["grade"],"",row["id"],row["day"],f"已复习原题 {row['id']}")
+        note("review.math",0,"",row["id"],row["day"],f"{row['grade']} 年级 · 已复习原题 {row['id']}")
 
     for _ in awarded_attempts(attempts(), on_mastered=mastered):
         pass
@@ -108,8 +112,10 @@ def observations(db, owner, end):
             continue
         # A legacy free-talk slot counts as one topic. Don't infer additional
         # distinct themes from a student's text or from teacher-generated titles.
-        label = f"口语结课 · {grade} 年级 · 话题 {topic} · 记录 {lesson}"
-        note("oral.topics",grade,"",topic,day,label)
+        from oral import TOPICS
+        topic_key=TOPICS[grade-1][topic] if topic in (0,1) else topic
+        label = f"口语结课 · {grade} 年级 · 话题 {topic_key} · 记录 {lesson}"
+        note("oral.topics",0,"",topic_key,day,label)
         active(day,label)
     for tid,day,approved,category,title in db.execute("""SELECT t.id,c.day,c.approvedOn,t.category,t.title
             FROM family_tasks t JOIN family_checkins c ON c.task=t.id WHERE t.owner=? AND c.status='approved'""",(owner,)):
@@ -156,23 +162,47 @@ def game_keepsakes(db, owner):
 
 def reconcile(db, owner, day):
     facts = observations(db,owner,day)
-    grade, = db.execute("SELECT grade FROM users WHERE id=?", (owner,)).fetchone()
-    saved = {(s,g,p,stage):(aid,first,proof,label,active,version) for s,g,p,stage,aid,first,proof,label,active,version in
-             db.execute("""SELECT series,grade,period,stage,id,first_earned,current_proof,witness,active,rule_version
-                           FROM growth_awards WHERE owner=?""",(owner,))}
+    # Reuse the earliest receipt as the account receipt. Other old receipts keep their IDs and audit links.
+    saved={}
+    old_receipts=defaultdict(list)
+    for series,grade,period,stage,*row in db.execute("""SELECT series,grade,period,stage,id,first_earned,
+            current_proof,witness,active,rule_version FROM growth_awards WHERE owner=?
+            ORDER BY first_earned,id""",(owner,)):
+        key=(series,0,period,stage)
+        saved.setdefault(key,row)
+        if grade:
+            old_receipts[key].append((grade,row))
     output = []
     changed_at = datetime.now(timezone.utc).isoformat()
     for rule in RULES:
         groups = {(g,p) for s,g,p in facts if s==rule.key} | {(g,p) for s,g,p,_ in saved if s==rule.key}
-        groups.add((grade if rule.scope=="grade" else 0, day[:4] if rule.scope=="year" else ""))
+        groups.add((0,day[:4] if rule.scope=="year" else ""))
         for g,period in sorted(groups,reverse=True):
             entries = sorted(facts.get((rule.key,g,period),{}).values())
             for stage,thresholds,title,rarity in rule.stages:
-                row = saved.get((rule.key,g,period,stage))
+                key=(rule.key,g,period,stage)
+                row = saved.get(key)
                 version = row[5] if row else len(thresholds)
                 target = thresholds[version-1]
                 qualified = len(entries)>=target
                 proof,label = entries[target-1] if qualified else (None,None)
+                origins=[]
+                for source_grade,source in old_receipts[key]:
+                    db.execute("""INSERT OR IGNORE INTO growth_award_origins
+                        (award,grade,first_earned,proof_day,witness,active,retained) VALUES(?,?,?,?,?,?,?)""",
+                        (source[0],source_grade,*source[1:5],int(bool(source[4]) and not qualified)))
+                    if qualified:
+                        db.execute("UPDATE growth_award_origins SET retained=0 WHERE award=? AND retained=1",(source[0],))
+                    origin=db.execute("""SELECT grade,first_earned,proof_day,witness,active,retained
+                        FROM growth_award_origins WHERE award=?""",(source[0],)).fetchone()
+                    origins.append(dict(grade=origin[0],firstEarned=origin[1],proofDay=origin[2],witness=origin[3],
+                                        wasActive=bool(origin[4]),retained=bool(origin[5])))
+                retained=next((o for o in origins if o["retained"]),None)
+                if retained:
+                    # Keep an already issued badge when the pre-upgrade source details were not retained.
+                    # After it can be verified again, the regular correction process applies.
+                    qualified=True
+                    proof,label=retained["proofDay"],retained["witness"]
                 first = row[1] if row else proof
                 change = None
                 if qualified and row is None:
@@ -197,6 +227,7 @@ def reconcile(db, owner, day):
                                    ruleVersion=version,
                                    rarity=rarity,condition=f"{rule.condition} · {target}",grade=g,period=period,
                                    progress=min(target,len(entries)),target=target,firstEarned=first,
+                                   origins=origins,retained=bool(retained),
                                    unlockedOn=proof if qualified else None,corrected=bool(row and not qualified),
                                    source=label if qualified else (row[3] if row else None)))
     return dict(awards=output,gameKeepsakes=game_keepsakes(db,owner))

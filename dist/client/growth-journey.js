@@ -197,8 +197,16 @@ globalThis.GrowthJourney = (() => {
         const tile = el("article",null,"gj-card");
         tile.append(el("h4",badge.title),el("p",badge.condition),el("small",badge.unlockedOn?
           "达成于 "+badge.unlockedOn:badge.corrected?"原记录已更正":"已完成 "+badge.progress+" / "+badge.target));
-        if (badge.rarity) tile.append(el("small",[badge.rarity,badge.grade?badge.grade+"年级":"各年级",badge.period].filter(Boolean).join(" · ")));
+        if (badge.rarity) tile.append(el("small",[badge.rarity,"账号徽章",badge.period].filter(Boolean).join(" · ")));
+        if (badge.firstEarned && badge.firstEarned!==badge.unlockedOn) tile.append(el("small","首次获得　"+badge.firstEarned));
+        if (badge.retained) tile.append(el("small","已继承原获章记录，当时的完整学习证据待核对。"));
         if (badge.source) tile.append(el("small","依据　"+badge.source));
+        if (badge.origins?.length) {
+          const history=el("details"),list=el("ul");
+          for (const o of badge.origins)
+            list.append(el("li",o.grade+" 年级 · "+o.firstEarned+" 首次获得 · "+(o.wasActive?"原记录已达成":"原记录已更正")+" · "+o.witness));
+          history.append(el("summary","历史获章记录"),list);tile.append(history);
+        }
         grid.append(tile);
       }
       area.append(grid);

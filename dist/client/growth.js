@@ -20,27 +20,32 @@ function scoreAttempts(records) {
   });
 }
 function walletFor(records, exchanged, homeworkStars = 0, oralStars = 0, familyPoints = {}) {
-  const facts = {points:0,originals:0,basic:0,practiceStars:0,days:0};
-  replayPractice(records.filter(a=>!a.growthPolicy || a.growthPolicy==="A"), (entry, first) => {
-    const q = questionById(entry.id);
-    if (!q) return;
-    if (first) facts[q.basic ? "basic" : "originals"]++;
-    facts.practiceStars += q.difficulty;
-    facts.points += q.basic ? 1 : 10;
-  });
-  for (const a of records) {
-    if (a.growthPolicy !== "B" || !a.growthFirst) continue;
-    const q=questionById(a.id);
-    if (!q) continue;
-    facts[q.basic ? "basic" : "originals"]++;
-    facts.practiceStars += a.growthStars;
+  const facts=accountPracticeFacts(records,questionById,familyPoints);
+  const opening={bonusOffsets:{},exchangeSlots:{},redeemed:0};
+  const exchangeCount=Math.min(exchanged || 0,Math.max(0,Math.floor(facts.net/5)));
+  const totals=accountRewardTotals(facts,growthRules,opening,{1:exchangeCount});
+  return {...facts,...totals,homeworkStars,oralStars,stars:totals.stars+homeworkStars+oralStars};
+}
+function accountWalletFrom(saved) {
+  const records=saved.logs || [];
+  const sum=values=>Object.values(values || {}).reduce((n,v)=>n+v,0);
+  const family=Object.values(saved.familyPoints || {}).reduce((f,x)=>
+    ({net:f.net+(x.net||0),earned:f.earned+(x.earned||0)}),{net:0,earned:0});
+  const confirmed=saved.confirmedWallet;
+  const homeworkStars=sum(saved.homework?.totals), oralStars=sum(saved.oralStars);
+  const flight=sum(saved.flightEarned);
+  if (confirmed?.accountScope) {
+    return {...confirmed.facts, ...Object.fromEntries(["originals","basic","practiceStars","days"].map(key=>
+      [key,confirmed.facts?.[key] ?? confirmed[key] ?? 0])),points:confirmed.earnedPoints,
+      available:confirmed.points,bonus:confirmed.bonus,redeemed:confirmed.redeemed,
+      stars:confirmed.earnedStars-flight,bonusOffsets:confirmed.bonusOffsets,
+      homeworkStars:confirmed.homeworkStars ?? homeworkStars,oralStars:confirmed.oralStars ?? oralStars};
   }
-  facts.days = new Set(records.filter(a=>!a.growthPolicy || a.growthPolicy==="A" || a.growthVerified).map(a=>a.growthDay || a.day)).size;
-  const pointBalance = facts.points + (familyPoints.net || 0);
-  facts.points += familyPoints.earned || 0;
-  const bonus = Object.values(growthRules).flat().filter(([,metric,n]) => facts[metric] >= n).length * 5;
-  const redeemed = Math.min(exchanged || 0,Math.floor(pointBalance / 5));
-  return {...facts, bonus, redeemed, homeworkStars, oralStars, available:pointBalance - redeemed*5, stars:facts.practiceStars + bonus + redeemed + homeworkStars + oralStars};
+  const facts=accountPracticeFacts(records,questionById,family);
+  const opening=saved.rewardOpening || {bonusOffsets:{},exchangeSlots:{},redeemed:0};
+  const totals=accountRewardTotals(facts,growthRules,opening,saved.exchanges);
+  return {...facts,...totals,homeworkStars,oralStars,bonusOffsets:opening.bonusOffsets,
+    available:totals.available-sum(saved.gameSpent),stars:totals.stars+homeworkStars+oralStars};
 }
 function activeTitle(s) {
   return growthRules["称号"].filter(([,metric,n])=>s[metric]>=n).pop()?.[0] || "见习探索者";
@@ -51,8 +56,8 @@ function growthPanel(s) {
     '<button class="primary sectiongap" id="exchange-one" '+(s.available<5?'disabled':'')+'>5 积分兑换 1 星</button></section>';
 }
 async function exchangeOne() {
-  const level = grade, expected = stats().redeemed;
-  if (lan) {
+  const level = grade, expected = state.confirmedWallet?.exchangeSlots?.[grade] ?? state.exchanges?.[grade] ?? 0;
+  if (cloud) {
     try {
       const res = await fetch("/api/exchange",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({owner,grade:level,slot:expected+1})});
@@ -65,7 +70,7 @@ async function exchangeOne() {
     state = read();
     if (grade !== level) return;
     const wallet = stats();
-    if (wallet.available >= 5 && wallet.redeemed === expected) {
+    if (wallet.available >= 5 && (state.exchanges?.[level] || 0) === expected) {
       const slot = expected + 1;
       (state.exchanges ||= {})[level] = slot;
       queueRow("exchange:"+level+":"+slot,slot);

@@ -40,7 +40,9 @@ def boards(db, owner, grade):
     local = board(grade)
     row = db.execute("SELECT streak FROM flight_precision WHERE owner=? AND grade=?", (owner,grade)).fetchone()
     local["bestPrecision"] = row[0] if row else 0
-    return dict(grade=local, overall=board())
+    overall = board()
+    overall["bestPrecision"] = db.execute("SELECT coalesce(max(streak),0) FROM flight_precision WHERE owner=?",(owner,)).fetchone()[0]
+    return dict(grade=local, overall=overall)
 
 
 def center(seed, index):
@@ -112,7 +114,7 @@ def rewards(db, uid, grade=None, day=None):
                       (uid,pattern)).fetchone()[0]
 
 
-def command(db, uid, grade, d, wallet, eligibility, revive_flight, sticker_spent):
+def command(db, uid, grade, d, wallet, eligibility, revive_flight):
     op = d["op"]
     if op == "flightBoards":
         return boards(db, uid, grade)
@@ -181,11 +183,11 @@ def command(db, uid, grade, d, wallet, eligibility, revive_flight, sticker_spent
                 db.execute("""INSERT INTO flight_precision VALUES(?,?,?) ON CONFLICT(owner,grade)
                               DO UPDATE SET streak=max(streak,excluded.streak)""",(uid,grade,stats["best"]))
             after = boards(db,uid,grade)
-            funds = wallet(db,uid,grade)
+            funds = wallet(db,uid)
             result = dict(score=score, award=award, collected=collected,recordOnly=record_only,
                           earned=rewards(db,uid,grade), boards=after, precision=stats,
-                          previousBest=(before["grade"]["mine"] or {}).get("score",0),
-                          stars=max(0,funds["stars"]-funds["revivalSpent"]-sticker_spent(db,uid,grade)),
+                          previousBest=(before["overall"]["mine"] or {}).get("score",0),
+                          stars=max(0,funds["stars"]),
                           records=[k for k in after if score > max((e["score"] for e in before[k]["entries"]),default=0)])
             run.update(score=score,collected=found,done=True,receipt=result,
                        limit=run["limit"] if record_only else min(run["limit"],len(found)+max(0,10-rewards(db,uid,day=today))))

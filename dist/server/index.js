@@ -1,5 +1,5 @@
-import "../client/practice-rewards.js";
-import {examAttempts, questionBank, subject, validDay, validateRow} from "./progress-validation.js";
+import {hostedWallet,exchange,ensureOpening} from "./account-wallet.js";
+import {examAttempts, questionBank, validateRow} from "./progress-validation.js";
 
 const json = (value, status = 200) => Response.json(value, {
   status, headers: { "Cache-Control": "private, no-store" }
@@ -25,34 +25,20 @@ async function draw(request, env, owner) {
   if(previous) return replay(previous);
   if (box!=="basic" || count!==1 || typeof choice!=="string") return json({error:"请选择要兑换的角色。"},422);
   const asset = path => env.ASSETS.fetch(new Request(new URL(path, url)));
-  let bank, catalog, rules;
+  let catalog,wallet;
   try {
-    const assets=await Promise.all([questionBank(env.ASSETS,url),asset("/stickers/catalog.json").then(r=>r.json()),
-      asset("/growth-data.js").then(r=>r.text())]);
-    [bank,catalog]=assets;
-    rules=JSON.parse(assets[2].slice(assets[2].indexOf("=")+1).trim().replace(/;$/,""));
+    [catalog,wallet]=await Promise.all([asset("/stickers/catalog.json").then(r=>r.json()),hostedWallet(env,owner,url)]);
   } catch { return json({error:"暂时无法读取题库或兑换目录，请稍后重试。"},503); }
   if (!catalog.some(c=>c.id===choice)) return json({error:"请选择要兑换的角色。"},422);
-  const {results}=await env.DB.prepare("SELECT name,value FROM progress WHERE owner=? AND (name LIKE 'attempt:%' OR name LIKE 'exchange:%') ORDER BY stamp,name").bind(owner).all();
-  const logs=results.filter(r=>r.name.startsWith("attempt:")).map(r=>JSON.parse(r.value))
-    .filter(a=>a?.grade===grade && typeof a.ok==="boolean" && typeof a.key==="string" && validDay(a.day) && subject(a.id,grade,bank));
-  const facts={basic:0,originals:0,points:0,days:new Set(logs.map(a=>a.day)).size,practiceStars:0};
-  globalThis.replayPractice(logs, (entry, first) => {
-    const q=bank.get(entry.id);
-    if (first) facts[q ? "originals" : "basic"]++;
-    facts.points += q ? 10 : 1;
-    facts.practiceStars += q?.difficulty || 0;
-  });
-  const exchanged=results.filter(r=>r.name.startsWith(`exchange:${grade}:`)).reduce((n,r)=>Math.max(n,Number(r.name.split(":")[2])),0);
-  const earned=facts.practiceStars+Math.min(exchanged,Math.floor(facts.points/5))+Object.values(rules).flat().filter(([,m,n])=>facts[m]>=n).length*5;
   const cards=[choice], price=10;
   const result={box,cards,card:choice,extra:0,choice};
   const token=crypto.randomUUID(), time=new Date().toISOString();
   const statements=[env.DB.prepare(`INSERT OR IGNORE INTO progress(owner,name,stamp,value)
     SELECT ?,?,?,? WHERE (SELECT count(*) FROM progress WHERE owner=? AND name LIKE ?)=?
-    AND ? >= (SELECT coalesce(sum(json_extract(value,'$.extra')),0) FROM progress WHERE owner=? AND name LIKE ?)`)
+    AND ? >= (SELECT 10*count(*) FROM progress WHERE owner=? AND name LIKE 'draw:%')
+      + (SELECT coalesce(sum(json_extract(value,'$.extra')),0) FROM progress WHERE owner=? AND name LIKE 'drawbatch:%')`)
     .bind(owner,receipt,token,JSON.stringify(result),owner,prefix+"%",slot-1,
-          earned-(slot-1)*10-price*count,owner,'drawbatch:'+grade+':%')];
+          wallet.earnedStars-price*count,owner,owner)];
   for(const [i,card] of cards.entries()) {
     statements.push(env.DB.prepare(`INSERT INTO progress(owner,name,stamp,value)
       SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM progress WHERE owner=? AND name=? AND stamp=?)`)
@@ -66,7 +52,7 @@ async function draw(request, env, owner) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (!["/api/progress", "/api/draw", "/api/draft"].includes(url.pathname)) return env.ASSETS.fetch(request);
+    if (!["/api/progress", "/api/draw", "/api/draft", "/api/exchange"].includes(url.pathname)) return env.ASSETS.fetch(request);
     const owner = request.headers.get("oai-authenticated-user-id");
     if (!owner) return json({}, 401);
     if (url.pathname === "/api/draw") return draw(request, env, owner);
@@ -74,6 +60,11 @@ export default {
       if (request.headers.get("Origin") !== url.origin) return json({}, 403);
       const body = await request.json().catch(() => null);
       if (body?.owner !== owner) return json({}, 409);
+      if (url.pathname==="/api/exchange") {
+        const {grade,slot}=body;
+        if (!Number.isInteger(grade) || grade<1 || grade>8 || !Number.isSafeInteger(slot) || slot<1) return json({},400);
+        return await exchange(env,owner,url,grade,slot)?json({owner}):json({error:"账号积分不足或换星序号已更新。"},409);
+      }
       if (url.pathname === "/api/draft") {
         if (typeof body.question !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(body.question)) return json({},400);
         const key = "draft:" + body.question;
@@ -93,11 +84,15 @@ export default {
         try { bank=await questionBank(env.ASSETS,url); }
         catch { return json({error:"暂时无法读取题库，请稍后重试。"},503); }
       }
-      const statements = [], retries = [];
+      const statements = [], retries = [], exchanges=[];
       for (const row of body.rows) {
         let value;
         try { value=validateRow(row,bank); }
         catch { return json({error:"练习记录格式有误，请核对日期、题目和作答。"},400); }
+        if (row.name.startsWith("exchange:")) {
+          const [,grade,slot]=row.name.split(":").map(Number);
+          exchanges.push({grade,slot,legacyImport:row.stamp==="0"});continue;
+        }
         const encoded = JSON.stringify(value);
         if (row.name.startsWith("attempt:") && value.tryNo > 1 && bank.has(value.id)) {
           const first = row.name.slice(0,row.name.lastIndexOf(":"));
@@ -128,11 +123,21 @@ export default {
         }
       }
       for (const retry of retries.sort((a,b) => a.number-b.number)) statements.push(retry.statement);
-      if (statements.length) await env.DB.batch(statements);
-      return json({owner});
+      if (statements.length) {
+        // Freeze the pre-upgrade facts before accepting the account's first new practice write.
+        await ensureOpening(env,owner,url);
+        await env.DB.batch(statements);
+      }
+      let skippedExchanges=0;
+      for (const {grade,slot,legacyImport} of exchanges.sort((a,b)=>a.slot-b.slot)) {
+        if (!await exchange(env,owner,url,grade,slot,legacyImport)) skippedExchanges++;
+      }
+      return json({owner,skippedExchanges});
     }
     if (url.pathname !== "/api/progress" || request.method !== "GET") return json({},405);
     const {results} = await env.DB.prepare("SELECT name,stamp,value FROM progress WHERE owner=? AND name NOT LIKE 'draft:%' ORDER BY stamp,name").bind(owner).all();
-    return json({owner, rows: results.map(row => ({...row,value:JSON.parse(row.value)}))});
+    const wallet=await hostedWallet(env,owner,url,results);
+    const rows=results.filter(row=>!row.name.startsWith("account-rewards:")).map(row=>({...row,value:JSON.parse(row.value)}));
+    return json({owner,wallet,rows});
   }
 };

@@ -229,6 +229,29 @@ def check_trial_budget(browser,adult,base,path):
         assert child.evaluate("document.documentElement.scrollWidth<=innerWidth")
         data=student.request.get(base+"/api/family").json()
         assert sorted((r["title"],r["grade"],r["points"],r["xp"]) for r in data["ledger"])==sorted([(old,5,3,3),(new,4,5,5)])
+        assert data["summary"]["points"]==8
+        adult.get_by_label("奖励名称").fill("周末看展")
+        adult.get_by_label("所需积分").fill("8")
+        adult.get_by_role("button",name="添加奖励").click()
+        expect(adult.get_by_text("周末看展",exact=True)).to_be_visible()
+        child.on("dialog",lambda dialog:dialog.accept())
+        child.goto(base+"/#shop")
+        child.get_by_role("button",name="设为心愿",exact=True).click()
+        expect(child.get_by_role("progressbar",name="心愿积分进度")).to_have_attribute("value","8")
+        child.get_by_role("button",name="申请兑换",exact=True).click()
+        expect(child.get_by_role("button",name="取消申请",exact=True)).to_be_visible()
+        assert student.request.get(base+"/api/family").json()["summary"]["points"]==0
+        assert adult.request.post(base+"/api/admin/grade",headers=headers,data={"id":owner,"previousGrade":5,"grade":6}).ok
+        child.reload()
+        child.get_by_role("button",name="取消申请",exact=True).click()
+        expect(child.get_by_role("progressbar",name="心愿积分进度")).to_have_attribute("value","8")
+        purse=student.request.get(base+"/api/family").json()
+        assert purse["summary"]["points"]==8 and purse["wish"]["remaining"]==0
+        adult.get_by_role("link",name="账号管理",exact=True).click()
+        adult.get_by_role("link",name=name,exact=True).click()
+        adult.get_by_role("link",name="成长与奖励",exact=True).click()
+        expect(adult.locator("#wallet")).to_contain_text("可用积分 8 分")
+        expect(adult.get_by_label("历史年级")).to_have_count(0)
 
 
 def check(browser, base, password, path):
@@ -338,10 +361,7 @@ def check(browser, base, password, path):
         child.get_by_role("button",name="设为心愿",exact=True).click()
         expect(child.get_by_role("button",name="当前心愿",exact=True)).to_be_disabled()
         expect(child.get_by_role("progressbar",name="心愿积分进度")).to_have_attribute("value","3")
-        shop_grade = child.get_by_label("消费年级")
-        shop_grade.select_option("2")
-        expect(child.get_by_role("button",name="积分不足",exact=True)).to_be_disabled()
-        shop_grade.select_option("3")
+        expect(child.get_by_label("消费年级")).to_have_count(0)
         child.get_by_role("button",name="申请兑换",exact=True).click()
         expect(child.get_by_role("button",name="取消申请")).to_be_visible()
         adult.reload()

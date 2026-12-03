@@ -4,8 +4,8 @@ import json
 import sqlite3
 from pathlib import Path
 
-from growth_history import entries
-from reward_wallet import snapshot
+from growth_history import account_entries, entries
+from reward_wallet import account_snapshot, snapshot
 
 # Only hosts explicitly opening a shadow database use the settlement hook.
 _observed = set()
@@ -90,7 +90,7 @@ def enable(db, path):
                 db.execute(f"CREATE TRIGGER IF NOT EXISTS growth_mark_{table}_{op} AFTER {op} ON {table} "
                            f"BEGIN {body} END")
         for (owner,) in db.execute("SELECT id FROM users WHERE id NOT IN (SELECT owner FROM administrators)"):
-            for grade in range(1,9):
+            for grade in range(9):
                 if not db.execute("SELECT 1 FROM growth_openings WHERE owner=? AND grade=?",(owner,grade)).fetchone():
                     reconcile(db,owner,grade,rule,seed=True)
         flush(db)
@@ -99,7 +99,8 @@ def enable(db, path):
 
 def _read_sources(db, owner, grade):
     items = {}
-    for r in entries(db,owner,grade):
+    source = entries(db,owner,grade) if grade else account_entries(db,owner)
+    for r in source:
         # Rewards/exchanges contribute earned stars. Ticket/collection/revival costs are spending.
         earned = r["stars"] if r["kind"] not in ("game","collection") or r["key"].startswith("flightstar:") else 0
         values = (r["points"],r["earnedPoints"],r["stars"],earned,r["xp"])
@@ -113,7 +114,7 @@ def totals(db, owner, grade):
 
 
 def compare(db, owner, grade):
-    expected = snapshot(db,owner,grade)
+    expected = snapshot(db,owner,grade) if grade else account_snapshot(db,owner)
     held = totals(db,owner,grade)
     return {k:held[i]-expected[k] for i,k in enumerate(AMOUNTS) if held[i]!=expected[k]}
 
@@ -129,7 +130,7 @@ def page(db, owner, grade, params):
     items = [dict(id=i,key=k,label=l,day=d,points=p,stars=s,xp=x)
              for i,k,l,d,p,s,x in rows[:25]]
     return dict(items=items,cursor=items[-1]["id"] if len(rows)>25 else None,
-                wallet=snapshot(db,owner,grade),difference=compare(db,owner,grade))
+                wallet=snapshot(db,owner,grade) if grade else account_snapshot(db,owner),difference=compare(db,owner,grade))
 
 
 def reconcile(db, owner, grade, rule=None, *,seed=False):
@@ -168,6 +169,9 @@ def reconcile(db, owner, grade, rule=None, *,seed=False):
 
 
 def flush(db):
-    for owner,grade in db.execute("SELECT owner,grade FROM growth_dirty ORDER BY owner,grade").fetchall():
+    dirty = db.execute("SELECT owner,grade FROM growth_dirty ORDER BY owner,grade").fetchall()
+    for owner,grade in dirty:
         reconcile(db,owner,grade)
         db.execute("DELETE FROM growth_dirty WHERE owner=? AND grade=?",(owner,grade))
+    for owner in {owner for owner,_ in dirty}:
+        reconcile(db,owner,0)
