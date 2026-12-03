@@ -5,7 +5,7 @@ from pathlib import Path
 import secrets
 import sys
 import tempfile
-from threading import Thread
+from threading import Event, Thread
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import lan
@@ -13,17 +13,39 @@ from playwright.sync_api import expect, sync_playwright
 
 
 class QuietHandler(lan.Handler):
+    def do_GET(self):
+        if self.server.entry_unavailable.is_set() and self.path.startswith("/admin?"):
+            self.close_connection = True
+            return
+        super().do_GET()
+
     def log_message(self, *_):
         pass
 
 
-def check(context, base, snapshots):
+def check(context, base, snapshots, entry_unavailable):
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.set_default_timeout(12000)
     page.goto(base)
     expect(page.get_by_role("heading", name="学生登录")).to_be_visible()
+    page.evaluate("navigator.serviceWorker.ready")
+    page.wait_for_function("!!navigator.serviceWorker.controller")
+    for manual in (False, True):
+        admin_url = base + ("/admin?retry=manual#family" if manual else "/admin?retry=auto#family")
+        entry_unavailable.set()
+        page.goto(admin_url)
+        expect(page.get_by_role("heading", name="暂时无法连接")).to_be_visible()
+        link = page.get_by_role("link", name="重新连接")
+        expect(link).to_have_attribute("href", admin_url)
+        entry_unavailable.clear()
+        if manual:
+            link.click()
+        # Server recovery alone doesn't dispatch an 'online' event.
+        expect(page.get_by_role("heading", name="管理后台登录")).to_be_visible(timeout=12000)
+        expect(page).to_have_url(admin_url)
+    page.goto(base)
     page.get_by_role("button", name="首次使用？注册账号").click()
     page.get_by_label("用户名").fill("探索同学")
     page.get_by_label("密码", exact=True).fill(secrets.token_urlsafe(20))
@@ -89,8 +111,7 @@ def check(context, base, snapshots):
     page.goto(base)
     expect(page.get_by_role("heading", name="暂时无法连接")).to_be_visible()
     context.set_offline(False)
-    page.get_by_role("link", name="重新连接").click()
-    expect(page.locator("main h1, main h2").first).to_be_visible()
+    expect(page.get_by_role("button", name="退出", exact=True)).to_be_visible(timeout=12000)
     assert not errors, errors
 
 
@@ -107,13 +128,14 @@ def main():
         with lan.lan_tls.FamilyServer(("127.0.0.1",0),QuietHandler) as server:
             host=f"127.0.0.1:{server.server_port}"
             server.hosts,server.database={host},path
+            server.entry_unavailable = Event()
             thread=Thread(target=server.serve_forever,daemon=True)
             thread.start()
             try:
                 with sync_playwright() as engine:
                     with closing((engine.webkit.launch(headless=True) if args.channel=="webkit" else engine.chromium.launch(channel=args.channel,headless=True))) as browser:
                         with closing(browser.new_context(viewport={"width":1366,"height":900})) as context:
-                            check(context,"http://"+host,args.snapshots)
+                            check(context,"http://"+host,args.snapshots,server.entry_unavailable)
                         print("Student navigation, appearance and offline checks passed:",browser.version)
             finally:
                 server.shutdown()

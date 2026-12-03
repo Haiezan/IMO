@@ -1,1 +1,73 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#163e33"><title>连接家庭主机 · 数学习径</title><style>body{font:18px/1.7 system-ui;color:#203930;background:#f6f7f1;margin:10vh auto;padding:24px;max-width:32rem}a{display:inline-block;color:white;padding:.5em 1em;border-radius:.6em;background:#1c6751}</style><main><h1>暂时无法连接</h1><p>请检查网络和学习主机是否已启动。恢复连接后即可继续查看任务和保存记录。</p><a href="/">重新连接</a></main></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#163e33">
+  <title>连接家庭主机 · 数学习径</title>
+  <style>
+    body { font: 18px/1.7 system-ui; color: #203930; background: #f6f7f1; margin: 10vh auto; padding: 24px; max-width: 32rem; }
+    a { display: inline-block; color: white; padding: .5em 1em; border-radius: .6em; background: #1c6751; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>暂时无法连接</h1>
+    <p>请检查网络。保持本页打开，连接恢复后会自动回到刚才的页面。</p>
+    <a id="retry" href="/">重新连接</a>
+  </main>
+  <script>
+    const target = location.pathname === "/atlas-offline.html" ? "/" : location.href;
+    const retry = document.getElementById("retry");
+    retry.href = target;
+
+    function reconnect() {
+      if (target === location.href) location.reload();
+      else location.replace(target);
+    }
+    retry.addEventListener("click", event => {
+      event.preventDefault();
+      reconnect();
+    });
+
+    let timer;
+    let checking = false;
+    function scheduleCheck() {
+      clearTimeout(timer);
+      if (!document.hidden) timer = setTimeout(checkConnection, 5000);
+    }
+    async function checkConnection() {
+      if (document.hidden || checking) return;
+      clearTimeout(timer);
+      checking = true;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      let reachable = false;
+      try {
+        // A normal fetch bypasses the worker's navigation-only offline fallback.
+        const response = await fetch(target, {
+          cache: "no-store", mode: "same-origin", signal: controller.signal
+        });
+        reachable = response.ok && response.headers.get("Content-Type")?.includes("text/html");
+      } catch {
+        // Wi-Fi may reconnect before the site becomes reachable.
+      } finally {
+        clearTimeout(timeout);
+        controller.abort();
+        checking = false;
+      }
+      if (reachable && !document.hidden) reconnect();
+      else scheduleCheck();
+    }
+    window.addEventListener("online", checkConnection);
+    window.addEventListener("pageshow", event => {
+      if (event.persisted) checkConnection();
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) clearTimeout(timer);
+      else checkConnection();
+    });
+    scheduleCheck();
+  </script>
+</body>
+</html>
