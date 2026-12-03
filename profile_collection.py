@@ -12,6 +12,7 @@ from threading import BoundedSemaphore
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 import games
+import profile_journal
 import growth_awards
 import growth_journey
 from family_growth import Invalid, busy_response, require
@@ -60,7 +61,7 @@ def style(db, uid):
     frame, hidden, pins = row or ("",0,"[]")
     allowed = photo_allowed(db,uid)
     photo = db.execute("SELECT revision FROM profile_photos WHERE owner=?",(uid,)).fetchone() if allowed else None
-    return dict(frame=frame,hideTitle=bool(hidden),pins=json.loads(pins),allowPhoto=allowed,
+    return dict(personalization=profile_journal.read(db,uid),frame=frame,hideTitle=bool(hidden),pins=json.loads(pins),allowPhoto=allowed,
                 photo=photo[0] if photo else None)
 
 
@@ -193,6 +194,9 @@ def wardrobe(db,account):
     for stage,title,mark in growth_journey.STAGES:
         add("title:"+str(stage),"title",title+" · "+mark,"✦",stage in level["options"],f"达到等级 {stage}",
             not p["style"]["hideTitle"] and stage==level["stage"])
+    for kind,options in profile_journal.LOOKS.items():
+        for key,(title,icon) in options.items():
+            add(key,kind,title,icon,True,"免费装扮",p["style"]["personalization"][kind]==key)
     for a in awards:
         add(a["key"],"badge",a["title"],"🏅",a["unlockedOn"],a["condition"],a["key"] in p["style"]["pins"] and a["unlockedOn"],
             a["firstEarned"],progress=a["progress"],target=a["target"])
@@ -232,6 +236,13 @@ def transact(db,account,data):
     try:
         require(not account[2] and data.get("owner")==uid,"只能查看自己的装扮。",403)
         action=data.get("action")
+        if action=="timeline":
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                math_events=[]
+                day=today()
+                awards=growth_awards.reconcile(db,uid,day,math_events=math_events)["awards"]
+                return 200,profile_journal.timeline(db,uid,data.get("cursor"),awards,math_events,day)
         if action in ("open","overview"):
             with db:
                 db.execute("BEGIN IMMEDIATE")
@@ -265,7 +276,9 @@ def transact(db,account,data):
                 return 200,{"owned":True}
             require(type(data.get("version")) is int and data["version"]==p["version"],"档案已更新，请重新打开衣柜。",409)
             db.execute("INSERT OR IGNORE INTO profile_style(owner) VALUES(?)",(uid,))
-            if action=="frame":
+            if action in ("preferences","background","skin"):
+                profile_journal.save(db,uid,action,data)
+            elif action=="frame":
                 require(item in ("","leaf") or (isinstance(item,str) and item in ITEMS and ITEMS[item][0]=="frame" and
                         db.execute("SELECT 1 FROM profile_grants WHERE owner=? AND item=?",(uid,item)).fetchone()),"尚未获得此头像框。",403)
                 db.execute("UPDATE profile_style SET frame=? WHERE owner=?",(item,uid))

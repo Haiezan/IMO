@@ -1,4 +1,5 @@
 import io
+import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import date, timedelta
@@ -100,6 +101,65 @@ class ProfileCollectionTests(unittest.TestCase):
         with self.db: wardrobe.set_photo_access(self.db,"a",False)
         self.assertEqual(student_profile.read(self.db,self.a)["avatar"],"mountain")
         self.assertEqual(self.db.execute("SELECT count(*) FROM profile_photos").fetchone()[0],0)
+
+    def test_personalization_version_and_ownership(self):
+        prefs=dict(subject="english",quantity=10,review="due",rate="0.72",reminder="16:45")
+        self.assertEqual(self.action("preferences",preferences={**prefs,"grade":8})[0],400)
+        self.assertEqual(self.action("preferences",preferences={**prefs,"reminder":"25:00"})[0],400)
+        self.assertEqual(self.action("background",item="missing")[0],400)
+        self.assertEqual(self.action("preferences",preferences=prefs)[0],200)
+        self.assertEqual(self.action("preferences",preferences=prefs)[0],409)
+        def apply(action,item,version):
+            return wardrobe.transact(self.db,self.a,dict(owner="a",action=action,item=item,version=version))
+        self.assertEqual(apply("skin","ocean",1)[0],200)
+        self.assertEqual(apply("background","orbit",2)[0],200)
+        lan.initialize(self.path)
+        saved=student_profile.read(self.db,self.a)["style"]["personalization"]
+        self.assertEqual(saved,dict(background="orbit",skin="ocean",**prefs))
+        self.assertEqual(student_profile.read(self.db,self.b)["style"]["personalization"]["quantity"],5)
+        self.assertEqual(apply("skin","",3)[1]["style"]["personalization"]["skin"],"")
+
+    def test_journal_paging_dates_and_late_records(self):
+        def timeline(cursor=None):
+            return self.action("timeline",cursor=cursor)[1]
+        self.assertEqual(timeline()["events"],[])
+        bank=growth_journey.math_bank()
+        questions=[qid for qid,q in bank.items() if q["grade"]==3][:100]
+        end=date.fromisoformat(today())
+        days=[(end-timedelta(days=i)).isoformat() for i in range(30)]
+        key="daily-3-"+days[-1]
+        def store(name,value):
+            self.db.execute("INSERT INTO progress VALUES('a',?, '1',?)",(name,json.dumps(value)))
+        with self.db:
+            for i,q in enumerate(questions):
+                store("attempt:"+str(i),dict(id=q,grade=bank[q]["grade"],day=days[i%30],input="1",key=key))
+            store("plan:"+key[6:],questions[:3])
+            store("attempt:topic",dict(id=questions[0],grade=bank[questions[0]]["grade"],day=days[0],input="1",key="topic-1"))
+            store("math-session:3:topic-1",dict(session=dict(key="topic-1",ids=[questions[0]])))
+            for _ in range(11):
+                self.db.execute("""INSERT INTO growth_goals(owner,kind,target,started,state,ended)
+                    VALUES('a','math',1,?,'complete',?)""",(days[-1],days[0]))
+        batch=timeline()
+        self.assertEqual([w["days"] for w in batch["weeks"]],[7]*4)
+        self.assertEqual(len(batch["events"]),10)
+        rows=list(batch["events"])
+        while batch["next"]:
+            batch=timeline(batch["next"])
+            rows.extend(batch["events"])
+        events={r["key"]:r["day"] for r in rows}
+        self.assertEqual(len(rows),len(events))
+        self.assertEqual([events[k] for k in ("first","math-100","complete-daily","complete-topic","streak-7","streak-30")],
+                         [days[-1],days[0],days[0],days[0],days[-7],days[0]])
+        with self.db:
+            self.db.execute("DELETE FROM progress WHERE owner='a' AND json_extract(value,'$.day')=?",(days[5],))
+        updated=timeline()
+        keys={r["key"] for r in updated["events"]}
+        while updated["next"]:
+            updated=timeline(updated["next"])
+            keys.update(r["key"] for r in updated["events"])
+        self.assertNotIn("streak-30",keys)
+        self.assertEqual(self.action("timeline",cursor=["invalid","a"])[0],400)
+        self.assertEqual(wardrobe.transact(self.db,self.b,dict(owner="a",action="timeline"))[0],403)
 
     def test_summary_by_evidence(self):
         facts=growth_journey.Evidence()

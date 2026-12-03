@@ -129,6 +129,7 @@ def initialize(path):
         growth_math.initialize(db)
         db.executescript(student_profile.SCHEMA)
         db.executescript(profile_collection.SCHEMA)
+        db.executescript(profile_collection.profile_journal.SCHEMA)
         initialize_accounts(db)
 
 

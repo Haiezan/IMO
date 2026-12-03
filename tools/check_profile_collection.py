@@ -89,6 +89,41 @@ def check(browser,base,path,password):
         page.reload()
         expect(page.locator("#profile-card [data-profile-avatar]")).to_have_text("⛰️")
         expect(page.get_by_role("button",name="自定义头像")).to_have_count(0)
+        page.get_by_role("button",name="成长历程",exact=True).click()
+        expect(dialog.locator(".journal-list")).to_contain_text("首次连续学习 7 天")
+        expect(dialog.locator(".journal-bars progress")).to_have_count(4)
+        page.keyboard.press("Escape")
+        page.get_by_role("button",name="个人设置",exact=True).click()
+        dialog.get_by_label("首页首选练习").select_option("english")
+        dialog.get_by_label("奥数专项默认题量").select_option("10")
+        dialog.get_by_label("英语首页推荐").select_option("due")
+        dialog.get_by_label("英语课文默认语速").select_option("0.72")
+        dialog.get_by_label("站内学习提醒",exact=False).fill("00:00")
+        dialog.get_by_role("button",name="保存偏好").click()
+        expect(page.locator("#profile-notice")).to_have_text("学习偏好已保存")
+        page.get_by_role("button",name="我的装扮").click()
+        for tab,key,target in [("档案背景","星空航线","background"),("主题皮肤","海洋蓝","skin")]:
+            dialog.get_by_role("button",name=tab,exact=True).click()
+            dialog.locator(".closet-list button").filter(has_text=key).click()
+            dialog.get_by_role("button",name="使用",exact=True).click()
+            selected=page.locator("#profile-card" if target=="background" else "html")
+            expect(selected).to_have_attribute("data-"+target,"orbit" if target=="background" else "ocean")
+            expect(dialog.get_by_role("status")).to_have_text("已保存")
+        page.goto(base+"/#overview")
+        expect(page.locator(".atlas-hero button")).to_have_attribute("data-go","english")
+        expect(page.locator("[data-study-reminder]")).to_be_visible()
+        page.get_by_role("button",name="今天知道了").click()
+        page.reload()
+        expect(page.locator("[data-study-reminder]")).to_be_hidden()
+        page.goto(base+"/#topics")
+        expect(page.locator("#math-topic-form input[name=count]")).to_have_value("10")
+        expect(page.locator("html")).to_have_attribute("data-skin","ocean")
+        page.goto(base+"/#profile")
+        expect(page.locator("#profile-card")).to_have_attribute("data-background","orbit")
+        with browser.new_context() as other_device:
+            assert login(other_device).ok
+            values=other_device.request.get(base+"/api/profile").json()["style"]["personalization"]
+            assert (values["subject"],values["quantity"],values["rate"])==("english",10,"0.72")
         assert not errors,errors
 
 
@@ -115,6 +150,6 @@ if __name__=="__main__":
             try:
                 with sync_playwright() as engine,closing(engine.chromium.launch(channel="chrome")) as browser:
                     check(browser,"http://"+host,path,password)
-                    print("Wardrobe, redemption, crop, private access and revocation passed:",browser.version)
+                    print("Wardrobe, photos, journal, appearance and study preferences passed:",browser.version)
             finally:
                 server.shutdown();thread.join()

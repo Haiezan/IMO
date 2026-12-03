@@ -38,3 +38,18 @@
 .portrait-controls input { flex:1;min-height:44px; }
 #inside:has(.closet-list) button,#inside:has(.portrait-crop) button { min-height:44px; }
 #inside .profile-actions [aria-pressed=true] { outline:2px solid var(--brand); }
+:root[data-skin="ocean"],.closet-preview[data-skin="ocean"] { --brand:#146584;--brand-on:#fff;--surface-2:#e8f2f7; }
+:root[data-skin="forest"],.closet-preview[data-skin="forest"] { --brand:#466428;--brand-on:#fff;--surface-2:#edf3e5; }
+:root[data-theme="dark"][data-skin="ocean"],:root[data-theme="dark"] .closet-preview[data-skin="ocean"] { --brand:#8cdbf1;--brand-on:#102e38;--surface-2:#223943; }
+:root[data-theme="dark"][data-skin="forest"],:root[data-theme="dark"] .closet-preview[data-skin="forest"] { --brand:#b4d596;--brand-on:#213318;--surface-2:#2b3826; }
+.profile-card[data-background="ridge"],.closet-preview[data-background="ridge"] { background:linear-gradient(150deg,transparent 45%,#66995324 45% 58%,transparent 58%),linear-gradient(32deg,var(--surface) 65%,#90ae6c35 65%),var(--surface); }
+.profile-card[data-background="orbit"],.closet-preview[data-background="orbit"] { background:radial-gradient(ellipse at top right,transparent 16%,#6398c33a 16.5% 17%,transparent 17.5% 29%,#6398c328 29.5% 30%,transparent 30.5%),var(--surface); }
+.closet-preview[data-skin="ocean"],.closet-preview[data-skin="forest"] { color:var(--brand);background-color:var(--surface-2);border-inline-start:4px solid var(--brand);padding-inline:.75rem; }
+.journal-bars { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem; }
+.journal-bars div,.journal-list li { display:grid;gap:.25rem; }
+.journal-bars progress { width:100%;accent-color:var(--brand); }
+.journal-list { list-style:none;padding:0 .75rem;margin-block:1.5rem; }
+.journal-list li { padding:0 0 1rem 1rem;border-inline-start:2px solid var(--brand); }
+.journal-list time,.journal-list small { color:var(--muted); }
+[data-study-reminder]:not([hidden]) { display:flex;align-items:center;justify-content:space-between;gap:.5rem; }
+.profile-device { margin-top:1.2rem; }

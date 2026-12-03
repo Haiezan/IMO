@@ -19,6 +19,7 @@ const studentProfile = (() => {
   }
   function paint() {
     if (!current) return;
+    document.documentElement.dataset.skin=current.style?.personalization?.skin||"";
     $("account-name").textContent = current.displayName;
     $("account-name").title = current.displayName;
     const greeting=document.querySelector("[data-profile-greeting]");
@@ -30,8 +31,11 @@ const studentProfile = (() => {
     if (catalog) presets = catalog;
     const changed = !current || current.version !== value.version || current.avatar !== value.avatar ||
       JSON.stringify(current.style)!==JSON.stringify(value.style) || current.growth?.xp !== value.growth?.xp || current.growth?.title !== value.growth?.title;
+    const newHome=current && current.style?.personalization?.subject!==value.style?.personalization?.subject;
     current = value;
     paint();
+    if(newHome && document.querySelector("[data-profile-greeting]"))AtlasCenter.home();
+    else if(changed && document.querySelector("[data-study-reminder]"))profileJournal.reminder();
     if (changed && !editing && document.querySelector("#profile-card")) mount();
   }
   async function refresh() {
@@ -71,6 +75,7 @@ const studentProfile = (() => {
     const host = $("profile-card");
     if (!host || !current) return;
     const p = current;
+    host.dataset.background=p.style?.personalization?.background||"";
     host.innerHTML = '<div class="profile-id"><span class="profile-face" data-profile-avatar></span><div><h2></h2><p></p></div></div>'+
       '<p class="profile-note"></p><div class="profile-growth"></div><div class="profile-actions"><button type="button" class="primary">编辑档案</button><button type="button" class="outline">更换头像</button></div><p role="status" id="profile-notice"></p>';
     host.querySelector("h2").textContent = p.displayName;
@@ -161,6 +166,6 @@ const studentProfile = (() => {
   }
   addEventListener("beforeunload",event=>{if(dirty){event.preventDefault();event.returnValue="";}});
   addEventListener("storage",event=>{if(event.key==="atlas-profile-change")refresh().catch(()=>{});});
-  return {accept,paint,mount,leave,get editing(){return editing;},get avatar(){return current?.avatar;},
+  return {accept,paint,mount,leave,get editing(){return editing;},get avatar(){return current?.avatar;},get preferences(){return current?.style?.personalization;},
     useCard:id=>save(payload(current,{avatar:"card:"+id}))};
 })();

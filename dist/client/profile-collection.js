@@ -1,6 +1,6 @@
 "use strict";
 const profileCollection = (() => {
-  const labels={avatar:"头像",frame:"头像框",title:"称号",badge:"徽章"};
+  const labels={avatar:"头像",frame:"头像框",title:"称号",badge:"徽章",background:"档案背景",skin:"主题皮肤"};
   function node(tag,text,cls) {
     const el=document.createElement(tag);
     if(text!==undefined)el.textContent=text;
@@ -15,7 +15,7 @@ const profileCollection = (() => {
     const r=await fetch("/api/profile/wardrobe",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({owner:p.owner,action,version:p.version,...extra})});
     const data=await r.json();
-    if(!r.ok)throw Error(data.error||"读取失败，请刷新重试。");
+    if(!r.ok){const err=Error(data.error||"读取失败，请刷新重试。");err.status=r.status;throw err;}
     return data;
   }
   function mount(host,p,api) {
@@ -57,6 +57,10 @@ const profileCollection = (() => {
     });
     host.querySelector(".profile-actions").append(open);
     if(p.style?.allowPhoto)host.querySelector(".profile-actions").append(button("自定义头像",()=>photo(p,api)));
+    if(p.style.personalization){
+      const actions=host.querySelector(".profile-actions");
+      actions.append(button("成长历程",()=>profileJournal.history(p,request)),button("个人设置",()=>profileJournal.settings(p,request,api)));
+    }
     load();
   }
   function closet(data,api) {
@@ -67,7 +71,7 @@ const profileCollection = (() => {
     for(const f of ["全部","已获得","未解锁","使用中","最近获得"])filters.add(new Option(f,f));
     const list=node("div",undefined,"closet-list"), preview=node("div",undefined,"closet-preview"),msg=node("p");
     msg.setAttribute("role","status");
-    for(const [id,label] of Object.entries(labels))types.append(button(label,()=>{kind=id;selected=null;draw();}));
+    for(const [id,label] of Object.entries(labels).filter(([id])=>data.items.some(x=>x.kind===id)))types.append(button(label,()=>{kind=id;selected=null;draw();}));
     box.replaceChildren(title,types,filters,preview,list,msg);
     if(!dialog.open)dialog.showModal();
     async function act(fn) {
@@ -87,6 +91,8 @@ const profileCollection = (() => {
       api.face(face,item.kind==="avatar"?item.id:data.identity.avatar);
       face.dataset.frame=item.kind==="frame"?item.id:data.identity.style.frame;
       const line=node("strong",data.identity.displayName+" · "+item.name);
+      preview.dataset.background=item.kind==="background"?item.id:(data.identity.style.personalization?.background||"");
+      preview.dataset.skin=item.kind==="skin"?item.id:(data.identity.style.personalization?.skin||"");
       preview.append(face,line,node("span",item.condition+(item.target?" · "+item.progress+"/"+item.target:"")));
       if(!item.owned) {
         if(item.price)preview.append(button("兑换 · "+item.price+" 分",()=>act(async()=>{
@@ -99,7 +105,7 @@ const profileCollection = (() => {
       const p=data.identity;
       preview.append(button(item.used?(kind==="avatar"&&item.id==="mountain"?"当前默认头像":"取消佩戴"):(kind==="badge"?"展示到荣誉墙":"使用"),()=>act(async()=>{
         if(kind==="avatar")await api.equip(item.used?"mountain":item.id,p);
-        if(kind==="frame"||kind==="title")await request(p,kind,{item:item.used?"":item.id});
+        if(["frame","title","background","skin"].includes(kind))await request(p,kind,{item:item.used?"":item.id});
         if(kind==="badge"){
           const valid=p.style.pins.filter(id=>data.items.some(x=>x.id===id&&x.owned));
           await request(p,"pins",{pins:item.used?valid.filter(id=>id!==item.id):[...valid,item.id]});

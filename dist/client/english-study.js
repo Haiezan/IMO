@@ -292,6 +292,7 @@ function englishStudy(ui) {
       <p class="meta">点 ▶ 听一句，点单词查释义，点空格看提示。</p>
       <div class="eng-lines"></div><div class="eng-definition" aria-live="polite"></div>
       <div data-mic></div>`;
+    if(typeof studentProfile!=="undefined" && studentProfile.preferences)$("[data-rate]").value=studentProfile.preferences.rate;
     let index=0, token=0;
     const rows=$(".eng-lines"),style=$("[data-style]"),loop=$("[data-loop]");
     const tokens = en => {

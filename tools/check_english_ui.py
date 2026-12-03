@@ -120,9 +120,19 @@ def check(browser, database, base, password, snapshots):
     expect(page.locator(".eng-results")).to_contain_text("50%")
     expect(page.locator(".eng-results")).to_contain_text("+1")
     button("home").last.click()
+    identity=context.request.get(base+"/api/profile").json()
+    prefs={k:identity["style"]["personalization"][k] for k in ("subject","quantity","review","rate","reminder")}
+    prefs.update(rate="0.72",review="due")
+    with closing(lan.connect(database)) as db,db:
+        db.execute("UPDATE english_concepts SET state=json_set(state,'$.due',1) WHERE owner=?",(identity["owner"],))
+    assert context.request.post(base+"/api/profile/wardrobe",headers={"Origin":base},data=dict(
+        owner=identity["owner"],version=identity["version"],action="preferences",preferences=prefs)).ok
+    page.reload()
+    expect(page.locator(".eng-hero .atlas-start")).to_have_attribute("data-en","due")
     button("config","text").click()
     button("mode","reader").click()
     button("begin").click()
+    expect(page.locator("[data-rate]")).to_have_value("0.72")
     page.locator("[data-style]").select_option("full")
     button("reveal").first.click()
     page.locator("[data-style]").select_option("shadow")

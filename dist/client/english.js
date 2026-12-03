@@ -161,6 +161,7 @@ const englishPractice = (() => {
       },Math.max(1500,delay+500));
     }
     function primary(t,style) {
+      if(studentProfile.preferences?.review==="due" && t.due && available("mixed"))return btn("due","开始今日复习 →","",style);
       if(t.recommended&&t.done<home.settings.goal) return btn("daily","开始今日学习 →","",style);
       if(t.due&&available("mixed")) return btn("due","开始今日复习 →","",style);
       return available("mixed") ? btn("config","自主练习 →","",style) : btn("books","选其他单元 →","",style);

@@ -63,9 +63,10 @@ const AtlasCenter = (function () {
       return {day,count:logs().filter(a=>a.day===day).length+(state.englishStudy?.week?.[day]||0)};
     });
     const student=$("account-name").textContent;
+    const englishFirst=lan && studentProfile.preferences?.subject==="english";
     main.innerHTML = `<div class="atlas-intro"><div><p>${esc(date)} <span>·</span> ${cn[grade]}年级</p><h1 data-profile-greeting>${student?esc(student)+"，你好！":"我的成长中心"}</h1></div></div>
-      <section class="atlas-hero"><div><p>${icon("compass")} 今日探索</p><h2>每日奥数挑战</h2><p>今天已完成 ${done} / ${d.ids.length} 道精选真题</p><button class="atlas-start" data-go="daily">${done===d.ids.length?"查看今日成果":done?"继续练习":"开始今日练习"} <span aria-hidden="true">→</span></button></div></section>
-      <div class="atlas-homegrid"><section class="atlas-panel">${sectionHead("今天的安排",editTarget)}
+      <section class="atlas-hero"><div><p>${icon("compass")} 今日探索</p><h2>${englishFirst?"教材英语":"每日奥数挑战"}</h2><p>${englishFirst?"进入教材学习与复习":"今天已完成 "+done+" / "+d.ids.length+" 道精选真题"}</p><button class="atlas-start" data-go="${englishFirst?"english":"daily"}">${englishFirst?"进入英语练习":done===d.ids.length?"查看今日成果":done?"继续练习":"开始今日练习"} <span aria-hidden="true">→</span></button></div></section>
+      <div data-study-reminder class="atlas-panel" hidden></div><div class="atlas-homegrid"><section class="atlas-panel">${sectionHead("今天的安排",editTarget)}
       ${routeRow("shape","奥数练习",`每日任务已完成 ${done} / ${d.ids.length} 题`,"math")}
       ${lan?routeRow("chat","英语练习","学教材、复习单词或练口语","english","sky"):""}
       ${due?routeRow("book","全科错题复习",`${due} 道题可以再试一次`,"all-mistakes","amber"):""}
@@ -76,6 +77,7 @@ const AtlasCenter = (function () {
       ${lan?'<div id="atlas-summary">正在读取家庭成长记录…</div>':`<strong>${activeTitle(s)}</strong><p class="meta">累计学习 ${s.days} 天 · 已获得 ${s.points} 练习积分</p>`}
       </section><section class="atlas-panel">${sectionHead("自由探索")}${lan?routeRow("compass","游戏乐园","查看游戏和个人纪录","games","sky"):""}${routeRow("award","成长奖励",lan?"兑换奖励，查看徽章和角色收藏":"查看角色、里程碑与称号","rewards","amber")}</section></div>`;
     if (!lan) return;
+    profileJournal.reminder();
     const journey = document.createElement("section");
     journey.id = "growth-journey";
     main.append(journey);

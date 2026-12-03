@@ -68,7 +68,7 @@ def valid_day(value, end):
         return False
 
 
-def observations(db, owner, end):
+def observations(db, owner, end, *, math_events=None):
     from growth_journey import math_bank
     facts = defaultdict(dict)
 
@@ -91,6 +91,8 @@ def observations(db, owner, end):
             q = bank.get(qid)
             if not q or grade != q["grade"] or not isinstance(answer,str) or not isinstance(key,str) or pending or not valid_day(day,end):
                 continue
+            if math_events is not None:
+                math_events.append((day,qid,key))
             active(day, f"{grade} 年级 · 原题 {qid}")
             yield dict(id=qid,grade=grade,day=day,key=key,tryNo=number,ok=matches(answer,q["answer"]))
 
@@ -160,8 +162,8 @@ def game_keepsakes(db, owner):
     return result
 
 
-def reconcile(db, owner, day):
-    facts = observations(db,owner,day)
+def reconcile(db, owner, day, *, math_events=None):
+    facts = observations(db,owner,day,math_events=math_events)
     # Reuse the earliest receipt as the account receipt. Other old receipts keep their IDs and audit links.
     saved={}
     old_receipts=defaultdict(list)

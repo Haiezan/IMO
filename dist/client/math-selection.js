@@ -23,9 +23,10 @@ function mathLevelControl(level) {
 }
 
 function defaultTopicOptions() {
-  return {grade, names:[], level:"", count:5, shuffle:true, unseen:true, includeWrong:true};
+  const count=typeof studentProfile!=="undefined" ? studentProfile.preferences?.quantity||5 : 5;
+  return {grade, names:[], level:"", count, shuffle:true, unseen:true, includeWrong:true};
 }
-let topicOptions;
+let topicOptions, previousTopicDefault;
 
 function topicCandidates(options, history) {
   return pool().filter(q => q.answer != null &&
@@ -83,7 +84,10 @@ function mathTopicCard(t) {
 }
 
 function topicPage() {
-  if (topicOptions?.grade !== grade) topicOptions = defaultTopicOptions();
+  const defaults=defaultTopicOptions();
+  if (topicOptions?.grade !== grade) topicOptions=defaults;
+  else if (previousTopicDefault!==defaults.count && topicOptions.count===previousTopicDefault) topicOptions.count=defaults.count;
+  previousTopicDefault=defaults.count;
   const o = topicOptions;
   main.innerHTML = head("专项练习", "勾选知识点组合练习，也可以直接开始综合练习。") +
     `<form id="math-topic-form">
