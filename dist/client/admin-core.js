@@ -27,7 +27,10 @@ async function api(path,body){
   if(r.status===401||r.status===403){location.replace("/admin");throw Error("管理员登录已过期");}
   if(path==="/api/admin/english"&&body?.action==="overview"&&r.status===404)
     throw Error("当前学习主机还没有加载英语练习。请管理员核对程序版本，备份数据库并升级、重启服务后再试。");
-  if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||"读取失败，请刷新重试。");
+  if(!r.ok){
+    const error=Error((await r.json().catch(()=>({}))).error||"读取失败，请刷新重试。");
+    error.status=r.status;throw error;
+  }
   return r.json();
 }
 const query=(name,p={})=>api("/api/admin/console/"+name+"?"+new URLSearchParams(p));

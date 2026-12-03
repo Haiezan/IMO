@@ -23,6 +23,10 @@ function renderRewards(host,draws,catalog,wallet){
   }
 }
 
+function adminRewardAmount(row){
+  return (row.points??0)+" 积分 · "+(row.xp??0)+" 经验 · "+(row.stars??0)+" 颗星";
+}
+
 function reviewInk(owner,a){
   const box=node("div"),form=node("form",null,"family-form");
   const q=questionById(a.id), canvas=node("canvas",null,"ink-history");
@@ -74,7 +78,7 @@ function attemptRow(a,openLesson,owner){
       record.append(node("p",(a.recognized && !a.inkShape?"识别为“"+a.recognized+"”。":"")+a.inkAdvice));
     }
     record.append(node("p","作答："+(a.input??"—")+"　参考答案："+(q.answer??"见题面")),
-      node("p",q.topic+" · "+"★".repeat(q.difficulty)+" · 本次 +"+a.points+" 积分、+"+(a.points?q.difficulty:0)+" 颗星"));
+      node("p",q.topic+" · "+"★".repeat(q.difficulty)+" · 本次 "+adminRewardAmount(a)));
     record.ontoggle=()=>{
       if(!record.open || record.querySelector("img"))return;
       for(const src of q.images||[]){
@@ -209,16 +213,17 @@ function reviewHomework(row){
   result.setAttribute("role","status");
   score.oninput = ()=>{
     const n = score.valueAsNumber;
-    const award = n>=90 ? 2 : n>=60 ? 1 : 0;
+    const award=n>=90 ? row.rewardRates.excellent : n>=60 ? row.rewardRates.pass : {};
     result.hidden = !score.validity.valid;
-    result.textContent = (n>=60?"达标":"未达标")+" · "+award+" 颗星";
+    result.textContent = (n>=60?"达标":"未达标")+" · "+adminRewardAmount(award);
   };
   score.oninput();
   const saveScore = node("button","保存评分","primary");
   form.append(result,label,saveScore);
 
   const rewards = node("form",null,"toolbar");
-  const stars = field(rewards,"本次奖励","stars",[[0,"0 颗星"],[1,"1 颗星"],[2,"2 颗星"]],row.stars);
+  const stars = field(rewards,"本次星数","stars",null,row.stars,"number");
+  Object.assign(stars,{min:0,max:999,step:1,required:true});
   const saveStars = node("button","保存星数");
   stars.disabled = saveStars.disabled = row.score == null;
   rewards.append(saveStars);
@@ -240,7 +245,7 @@ function reviewHomework(row){
   }
   form.onsubmit = event=>save(event,"score",{score:score.valueAsNumber,feedback:feedback.value.trim()});
   rewards.onsubmit = event=>save(event,"stars",{stars:Number(stars.value),previous:row.stars});
-  box.append(node("p","保存评分会重算星数。60–89 分得 1 颗星，90–100 分得 2 颗星。评分后可单独调整星数。","muted"),
+  box.append(node("p","更正评分按这份作业原先约定的奖励结算。评分后可单独调整本次星数。","muted"),
     form,rewards,error,media);
   showDrawer(row.day+" · 第 "+row.slot+" 次作业打卡",box);
   if(isVideo)box.closest("dialog").addEventListener("close",()=>media.pause(),{once:true});
@@ -286,11 +291,14 @@ async function trialPreferences(host,owner){
   const notice=node("p",null,"muted");notice.setAttribute("role","status");
   area.append(title,body,notice);host.append(area);
   function render(){
-    const r=data.report;
+    const r=data.report,learn=r.rates.learn,limited=r.incomplete.length>0;
     body.replaceChildren(node("h3",data.state==="A"?"当前沿用 A 档":(data.state==="B1"?"B 档已生效":"已预约 "+data.start+" 启用 B 档")),
-      node("p","B 档每个预约学习目标可获 5 分和 4 经验，每日最多两个。按题的旧奖励会改变。已开的英语会话、既有家庭任务和钱包余额保留。"),
-      table(["最近四个完整周","原规则实得分","B 档可估积分区间"],r.weeks.map(w=>[w.start,w.actualP,"0–"+w.candidateP])),
-      node("small","历史缺少当时的目标约定，区间仅供参考。当前有 "+data.openEnglish+" 个未完英语会话、"+r.pendingTasks+" 项待审任务、"+r.recurringTasks+" 项重复计划。"));
+      node("p","按当前设置，每个新预约的 B 档学习目标可获 "+adminRewardAmount(learn)+"，每日最多两个。已开的英语会话和既有家庭任务沿用原约。"),
+      limited?node("p","当前自定义规则无法用历史完整推算。需另行核对"+r.incomplete.join("、")+"。"):
+        node("small","可估范围按这个孩子当前的设置计算。历史缺少当时的目标约定，最终能否获得奖励取决于实际预约和成果。"),
+      table(limited?["最近四个完整周","原规则实得分"]:["最近四个完整周","原规则实得分","B 档可估积分区间"],
+        r.weeks.map(w=>limited?[w.start,w.actualP]:[w.start,w.actualP,"0–"+w.candidateP])),
+      node("small","当前有 "+data.openEnglish+" 个未完英语会话、"+r.pendingTasks+" 项待审任务、"+r.recurringTasks+" 项重复计划。"));
     if(data.state==="B1")return;
     if(data.exchangeGaps.length && data.state==="A"){body.append(node("p",data.exchangeGaps.join("、")+" 年级有旧换星序号待核对，暂缓切换。"));return;}
     if(!r.standardEnglish && data.state==="A"){body.append(node("p","英语使用特殊分值或关闭了奖励。未确认映射，此账号保留 A 档。"));return;}
@@ -321,6 +329,7 @@ async function accountView(view,p){
     view.append(notice);
   }
   if(a.role!=="admin")view.append(action("管理账号",()=>manageAccount(a)),link("家庭任务与兑换",routeUrl("family",{owner:a.id})), "　",link("英语目标与报告",routeUrl("english",{tab:"student",owner:a.id})));
+  if(a.role!=="admin" && tab!=="rewards")view.append("　",link("奖励规则",ParentRewardRules.locationFor(base)));
   const items=[["summary","学习概况"],["history","作答记录"],["homework","作业打卡"],["rewards","成长与奖励"],["usage","模型用量"]];
   if(a.role!=="admin")items.push(["games","游戏时长"]);
   view.append(tabs(items.map(([key,label])=>[key,label,routeUrl("account",{...base,tab:key})]),tab));
@@ -354,7 +363,7 @@ async function accountView(view,p){
     box.append(table(["日期","年级","当前评分","奖励","操作"],data.items.map(r=>[
       r.day+" · 第 "+r.slot+" 次",r.grade,
       r.score == null ? "待家长评分" : (r.parent_score == null ? "AI " : "家长 ")+r.score+" 分 · "+(r.score>=60?"达标":"未达标"),
-      r.score == null ? "暂未发星" : r.stars+" 颗星",action("查看与修正",()=>reviewHomework(r))
+      r.score == null ? "待评分" : adminRewardAmount(r),action("查看与修正",()=>reviewHomework(r))
     ])),pager("account",p,data.total));
     return;
   }
@@ -369,6 +378,10 @@ async function accountView(view,p){
   }
   const q="?id="+encodeURIComponent(a.id);
   if(tab==="rewards"){
+    if(a.role!=="admin"){
+      if(p.view==="rules"){await ParentRewardRules.show(box,a,base);return;}
+      ParentRewardRules.entry(box,base);
+    }
     if(document.documentElement.dataset.growthPreview==="1" && a.role!=="admin"){
       await trialPreferences(box,a.id);await boxPreferences(box,a.id);
     }

@@ -149,7 +149,14 @@ def rating(score):
     return "继续练习", 0
 
 
+def reward_rates(db,owner,*,parent_rules):
+    import activity_rewards as awards
+    return {key:awards.price(db,owner,"oral."+key,stars=stars) if parent_rules else {**awards.ZERO,"stars":stars}
+            for key,stars in (("pass",3),("good",5),("excellent",7))}
+
+
 def handle(db, owner, grade, data, *, family=False):
+    import activity_rewards as awards
     if type(grade) is not int or not 1 <= grade <= 8:
         return 400, {"error":"年级无效。"}
     topics = list(TOPICS[grade-1])
@@ -181,6 +188,7 @@ def handle(db, owner, grade, data, *, family=False):
         if family:
             from english_engine import prefs
             result["onlineVoice"] = prefs(db,owner,grade)["onlineVoice"]
+        result["rewardRates"]=reward_rates(db,owner,parent_rules=family)
         return 200, result
     try:
         if action == "start":
@@ -199,8 +207,11 @@ def handle(db, owner, grade, data, *, family=False):
                     opening["title"] = title
                 opening["limit"] = (4,6,8,10)[(grade-1)//2]
                 with db:
-                    db.execute("INSERT OR IGNORE INTO oral_lessons(id,owner,grade,topic,turns) VALUES(?,?,?,?,?)",
-                               (secrets.token_hex(16), *params, json.dumps([opening])))
+                    fresh=secrets.token_hex(16)
+                    created=db.execute("INSERT OR IGNORE INTO oral_lessons(id,owner,grade,topic,turns) VALUES(?,?,?,?,?)",
+                                       (fresh, *params, json.dumps([opening])))
+                    if family and created.rowcount:
+                        awards.lock(db,owner,"oral",fresh,reward_rates(db,owner,parent_rules=True))
                     existing = db.execute(active, params).fetchone()
             return 200, view(get(existing[0]))
         lesson = data.get("id")
@@ -242,22 +253,39 @@ def handle(db, owner, grade, data, *, family=False):
             review = ai(grade,topic,turns,True)
             if row[1]>=10:
                 review["practice"] = turns[0]["teacher"]
-            review["level"], target = rating(sum(review["scores"]))
+            review["level"], old_stars = rating(sum(review["scores"]))
             day = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
             review["completedOn"] = day
             with db:
                 db.execute("BEGIN IMMEDIATE")
-                rewards = dict(db.execute("""SELECT grade*10+min(topic,3),SUM(stars) FROM oral_lessons
-                    WHERE owner=? AND day=? GROUP BY grade,min(topic,3)""", (owner,day)))
+                prior=db.execute("""SELECT id,grade*10+min(topic,3),stars,review FROM oral_lessons
+                    WHERE owner=? AND day=? ORDER BY rowid""",(owner,day)).fetchall()
                 key = grade*10 + min(row[1],3)
-                eligible = key in rewards or len(rewards)<2
-                stars = max(0,target-rewards.get(key,0)) if eligible else 0
-                review["rewardNote"] = ("今日该课按最高等级补差额" if key in rewards else
+                same=[r for r in prior if r[1]==key]
+                eligible = bool(same) or len({r[1] for r in prior})<2
+                terms=awards.saved(db,owner,"oral",same[0][0] if same else lesson) if family else None
+                terms=terms or reward_rates(db,owner,parent_rules=False)
+                target=terms[{3:"pass",5:"good",7:"excellent"}[old_stars]] if old_stars else awards.ZERO
+                paid=dict(awards.ZERO)
+                highest=0
+                for _,_,prior_stars,record in same:
+                    previous=json.loads(record or "{}")
+                    highest=max(highest,rating(sum(previous.get("scores",[])))[1])
+                    payment=previous.get("payment",{})
+                    paid["stars"]+=prior_stars
+                    for k in ("points","xp"):
+                        paid[k]+=payment.get(k,0)
+                delta={k:max(0,target[k]-paid[k]) if eligible and old_stars>highest else 0 for k in awards.ZERO}
+                review["payment"]=delta
+                review["rewardNote"] = ("今日该课按最高等级补差额" if same else
                                         "本课奖励" if eligible else "今日两项计奖名额已用完")
                 update = db.execute("UPDATE oral_lessons SET review=?,stars=?,day=? WHERE id=? AND review IS NULL",
-                           (json.dumps(review), stars, day if eligible else None, lesson))
+                           (json.dumps(review),delta["stars"],day if eligible else None,lesson))
                 if family and update.rowcount:
                     from english_engine import oral_complete
+                    if delta["points"] or delta["xp"]:
+                        from family_growth import ledger
+                        ledger(db,owner,owner,day,"英语口语",review["level"],delta["points"],grade,delta["xp"])
                     oral_complete(db,owner)
         else:
             return 400, {"error":"请按本课进度继续。"}

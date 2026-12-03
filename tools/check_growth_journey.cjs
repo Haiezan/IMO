@@ -78,9 +78,19 @@ async function run() {
     await panel.getByLabel("累计有效日").selectOption("1");
     await panel.getByRole("button",{name:"开始挑战"}).click();
     await panel.getByRole("button",{name:"暂停",exact:true}).waitFor();
+    await login(parent,base+"/admin","admin",password);
+    await parent.locator("#workspace").waitFor();
+    const id=await learner.evaluate(()=>owner);
+    const config=await (await parent.request.get(base+"/api/admin/reward-rules?id="+id)).json();
+    const saved=await parent.request.post(base+"/api/admin/reward-rules",{headers:{Origin:base},
+      data:{id,version:config.version,keys:["math.original"],changes:{points:17,xp:9,stars:8}}});
+    assert.equal(saved.status(),200,await saved.text());
     await learner.goto(base+"/#daily");
     await enterAnswer(learner);
     await learner.goto(base+"/#overview");
+    await panel.getByText("累计 9 经验，距离下一级还差 21。",{exact:true}).waitFor();
+    const mathWallet=(await (await learner.request.get(base+"/api/progress")).json()).wallet;
+    assert.deepEqual([mathWallet.points,mathWallet.earnedPoints,mathWallet.xp,mathWallet.practiceStars],[17,17,9,8]);
     await panel.getByRole("button",{name:"自选挑战"}).click();
     await panel.getByRole("button",{name:"完成挑战"}).click();
     await panel.getByText("最近挑战经历",{exact:true}).waitFor();
@@ -92,10 +102,8 @@ async function run() {
       learner.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/api/growth/journey") && r.status()===200),
       panel.getByRole("button",{name:"成就勋章"}).click()
     ]);
-    const id=await learner.evaluate(()=>owner);
     assert.equal((await learner.request.get(base+"/api/growth/journey?view=preview")).status(),403);
     assert.equal((await learner.request.get(base+"/api/growth/journey?owner=another-learner")).status(),403);
-    await login(parent,base+"/admin","admin",password);
     await parent.goto(base+"/admin#account?id="+id+"&tab=rewards");
     panel=parent.locator(".growth-journey");
     await panel.getByRole("button",{name:"时光成长册"}).click();

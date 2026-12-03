@@ -175,6 +175,9 @@ def correct(db, actor, data):
         value["inkParent"] = {"score":score,"feedback":feedback.strip()}
         apply_grade(value,value["inkParent"])
         db.execute("UPDATE progress SET value=? WHERE owner=? AND name=?",(json.dumps(value),owner,name))
+        from growth_math import correct_ink
+        from homework import today
+        correct_ink(db,owner,actor,name,value,today())
         if was_correct and not value["ok"]:
             wallet = account_snapshot(db,owner)
             if wallet["points"]<0 or wallet["stars"]<0:

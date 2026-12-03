@@ -43,24 +43,29 @@ globalThis.replayPractice = function (records, onReward, onReview) {
   return reviews;
 };
 
+// Custom rates and trial rewards are fixed by the family host at settlement.
+globalThis.eachPracticeReward = function(records, lookup, accept) {
+  replayPractice(records.filter(a=>!a.growthManaged && (!a.growthPolicy || a.growthPolicy==="A")),(a,first)=>{
+    const q=lookup(a.id,a.grade);
+    if (q) accept(a,q,first,q.basic?1:10,q.difficulty || 0);
+  });
+  for (const a of records) {
+    if (!(a.growthManaged && a.growthAwarded) && !(a.growthPolicy==="B" && a.growthFirst)) continue;
+    const q=lookup(a.id,a.grade);
+    if (q) accept(a,q,a.growthFirst,a.growthPoints || 0,a.growthStars);
+  }
+};
+
 // Shared by the browser and hosted D1 worker. A grade remains provenance for study and receipts.
 globalThis.accountPracticeFacts = function(records, lookup, family={}) {
   const facts={originals:0,basic:0,practiceStars:0,points:0,days:0};
   const days=new Set();
-  function count(entry,first,points,stars) {
-    const q=lookup(entry.id,entry.grade);
-    if (!q) return;
+  eachPracticeReward(records,lookup,(a,q,first,points,stars)=>{
     if (first) facts[q.basic?"basic":"originals"]++;
     facts.points+=points; facts.practiceStars+=stars;
-  }
-  replayPractice(records.filter(a=>!a.growthPolicy || a.growthPolicy==="A"),(a,first)=>{
-    const q=lookup(a.id,a.grade);
-    if (q) count(a,first,q.basic?1:10,q.difficulty || 0);
   });
-  for (const a of records) {
-    if (a.growthPolicy==="B" && a.growthFirst) count(a,true,0,a.growthStars);
+  for (const a of records)
     if (!a.growthPolicy || a.growthPolicy==="A" || a.growthVerified) days.add(a.growthDay || a.day);
-  }
   facts.days=days.size;
   const net=facts.points+(family.net || 0);
   facts.points+=family.earned || 0;

@@ -37,7 +37,7 @@ function mountHomework() {
 
 function homeworkResult(record) {
   if (record.score == null) return "待家长评分 · 暂未发星";
-  return record.score+" 分 · "+(record.score >= 60 ? "达标" : "未达标")+" · "+record.stars+" 颗星";
+  return record.score+" 分 · "+(record.score >= 60 ? "达标" : "未达标")+" · "+(record.points||record.xp?activityRewardText(record):record.stars+" 颗星");
 }
 
 function homeworkAssessment(host, label, score, feedback) {
@@ -86,7 +86,8 @@ function paintHomework() {
     card.append(result);
     return;
   }
-  card.insertAdjacentHTML("beforeend", `<p>每天最多提交 ${limit} 份不同的作业。60–89 分得 1 颗星，90–100 分得 2 颗星。AI 无法判定时，由家长评分后发星，仍计入今天的提交次数。</p>
+  const rates=state.homework.rates||{pass:{stars:1},excellent:{stars:2}};
+  card.insertAdjacentHTML("beforeend", `<p>每天最多提交 ${limit} 份不同的作业。60–89 分：${activityRewardText(rates.pass)}，90–100 分：${activityRewardText(rates.excellent)}。AI 无法判定时，由家长评分后发奖，仍计入今天的提交次数。</p>
     <div class="draft-actions"><button type="button">拍照</button><input type="file" accept="image/*" capture="environment" hidden>
     <button type="button">录像</button><input type="file" accept="video/*" capture="environment" hidden>
     <button type="button">从相册选择</button><input type="file" accept="image/*,video/mp4,video/quicktime,video/webm,.mov,.mp4,.webm" hidden></div>

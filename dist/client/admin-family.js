@@ -85,12 +85,19 @@ function familyScaleEditor(owner,scale) {
   return details;
 }
 
-function familyTaskFields(form,today,scale,trial=false,goals=[]){
+function familyTaskRate(scale,level,categoryRates,category,source,trial){
+  if(trial && !["household","contribution"].includes(source))return {};
+  const points=scale[level-1];
+  return {points,xp:trial && source!=="contribution"?[3,5,8,12,15][level-1]:points,stars:0,
+    ...categoryRates?.[category]};
+}
+
+function familyTaskFields(form,today,scale,trial=false,goals=[],categoryRates={}){
   const name=familyField(form,"任务名称","title",null,"",{wide:true,required:true,maxLength:60});
   familyField(form,"怎样算完成","condition",null,"",{wide:true,required:true,maxLength:200});
   const category=familyField(form,"类别","category",Object.entries(familyCategories),"reading");
   const levels=familyDifficulty.map((text,i)=>[i+1,scale?text+" · "+scale[i]+" 分":text]);
-  familyField(form,scale?"难度与积分":"难度","difficulty",levels,1);
+  const difficulty=familyField(form,scale?"难度与积分":"难度","difficulty",levels,1);
   if(trial){
     familyField(form,"试点任务奖励来源","settlementSource",[["","请选择成果归属"],["household","单独完成的家庭成果"],
       ["contribution","额外家庭贡献（每周一次，3 或 5 分，家长审核）"],
@@ -115,6 +122,21 @@ function familyTaskFields(form,today,scale,trial=false,goals=[]){
       showMatchingGoals();
     }
     form.append(node("p","学科练习和已有答卷可留记录。有奖的学科或自定义任务须提交另外约定的家庭作品，由家长核验。","muted trial-help"));
+  }
+  if(scale){
+    const result=node("p",null,"muted");
+    function refreshRate(){
+      const source=form.elements.settlementSource?.value;
+      const value=familyTaskRate(scale,Number(difficulty.value),categoryRates,category.value,source,trial);
+      result.textContent="本次分配 · "+activityRewardText(value);
+      for(const [i,option] of Array.from(difficulty.options).entries()){
+        const rate=familyTaskRate(scale,i+1,categoryRates,category.value,source,trial);
+        option.textContent=familyDifficulty[i]+(categoryRates[category.value]?" · "+activityRewardText(rate):" · "+scale[i]+" 分");
+      }
+    }
+    form.append(result);
+    for(const field of [category,difficulty,form.elements.settlementSource])field?.addEventListener("change",refreshRate);
+    refreshRate();
   }
   familyField(form,"预计分钟","minutes",null,5,{type:"number",min:1,max:180,required:true});
   familyField(form,"打卡后","review",[["1","家长审核"],["0","AI 达标自动确认"]],"1");
@@ -144,7 +166,7 @@ function familyTaskEditor(owner,snapshot){
     box.append(node("p","这个孩子的试点未在当前主机开放。请在原试点预览中签订新约。已有任务仍可查看。"));
     return box;
   }
-  const name=familyTaskFields(form,snapshot.today,snapshot.pointScale,snapshot.growthPolicy==="B1",snapshot.subjectGoals);
+  const name=familyTaskFields(form,snapshot.today,snapshot.pointScale,snapshot.growthPolicy==="B1",snapshot.subjectGoals,snapshot.categoryRates);
   familySubmit(form,"分配给这个孩子",async(data,send)=>{
     await send({...familyTaskData(data),action:"createTask",growthPolicy:snapshot.growthPolicy});
     await renderRoute();
@@ -241,11 +263,11 @@ function familyBatchReview(editor,children,tasks,send){
   }));
   const levels = [...new Set(tasks.map(task=>task.difficulty))].sort();
   box.append(node("h3","每位学生完成一项任务可得的积分"),
-    node("p","积分按分配时每位学生的规则计算。","muted"),
+    node("p","一次任务按分配时的规则；常规每日任务在新一天首次提交时锁定当天奖励；试点任务保留签约规则。","muted"),
     familyList(children,(li,child)=>{
-      const points = child.growthPolicy==="B1"?tasks.map(t=>t.title+" "+
-        (["household","contribution"].includes(t.settlementSource)?child.pointScale[t.difficulty-1]+" 分、"+
-          (t.settlementSource==="contribution"?child.pointScale[t.difficulty-1]:[3,5,8,12,15][t.difficulty-1])+" XP":"只记录"))
+      const points = child.growthPolicy==="B1"||tasks.some(t=>child.categoryRates?.[t.category])?
+        tasks.map(t=>t.title+" "+activityRewardText(familyTaskRate(child.pointScale,t.difficulty,
+          child.categoryRates,t.category,t.settlementSource,child.growthPolicy==="B1")))
         :levels.map(level=>familyDifficulty[level-1]+" "+child.pointScale[level-1]+" 分");
       li.append(node("strong",child.name+" · "+child.grade+" 年级"),node("p",points.join(" · ")));
     }));
@@ -536,7 +558,7 @@ function familyApprovals(owner,data,p){
   if(data.pending.length)box.append(node("p","本地 AI 参考文字、照片或视频截图。请核对打卡内容，如有误判可修正评分。","muted"));
   box.append(familyList(data.pending,(li,r)=>{
     const command={action:"reviewTask",task:r.task,day:r.day,version:r.version};
-    li.append(node("strong",r.title),node("p",r.day+" · "+r.condition));
+    li.append(node("strong",r.title),node("p",r.day+" · "+r.condition),node("p","提交时约定 · "+activityRewardText(r)));
     familyCheckinEvidence(li,r);
     familyScores(li,r);
     const verdict = r.ai?.verdict;
@@ -604,9 +626,9 @@ function familyBudgetPreview(owner,data){
   const start=familyField(form,"预演起始日","startDay",null,data.today,{type:"date",min:data.today,required:true});
   const choices=data.plans.filter(t=>t.growthPolicy!=="B1").map((t,i)=>{
     const fieldset=node("fieldset",null,"wide"), label=node("label"), checked=node("input");
-    checked.type="checkbox"; label.append(checked,node("span",t.title+" · 原约 "+t.points+" 分")); fieldset.append(label);
+    checked.type="checkbox"; label.append(checked,node("span",t.title+" · 原约 "+activityRewardText(t))); fieldset.append(label);
     const priority=familyField(fieldset,"优先顺序","priority",null,i+1,{type:"number",min:1,max:30,required:true});
-    const points=familyField(fieldset,"拟定积分","points",null,t.points,{type:"number",min:1,max:99,required:true});
+    const points=familyField(fieldset,"拟定积分（已设置类别积分时采用类别值）","points",null,t.points,{type:"number",min:0,max:999,required:true});
     priority.disabled=points.disabled=true;
     checked.onchange=()=>{priority.disabled=points.disabled=!checked.checked;};
     form.append(fieldset); return {task:t.id,checked,priority,points};
@@ -622,9 +644,9 @@ function familyBudgetPreview(owner,data){
       const lines=[];
       for(const d of response.days){
         lines.push(node("h3",d.day),node("p","原约总额 "+d.legacyTotal+" 分 · 预演 "+d.points+" 分、"+d.xp+" XP · 日预算各 15"));
-        if(d.tasks.length)lines.push(table(["任务","年级","方案","积分","XP"],d.tasks.map(t=>[
+        if(d.tasks.length)lines.push(table(["任务","年级","方案","积分","XP","星数"],d.tasks.map(t=>[
           t.title,t.grade,{legacy:"沿用原约",reserved:t.held?"已签试点协议":"已预留（模拟）",subject:"学科内结算",
-            record:"只记足迹",over:"超预算，未预留"}[t.outcome],t.points,t.xp])));
+            record:"只记足迹",over:"超预算，未预留"}[t.outcome],t.points,t.xp,t.stars])));
       }
       result.replaceChildren(...lines);
     }catch(e){result.replaceChildren();errorAt(result,e);}
@@ -724,8 +746,8 @@ async function familyView(view,p){
              ["今日已完成",data.summary.completedToday+" / "+data.summary.plannedToday],["待审核打卡",data.reviewTotal]]));
   const columns=node("div",null,"family-columns"),plans=panel("当前计划");
   plans.append(familyList(data.plans,(li,t)=>{
-    li.append(node("strong",t.title),node("p",t.condition),node("p",[familyCategories[t.category],t.minutes+" 分钟",t.points+" 积分",
-      t.growthPolicy==="B1"?t.xp+" XP · "+familySources[t.settlementSource]:"",t.startDay,t.repeat==="daily"?"每天":"一次",t.review?"家长审核":familyAutoReview].filter(Boolean).join(" · ")),
+    li.append(node("strong",t.title),node("p",t.condition),node("p",[familyCategories[t.category],t.minutes+" 分钟",activityRewardText(t),
+      t.growthPolicy==="B1"?familySources[t.settlementSource]:"",t.startDay,t.repeat==="daily"?"每天":"一次",t.review?"家长审核":familyAutoReview].filter(Boolean).join(" · ")),
       familyAction("归档",owner,{action:"archiveTask",task:t.id},"归档这项计划？新的打卡将关闭，历史记录会保留。"));
   },"还没有计划，可先分配一件孩子原本就要做的事。"));
   const history=panel("奖励兑现");
@@ -734,7 +756,7 @@ async function familyView(view,p){
   columns.append(familyTaskEditor(owner,data),familyApprovals(owner,data,p),plans,familyRewardEditor(owner,data),history);
   view.append(columns,familyScaleEditor(owner,data.pointScale),familyBudgetPreview(owner,data),familyTrends(data,p));
   const ledger=panel("家庭任务与兑换流水");
-  ledger.append(table(["日期","记录时年级","项目","原因","积分变化","经验变化"],data.ledger.map(e=>[e.day,e.grade,e.title,e.reason,e.points,e.xp])),
+  ledger.append(table(["日期","记录时年级","项目","原因","积分变化","经验变化","星数变化"],data.ledger.map(e=>[e.day,e.grade,e.title,e.reason,e.points,e.xp,e.stars])),
                 familyPager("ledgerPage",data.ledgerPage,data.ledgerTotal,p));
   view.append(ledger);
 }

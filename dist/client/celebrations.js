@@ -60,7 +60,11 @@ async function dailyCelebration() {
       result=navigator.locks ? await navigator.locks.request(key,record) : record();
     }
     lastCheckin=today;
-    if(result.fresh && result.streak>1)celebrate("login","欢迎回来","今天也可以按自己的节奏练习");
+    if(result.fresh && result.reward && Object.values(result.reward).some(n=>n>0)){
+      const {points,xp,stars}=result.reward;
+      celebrate("login","今日签到",points+" 积分 · "+xp+" XP · "+stars+" 颗星");
+      await synchronize();
+    }else if(result.fresh && result.streak>1)celebrate("login","欢迎回来","今天也可以按自己的节奏练习");
   }catch{
     // A later sync retries check-in without blocking practice.
   }finally{checkingDay=false;}

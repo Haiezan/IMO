@@ -206,7 +206,7 @@ class HomeworkTests(unittest.TestCase):
         for _ in range(2):
             self.assertEqual(homework.correct(self.db,"admin",change)[0],200)
         self.assertEqual(homework.correct(self.db,"admin",{**change,"stars":1})[0],409)
-        self.assertEqual(homework.correct(self.db,"admin",{**change,"stars":3})[0],400)
+        self.assertEqual(homework.correct(self.db,"admin",{**change,"stars":1000})[0],400)
         self.assertEqual(admin_console.read(self.db,"audit",{})["total"],1)
         review = admin_console.read(self.db,"homework",{"id":"student"})["items"][0]
         self.assertEqual((review["score"],review["stars"]),(95,0))

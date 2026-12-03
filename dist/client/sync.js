@@ -93,7 +93,7 @@ function applyRows(remote, accountGrade, homework, oralStars, familyPoints, engl
       for (const key of Object.keys(log)) if (key.startsWith("growth")) delete log[key];
       const receipt=lan && rows.get("growth-math:"+name)?.value;
       if (receipt) Object.assign(log,receipt);
-      else if (lan && !confirmed.has(name) && wallet?.policy==="B") log.growthPolicy="pending";
+      else if (lan && !confirmed.has(name) && (wallet?.policy==="B" || wallet?.customPractice)) log.growthPolicy="pending";
       next.logs.push(log);
     } else if (name.startsWith("flightstar:")) {
       const level = name.split(":")[1];
@@ -150,7 +150,7 @@ function reloadPracticeRules() {
   // A failed deferred script does not block subsequent scripts from running.
   return new Promise(resolve => {
     const script = document.createElement("script");
-    script.src = "practice-rewards.js?v=20261203-account1";
+    script.src = "practice-rewards.js?v=20261203-rule1";
     script.onload = script.onerror = () => {
       script.remove();
       resolve(typeof globalThis.replayPractice === "function");

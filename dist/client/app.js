@@ -501,7 +501,9 @@ function practice() {
       items.filter((a) => a?.ok).length +
       " 题，获得 " +
       items.reduce((sum, a) => sum + (a?.gain || 0), 0) +
-      " 积分、" + items.reduce((sum, a) => sum + earnedStars(a), 0) + " 颗星。" + (exam ? "" : timeSummary) + "</p>" +
+      " 积分、" + items.reduce((sum, a) => sum + earnedStars(a), 0) + " 颗星" +
+      (items.some(a=>a?.growthXp) ? "、"+items.reduce((sum,a)=>sum+(a?.growthXp||0),0)+" XP" : "") +
+      "。" + (exam ? "" : timeSummary) + "</p>" +
       (exam ? mathGradePanel(s,items) : "") +
       (missedTopics.length?'<p><b>建议再练</b>　'+missedTopics.map(escapeHtml).join("、")+"</p>":"") +
       '<div id="practice-results"></div>' +
@@ -558,9 +560,9 @@ function practice() {
         "　参考答案：" +
         mathAnswer(q.answer) +
         (a.growthPolicy==="pending" ? "　等待家庭主机核对" : a.growthPolicy==="B"
-          ? "　已记录"+(a.growthStars ? " · +"+a.growthStars+" 颗首对星" : "")+
-            (a.growthFirst && !q.basic && a.growthStars<q.difficulty ? " · 今日原题首对星已达 5 颗" : "")
-          : "　+"+a.gain+" 积分 · +"+earnedStars(a)+" 颗星")+'</p><p>'+escapeHtml(q.explanation || a.inkAdvice || (q.basic?q.hint:"") || "")+'</p></div>' +
+          ? "　已记录"+(a.gain ? " · +"+a.gain+" 积分" : "")+(a.growthXp ? " · +"+a.growthXp+" XP" : "")+
+            (a.growthStars ? " · +"+a.growthStars+" 颗首对星" : "")
+          : "　+"+a.gain+" 积分 · +"+earnedStars(a)+" 颗星"+(a.growthXp?" · +"+a.growthXp+" XP":""))+'</p><p>'+escapeHtml(q.explanation || a.inkAdvice || (q.basic?q.hint:"") || "")+'</p></div>' +
         (math ? mathExplanation(q) : "")+'<button class="primary" id="next"' +
         (idx === n - 1 ? (math && progress < n ? ">继续未完成题目" : ">查看本组成果") : '>下一题 →') +
         "</button>"
@@ -665,7 +667,7 @@ function spellingFeedback(q,input) {
 function buildAttempt(q, input, tryNo, durationMs, extra = {}) {
   const ok = q.kind==="ink"?extra.confirmed:subjectOf(q)==="math"?matches(input,q.answer):input.trim().toLowerCase()===q.answer.toLowerCase();
   return {id:q.id, tryNo, grade, day:dayKey(), at:new Date().toISOString(), key:session.key, ok, input, durationMs,
-    ...(state.confirmedWallet?.policy==="B"?{growthPolicy:"pending"}:{}), ...extra};
+    ...(state.confirmedWallet?.policy==="B" || state.confirmedWallet?.customPractice?{growthPolicy:"pending"}:{}), ...extra};
 }
 async function submit(q, input, expectedTry, extra={}) {
   if (!input.trim()) return;

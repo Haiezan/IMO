@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import games
+import growth_math
 import growth_history
 import growth_trial
 import homework
@@ -30,7 +31,7 @@ class TrialMath(unittest.TestCase):
     def row(self,qid,key,stamp="0",day=None,**extra):
         grade,answer=self.bank[qid]
         return dict(name=f"attempt:{key}:{qid}",stamp=stamp,value=dict(
-            day=day or self.day,key=key,id=qid,grade=grade,input=answer,ok=True,**extra))
+            day=day or self.day,key=key,id=qid,grade=grade,input=answer,ok=True)|extra)
 
     def activate(self):
         with self.db:
@@ -39,6 +40,174 @@ class TrialMath(unittest.TestCase):
 
     def sync(self,rows):
         return self.post(self.host,"/api/progress",dict(owner="sample",rows=rows),self.headers)
+
+    def set_rule(self,key,points=None,xp=None,stars=None):
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO family_reward_rules VALUES('sample',?,?,?,?)",(key,points,xp,stars))
+
+    def receipt_for(self,row):
+        found=self.db.execute("SELECT value FROM progress WHERE owner='sample' AND name=?",
+                              (growth_math.PREFIX+row["name"],)).fetchone()
+        return json.loads(found[0]) if found else None
+
+    def test_custom_a_concurrent_first_repeat_history_and_b_isolation(self):
+        ids=[q for q,(g,a) in self.bank.items() if g==1 and a][:3]
+        historic=self.row(ids[0],"historic",stamp="9")
+        self.assertEqual(self.sync([historic]),200)
+        self.set_rule("math.original",17,9,8)
+        new=self.row(ids[1],"ordinary",stamp="2",growthPoints=999,growthAwarded=True)
+        also=self.row(ids[1],"another-device",stamp="1",growthXp=999)
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(list(pool.map(lambda r:self.sync([r]),[new,also])),[200,200])
+        pair=[self.receipt_for(r) for r in [new,also]]
+        self.assertEqual(sorted((r["growthPoints"],r["growthXp"],r["growthStars"]) for r in pair),[(0,0,0),(17,9,8)])
+        self.assertIsNone(self.receipt_for(historic))
+        replay=self.row(ids[0],"late",stamp="0",day="2024-02-01")
+        self.assertEqual(self.sync([replay]),200)
+        self.assertFalse(self.receipt_for(replay)["growthAwarded"])
+        self.set_rule("math.original",None,None,None)
+        self.assertEqual(self.sync([new,also,self.row(ids[1],"after-reset")]),200)
+        self.assertEqual([self.receipt_for(r) for r in (new,also)],pair)
+        wallet=lan.account_snapshot(self.db,"sample")
+        self.assertEqual((wallet["points"],wallet["earnedPoints"],wallet["xp"],wallet["originals"]),(27,27,9,2))
+        self.assertEqual(wallet["practiceStars"],lan.question_assets()[0][ids[0]][1]+8)
+        self.activate()
+        self.set_rule("math.original",999,999,999)
+        b=self.row(ids[2],"b")
+        self.sync([b])
+        self.assertEqual(self.receipt_for(b)["growthPolicy"],"B")
+        self.assertEqual(self.db.execute("SELECT sum(points),sum(xp),sum(earned_delta) FROM family_ledger").fetchone(),(0,9,0))
+
+    def test_custom_due_prices_apply_only_on_host_due_date(self):
+        from datetime import date,timedelta
+        q=next(q for q,(g,a) in self.bank.items() if g==1 and a)
+        self.set_rule("math.original",5,2,0)
+        self.set_rule("math.review",8,3,1)
+        yesterday=(date.fromisoformat(self.day)-timedelta(days=1)).isoformat()
+        early=self.row(q,"review-early",day=self.day,tryNo=1)
+        with patch("homework.today",return_value=yesterday):
+            self.sync([self.row(q,"base"),self.row(q,"mistake",input="wrong",tryNo=1)])
+            self.sync([early])
+        self.assertFalse(self.receipt_for(early)["growthAwarded"])
+        due=self.row(q,"review-due",tryNo=1)
+        self.assertEqual(self.sync([due]),200)
+        self.assertEqual(self.sync([due,self.row(q,"review-extra",tryNo=1)]),200)
+        r=self.receipt_for(due)
+        self.assertEqual((r["growthRule"],r["growthFirst"],r["growthPoints"],r["growthXp"]),("math.review",False,8,3))
+
+    def test_custom_exam_locks_on_first_accepted_draft_and_cannot_reprice(self):
+        ids=[q for q,(g,a) in self.bank.items() if g==1 and a][:3]
+        def exam(q,tag,done):
+            key="paper-"+tag
+            s=dict(title=tag,mode="paper",key=key,ids=[q],submitted=done,drafts={q:self.bank[q][1]})
+            if done: s.update(at=self.day+"T00:00:00Z",day=self.day)
+            return dict(name="math-session:1:"+key,stamp="9" if done else "1",value=dict(grade=1,page="library",session=s))
+        self.sync([exam(ids[0],"historic",False)])
+        self.set_rule("math.original",15,5,7)
+        self.sync([exam(ids[1],"signed",False)])
+        self.set_rule("math.original",24,11,0)
+        submissions=[exam(q,k,True) for q,k in zip(ids,("historic","signed","fresh"))]
+        self.assertEqual(self.sync(submissions),200)
+        self.assertEqual(self.sync(submissions),200)
+        locked=self.receipt_for(self.row(ids[1],"paper-signed"))
+        fresh=self.receipt_for(self.row(ids[2],"paper-fresh"))
+        self.assertIsNone(self.receipt_for(self.row(ids[0],"paper-historic")))
+        self.assertEqual((locked["growthPoints"],locked["growthXp"],locked["growthStars"]),(15,5,7))
+        self.assertEqual((fresh["growthPoints"],fresh["growthXp"],fresh["growthStars"]),(24,11,0))
+
+    def test_custom_basic_verification_pending_handwriting_and_parent_reversal(self):
+        import basic_grading,ink_assessment
+        self.set_rule("basic.math",3,2,4)
+        self.set_rule("basic.zh",11,5,1)
+        def basic(qid,subject,slot,answer,**extra):
+            return dict(name=f"attempt:basic-slot:{subject}:{self.day}:{slot}:try1",stamp="0",value=dict(
+                grade=1,id=qid,day=self.day,key="basic-"+self.day+"-1",basicSlot=slot,basicSubject=subject,
+                input=answer,ok=True,tryNo=1,**extra))
+        static="basic-math-1-more1"
+        answer=basic_grading.load_answers(basic_grading.signature(),basic_grading.cache_dir(),1,"math")[static]
+        passed=basic(static,"math",1,answer)
+        false=basic("basic-math-1-more2","math",2,"wrong")
+        pending=basic("basic-zh-1-trace0","zh",1,"书写",ink=[[[1,1],[2,2]]])
+        old_unknown=basic("basic-2011-01-01-1-2","math",3,"unknown",basicVerified=True)
+        self.assertEqual(self.sync([passed,false,pending,old_unknown]),200)
+        self.assertEqual(self.receipt_for(passed)["growthXp"],2)
+        self.assertFalse(self.receipt_for(false)["growthAwarded"])
+        self.assertIsNone(self.receipt_for(old_unknown))
+        self.assertFalse(self.receipt_for(pending)["growthVerified"])
+        self.set_rule("basic.zh",50,50,50)
+        for version,score,xp in ((0,85,5),(1,40,0),(2,85,5)):
+            args=dict(owner="sample",name=pending["name"],version=version,score=score)
+            self.assertEqual(ink_assessment.correct(self.db,"sample",args)[0],200)
+            self.assertEqual(ink_assessment.correct(self.db,"sample",args)[0],409)
+            self.assertEqual(self.receipt_for(pending)["growthXp"],xp)
+        self.assertEqual(self.db.execute("SELECT sum(xp) FROM family_ledger").fetchone()[0],7)
+        # Revoke the original assessment, then a different genuine attempt can take the same first slot.
+        duplicate=basic("basic-zh-1-trace0","zh",3,"书写",ink=[[[4,4],[5,5]]])
+        self.assertEqual(self.sync([duplicate]),200)
+        self.assertEqual(ink_assessment.correct(self.db,"sample",dict(owner="sample",name=duplicate["name"],
+                         version=0,score=100))[0],200)
+        self.assertFalse(self.receipt_for(duplicate)["growthAwarded"])
+        self.assertEqual(ink_assessment.correct(self.db,"sample",dict(owner="sample",name=pending["name"],
+                         version=3,score=35))[0],200)
+        second=basic("basic-zh-1-trace0","zh",2,"书写",ink=[[[3,3],[4,4]]])
+        self.assertEqual(self.sync([second]),200)
+        for row,version in ((second,0),(pending,4)):
+            self.assertEqual(ink_assessment.correct(self.db,"sample",dict(owner="sample",name=row["name"],
+                             version=version,score=90))[0],200)
+        self.assertEqual(self.receipt_for(second)["growthPoints"],50)
+        self.assertFalse(self.receipt_for(pending)["growthAwarded"])
+        self.assertEqual(self.db.execute("SELECT sum(xp) FROM family_ledger").fetchone()[0],52)
+
+    def test_trial_original_five_distinct_firsts_and_independent_stars(self):
+        self.activate()
+        self.set_rule("math.original",450,450,450)
+        self.set_rule("trial.original",7,3,0)
+        ids=[q for q,(g,a) in self.bank.items() if g in (1,2) and a][:6]
+        work=[self.row(q,"bfirst",tryNo=1) for q in ids]
+        self.assertEqual(self.sync(work[:2]),200)
+        self.set_rule("trial.original",9,4,4)
+        self.assertEqual(self.sync(work[2:]),200)
+        self.assertEqual(self.sync(work+[self.row(ids[0],"repeat")]),200)
+        result=[self.receipt_for(r) for r in work]
+        self.assertEqual([r["growthStars"] for r in result],[0,0,4,1,0,0])
+        self.assertEqual([r["growthXp"] for r in result],[3,3,4,4,4,0])
+        self.assertEqual([r["growthPoints"] for r in result],[7,7,9,9,9,0])
+        self.assertEqual([r["growthOpportunity"] for r in result],[True]*5+[False])
+        self.assertEqual(self.db.execute("SELECT count(*),sum(xp),sum(points),sum(earned_delta) FROM family_ledger").fetchone(),
+                         (5,18,0,0))
+        self.assertEqual(lan.account_snapshot(self.db,"sample")["points"],41)
+
+    def test_trial_exam_opened_before_and_after_custom_settings(self):
+        self.activate()
+        qs=[q for q,(g,a) in self.bank.items() if g==1 and a][:3]
+        def sheet(q,tag,done):
+            key="challenge-"+tag
+            session=dict(key=key,ids=[q],mode="challenge",title=tag,submitted=done,limitMs=60000,deadline=1,
+                         drafts={q:self.bank[q][1]},day=self.day,at=self.day+"T00:00:00Z")
+            return dict(name="math-session:1:"+key,stamp="1" if not done else "2",
+                        value=dict(grade=1,page="library",session=session))
+        self.sync([sheet(qs[0],"older",False)])
+        self.set_rule("trial.original",8,4,1)
+        self.sync([sheet(qs[1],"opened",False)])
+        self.set_rule("trial.original",15,6,0)
+        for q,tag in zip(qs,("older","opened","new")):
+            self.assertEqual(self.sync([sheet(q,tag,True)]),200)
+        terms=[self.receipt_for(self.row(q,"challenge-"+tag)) for q,tag in zip(qs,("older","opened","new"))]
+        self.assertEqual([(r["growthPoints"],r["growthXp"]) for r in terms],[(0,0),(8,4),(15,6)])
+
+    def test_trial_remaining_stars_can_be_used_after_the_five_points_slots(self):
+        self.activate()
+        self.set_rule("trial.original",2,1,0)
+        ids=[q for q,(g,a) in self.bank.items() if g==1 and a][:8]
+        work=[self.row(q,"star-budget") for q in ids]
+        self.assertEqual(self.sync(work[:5]),200)
+        self.set_rule("trial.original",999,999,3)
+        self.assertEqual(self.sync(work[5:]),200)
+        after=[self.receipt_for(r) for r in work[5:]]
+        self.assertEqual([(r["growthPoints"],r["growthXp"],r["growthStars"]) for r in after],
+                         [(0,0,3),(0,0,2),(0,0,0)])
+        wallet=lan.account_snapshot(self.db,"sample")
+        self.assertEqual((wallet["points"],wallet["xp"],wallet["practiceStars"]),(10,5,5))
 
     def receipts(self):
         return [json.loads(v) for v, in self.db.execute(

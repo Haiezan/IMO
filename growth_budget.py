@@ -2,6 +2,7 @@
 from datetime import date, timedelta
 
 from admin_console import rows
+import activity_rewards as awards
 from family_growth import POINTS, current_grade, date_value, integer, require, scheduled, text_value
 
 
@@ -17,7 +18,8 @@ def initialize(db):
     for key,spec in {
         "growthPolicy":"TEXT NOT NULL DEFAULT 'A'", "settlementSource":"TEXT NOT NULL DEFAULT 'household'",
         "priority":"INTEGER NOT NULL DEFAULT 30 CHECK(priority BETWEEN 1 AND 30)",
-        "contractXp":"INTEGER CHECK(contractXp>=0)",
+        "contractXp":"INTEGER CHECK(contractXp>=0)", "contractPoints":"INTEGER CHECK(contractPoints>=0)",
+        "contractStars":"INTEGER NOT NULL DEFAULT 0",
         "evidenceOrigin":"TEXT", "separateWork":"TEXT", "linkedGoal":"TEXT",
     }.items():
         if key not in existing:
@@ -91,29 +93,66 @@ def evidence_terms(db,owner,task,terms,source):
     return origin, separate if origin=="separate" else None, linked or None
 
 
+def agreed(task):
+    return dict(points=task["points"] if task["contractPoints"] is None else task["contractPoints"],
+                xp=task["points"] if task["contractXp"] is None else task["contractXp"],stars=task["contractStars"])
+
+
+def category_rates(db,owner):
+    return {key.removeprefix("family."):{k:v for k,v in zip(("points","xp","stars"),rates) if v is not None}
+            for key,*rates in db.execute("""SELECT rule,points,xp,stars FROM family_reward_rules
+                WHERE owner=? AND rule LIKE 'family.%'""",(owner,))}
+
+
+def daily_price(db,task,day,*,existing=False,lock=False,quotes=None,categories=None):
+    base=agreed(task)
+    if task["growthPolicy"]!="A" or task["repeat"]!="daily" or day==task["startDay"]:
+        return base
+    ref=f"{task['id']}:{day}"
+    old=awards.saved(db,task["owner"],"family_day",ref) if quotes is None else quotes.get(ref)
+    if old is not None:
+        return old
+    # An existing pending/approved record predates daily price snapshots and keeps its agreed terms.
+    if existing:
+        price=base
+    elif categories is None:
+        price=awards.price(db,task["owner"],"family."+task["category"],task["points"],task["points"])
+    else:
+        price=dict(points=task["points"],xp=task["points"],stars=0)|categories.get(task["category"],{})
+    if lock:
+        awards.lock(db,task["owner"],"family_day",ref,price)
+    return price
+
+
+def day_plans(db,owner,day):
+    return rows(db,"""SELECT t.*,EXISTS(SELECT 1 FROM family_checkins c WHERE c.task=t.id AND c.day=?) AS checked
+        FROM family_tasks t WHERE t.owner=? AND t.startDay<=? AND
+        ((t.archivedOn IS NULL OR t.archivedOn>?) AND (t.repeat='daily' OR t.startDay=?) OR
+         EXISTS(SELECT 1 FROM family_checkins c WHERE c.task=t.id AND c.day=?))
+        ORDER BY (t.growthPolicy!='A'),t.priority,t.id""",(day,owner,day,day,day,day))
+
+
 def reservations(db, owner, day):
     """Keep previously promised slots. Then consider legacy commitments and sorted new agreements."""
     known = rows(db,"SELECT * FROM growth_family_slots WHERE owner=? AND day=?",(owner,day))
     by_task = {r["task"]:r for r in known}
     point_used = sum(r["points"] for r in known)
     xp_used = sum(r["xp"] for r in known)
-    plans = rows(db,"""SELECT t.* FROM family_tasks t WHERE t.owner=? AND t.startDay<=? AND
-        ((t.archivedOn IS NULL OR t.archivedOn>?) AND (t.repeat='daily' OR t.startDay=?) OR
-         EXISTS(SELECT 1 FROM family_checkins c WHERE c.task=t.id AND c.day=?))
-        ORDER BY (t.growthPolicy!='A'),t.priority,t.id""",(owner,day,day,day,day))
+    plans = day_plans(db,owner,day)
     grade = current_grade(db,owner)
-    legacy = [t for t in plans if t["growthPolicy"]=="A"]
+    legacy = {t["id"]:daily_price(db,t,day,existing=bool(t["checked"])) for t in plans if t["growthPolicy"]=="A"}
     for t in plans:
         if t["growthPolicy"] == "A":
             continue
         if t["id"] in by_task:
             continue
-        p = t["points"] if t["settlementSource"] in PAID_SOURCES else 0
+        p = agreed(t)["points"] if t["settlementSource"] in PAID_SOURCES else 0
         xp = t["contractXp"]
         outcome = "reserved" if t["settlementSource"] in PAID_SOURCES else t["settlementSource"]
         # An A assignment made after this contract (e.g. after returning to A) cannot reprice it.
-        promised = sum(old["points"] for old in legacy if old["id"]<t["id"])
-        if p+point_used+promised>DAILY_POINTS or xp+xp_used+promised>DAILY_XP:
+        prior = [rate for task,rate in legacy.items() if task<t["id"]]
+        if (p+point_used+sum(a["points"] for a in prior)>DAILY_POINTS
+                or xp+xp_used+sum(a["xp"] for a in prior)>DAILY_XP):
             if p or xp:
                 outcome,p,xp = "over",0,0
         by_task[t["id"]] = dict(task=t["id"],day=day,owner=owner,grade=grade,points=p,xp=xp,outcome=outcome)
@@ -140,12 +179,15 @@ def sign(db, owner, task, terms, today, *, batch=False):
     require(presented in (None,"A","B1"),"奖励规则版本无效。")
     require((active and presented=="B1") or (not active and presented in (None,"A")),
             "孩子的奖励协议已更新，请刷新并核对分配。",409)
+    r = rows(db,"SELECT * FROM family_tasks WHERE id=? AND owner=?",(task,owner))[0]
     if not active:
+        rate=awards.price(db,owner,"family."+r["category"],r["points"],r["points"])
+        db.execute("UPDATE family_tasks SET contractPoints=?,contractXp=?,contractStars=? WHERE id=?",
+                   (rate["points"],rate["xp"],rate["stars"],task))
         return
     source = terms.get("settlementSource")
     require(source in SOURCES,"请为新任务选择家庭成果、学科结算或仅记录。")
     priority = integer({"priority":terms.get("priority",30)},"priority",1,30)
-    r = rows(db,"SELECT * FROM family_tasks WHERE id=? AND owner=?",(task,owner))[0]
     origin,separate,linked=evidence_terms(db,owner,r,terms,source)
     p = r["points"] if source in PAID_SOURCES else 0
     xp = POINTS[r["difficulty"]-1] if source in PAID_SOURCES else 0
@@ -160,11 +202,14 @@ def sign(db, owner, task, terms, today, *, batch=False):
              EXISTS(SELECT 1 FROM growth_family_slots s WHERE s.task=t.id)) LIMIT 1""",
             (owner,monday.isoformat(),(monday+timedelta(days=6)).isoformat())).fetchone()
         require(not conflict,"这周已经为额外贡献留了名额，请选择其他周或只记录。",409)
-    # family_tasks.points has a historic >0 constraint. The source decides whether it is payable.
-    db.execute("""UPDATE family_tasks SET growthPolicy='B1',settlementSource=?,priority=?,contractXp=?,
-        evidenceOrigin=?,separateWork=?,linkedGoal=? WHERE id=?""",(source,priority,xp,origin,separate,linked,task))
-    if p:
-        require(p<=DAILY_POINTS,"这项任务超过单日积分预算，请先调整档位或选择仅记录。",409)
+    price=awards.price(db,owner,"family."+r["category"],p,xp) if source in PAID_SOURCES else awards.ZERO
+    p,xp=price["points"],price["xp"]
+    # family_tasks.points retains the inherited tier as a fallback for old clients and repeating A tasks.
+    db.execute("""UPDATE family_tasks SET growthPolicy='B1',settlementSource=?,priority=?,contractXp=?,contractPoints=?,
+        contractStars=?,evidenceOrigin=?,separateWork=?,linkedGoal=? WHERE id=?""",
+        (source,priority,xp,p,price["stars"],origin,separate,linked,task))
+    if p or xp:
+        require(p<=DAILY_POINTS and xp<=DAILY_XP,"这项任务超过单日预算，请先调整档位或选择仅记录。",409)
         # Future loads change only at a task's start or on a one-off task's day.
         days = {r["startDay"]}
         if r["repeat"]=="daily":
@@ -172,13 +217,11 @@ def sign(db, owner, task, terms, today, *, batch=False):
                 WHERE owner=? AND archivedOn IS NULL AND startDay>=?""",(owner,r["startDay"])))
         for day in sorted(days):
             slots = reservations(db,owner,day)
-            legacy, = db.execute("""SELECT coalesce(sum(t.points),0) FROM family_tasks t
-                WHERE t.owner=? AND t.growthPolicy='A' AND t.startDay<=? AND
-                (((t.archivedOn IS NULL OR t.archivedOn>?) AND (t.repeat='daily' OR t.startDay=?))
-                 OR EXISTS(SELECT 1 FROM family_checkins c WHERE c.task=t.id AND c.day=?))""",
-                (owner,day,day,day,day)).fetchone()
-            fits = (legacy+sum(s["points"] for s in slots.values())<=DAILY_POINTS and
-                    legacy+sum(s["xp"] for s in slots.values())<=DAILY_XP)
+            legacy=[daily_price(db,t,day,existing=bool(t["checked"])) for t in day_plans(db,owner,day)
+                    if t["growthPolicy"]=="A"]
+            legacy_p,legacy_xp=(sum(item[k] for item in legacy) for k in ("points","xp"))
+            fits = (legacy_p+sum(s["points"] for s in slots.values())<=DAILY_POINTS and
+                    legacy_xp+sum(s["xp"] for s in slots.values())<=DAILY_XP)
             require(fits and all(s["outcome"]!="over" for s in slots.values()),
                     f"{day} 已承诺的任务超过预算，请调整日期、档位或选择仅记录。",409)
     if scheduled(r,today):
@@ -190,14 +233,15 @@ def sign(db, owner, task, terms, today, *, batch=False):
 def settlement(db, task, target, before, after):
     slots = reserve_day(db,task["owner"],target)
     r = slots[task["id"]]
-    return changes(dict(r,claim=[task["owner"],task["id"],target]),before,after)
+    return changes(dict(r,stars=task["contractStars"] if r["outcome"]=="reserved" else 0,
+                        claim=[task["owner"],task["id"],target]),before,after)
 
 
 def changes(reservation, before, after):
     """An approved revision owns the full booked amount. Reversals keep the original slot and grade."""
     direction = int(after == "approved") - int(before == "approved")
     return {"points":direction*reservation["points"], "xp":direction*reservation["xp"],
-            "grade":reservation["grade"], "claim":reservation["claim"]}
+            "stars":direction*reservation.get("stars",0),"grade":reservation["grade"], "claim":reservation["claim"]}
 
 
 def proposed_contracts(data):
@@ -208,7 +252,7 @@ def proposed_contracts(data):
         require(isinstance(record,dict),"请检查预演中的任务。")
         task = integer(record,"task")
         require(task not in terms,"请勿重复选择同一任务。")
-        terms[task] = {"priority":priority, "points":integer(record,"points",1,99)}
+        terms[task] = {"priority":priority, "points":integer(record,"points",0,999)}
     return terms
 
 
@@ -227,7 +271,7 @@ def preview(db, owner, data, today):
             "预演中的任务已归档或不属于这个孩子。",409)
     # Preserve the check-in date and the actual earning grade even when the family later changes grade.
     seen = {(task,day):(status,grade) for task,day,status,grade in db.execute("""SELECT c.task,c.day,c.status,
-        (SELECT l.grade FROM family_ledger l WHERE l.task=c.task AND l.taskDay=c.day AND l.points>0
+        (SELECT l.grade FROM family_ledger l WHERE l.task=c.task AND l.taskDay=c.day AND (l.points>0 OR l.xp>0 OR l.stars>0)
          ORDER BY l.id DESC LIMIT 1) FROM family_checkins c JOIN family_tasks t ON t.id=c.task
         WHERE t.owner=? AND c.day BETWEEN ? AND ?""",(owner,anchor.isoformat(),end))}
     grade = current_grade(db,owner)
@@ -243,12 +287,18 @@ def preview(db, owner, data, today):
             state, prior_grade = seen.get(key,("open",None))
             held = signed.get(task["id"])
             proposed = None if key in seen or held else terms.get(task["id"])
-            original = held["points"] if held else task["points"]
+            original = daily_price(db,task,day,existing=key in seen)
+            if held:
+                original.update(points=held["points"],xp=held["xp"])
+                if held["outcome"]!="reserved":
+                    original["stars"]=0
+            requested=(awards.price(db,owner,"family."+task["category"],proposed["points"],POINTS[task["difficulty"]-1])
+                       if proposed else original)
             group.append(dict(task=task["id"],title=task["title"],claim=[owner,task["id"],day],
                 state=state,grade=held["grade"] if held else prior_grade or grade,
                 priority=proposed["priority"] if proposed else None,held=held["outcome"] if held else None,
-                oldPoints=original,requestedPoints=proposed["points"] if proposed else original,
-                requestedXp=held["xp"] if held else POINTS[task["difficulty"]-1] if proposed else task["points"]))
+                oldPoints=original["points"],requestedPoints=requested["points"],requestedXp=requested["xp"],
+                requestedStars=requested["stars"]))
         # Confirmed old commitments go first. Ties reuse stable assignment IDs.
         group.sort(key=lambda r:(r["priority"] is not None,r["priority"] or 0,r["task"]))
         points = xp = 0
@@ -256,7 +306,7 @@ def preview(db, owner, data, today):
             cost, exp = r["requestedPoints"], r["requestedXp"]
             legacy = r["priority"] is None
             fits = points+cost <= DAILY_POINTS and xp+exp <= DAILY_XP
-            r.update(points=cost if legacy or fits else 0,xp=exp if legacy or fits else 0,
+            r.update(points=cost if legacy or fits else 0,xp=exp if legacy or fits else 0,stars=r["requestedStars"] if legacy or fits else 0,
                      outcome=r["held"] or ("legacy" if legacy else "reserved" if fits else "over"))
             points += r["points"]
             xp += r["xp"]

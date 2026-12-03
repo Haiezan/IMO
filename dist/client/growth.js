@@ -1,4 +1,8 @@
 const growthLabels = {originals:"累计答对原题",basic:"累计答对基础题",practiceStars:"答题获得星数",points:"累计获得积分",days:"练习打卡天数"};
+function activityRewardText(value){
+  return [["points","积分"],["xp","经验"],["stars","颗星"]].filter(([k])=>value?.[k])
+    .map(([k,unit])=>value[k]+" "+unit).join(" · ")||"仅记录";
+}
 function questionById(id) {
   const known = byId.get(id);
   if (known) return known;
@@ -9,14 +13,11 @@ function questionById(id) {
 function scoreAttempts(records) {
   for (const a of records) {
     a.gain = 0;
-    a.stars = a.growthPolicy === "B" ? a.growthStars : 0;
+    a.stars = 0;
   }
-  replayPractice(records.filter(a=>!a.growthPolicy || a.growthPolicy==="A"), a => {
-    const q = questionById(a.id);
-    if (q) {
-      a.gain = q.basic ? 1 : 10;
-      a.stars = q.difficulty;
-    }
+  eachPracticeReward(records, questionById, (a,q,first,points,stars) => {
+    a.gain = points;
+    a.stars = stars;
   });
 }
 function walletFor(records, exchanged, homeworkStars = 0, oralStars = 0, familyPoints = {}) {

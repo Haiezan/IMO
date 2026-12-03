@@ -40,7 +40,8 @@ function englishStudy(ui) {
         .map(([n,v])=>`<p><b>${n}</b>${v}</p>`).join("")}</div>
       ${a.mastered.length?`<p>新掌握　${esc(a.mastered.join(" · "))}</p>`:""}
       ${a.weak.length?`<p>再练练　${esc(a.weak.join(" · "))}</p>`:""}
-      ${s.growthTrial?`<p>本组目标与突破　${a.goalPoints} 积分 · ${a.goalXp} 经验</p>`:""}
+      ${s.growthTrial?`<p>本组目标与突破　${activityRewardText({points:a.goalPoints,xp:a.goalXp,stars:a.goalStars})}</p>`:
+        `<p>本组实际奖励　${activityRewardText(a)}</p>`}
       <p>本组下次复习　${date(a.due)}</p>
       ${badges(a.achievements)}
       <div class="eng-row eng-center">${btn("review","继续学习","","primary")}
@@ -58,8 +59,9 @@ function englishStudy(ui) {
     const message=a.correct==null?"已记录你的感受":a.correct?"答对啦！":"我们再看一遍";
     if(a.correct!=null) duelAudio.feedback(a.correct?"correct":"incorrect");
     screen(head(games[s.game]?.[0]||modes[q.mode])+`<section class="eng-focus atlas-panel">
-      ${scene(s)}<h2 class="eng-feedback">${message}${a.points?"　+"+a.points+" 分":""}</h2>
-      ${a.growthTarget?`<p>${a.growthTarget.xp?`成长目标与突破　+${a.growthTarget.points} 积分 · +${a.growthTarget.xp} 经验`:"已记录，本次没有新的目标奖励。"}</p>`:""}
+      ${scene(s)}<h2 class="eng-feedback">${message}</h2>
+      ${a.points||a.xp||a.stars?`<p>本题实际奖励　${activityRewardText(a)}</p>`:""}
+      ${a.growthTarget?`<p>成长目标与突破　${activityRewardText(a.growthTarget)}</p>`:""}
       ${q.mode==="dictation"&&!a.correct?`<p>我的答案　${esc(answer)}</p>`:""}
       ${matched?`${a.correct?"":`<p>刚才连到了 ${esc(answer)}。看一看正确配对。</p>`}
         <div class="eng-match ${a.correct?"eng-hit":""}" aria-label="正确配对">

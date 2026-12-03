@@ -135,7 +135,7 @@ const AtlasCenter = (function () {
     const rows=list.slice((taskPage-1)*taskPageSize,taskPage*taskPageSize).map(t=>{
       const day=t.day===data.today, check=day&&!t.linkedGoal&&["open","undone","rejected"].includes(t.status), undo=day&&!t.linkedGoal&&["pending","approved"].includes(t.status);
       const amount=t.growthPolicy==="B1"&&["subject","record"].includes(t.settlementSource)?(t.settlementSource==="subject"?"学科内结算，这里记录完成":"只记录成长足迹"):
-        t.points+" 积分"+(t.growthPolicy==="B1"?" · "+t.xp+" XP":"");
+        activityRewardText(t);
       return `<article class="atlas-task" data-task="${t.id}" data-day="${esc(t.day)}"><div class="atlas-task-main"><small>${esc(t.day)} · ${category[t.category]||"任务"} · 难度 ${t.difficulty}</small><h3>${esc(t.title)}</h3><p>${esc(t.condition)}</p><small>约 ${t.minutes} 分钟 · ${amount} · ${t.review?"家长审核":"AI 达标自动确认"}</small>
         ${t.separateWork?`<p>独立作品 · ${esc(t.separateWork)}</p>`:""}${t.linkedGoal?"<p>已关联学习目标，达成后自动记录。</p>":""}
         ${t.note?`<p class="atlas-note">我的记录 · ${esc(t.note)}</p>`:""}${checkinMedia(t)}${checkinScores(t)}</div>
@@ -185,7 +185,7 @@ const AtlasCenter = (function () {
       ${data.pastWishes.length?`<section class="atlas-panel">${sectionHead("已实现的心愿")}${data.pastWishes.map(w=>`<div class="atlas-line"><b>${esc(w.title)}</b><small>${esc(w.endedOn)}${w.correction?" · 兑现已更正":""}</small></div>`).join("")}
         <div class="atlas-pager">${wishPage>1?button("上一页心愿","prevWishes"):""}${wishPage*25<data.pastWishTotal?button("下一页心愿","nextWishes"):""}</div></section>`:""}
       <section class="atlas-panel">${sectionHead("家庭任务与兑换流水",button("查看账号账本","wallet","textbtn"))}
-        ${data.ledger.map(l=>`<div class="atlas-line"><div><b>${esc(l.title)}</b><small>${esc(l.day)} · ${esc(l.reason)}</small></div><strong>${l.points>0?"+":""}${l.points} 分</strong></div>`).join("")||'<p class="atlas-empty">这里会显示任务和兑换的积分记录。</p>'}
+        ${data.ledger.map(l=>`<div class="atlas-line"><div><b>${esc(l.title)}</b><small>${esc(l.day)} · ${esc(l.reason)}</small></div><strong>${activityRewardText(l)}</strong></div>`).join("")||'<p class="atlas-empty">这里会显示任务和兑换的积分记录。</p>'}
         <div class="atlas-pager">${ledgerPage>1?button("上一页","previous"):""}${data.ledgerTotal?"第 "+ledgerPage+" 页 · 共 "+data.ledgerTotal+" 条":""}${ledgerPage*25<data.ledgerTotal?button("下一页","next"):""}</div></section>`;
   }
   function badges(data) {

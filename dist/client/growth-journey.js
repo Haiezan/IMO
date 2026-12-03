@@ -256,28 +256,34 @@ globalThis.GrowthJourney = (() => {
       area.append(el("h3","四周收益预演"),el("p","对照近期活动，帮助家长判断是否适合按小目标计奖。此次试算不会改变余额。"));
       area.append(button(forecast?"重新核算":"读取四周记录",refreshForecast));
       if (!forecast) return area;
-      const f=forecast;
+      const f=forecast,limited=f.incomplete.length>0;
       area.append(el("h4",f.start+" 至 "+f.end));
+      if(limited) area.append(el("p","当前自定义规则无法用历史完整推算。需另行核对"+f.incomplete.join("、")+"。"));
       const grid=el("div",null,"gj-grid");
       for (const w of f.weeks) {
         const tile=el("article",null,"gj-card");
         tile.append(el("h4",w.start+" 起的一周"),el("strong","A 档实得 "+w.actualP+" 分"),
-          el("p","经验 "+w.actualXp+" · 题库 "+w.practiceP+" 分 · 账本净获 "+w.ledgerP+" 分"),
-          el("p","B 档可估部分　0–"+w.candidateP+" 分 / 0–"+w.candidateXp+" 经验"),
-          el("small","最多 "+w.studySlots+" 个学习目标，生活等任务最多 "+w.taskMax+
-            " 分，首次教材掌握最多 "+w.breakthroughDays+" 个有效日。"),
-          el("small","未映射　基础题 "+w.legacyBasic+" 笔旧奖、需另核归属的家庭打卡 "+w.unmappedTasks+" 项。"));
+          el("p","经验 "+w.actualXp+" · 题库 "+w.practiceP+" 分 · 账本净获 "+w.ledgerP+" 分"));
+        if(!limited) tile.append(el("p","B 档可估部分　0–"+w.candidateP+" 分 / 0–"+w.candidateXp+" 经验"),
+          el("small","其中家庭任务最多 "+w.taskMax+" 分、"+w.taskMaxXp+" 经验。两项上限分别计算。"));
+        tile.append(el("small","可核对 "+w.studySlots+" 个学习目标机会、"+w.originalFirst+" 道合资格首对原题、"+
+            w.breakthroughDays+" 个教材首次掌握日。"),
+          el("small","基础题 "+w.legacyBasic+" 笔旧奖，需另核归属的家庭打卡 "+w.unmappedTasks+" 项。"));
         grid.append(tile);
       }
       area.append(grid,el("h4","怎样读这组数字"),
-        el("p","A 档按各年级题库旧规则重放和账本净获分核算，包含奖励更正。题库取作答日，账本取入账日。"),
-        el("p","历史记录没有当时的 B 档预约。区间从 0 起，上端假设家长提前安排了有证据的活动。新学和复习每天各至多一个，"+
-          "每个为 5 分、4 经验；已确认的家务、习惯、运动、乐器和艺术任务按默认五档组合，每天不超过 15。"+
-          "教材首次掌握按每天最多 3 经验估算，跨教材同义词仍需核对。"),
-        el("p","难题独立性、迁移、口语复述和阶段回顾缺少当时的核实记录，未纳入区间。未收录的基础题、其他家庭任务及特殊定价需单独核对。"),
-        el("p","仍有 "+f.pendingTasks+" 项待审核任务，按原价合计 "+f.pendingPrice+" 分；有 "+f.recurringTasks+
-          " 项未归档日常计划。旧承诺须按原约处理，将来改档需单独确认。"));
-      if (!f.standardEnglish) area.append(el("p","当前英语分值或上限使用了家庭设置，此次 B 档估算跳过教材收入。"));
+        el("p","A 档合计来自历史作答获奖和账本净收入，包含奖励更正。已定价的题目取主机收据及其日期，旧题取作答日，账本取入账日。"));
+      if(!limited) {
+        const amount=r=>r.points+" 分、"+r.xp+" 经验";
+        area.append(el("p","区间从 0 起，上端假设对应成果均已提前预约。按当前规则，新学和复习每天各至多一个目标，每个 "+
+          amount(f.rates.learn)+"。教材首次掌握每天最多一个，计 "+amount(f.rates.breakthrough)+"。每天前五道不同原题首次答对，每道计 "+amount(f.rates.original)+"。"),
+          el("p","已确认的家务、习惯、运动、乐器和艺术按当前家庭档位和类别金额组合。家庭任务每日分别最多 "+
+            f.budget.points+" 积分和 "+f.budget.xp+" 经验。难题独立性、口语复述、跨教材同义词与阶段回顾等仍需单独核实。"));
+      }
+      area.append(el("p","仍有 "+f.pendingTasks+" 项待审核任务，按原约合计 "+f.pendingPrice+" 分。另有 "+f.recurringTasks+
+        " 项未归档日常计划。"));
+      if (!f.standardEnglish) area.append(el("p","教材英语的原有分值或每日上限已由家长调整，确认映射前沿用 A 档。"));
+      else area.append(el("p","教材英语的 A 档逐题金额计入历史实得。B 档新会话按学习目标与突破计奖，已开会话沿用原约。"));
       return area;
     }
     function render() {

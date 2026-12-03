@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from hashlib import sha256
 import json
 import sqlite3
+import activity_rewards as awards
 
 from admin_console import audit
 from family_growth import Invalid, busy_response, current_grade, ledger, require, student_owner
@@ -30,6 +31,8 @@ CREATE TABLE IF NOT EXISTS growth_stage_contracts(
 
 def initialize(db):
     db.executescript(SCHEMA)
+    if "uses_slot" not in {r[1] for r in db.execute("PRAGMA table_info(growth_trial_claims)")}:
+        db.execute("ALTER TABLE growth_trial_claims ADD COLUMN uses_slot INTEGER")
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='english_sessions'").fetchone():
         db.execute("""CREATE TRIGGER IF NOT EXISTS growth_english_sign AFTER INSERT ON english_sessions
             WHEN EXISTS(SELECT 1 FROM growth_enrolments WHERE owner=NEW.owner
@@ -55,8 +58,10 @@ def monday(day):
 
 def reserve_stage(db,owner,goal,target,day):
     if 2<=target<=7 and is_active(db,owner,day):
-        db.execute("INSERT OR IGNORE INTO growth_stage_contracts(goal,owner,grade,week) VALUES(?,?,?,?)",
-                   (goal,owner,current_grade(db,owner),monday(day)))
+        created=db.execute("INSERT OR IGNORE INTO growth_stage_contracts(goal,owner,grade,week) VALUES(?,?,?,?)",
+                           (goal,owner,current_grade(db,owner),monday(day)))
+        if created.rowcount:
+            lock_price(db,owner,"stage",goal)
 
 
 def finish_stage(db,owner,goal,days,day):
@@ -105,6 +110,20 @@ def reflect_stage(db,owner,week,note,day):
 TERMS = {"learn":(5,4,2,"学习小目标"), "break":(0,3,1,"学习突破"), "stage":(5,5,1,"周挑战")}
 
 
+def price(db,owner,kind):
+    p,xp=TERMS[kind][:2]
+    return awards.price(db,owner,"trial."+kind,p,xp)
+
+
+def locked_price(db,owner,kind,ref):
+    agreed=awards.saved(db,owner,"trial."+kind,ref)
+    return agreed or dict(points=TERMS[kind][0],xp=TERMS[kind][1],stars=0)
+
+
+def lock_price(db,owner,kind,ref):
+    awards.lock(db,owner,"trial."+kind,ref,price(db,owner,kind))
+
+
 def settle_learning(db,owner,grade,claim_key,budget_day,points,xp,evidence):
     """Called by a trusted evidence handler under its write lock. Zero-entitlement claims stay closed."""
     kind = claim_key.partition(":")[0]
@@ -118,15 +137,16 @@ def settle_learning(db,owner,grade,claim_key,budget_day,points,xp,evidence):
         return None
     period = monday(budget_day) if kind=="stage" else budget_day
     used, = db.execute("""SELECT count(*) FROM growth_trial_claims WHERE owner=? AND kind=?
-        AND period=? AND ledger IS NOT NULL""",(owner,kind,period)).fetchone()
+        AND period=? AND coalesce(uses_slot,ledger IS NOT NULL)""",(owner,kind,period)).fetchone()
     cap,title = TERMS[kind][2:]
     row_id = None
-    if used < cap:
-        ledger(db,owner,owner,today(),title,"B1 · "+budget_day,points,grade,xp)
+    rate=(price(db,owner,kind) if kind=="break" else locked_price(db,owner,kind,claim_key.partition(":")[2]))
+    if used < cap and any(rate.values()):
+        ledger(db,owner,owner,today(),title,"B1 · "+budget_day,rate["points"],grade,rate["xp"],stars=rate["stars"])
         row_id, = db.execute("SELECT last_insert_rowid()").fetchone()
-    db.execute("""INSERT INTO growth_trial_claims VALUES(?,?,?,?,?,?,?,?,?,?)""",
-               (owner,claim_key,kind,grade,budget_day,period,points if row_id else 0,xp if row_id else 0,
-                json.dumps(evidence,sort_keys=True,ensure_ascii=False),row_id))
+    db.execute("""INSERT INTO growth_trial_claims(owner,claim_key,kind,grade,budget_day,period,points,xp,evidence,ledger,uses_slot)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(owner,claim_key,kind,grade,budget_day,period,rate["points"] if row_id else 0,
+                rate["xp"] if row_id else 0,json.dumps(evidence,sort_keys=True,ensure_ascii=False),row_id,int(used<cap)))
     return row_id
 
 

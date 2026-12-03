@@ -400,7 +400,7 @@ def check(browser, base, password, path):
     except Exception:
         print("Browser errors:", errors, "Failed requests:", failed_requests)
         for page in (adult,child):
-            print(page.url, page.locator("main").inner_text()[:500])
+            print(page.url, page.locator("body").inner_text()[:500])
         raise
     finally:
         student.close()

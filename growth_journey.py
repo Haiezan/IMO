@@ -231,39 +231,62 @@ def snapshot(db, account, data):
 def preview(db, owner, day):
     """A counterfactual for four closed weeks. A used source facts; B had no reserved slots."""
     from english_engine import editable_prefs
-    from family_growth import POINTS, current_grade
+    from family_growth import POINTS, current_grade, point_scale
+    from growth_budget import DAILY_POINTS, DAILY_XP, category_rates
+    from reward_rules import overrides
     enrolled = db.execute("SELECT start_day FROM growth_enrolments WHERE owner=?",(owner,)).fetchone()
     anchor = date.fromisoformat(min(day,enrolled[0]) if enrolled else day)
     end = anchor - timedelta(days=anchor.weekday()+1)
     start = end - timedelta(days=27)
     lo, hi = start.isoformat(), end.isoformat()
+    learn = growth_trial.price(db,owner,"learn")
+    breakthrough = growth_trial.price(db,owner,"break")
+    original = {"points":0,"xp":0} | overrides(db,owner,"trial.original")
+    family_scale = point_scale(db,owner)
+    family_rates = category_rates(db,owner)
+    mapped_family = {"chore","habit","sport","art","music"}
+    incomplete = []
+    # Stage reviews, optional family work and retained activities lack the evidence needed
+    # to price them as new B agreements. Star-only changes do not affect a P/XP report.
+    for rule,p,x in db.execute("""SELECT rule,points,xp FROM family_reward_rules
+        WHERE owner=? AND (points IS NOT NULL OR xp IS NOT NULL)""",(owner,)):
+        if rule=="trial.stage" and (p not in (None,5) or x not in (None,5)):
+            incomplete.append("每周挑战回顾")
+        elif rule.startswith("family.") and rule.split(".")[1] not in mapped_family:
+            incomplete.append("另行约定的家庭或学科成果")
+        elif rule.startswith(("homework.","oral.","checkin.")) and (p or x):
+            incomplete.append({"homework":"作业打卡","oral":"口语结课","checkin":"每日签到"}[rule.split(".")[0]])
     weeks = []
     by_day = {}
     for i in range(4):
         monday = start + timedelta(days=i*7)
         week = dict(start=monday.isoformat(),end=(monday+timedelta(days=6)).isoformat(),
-                    actualP=0,actualXp=0,practiceP=0,ledgerP=0,taskMax=0,studySlots=0,
+                    actualP=0,actualXp=0,practiceP=0,ledgerP=0,taskMax=0,taskMaxXp=0,studySlots=0,originalFirst=0,
                     breakthroughDays=0,unmappedTasks=0,legacyBasic=0)
         weeks.append(week)
         for d in range(7):
             by_day[(monday+timedelta(days=d)).isoformat()] = week
     opportunities = defaultdict(lambda:defaultdict(set))
+    first_originals = defaultdict(set)
     bank = math_bank()
     # A late import may affect the old replay; preserve ordering through today's complete snapshot.
     for grade in range(1,9):
         records = growth_math.attempts(db,owner,grade)
         for a, first, metric, points, _ in practice_awards(records,grade):
-            w = by_day.get(a["day"])
+            d = a.get("growthDay",a["day"])
+            w = by_day.get(d)
             if w is None:
                 continue
             w["actualP"] += points
             w["practiceP"] += points
             if metric == "basic":
                 w["legacyBasic"] += 1
-            elif (a.get("tryNo") == 1 and isinstance(a.get("input"),str)
-                    and matches(a["input"],bank[a["id"]]["answer"])):
-                kind = "new" if first else "review"
-                opportunities[a["day"]][kind].add(("math",a["id"]))
+            elif a["id"] in bank and isinstance(a.get("input"),str) and matches(a["input"],bank[a["id"]]["answer"]):
+                if first:
+                    first_originals[d].add(a["id"])
+                if a.get("tryNo") == 1:
+                    kind = "new" if first else "review"
+                    opportunities[d][kind].add(("math",a["id"]))
     # Earned income excludes purchases/refunds. Corrections to earned income retain their sign.
     for d,p,xp in db.execute("""SELECT day,sum(coalesce(earned_delta,xp)),sum(xp)
         FROM family_ledger WHERE owner=? AND day BETWEEN ? AND ? GROUP BY day""",(owner,lo,hi)):
@@ -273,6 +296,8 @@ def preview(db, owner, day):
         w["actualXp"] += xp
     cfg = editable_prefs(db,owner,current_grade(db,owner))
     standard_english = (cfg["firstPoints"],cfg["reviewPoints"],cfg["masterPoints"],cfg["cap"]) == (1,1,3,10)
+    if not standard_english:
+        incomplete.append("教材英语的原有分值或每日上限")
     breakthroughs = set()
     if standard_english:
         for d,book,item,intro,reviewed,mastered in db.execute("""SELECT day,book,item,introduced,reviewed,mastered
@@ -288,27 +313,38 @@ def preview(db, owner, day):
         by_day[d]["studySlots"] += min(len(groups),len(set.union(*groups))) if groups else 0
     for d in breakthroughs:
         by_day[d]["breakthroughDays"] += 1
-    reachable = defaultdict(lambda:{0})
+    for d,items in first_originals.items():
+        by_day[d]["originalFirst"] += min(5,len(items))
+    reachable = defaultdict(lambda:{(0,0)})
     for d,category,difficulty in db.execute("""SELECT c.day,t.category,t.difficulty FROM family_checkins c
         JOIN family_tasks t ON t.id=c.task WHERE t.owner=? AND c.status='approved' AND c.day BETWEEN ? AND ?""",
         (owner,lo,hi)):
-        if category not in ("chore","habit","sport","art","music"):
+        if category not in mapped_family:
             by_day[d]["unmappedTasks"] += 1
             continue
-        price = POINTS[difficulty-1]
+        rate = family_rates.get(category,{})
+        p,x = rate.get("points",family_scale[difficulty-1]),rate.get("xp",POINTS[difficulty-1])
         options = reachable[d]
-        options.update({p+price for p in options if p+price<=15})
+        options.update({(a+p,b+x) for a,b in options if a+p<=DAILY_POINTS and b+x<=DAILY_XP})
     for d,possible in reachable.items():
-        by_day[d]["taskMax"] += max(possible)
+        by_day[d]["taskMax"] += max(a for a,_ in possible)
+        by_day[d]["taskMaxXp"] += max(b for _,b in possible)
     for w in weeks:
-        w["candidateP"] = w["taskMax"] + 5*w["studySlots"]
-        w["candidateXp"] = w["taskMax"] + 4*w["studySlots"] + 3*w["breakthroughDays"]
-    pending, locked = db.execute("""SELECT count(*),coalesce(sum(t.points),0) FROM family_checkins c
-        JOIN family_tasks t ON t.id=c.task WHERE t.owner=? AND c.status='pending'""",(owner,)).fetchone()
+        for field,task,candidate in (("points","taskMax","candidateP"),("xp","taskMaxXp","candidateXp")):
+            w[candidate] = None if incomplete else (w[task] + learn[field]*w["studySlots"]
+                + breakthrough[field]*w["breakthroughDays"] + original[field]*w["originalFirst"])
+    pending, locked = db.execute("""SELECT count(*),coalesce(sum(coalesce(s.points,
+        json_extract(q.terms,'$.points'),t.contractPoints,t.points)),0) FROM family_checkins c
+        JOIN family_tasks t ON t.id=c.task
+        LEFT JOIN growth_family_slots s ON s.task=t.id AND s.day=c.day
+        LEFT JOIN activity_reward_terms q ON q.owner=t.owner AND q.source='family_day'
+            AND q.ref=CAST(t.id AS TEXT)||':'||c.day WHERE t.owner=? AND c.status='pending'""",(owner,)).fetchone()
     repeat, = db.execute("SELECT count(*) FROM family_tasks WHERE owner=? AND repeat='daily' AND archivedOn IS NULL",
                         (owner,)).fetchone()
     return dict(owner=owner,start=lo,end=hi,weeks=weeks,standardEnglish=standard_english,
-                pendingTasks=pending,pendingPrice=locked,recurringTasks=repeat)
+                pendingTasks=pending,pendingPrice=locked,recurringTasks=repeat,incomplete=sorted(set(incomplete)),
+                rates=dict(learn=learn,breakthrough=breakthrough,original={k:original[k] for k in ("points","xp")}),
+                budget=dict(points=DAILY_POINTS,xp=DAILY_XP))
 
 
 def read(db, account, params):

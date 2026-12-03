@@ -45,9 +45,9 @@ def growth_rules():
 
 def practice_awards(rows, grade):
     questions, _ = reward_assets()
-    legacy, trial = [], []
+    legacy, settled = [], []
     for a in rows:
-        (trial if a.get("growthPolicy") == "B" else legacy).append(a)
+        (settled if a.get("growthManaged") or a.get("growthPolicy") == "B" else legacy).append(a)
     for a, first in awarded_attempts(legacy):
         q = a["id"]
         if q in questions and questions[q][0] == grade:
@@ -55,9 +55,12 @@ def practice_awards(rows, grade):
         elif (re.fullmatch(rf"basic-\d{{4}}-\d{{2}}-\d{{2}}-{grade}-(?:[1-9]|1\d|20)",q)
               or re.fullmatch(rf"basic-(?:math|en|zh|life)-{grade}-[a-z]+[0-9]+",q)):
             yield a, first, "basic", 1, 0
-    for a in trial:
-        if a.get("growthFirst"):
-            yield a, True, "originals" if a["id"] in questions else "basic", 0, a["growthStars"]
+    for a in settled:
+        metric = "originals" if a["id"] in questions else "basic"
+        if a.get("growthManaged") and a.get("growthAwarded"):
+            yield a, a["growthFirst"], metric, a["growthPoints"], a["growthStars"]
+        elif a.get("growthPolicy") == "B" and a.get("growthFirst"):
+            yield a, True, metric, a.get("growthPoints",0), a["growthStars"]
 
 
 def practice_facts(rows,grade,family_earned=0):
@@ -101,9 +104,10 @@ def grade_wallet(db, owner, grade):
     paid = paid_exchanges(db,owner,grade,exchanged,wallet["points"])
     wallet["stars"] += paid-wallet["redeemed"]
     wallet["redeemed"] = paid
-    homework_stars, = db.execute("SELECT COALESCE(SUM(stars),0) FROM homework_checkins WHERE owner=? AND grade=?",
+    homework_stars, = db.execute("SELECT coalesce(sum(coalesce(effective_stars,stars)),0) FROM homework_checkins WHERE owner=? AND grade=?",
                                  (owner,grade)).fetchone()
-    wallet["stars"] += games.paper_flight.rewards(db,owner,grade) + homework_stars + oral.totals(db,owner).get(grade,0)
+    ledger_stars, = db.execute("SELECT coalesce(sum(stars),0) FROM family_ledger WHERE owner=? AND grade=?", (owner,grade)).fetchone()
+    wallet["stars"] += games.paper_flight.rewards(db,owner,grade) + homework_stars + oral.totals(db,owner).get(grade,0) + ledger_stars
     wallet["revivalSpent"] = games.revival_spent(db, owner, grade)
     return wallet
 
@@ -130,17 +134,19 @@ def account_snapshots(db,owner=None):
         LEFT JOIN account_reward_carry a ON a.owner=u.id """ +
         ("WHERE NOT EXISTS(SELECT 1 FROM administrators WHERE owner=u.id)" if owner is None else "WHERE u.id=?"),params)
     results = {uid:dict(id=uid,name=name,grade=grade,scope="account",accountScope=True,points=0,earnedPoints=0,
-                        stars=0,xp=0,attempts=0,correct=0,draws=0,homeworkStars=0,oralStars=0,flightStars=0,
+                        stars=0,xp=0,attempts=0,correct=0,draws=0,homeworkStars=0,oralStars=0,flightStars=0,ledgerStars=0,
                         ticketCost=0,stickerCost=0,revivalCost=0,bonusOffsets=json.loads(offsets))
                for uid,name,grade,offsets in people}
     family = {}
-    for uid,g,net,earned,xp in db.execute("""SELECT owner,grade,sum(points),sum(coalesce(earned_delta,xp)),sum(xp)
+    for uid,g,net,earned,xp,stars in db.execute("""SELECT owner,grade,sum(points),sum(coalesce(earned_delta,xp)),sum(xp),sum(stars)
         FROM family_ledger"""+where+" GROUP BY owner,grade",params):
         family[uid,g] = (net,earned)
         if uid in results:
             results[uid]["xp"] += xp
+            results[uid]["ledgerStars"] += stars
     for table,column in (("homework_checkins","homeworkStars"),("oral_lessons","oralStars")):
-        for uid,amount in db.execute(f"SELECT owner,sum(stars) FROM {table}"+where+" GROUP BY owner",params):
+        star_value = "coalesce(effective_stars,stars)" if table=="homework_checkins" else "stars"
+        for uid,amount in db.execute(f"SELECT owner,sum({star_value}) FROM {table}"+where+" GROUP BY owner",params):
             if uid in results:
                 results[uid][column] = amount
     paid = {(uid,g):n for uid,g,n in db.execute("SELECT owner,grade,paid FROM account_exchanges"+where,params)}
@@ -197,7 +203,7 @@ def account_snapshots(db,owner=None):
                  practiceStars=facts["practiceStars"],days=facts["days"],bonus=5*sum(counts.values()),
                  bonusCounts=counts,exchangeSlots=slots,redeemedByGrade=redeemed,redeemed=sum(redeemed.values()))
         w["points"] -= w["ticketCost"] + 5*w["redeemed"]
-        w["earnedStars"] = sum(w[k] for k in ("practiceStars","bonus","homeworkStars","oralStars","flightStars","redeemed"))
+        w["earnedStars"] = sum(w[k] for k in ("practiceStars","bonus","homeworkStars","oralStars","flightStars","ledgerStars","redeemed"))
         w["stars"] = w["earnedStars"] - w["stickerCost"] - w["revivalCost"]
         return by_grade
 

@@ -201,9 +201,11 @@ def document(db,owner):
     base=dict(active=bool(active),day=day,grade=grade,goals=[],choices={"new":[],"review":[]})
     if not active:
         return base
+    base["reward"]=growth_trial.price(db,owner,"learn")
     goals=rows(db,"""SELECT id,day,purpose,domain,session_key session,state,ledger FROM growth_learning_goals
         WHERE owner=? AND day=? AND state<>'cancelled' ORDER BY rowid""",(owner,day))
     for g in goals:
+        g["reward"]=growth_trial.locked_price(db,owner,"learn",g["id"])
         g["items"]=rows(db,"SELECT item,seen,passed FROM growth_learning_items WHERE goal=? ORDER BY idx",(g["id"],))
     opts=math_choices(db,owner,grade,day)
     for option in english_candidates(db,owner,grade):
@@ -286,6 +288,8 @@ def reserve(db,owner,data,day):
         key=f"basic-{day}-{grade}-goal-{token}" if domain=="basic" else "goal-"+token
     db.execute("INSERT INTO growth_learning_goals(id,owner,grade,day,purpose,domain,session_key,state) VALUES(?,?,?,?,?,?,?,'open')",
                (token,owner,grade,day,purpose,domain,key))
+    import growth_trial
+    growth_trial.lock_price(db,owner,"learn",token)
     db.executemany("INSERT INTO growth_learning_items(goal,item,content_key,stage,idx) VALUES(?,?,?,?,?)",
                    [(token,*i) for i in items])
 

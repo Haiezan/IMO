@@ -18,6 +18,7 @@ import english_memory as memory
 import english_paper as paper
 import english_progress as progress
 import english_questions as questions
+import activity_rewards as awards
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS english_prefs(
@@ -52,6 +53,24 @@ CREATE TABLE IF NOT EXISTS english_badges(
 
 def initialize(db):
     db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + paper.SCHEMA + "\nCOMMIT;")
+    # Open sessions present at upgrade keep the old parent's prices, including paper waiting for review.
+    with db:
+        awards.initialize(db)
+        for sid,owner,grade in db.execute("""SELECT s.id,s.owner,u.grade FROM english_sessions s
+            JOIN users u ON u.id=s.owner WHERE s.cursor<s.total AND NOT EXISTS
+            (SELECT 1 FROM activity_reward_terms t WHERE t.owner=s.owner AND t.source='english' AND t.ref=s.id)"""):
+            awards.lock(db,owner,"english",sid,english_rates(db,owner,editable_prefs(db,owner,grade),legacy=True))
+
+
+def english_rates(db,owner,cfg,*,legacy=False):
+    from reward_rules import overrides
+    result={"cap":cfg["cap"]}
+    for key,name in (("first","firstPoints"),("review","reviewPoints"),("master","masterPoints")):
+        default=cfg[name]
+        custom={} if legacy else overrides(db,owner,"english."+key)
+        result[key]= dict(points=default,xp=default,stars=0) | custom
+        result[key]["linkedXp"]="xp" not in custom
+    return result
 
 
 def encode(value):
@@ -565,7 +584,7 @@ def session(ctx,key):
 def summary(ctx,key):
     attempts = rows(ctx.db,"""SELECT item,correct,ms,points,mastered,feedback FROM english_answers
                        WHERE session=? AND owner=? AND skipped=0 ORDER BY idx""", (key,ctx.owner))
-    result = dict(done=len(attempts),graded=0,correct=0,ms=0,points=0,goalPoints=0,goalXp=0,mastered=[],weak=[],
+    result = dict(done=len(attempts),graded=0,correct=0,ms=0,points=0,goalPoints=0,goalXp=0,goalStars=0,stars=0,xp=0,mastered=[],weak=[],
                   achievements=progress.earned(ctx.db,ctx.owner,key),due=None)
     last = {}
     for a in attempts:
@@ -577,6 +596,9 @@ def summary(ctx,key):
         growth = feedback.get("growthTarget",{})
         result["goalPoints"] += growth.get("points",0)
         result["goalXp"] += growth.get("xp",0)
+        result["goalStars"] += growth.get("stars",0)
+        result["xp"] += feedback.get("xp",a["points"])
+        result["stars"] += feedback.get("stars",0)
         en = ctx.items[a["item"]][1]["en"]
         if a["mastered"]:
             result["mastered"].append(en)
@@ -620,6 +642,7 @@ def start(ctx,data):
         (id,owner,request,digest,book,revision,scope,game,plan,total,updated)
         VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
         (key,ctx.owner,token,digest,ctx.book_id,ctx.revision,scope,game,encode(exercise),len(exercise),ctx.now))
+    awards.lock(ctx.db,ctx.owner,"english",key,english_rates(ctx.db,ctx.owner,ctx.settings))
     if data.get("paper"):
         paper.create(ctx,key,exercise)
     return view(ctx,session(ctx,key))
@@ -631,22 +654,26 @@ def reward(ctx,item,facts,s):
         return 0,None
     if not facts["independent"]:
         return 0,None
-    paid,previous = ctx.db.execute("""SELECT coalesce(sum(points),0),
-        coalesce(sum(points>0 AND book=? AND item=?),0) FROM english_answers WHERE owner=? AND day=?""",
+    paid,count,previous = ctx.db.execute("""SELECT coalesce(sum(points),0),count(ledger),
+        coalesce(sum((points>0 OR ledger IS NOT NULL) AND book=? AND item=?),0) FROM english_answers WHERE owner=? AND day=?""",
         (ctx.book_id,item["id"],ctx.owner,ctx.day)).fetchone()
-    cfg = ctx.settings
+    cfg = awards.saved(ctx.db,ctx.owner,"english",s["id"]) or english_rates(ctx.db,ctx.owner,ctx.settings,legacy=True)
     if facts["mastered"]:
-        points,reason = cfg["masterPoints"],"首次基本掌握"
+        rate,reason = cfg["master"],"首次基本掌握"
     elif facts["new_success"] and not previous:
-        points,reason = cfg["firstPoints"],"首次独立答对"
+        rate,reason = cfg["first"],"首次独立答对"
     elif facts["reviewed"] and not previous:
-        points,reason = cfg["reviewPoints"],"到期复习答对"
+        rate,reason = cfg["review"],"到期复习答对"
     else:
         return 0,None
-    points = min(points,max(0,cfg["cap"]-paid))
-    if not points:
+    cap=cfg["cap"]
+    points=min(rate["points"],max(0,cap-paid))
+    # Unchanged A rules grant XP in proportion to the points that fit the daily cap.
+    xp=min(points,rate["xp"]) if rate["linkedXp"] and rate["points"]==rate["xp"] else rate["xp"]
+    stars=rate["stars"]
+    if count>=cap or not (points or xp or stars):
         return 0,None
-    ledger(ctx.db,ctx.owner,ctx.owner,ctx.day,"英语练习 · " + item["en"][:60],reason,points,ctx.grade,xp=points)
+    ledger(ctx.db,ctx.owner,ctx.owner,ctx.day,"英语练习 · " + item["en"][:60],reason,points,ctx.grade,xp=xp,stars=stars)
     return points,ctx.db.execute("SELECT last_insert_rowid()").fetchone()[0]
 
 
@@ -719,6 +746,8 @@ def record(ctx,s,answer,ms,hinted,*,mark=None):
     feedback = dict(correct=correct,skipped=skipped,expected="" if skipped else q["expected"],
                     points=points,level=memory.level(state,kind,ctx.now),why=why,
                     due=state.get("due"),weak=state.get("weak",False))
+    if receipt:
+        feedback["xp"],feedback["stars"]=ctx.db.execute("SELECT xp,stars FROM family_ledger WHERE id=?",(receipt,)).fetchone()
     if not skipped and facts.get("reviewNode") is not None:
         feedback["reviewNode"]=facts["reviewNode"]
     if q["mode"]=="dictation":
@@ -737,7 +766,11 @@ def record(ctx,s,answer,ms,hinted,*,mark=None):
         if mastered and not skipped and correct and not hinted and ctx.settings["cap"] and ctx.settings["masterPoints"]:
             breakthrough_receipt=growth_learning.breakthrough(ctx.db,ctx.owner,ctx.grade,
                 growth_learning.english_key(item),f'english:{s["id"]}:{idx}')
-        feedback["growthTarget"]=dict(points=5 if goal_receipt else 0,xp=(4 if goal_receipt else 0)+(3 if breakthrough_receipt else 0))
+        payment=ctx.db.execute("""SELECT coalesce(sum(points),0),coalesce(sum(xp),0),coalesce(sum(stars),0)
+            FROM family_ledger WHERE owner=? AND id IN (?,?)""",(ctx.owner,goal_receipt,breakthrough_receipt)).fetchone()
+        feedback["growthTarget"]=dict(points=payment[0],xp=payment[1])
+        if payment[2]:
+            feedback["growthTarget"]["stars"]=payment[2]
         ctx.db.execute("UPDATE english_answers SET feedback=? WHERE session=? AND idx=?",(encode(feedback),s["id"],idx))
     ctx.db.execute("UPDATE english_sessions SET cursor=cursor+1,hinted=0,updated=? WHERE owner=? AND id=?",
                    (ctx.now,ctx.owner,s["id"]))

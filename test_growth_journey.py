@@ -149,3 +149,59 @@ class GrowthJourneyTests(unittest.TestCase):
         self.assertEqual((last["taskMax"],last["candidateP"],last["candidateXp"]),(5,5,5))
         self.assertEqual((data["pendingPrice"],data["pendingTasks"],data["recurringTasks"]),(9,1,1))
         self.assertEqual(self.db.execute("SELECT count(*) FROM family_ledger").fetchone()[0],1)
+
+    def test_forecast_uses_locked_a_and_current_b_rates_with_separate_family_budgets(self):
+        import activity_rewards
+        from family_growth import ledger
+        qid="2025-ihc-1-1"
+        self.attempt("2026-12-01",True,qid=qid)
+        with self.db:
+            name,raw=self.db.execute("SELECT name,value FROM progress WHERE owner='student' AND name LIKE 'attempt:%'").fetchone()
+            self.db.execute("UPDATE progress SET value=? WHERE owner='student' AND name=?",(json.dumps(json.loads(raw)|{"ok":True}),name))
+            receipt=dict(growthPolicy="A",growthManaged=True,growthDay="2026-11-23",growthFirst=True,
+                         growthAwarded=True,growthPoints=37,growthStars=3,growthXp=8)
+            self.db.execute("INSERT INTO progress VALUES('student',?,?,?)",("growth-math:"+name,self.day,json.dumps(receipt)))
+            ledger(self.db,"student","adult","2026-11-23","练习成长经验","答题",0,1,8)
+            self.db.execute("INSERT INTO family_point_rules VALUES('student','[3,9,10,12,15]')")
+            self.db.executemany("INSERT INTO family_reward_rules(owner,rule,points,xp) VALUES('student',?,?,?)",[
+                ("math.original",200,141),("trial.original",2,3),("trial.learn",7,6),
+                ("trial.break",4,8),("family.chore",7,12)])
+            for cat,difficulty in (("chore",1),("sport",2)):
+                key=self.db.execute("""INSERT INTO family_tasks
+                    (owner,title,condition,category,difficulty,minutes,points,review,startDay,repeat)
+                    VALUES('student','活动','已完成',?,?,4,3,1,'2026-11-01','daily')""",(cat,difficulty)).lastrowid
+                self.db.execute("INSERT INTO family_checkins(task,day,note,status,version) VALUES(?,'2026-11-23','','approved',1)",(key,))
+            self.db.execute("INSERT INTO family_checkins(task,day,note,status,version) VALUES(?,'2026-11-24','','pending',1)",(key,))
+            activity_rewards.lock(self.db,"student","family_day",f"{key}:2026-11-24",{"points":23,"xp":1,"stars":0})
+            self.db.execute("""INSERT INTO english_sessions(id,owner,request,digest,book,revision,scope,game,plan,total,updated)
+                            VALUES('s','student','r','e','book','1','unit','x','[]',1,0)""")
+            self.db.execute("""INSERT INTO english_answers(session,idx,owner,book,unit,item,kind,mode,game,at,day,answer,expected,
+                ms,hint,skipped,correct,introduced,reviewed,mastered,points,feedback)
+                VALUES('s',0,'student','book','u','word','v','x','x',0,'2026-11-23','ok','ok',10,0,0,1,0,0,1,0,'')""")
+        info=self.read(self.parent,owner="student",view="preview")
+        week=info["weeks"][-1]
+        self.assertEqual(info["incomplete"],[])
+        self.assertEqual((week["actualP"],week["actualXp"],info["pendingPrice"]),(37,8,23))
+        self.assertEqual((week["taskMax"],week["taskMaxXp"]),(9,12))
+        self.assertEqual((week["studySlots"],week["originalFirst"],week["breakthroughDays"]),(1,1,1))
+        self.assertEqual((week["candidateP"],week["candidateXp"]),(9+7+2+4,12+6+3+8))
+
+    def test_unmapped_custom_pay_or_old_english_cap_suppresses_b_estimate_only(self):
+        import english_engine
+        with self.db:
+            self.db.execute("INSERT INTO family_reward_rules(owner,rule,stars) VALUES('student','oral.good',7)")
+            self.db.execute("INSERT INTO family_reward_rules(owner,rule,points) VALUES('other','oral.good',8)")
+        forecast=lambda:self.read(self.parent,owner="student",view="preview")
+        self.assertEqual(forecast()["incomplete"],[])
+        with self.db:
+            self.db.execute("UPDATE family_reward_rules SET xp=5 WHERE owner='student'")
+        info=forecast()
+        self.assertEqual(info["incomplete"],["口语结课"])
+        self.assertTrue(all(w["candidateP"] is None and w["candidateXp"] is None and w["actualP"]==0 for w in info["weeks"]))
+        with self.db:
+            self.db.execute("DELETE FROM family_reward_rules WHERE owner='student'")
+            english_engine.put_prefs(self.db,"student",{"cap":0})
+        info=forecast()
+        self.assertFalse(info["standardEnglish"])
+        self.assertIn("教材英语的原有分值或每日上限",info["incomplete"])
+        self.assertIsNone(info["weeks"][-1]["candidateP"])

@@ -33,6 +33,9 @@ def page_number(params, key):
 def checkin_rows(db, sql, args):
     records = rows(db, sql, args)
     for record in records:
+        terms=record.pop("dayPrice",None)
+        if terms:
+            record.update(json.loads(terms))
         for field in ("ai", "parent"):
             if record[field] is not None:
                 record[field] = json.loads(record[field])
@@ -40,8 +43,9 @@ def checkin_rows(db, sql, args):
 
 
 def planned_tasks(db, owner, days):
-    templates = rows(db,"""SELECT id,title,condition,category,difficulty,minutes,
-        CASE WHEN settlementSource IN ('household','contribution') THEN points ELSE 0 END AS points,review,startDay,repeat,archivedOn,
+    from growth_budget import category_rates,daily_price
+    templates = rows(db,"""SELECT id,owner,title,condition,category,difficulty,minutes,points,
+        contractPoints,contractXp,contractStars,review,startDay,repeat,archivedOn,
         growthPolicy,settlementSource,priority,separateWork,linkedGoal,coalesce(contractXp,points) AS xp
         FROM family_tasks WHERE owner=? AND startDay<=? AND
         ((archivedOn IS NULL OR archivedOn>=?) AND (repeat='daily' OR startDay>=?)
@@ -55,12 +59,19 @@ def planned_tasks(db, owner, days):
     slots = {(r["task"],r["day"]):r for r in rows(db,"""SELECT task,day,grade,points,xp,outcome
         FROM growth_family_slots WHERE owner=? AND day BETWEEN ? AND ?""",(owner,days[0],days[-1]))}
     result = []
+    cats=category_rates(db,owner)
+    quotes={ref:json.loads(terms) for ref,terms in db.execute("""SELECT ref,terms FROM activity_reward_terms
+        WHERE owner=? AND source='family_day' AND substr(ref,-10) BETWEEN ? AND ?""",(owner,days[0],days[-1]))}
     for day in days:
         for task in templates:
             record = by_key.get((task["id"],day))
             if record or scheduled(task,day):
-                result.append({**task,"day":day,"status":"open","note":"","mediaType":None,"version":0,
-                               "ai":None,"parent":None,**(record or {}),**slots.get((task["id"],day),{})})
+                paid=daily_price(db,task,day,existing=bool(record),quotes=quotes,categories=cats)
+                slot=slots.get((task["id"],day),{})
+                if slot and slot["outcome"]!="reserved" or task["settlementSource"] in ("subject","record"):
+                    paid=dict(points=0,xp=0,stars=0)
+                result.append({**task,**paid,"day":day,"status":"open","note":"","mediaType":None,"version":0,
+                               "ai":None,"parent":None,**(record or {}),**slot})
     return result
 
 
@@ -142,7 +153,7 @@ def overview(db, owner, params, day, parent):
     level, level_start, next_level = level_progress(xp)
     ledger_page = page_number(params,"ledgerPage")
     ledger_total, = db.execute("SELECT count(*) FROM family_ledger WHERE owner=?",(owner,)).fetchone()
-    entries = rows(db,"""SELECT id,day,grade,title,reason,points,xp FROM family_ledger WHERE owner=?
+    entries = rows(db,"""SELECT id,day,grade,title,reason,points,xp,stars FROM family_ledger WHERE owner=?
         ORDER BY id DESC LIMIT ? OFFSET ?""",(owner,PAGE_SIZE,(ledger_page-1)*PAGE_SIZE))
     summary = dict(points=points,xp=xp,level=level,levelStart=level_start,nextLevel=next_level,
                    streak=streak,completedToday=sum(t["status"]=="approved" for t in today_tasks),plannedToday=len(today_tasks))
@@ -161,16 +172,27 @@ def overview(db, owner, params, day, parent):
             for goal in result["subjectGoals"]:
                 goal["category"],goal["subjectLabel"]=subject_category(db,goal["id"],goal["domain"])
         result["pointScale"] = point_scale(db, owner)
+        from growth_budget import category_rates
+        result["categoryRates"]=category_rates(db,owner)
         result["plans"] = rows(db,"""SELECT id,title,condition,difficulty,
-            CASE WHEN settlementSource IN ('household','contribution') THEN points ELSE 0 END AS points,
+            CASE WHEN settlementSource IN ('household','contribution') THEN coalesce(contractPoints,points) ELSE 0 END AS points,
+            contractStars AS stars,
             minutes,review,category,startDay,repeat,growthPolicy,settlementSource,priority,separateWork,linkedGoal,coalesce(contractXp,points) AS xp
             FROM family_tasks WHERE owner=? AND archivedOn IS NULL AND (repeat='daily' OR startDay>=?)
             ORDER BY startDay,id""",(owner,day))
+        today_prices={t["id"]:{k:t[k] for k in ("points","xp","stars")} for t in today_tasks}
+        for plan in result["plans"]:
+            plan.update(today_prices.get(plan["id"],{}))
         review_page = page_number(params,"reviewPage")
-        checkin_select = """SELECT t.id task,t.title,t.condition,CASE WHEN t.settlementSource IN ('household','contribution')
-            THEN t.points ELSE 0 END AS points,t.separateWork,t.linkedGoal,c.day,c.status,c.note,c.version,c.ai,c.parent,m.mime AS mediaType"""
+        checkin_select = """SELECT t.id task,t.title,t.condition,coalesce(s.points,t.contractPoints,t.points) AS points,
+            coalesce(s.xp,t.contractXp,t.points) AS xp,CASE WHEN s.outcome IS NULL OR s.outcome='reserved'
+            THEN t.contractStars ELSE 0 END AS stars,q.terms AS dayPrice,t.separateWork,t.linkedGoal,c.day,c.status,
+            c.note,c.version,c.ai,c.parent,m.mime AS mediaType"""
         checkin_from = """ FROM family_tasks t JOIN family_checkins c ON c.task=t.id
-            LEFT JOIN family_media m ON m.task=c.task AND m.day=c.day WHERE t.owner=?"""
+            LEFT JOIN family_media m ON m.task=c.task AND m.day=c.day
+            LEFT JOIN growth_family_slots s ON s.task=c.task AND s.day=c.day
+            LEFT JOIN activity_reward_terms q ON q.owner=t.owner AND q.source='family_day' AND q.ref=(t.id||':'||c.day)
+            WHERE t.owner=?"""
         pending_from = checkin_from + " AND c.status='pending'"
         result["pending"] = checkin_rows(db,checkin_select+pending_from+
                                  " ORDER BY c.day,t.id LIMIT ? OFFSET ?",(owner,PAGE_SIZE,(review_page-1)*PAGE_SIZE))

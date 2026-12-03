@@ -50,7 +50,7 @@ class ConsoleTests(unittest.TestCase):
         with self.db:
             self.db.execute("INSERT INTO account_labels VALUES(?)",(uid,))
             for i in range(30):
-                data=dict(id="basic-en-1-test",day="2026-11-28",grade=1,ok=True)
+                data=dict(id="basic-en-1-w1",day="2026-11-28",grade=1,ok=True)
                 self.db.execute("INSERT INTO progress VALUES(?,?,?,?)",(uid,"attempt:"+str(i),str(100+i),json.dumps(data)))
         accounts=admin_console.accounts(self.db,{"role":"test","search":"STU"})
         self.assertEqual([x["id"] for x in accounts["items"]],[uid])

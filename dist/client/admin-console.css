@@ -56,3 +56,27 @@
 }
 .accounts-heading button{min-height:44px;padding-inline:16px}
 .account-create p[role=alert]{margin:0;color:var(--error)}
+.reward-rule-editor,.rr-form{overflow-wrap:anywhere}
+.reward-rule-editor .accounts-heading h2{margin:0}
+.rr-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.6rem;margin:1rem 0}
+.rr-actions label,.rr-rule{display:flex;align-items:center;gap:.55rem;cursor:pointer}
+.rr-actions input[type=checkbox],.rr-rule input[type=checkbox]{flex:none;width:20px;height:20px;min-height:0;accent-color:var(--brand)}
+.rr-actions button,.rr-list button,.rr-form button{min-height:44px}
+.rr-actions [aria-live]{margin-inline-end:auto}
+.rr-list{list-style:none;padding:0;margin:0}
+.rr-list>li{display:grid;grid-template-columns:minmax(12rem,1.3fr) minmax(14rem,1fr) auto;align-items:center;gap:.9rem;border-top:1px solid var(--line);padding:.85rem 0}
+.rr-rule{align-items:flex-start}.rr-rule strong,.rr-rule small{display:block}
+.rr-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem;margin:0}
+.rr-values dt,.rr-values small,.rr-field small{font-size:.8rem;color:var(--muted)}
+.rr-values dd{margin:0;font-variant-numeric:tabular-nums}
+.rr-form fieldset{min-width:0;border:0;border-top:1px solid var(--line);padding:.4rem 0;margin:1rem 0}
+.rr-form legend{font-weight:650;padding-inline-end:.6rem}
+.rr-field{display:grid;grid-template-columns:1fr 1fr;gap:.25rem .65rem;margin:.65rem 0}
+.rr-field label{display:grid;gap:.2rem}.rr-field [hidden]{display:none}
+.rr-field input,.rr-field select{width:100%;min-width:0}.rr-field small{grid-column:1/-1}
+.rr-form p[role=alert]:empty,.reward-rule-editor p[role=status]:empty{margin:0}
+@media(max-width:720px){
+  .rr-list>li{grid-template-columns:minmax(0,1fr) auto;gap:.55rem}
+  .rr-rule{grid-column:1/-1}
+  .rr-values{margin-inline-start:1.8rem}
+}

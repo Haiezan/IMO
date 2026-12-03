@@ -14,6 +14,10 @@ def check(path):
         db.execute("BEGIN")
         if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='growth_postings'").fetchone():
             raise ValueError("此库尚未建立影子账本。")
+        # Old backups predate configurable star rates. Adapt only this read-only connection.
+        for table,field,value in (("family_ledger","stars","0"), ("homework_checkins","effective_stars","NULL")):
+            if field not in {r[1] for r in db.execute(f"PRAGMA main.table_info({table})")}:
+                db.execute(f"CREATE TEMP VIEW {table} AS SELECT *,{value} AS {field} FROM main.{table}")
         dirty, = db.execute("SELECT count(*) FROM growth_dirty").fetchone()
         differences = []
         accounts = 0

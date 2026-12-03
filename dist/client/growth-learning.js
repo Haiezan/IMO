@@ -45,7 +45,7 @@ globalThis.GrowthLearning = (() => {
           content.append(make("p","当前沿用 A 档计奖。家长可在四周收益预演中查看试点条件。"));
           return;
         }
-        content.append(make("p",s.day+" · 每天可预约一个新学目标和一个到期巩固目标，每组达成得 5 积分和 4 经验。"));
+        content.append(make("p",s.day+" · 每天可预约一个新学目标和一个到期巩固目标。新预约达成后："+activityRewardText(s.reward)+"。"));
         const grid=make("div");grid.className="gj-grid";content.append(grid);
         for (const [purpose,label] of Object.entries(titles)) {
           const tile=pane(), goal=s.goals.find(g=>g.purpose===purpose);
@@ -54,8 +54,9 @@ globalThis.GrowthLearning = (() => {
             const complete=goal.items.filter(x=>x.seen).length;
             tile.append(make("p",domains[goal.domain]+" · "+complete+" / "+goal.items.length+" 项已作答"));
             if (goal.state==="earned") {
-              tile.append(make("strong",goal.ledger?"已入账 5 积分 · 4 经验":"已完成 · 今日奖励名额已用"));
+              tile.append(make("strong",goal.ledger?"已入账 "+activityRewardText(goal.reward):"已完成 · 本次仅记录"));
             } else if (!parent) {
+              tile.append(make("p","这次预约的奖励 · "+activityRewardText(goal.reward)));
               tile.append(button("进入这组练习",()=>{
                 if (goal.domain==="english") {englishPractice.openGoal(goal.session);return;}
                 const ids=goal.items.map(i=>i.item);

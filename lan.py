@@ -11,6 +11,7 @@ import growth_trial
 import growth_learning
 import growth_math
 import growth_budget
+import reward_rules
 import sticker_boxes
 import ink_assessment
 from datetime import date, timedelta
@@ -118,6 +119,7 @@ def initialize(path):
         homework.initialize(db)
         db.executescript(oral.SCHEMA)
         family_growth.initialize(db)
+        reward_rules.initialize(db)
         english_api.initialize(db)
         growth_journey.initialize(db)
         growth_trial.initialize(db)
@@ -312,12 +314,14 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path).path
         if path in ("/api/growth","/api/admin/growth","/api/growth/journey","/api/admin/growth/journey",
-                    "/api/admin/boxes","/api/admin/growth/trial","/api/growth/learning","/api/admin/growth/learning"):
+                    "/api/admin/boxes","/api/admin/reward-rules","/api/admin/growth/trial","/api/growth/learning","/api/admin/growth/learning"):
             with closing(connect(self.server.database)) as db:
                 account = self.account(db)
                 if not account or bool(account[2]) != self.admin_entry():
                     return self.reply(403 if account else 401, {})
                 params = {k:v[0] for k,v in parse_qs(urlsplit(self.path).query).items()}
+                if path=="/api/admin/reward-rules":
+                    return self.reply(*reward_rules.manage(db,account,params))
                 if path.endswith("/journey"):
                     return self.reply(*growth_journey.read(db,account,params))
                 if path.endswith(("/trial","/learning")):
@@ -425,7 +429,10 @@ class Handler(SimpleHTTPRequestHandler):
                 rows = db.execute("SELECT name,stamp,value FROM progress WHERE owner=? AND name NOT LIKE 'draft:%' ORDER BY stamp,name", (account[0],))
                 return self.reply(200, {"owner":account[0], "username":account[1], "grade":account[3],
                     "wallet":{**account_snapshot(db,account[0]),
-                              "policy":"B" if growth_trial.is_active(db,account[0]) else "A"},
+                              "policy":"B" if growth_trial.is_active(db,account[0]) else "A",
+                              "customPractice":bool(db.execute("""SELECT 1 FROM family_reward_rules
+                                  WHERE owner=? AND (rule GLOB 'math.*' OR rule GLOB 'basic.*') LIMIT 1""",
+                                  (account[0],)).fetchone())},
                     "englishStudy":english_api.learning_days(db,account[0]),
                     "familyPoints":family_balances(db,account[0]), "oralStars":oral.totals(db,account[0]), "homework":homework.snapshot(db,account[0]), "rows":[
                     {"name":n, "stamp":s, "value":json.loads(v)} for n,s,v in rows if n != "grade"]})
@@ -574,6 +581,8 @@ class Handler(SimpleHTTPRequestHandler):
             account = self.account(db)
             if not account:
                 return self.reply(401, {})
+            if self.path=="/api/admin/reward-rules":
+                return self.reply(*reward_rules.manage(db,account,data,write=True))
             if self.path in ("/api/growth/journey","/api/admin/growth/journey","/api/admin/boxes",
                              "/api/admin/growth/trial","/api/growth/learning","/api/admin/growth/learning"):
                 if bool(account[2]) != self.admin_entry():
@@ -623,15 +632,20 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.reply(403, {})
                 with db:
                     db.execute("BEGIN IMMEDIATE")
-                    today = date.today()
+                    today = date.fromisoformat(homework.today())
                     row = db.execute("SELECT day,streak FROM login_streaks WHERE owner=?", (account[0],)).fetchone()
-                    fresh = not row or row[0] != today.isoformat()
+                    fresh = not row or row[0] < today.isoformat()
                     streak = row[1] if row else 0
+                    award = {}
                     if fresh:
                         streak = streak + 1 if row and row[0] == (today - timedelta(days=1)).isoformat() else 1
                         db.execute("INSERT INTO login_streaks VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET day=excluded.day,streak=excluded.streak",
                                    (account[0],today.isoformat(),streak))
-                return self.reply(200, {"fresh":fresh,"streak":streak})
+                        award = reward_rules.effective(db,account[0],"checkin.daily",points=0,xp=0,stars=0)
+                        if any(award.values()):
+                            family_growth.ledger(db,account[0],account[0],today.isoformat(),"每日登录签到",
+                                                 "当天首次签到",award["points"],account[3],xp=award["xp"],stars=award["stars"])
+                return self.reply(200, {"fresh":fresh,"streak":streak,"reward":award})
             if self.path == "/api/review-card":
                 with model_usage.account_scope(db, account[0], "追问" if data.get("action") == "ask" else "讲解卡", data.get("id"), track=True):
                     return self.reply(*review_cards.handle(db, account[0], data))
@@ -814,26 +828,49 @@ class Handler(SimpleHTTPRequestHandler):
                 if trial:
                     scheduled.update(growth_learning.reserved_basic_ids(db,account[0]))
 
-                def store(sql, row, policy=None):
+                current_terms = {}
+                def store(sql, row, policy=None, exam_prices=None):
                     owner,name,stamp,raw,*condition = row
-                    if validate_basic and name.startswith("attempt:"):
-                        entry = json.loads(raw)
-                        if entry["id"].startswith("basic-"):
-                            if ink_assessment.target_for(entry["id"]):
-                                entry["basicVerified"] = not entry.get("inkPending",True)
-                            else:
-                                correct = basic_grading.verify_attempt(entry,scheduled_ids=scheduled)
-                                entry["basicVerified"] = correct is not None
-                                if correct is not None:
-                                    entry.update(ok=correct,gain=int(correct),stars=0)
-                            raw = json.dumps(entry,ensure_ascii=False)
-                    result = db.execute(sql,(owner,name,stamp,raw,*condition))
-                    if trial and result.rowcount and name.startswith("attempt:"):
-                        if policy == "A":
-                            db.execute("INSERT INTO progress VALUES(?,?,?,?)",
-                                       (owner,growth_math.PREFIX+name,stamp,'{"growthPolicy":"A"}'))
+                    if not name.startswith("attempt:"):
+                        db.execute(sql,row)
+                        return
+                    entry=json.loads(raw)
+                    qid=entry["id"]
+                    policy=policy or ("B" if trial else "A")
+                    prices=exam_prices
+                    managed=False
+                    already_managed=False
+                    if policy=="A":
+                        if prices is None:
+                            subject=growth_math.rule_keys(qid)[0]
+                            if subject not in current_terms:
+                                current_terms[subject]=growth_math.rules_for(db,owner,qid)
+                            prices=current_terms[subject]
+                        already_managed=growth_math.managed_before(db,owner,qid)
+                        managed=any(prices.values()) or already_managed
+                    ink=None
+                    verified=not qid.startswith("basic-")
+                    if not verified and (validate_basic or managed):
+                        ink=ink_assessment.target_for(qid)
+                        if ink:
+                            verified=not entry.get("inkPending",True)
                         else:
-                            growth_math.settle(db,owner,name,day)
+                            correct=basic_grading.verify_attempt(entry,scheduled_ids=scheduled)
+                            verified=correct is not None
+                            if verified:
+                                entry.update(ok=correct,gain=int(correct),stars=0)
+                        entry["basicVerified"]=verified
+                        raw=json.dumps(entry,ensure_ascii=False)
+                    result = db.execute(sql,(owner,name,stamp,raw,*condition))
+                    if not result.rowcount:
+                        return
+                    if policy=="B":
+                        growth_math.settle(db,owner,name,day,exam_prices)
+                    elif managed and (verified or ink or already_managed):
+                        growth_math.capture(db,owner,name,entry,stamp,day,prices,verified,ink)
+                    elif trial:
+                        db.execute("INSERT INTO progress VALUES(?,?,?,?)",
+                                   (owner,growth_math.PREFIX+name,stamp,'{"growthPolicy":"A"}'))
 
                 for row in batch:
                     if row[1].startswith("exchange:"):
@@ -857,6 +894,7 @@ class Handler(SimpleHTTPRequestHandler):
                             ON receipt.owner=draft.owner AND receipt.name=? WHERE draft.owner=? AND draft.name=?""",
                             (contract_key,account[0],name)).fetchone()
                         policy = "A" if contract is not None and contract[0] is None else "B"
+                    prices=growth_math.exam_terms(db,account[0],name,policy)
                     result = db.execute("""INSERT INTO progress VALUES(?,?,?,?) ON CONFLICT(owner,name) DO UPDATE
                         SET stamp=excluded.stamp,value=excluded.value
                         WHERE coalesce(json_extract(progress.value,'$.session.submitted'),0)=0
@@ -865,13 +903,16 @@ class Handler(SimpleHTTPRequestHandler):
                         AND json_extract(progress.value,'$.session.limitMs') IS json_extract(excluded.value,'$.session.limitMs')
                         AND (excluded.stamp>progress.stamp OR json_extract(excluded.value,'$.session.submitted')=1)""",
                         (account[0], name, stamp, encoded))
+                    if prices and any(prices.values()) and result.rowcount:
+                        db.execute("INSERT OR IGNORE INTO progress VALUES(?,?,?,?)",
+                            (account[0],"growth-exam-terms:"+name,stamp,json.dumps(prices)))
                     if trial and policy=="B" and result.rowcount:
                         db.execute("INSERT OR IGNORE INTO progress VALUES(?,?,?,?)",
                                    (account[0],contract_key,stamp,'"B"'))
                     if result.rowcount and value["session"].get("submitted"):
                         for i,key,entry in exam_attempts(value, question_assets()[1]):
                             store("INSERT OR IGNORE INTO progress VALUES(?,?,?,?)",
-                                  (account[0],key,f"{stamp}:{i:04}",json.dumps(entry,ensure_ascii=False)),policy)
+                                  (account[0],key,f"{stamp}:{i:04}",json.dumps(entry,ensure_ascii=False)),policy,prices)
                 for owner,name,stamp,_ in batch:
                     if name.startswith("exchange:"):
                         _,g,n = name.split(":")

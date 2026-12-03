@@ -68,16 +68,16 @@ def entries(db, owner, grade):
         net_points += points
         label = "原题" if metric == "originals" else "基础题"
         if a.get("growthPolicy") == "B":
-            if not stars:
+            if not (points or stars):
                 continue
             label += "首对 · B"
         yield line(a["_name"],a.get("growthDay",a["day"]),"practice",label+" · "+a["id"],points=points,stars=stars,earned=points)
 
-    for key, day, title, reason, pts, xp, earned in db.execute("""SELECT id,day,title,reason,points,xp,
-        coalesce(earned_delta,xp) FROM family_ledger WHERE owner=? AND grade=?""",(owner,grade)):
+    for key, day, title, reason, pts, xp, earned, stars in db.execute("""SELECT id,day,title,reason,points,xp,
+        coalesce(earned_delta,xp),stars FROM family_ledger WHERE owner=? AND grade=?""",(owner,grade)):
         net_points += pts
         facts["points"] += earned
-        yield line("family:"+str(key),day,"family",title+" · "+reason,points=pts,xp=xp,earned=earned)
+        yield line("family:"+str(key),day,"family",title+" · "+reason,points=pts,xp=xp,earned=earned,stars=stars)
     for category, rules in growth_rules().items():
         for title, metric, threshold in rules:
             if facts[metric] >= threshold:
@@ -116,7 +116,8 @@ def entries(db, owner, grade):
                 yield line(name,day,kind,title,points=-amount if prefix == "gamecost" else 0,
                            stars=0 if prefix == "gamecost" else sign*amount)
     for source, table, title in (("homework","homework_checkins","作业打卡"),("oral","oral_lessons","英语口语")):
-        for key, day, stars in db.execute(f"SELECT id,day,stars FROM {table} WHERE owner=? AND grade=? AND stars<>0",
+        star_value = "coalesce(effective_stars,stars)" if source=="homework" else "stars"
+        for key, day, stars in db.execute(f"SELECT id,day,{star_value} FROM {table} WHERE owner=? AND grade=? AND {star_value}<>0",
                                           (owner,grade)):
             yield line(source+":"+str(key),day,source,title,stars=stars)
 

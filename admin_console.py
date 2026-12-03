@@ -1,7 +1,6 @@
 """Read models for the authenticated family administration console."""
 from datetime import date, datetime, time, timedelta, timezone
 import csv
-from practice_rewards import awarded_attempts
 import io
 import json
 
@@ -128,15 +127,17 @@ def read(db, name, params):
         import game_time
         return game_time.read(db, params.get("id"))
     if name == "homework":
-        from homework import FIELDS
+        from homework import FIELDS, with_rates
         where = " FROM homework_checkins WHERE owner=?"
         args = [params.get("id")]
         if params.get("level"):
             where += " AND grade=?"
             args.append(params["level"])
-        return dict(total=db.execute("SELECT COUNT(*)"+where,args).fetchone()[0],
-                    items=rows(db,"SELECT "+FIELDS+where+" ORDER BY day DESC,slot DESC LIMIT 25 OFFSET ?",
-                               [*args,(page_number(params)-1)*25]))
+        items = rows(db,"SELECT "+FIELDS+where+" ORDER BY day DESC,slot DESC LIMIT 25 OFFSET ?",
+                     [*args,(page_number(params)-1)*25])
+        for item in items:
+            with_rates(item)
+        return dict(total=db.execute("SELECT COUNT(*)"+where,args).fetchone()[0], items=items)
     if name == "accounts":
         return accounts(db,params)
     if name == "config":
@@ -172,14 +173,26 @@ def read(db, name, params):
         page = [(name,json.loads(value)) for name,value in db.execute(
             base+" ORDER BY stamp DESC,name DESC LIMIT 25 OFFSET ?",[*args,(page_number(params)-1)*25])]
         questions = {a["id"] for _,a in page}
-        points = {}
+        amounts = {}
         if questions:
+            from collections import defaultdict
+            from growth_math import economic_attempt
+            from reward_wallet import practice_awards
             marks = ",".join("?" for _ in questions)
-            history = db.execute(f"""SELECT name,value FROM progress WHERE owner=? AND name LIKE 'attempt:%'
-                AND json_extract(value,'$.id') IN ({marks}) ORDER BY stamp,name""", (params["id"],*questions))
-            records = (dict(json.loads(value), row_name=name) for name,value in history)
-            points = {a["row_name"]: 1 if a["id"].startswith("basic-") else 10 for a,_ in awarded_attempts(records)}
-        return dict(total=total,items=[dict(a,points=points.get(name,0),rowName=name) for name,a in page])
+            history = db.execute(f"""SELECT p.name,p.value,r.value FROM progress p LEFT JOIN progress r
+                ON r.owner=p.owner AND r.name='growth-math:'||p.name
+                WHERE p.owner=? AND p.name LIKE 'attempt:%' AND json_extract(p.value,'$.id') IN ({marks})
+                ORDER BY p.stamp,p.name""", (params["id"],*questions))
+            per_grade = defaultdict(list)
+            for name, raw, receipt in history:
+                a = economic_attempt(raw,receipt)
+                if a.get("grade") in range(1,9):
+                    per_grade[a["grade"]].append(dict(a, row_name=name))
+            for grade, records in per_grade.items():
+                for a,_,_,points,stars in practice_awards(records,grade):
+                    amounts[a["row_name"]] = dict(points=points,stars=stars,xp=a.get("growthXp",0))
+        zero = dict(points=0,stars=0,xp=0)
+        return dict(total=total,items=[{**a,**amounts.get(name,zero),"rowName":name} for name,a in page])
     if name == "usage":
         return usage(db,params)
     if name == "call":

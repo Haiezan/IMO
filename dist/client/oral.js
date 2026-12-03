@@ -90,7 +90,8 @@ const oralClass = (() => {
         body.append(link);note("");return;
       }
       await refreshHome();
-      body.innerHTML = "<h2>今天想聊什么？</h2><p>听老师提问，用英语回答。达标 3 星，熟练 5 星，优秀 7 星。每天前两项任务计奖。</p>";
+      const rates=home.rewardRates||{pass:{stars:3},good:{stars:5},excellent:{stars:7}};
+      body.innerHTML = "<h2>今天想聊什么？</h2><p>听老师提问，用英语回答。每天前两项任务计奖。新课达标 "+activityRewardText(rates.pass)+"，熟练 "+activityRewardText(rates.good)+"，优秀 "+activityRewardText(rates.excellent)+"。</p>";
       if (lan) body.insertAdjacentHTML("beforeend","<p>教材对话沿用已选单元，由 AI 从教材问句和扩展提示中选题。当天更换单元仍算同一项。自由聊天可练习自己的表达。</p>");
       home.topics.forEach((topic,i) => {
         const inProgress = home.recent.some(row => !row.review && row.topic === topic);
@@ -180,7 +181,7 @@ const oralClass = (() => {
         const r=lesson.review;
         body.insertAdjacentHTML("beforeend","<h3>课后点评 · "+escapeHtml(r.level)+"</h3><p>"+
           dimensions.map((d,i)=>d+" "+r.scores[i]+"/2").join("　")+"</p><p>"+escapeHtml(r.feedback)+
-          "</p><p><b>再练一句</b>　"+escapeHtml(r.practice)+"</p><p>"+escapeHtml(r.rewardNote)+" · 本次入账 "+lesson.stars+" 星</p>");
+          "</p><p><b>再练一句</b>　"+escapeHtml(r.practice)+"</p><p>"+escapeHtml(r.rewardNote)+" · "+activityRewardText(r.payment||{stars:lesson.stars})+"</p>");
       } else if (count===lesson.limit) {
         button("听老师点评并结算",async()=>{
           note("老师正在回顾整节课…");

@@ -9,6 +9,7 @@ import unicodedata
 from admin_console import audit, rows
 from homework import today
 import reward_wallet
+import activity_rewards
 from reward_wallet import available_points
 import family_shop
 
@@ -74,6 +75,9 @@ def initialize(db):
             db.execute("UPDATE family_ledger SET grade=(SELECT grade FROM users WHERE id=family_ledger.owner)")
         if "earned_delta" not in {r[1] for r in db.execute("PRAGMA table_info(family_ledger)")}:
             db.execute("ALTER TABLE family_ledger ADD COLUMN earned_delta INTEGER")
+        if "stars" not in {r[1] for r in db.execute("PRAGMA table_info(family_ledger)")}:
+            db.execute("ALTER TABLE family_ledger ADD COLUMN stars INTEGER NOT NULL DEFAULT 0")
+        activity_rewards.initialize(db)
         columns = {r[1] for r in db.execute("PRAGMA table_info(family_checkins)")}
         for name in ("ai", "parent"):
             if name not in columns:
@@ -267,10 +271,10 @@ def archive_task(db, owner, actor, data, day):
     return f"任务 #{task['id']} · {day}"
 
 
-def ledger(db, owner, actor, day, title, reason, points, grade, xp=0, task=None, task_day=None, redemption=None):
+def ledger(db, owner, actor, day, title, reason, points, grade, xp=0, task=None, task_day=None, redemption=None, *, stars=0):
     earned = points if redemption is None else 0
-    db.execute("""INSERT INTO family_ledger(owner,actor,day,title,reason,points,grade,xp,task,taskDay,redemption,earned_delta)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""", (owner,actor,day,title,reason,points,grade,xp,task,task_day,redemption,earned))
+    db.execute("""INSERT INTO family_ledger(owner,actor,day,title,reason,points,grade,xp,task,taskDay,redemption,earned_delta,stars)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""", (owner,actor,day,title,reason,points,grade,xp,task,task_day,redemption,earned,stars))
 
 
 def checkin_note(data, media):
@@ -365,10 +369,13 @@ def change_task(db, owner, actor, data, day, *, submission=None, media=None):
             require(action in ("reviewTask","correctAssessment") and data.get("confirmSeparateWork") is True,
                     "请家长核对约定的独立家庭作品后，再确认发奖。",409)
         award = settlement(db,task,target,before,state)
-        delta,xp,grade = award["points"],award["xp"],award["grade"]
+        delta,xp,stars,grade = award["points"],award["xp"],award["stars"],award["grade"]
     else:
-        delta = task["points"] * ((state == "approved") - (before == "approved"))
-        xp,grade = delta,current_grade(db,owner)
+        from growth_budget import daily_price
+        rate=daily_price(db,task,target,existing=version>0,lock=True)
+        direction=int(state=="approved")-int(before=="approved")
+        delta,xp,stars=(rate[k]*direction for k in ("points","xp","stars"))
+        grade=current_grade(db,owner)
     approved_on = (record["approvedOn"] or day) if state == "approved" else None
     db.execute("""INSERT INTO family_checkins(task,day,status,note,version,approvedOn,ai,parent) VALUES(?,?,?,?,?,?,?,?)
         ON CONFLICT(task,day) DO UPDATE SET status=excluded.status,note=excluded.note,
@@ -376,14 +383,15 @@ def change_task(db, owner, actor, data, day, *, submission=None, media=None):
         (task["id"], target, state, note, version+1, approved_on, ai, parent))
     if action in ("checkin", "undo"):
         replace_media(db, task["id"], target, media)
-    if delta or xp:
-        if delta < 0:
-            grade, = db.execute("""SELECT grade FROM family_ledger WHERE task=? AND taskDay=? AND points>0
+    if delta or xp or stars:
+        if min(delta,xp,stars)<0:
+            grade, = db.execute("""SELECT grade FROM family_ledger WHERE task=? AND taskDay=? AND (points>0 OR xp>0 OR stars>0)
                 ORDER BY id DESC LIMIT 1""", (task["id"],target)).fetchone()
-            require(available_points(db, owner, grade) >= -delta, "积分已用于兑换，请先取消待审核的兑换或补足积分。", 409)
-        reason = "家长修正评分" if action == "correctAssessment" else ("任务完成" if delta > 0 else "撤销打卡")
-        ledger(db, owner, actor, day, task["title"], reason, delta, grade, xp, task=task["id"], task_day=target)
-        if delta < 0:
+            if delta<0:
+                require(available_points(db, owner, grade) >= -delta, "积分已用于兑换，请先取消待审核的兑换或补足积分。", 409)
+        reason = "家长修正评分" if action == "correctAssessment" else ("任务完成" if state=="approved" else "撤销打卡")
+        ledger(db, owner, actor, day, task["title"], reason, delta, grade, xp, task=task["id"], task_day=target,stars=stars)
+        if delta < 0 or stars < 0:
             # Withdrawing earned points can also reverse a growth milestone's bonus stars.
             require(reward_wallet.account_snapshot(db,owner)["stars"] >= 0,
                     "成长奖励的星星已使用，请补足账号星星后重试。", 409)
@@ -498,6 +506,10 @@ def read(db, account, params, *, allow_trial=True):
                 for child in children:
                     child["remaining"] = remaining_tasks(db, child["id"], day)
                     child["pointScale"] = point_scale(db, child["id"])
+                    from growth_budget import category_rates
+                    custom=category_rates(db,child["id"])
+                    if custom:
+                        child["categoryRates"]=custom
                     if trial_active(db,child["id"],day):
                         child["growthPolicy"] = "B1"
                         if not allow_trial:
