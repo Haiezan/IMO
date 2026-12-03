@@ -18,6 +18,8 @@
     <link rel="stylesheet" href="math-selection.css">
     <link rel="stylesheet" href="math-analysis.css">
     <link rel="stylesheet" href="growth-journey.css?v=20261203-growth1">
+    <link rel="stylesheet" href="release-notices.css?v=20261203">
+    <script defer src="release-notices.js?v=20261203"></script>
   </head>
   <body>
     <a href="#main" class="skip">跳至主要内容</a>
@@ -39,6 +41,12 @@
             <span class="crumb">学习空间</span><span class="divider">/</span
             ><b id="place">成长中心</b>
           </div>
+          <section class="release-strip" aria-label="更新与公告">
+            <button type="button" class="release-open" aria-haspopup="dialog" aria-controls="release-details">
+              <strong>更新与公告</strong><span class="release-window" aria-hidden="true"><span class="release-track"></span></span><span aria-hidden="true">›</span>
+            </button>
+            <button type="button" class="release-pause" aria-label="暂停滚动" title="暂停滚动">Ⅱ</button>
+          </section>
           <span class="account-strip">
             <button id="sync-status" class="textbtn" type="button" hidden></button>
             <b id="account-name"></b>
@@ -58,6 +66,15 @@
     <dialog id="dialog">
       <button class="close" data-action-icon title="关闭" aria-label="关闭"><svg class="action-glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="/action-icons.svg#close"/></svg></button>
       <div id="inside"></div>
+    </dialog>
+    <dialog id="release-details" aria-labelledby="release-heading">
+      <form method="dialog"><button autofocus aria-label="关闭更新与公告">关闭</button></form>
+      <h2 id="release-heading">更新与公告</h2>
+      <article><small>版本更新 · 2026 年 12 月 3 日</small><h3>家庭版成长奖励更新</h3>
+        <p>完成符合条件的学习或家庭任务后，默认每获得 1 积分计 1 经验，每获得 1 颗星计 5 经验。每日经验无上限。打开成长中心，可查看当前等级和升级进度。</p>
+        <p>家长在后台「奖励规则」可为全家批量调整金额。奖励商店里的每件奖品标明积分价或星星价，兑换时只扣标明的币种。</p></article>
+      <article><small>学习公告</small><h3>升年级后，成长记录继续累计</h3>
+        <p>升年级后请继续使用原来的学生账号。积分、星星、经验及收藏随账号保留，作答记录仍可按当时的年级查看。</p></article>
     </dialog>
     <script defer src="bank.js"></script>
     <script defer src="hints.js"></script>
