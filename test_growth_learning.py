@@ -92,14 +92,14 @@ class LearningGoalsTests(unittest.TestCase):
 
         self.math(fresh,self.q["id"],self.q["answer"],number=2)
         self.math(fresh,self.q["id"],self.q["answer"],number=2)
-        self.assertEqual(self.wallet(),(5,4))
+        self.assertEqual(self.wallet(),(5,5))
         self.assertTrue(learning.completed_today(self.db,"alice",self.day))
         self.reserve(code=409)
         self.day="2026-12-02"
         self.reserve(code=409)
         _,due=self.reserve("review")
         self.math(due,self.q["id"],self.q["answer"])
-        self.assertEqual(self.wallet(),(10,8))
+        self.assertEqual(self.wallet(),(10,10))
         self.assertEqual(learning.read(self.db,self.child,{"owner":"bob"})[0],403)
 
     def test_basic_unverified_waits_and_three_distinct_ids_settle_once(self):
@@ -112,7 +112,7 @@ class LearningGoalsTests(unittest.TestCase):
             self.math(key,qid,"sample",proof=(i!=2))
         self.assertEqual(self.wallet(),(0,0))
         self.math(key,ids[2],"verified retry",number=2,proof=True)
-        self.assertEqual(self.wallet(),(5,4))
+        self.assertEqual(self.wallet(),(5,5))
 
     def test_first_exposure_in_another_math_session_cannot_be_relabelled_new(self):
         self.enable()
@@ -129,14 +129,14 @@ class LearningGoalsTests(unittest.TestCase):
             self.day=d
             _,key=self.reserve("review")
             self.math(key,self.q["id"],self.q["answer"])
-        self.assertEqual(self.wallet(),(15,15))
+        self.assertEqual(self.wallet(),(15,18))
         self.day="2026-12-13"
         self.math("later",self.q["id"],"wrong")
         self.day="2026-12-14"
         self.reserve("review",code=409)
         with self.db:
             self.assertIsNone(learning.breakthrough(self.db,"alice",1,"math:"+self.q["id"],"repeat"))
-        self.assertEqual(self.wallet(),(15,15))
+        self.assertEqual(self.wallet(),(15,18))
 
     def test_english_old_session_keeps_a_new_reservation_is_only_credited_at_goal(self):
         book="gz-1a"
@@ -161,11 +161,11 @@ class LearningGoalsTests(unittest.TestCase):
         for _ in range(2):
             r=api("answer",id=new["id"],index=0,answer=words[1]["en"])
             self.assertEqual(r["feedback"]["points"],0)
-            self.assertEqual(r["feedback"]["growthTarget"],dict(points=5,xp=4))
+            self.assertEqual(r["feedback"]["growthTarget"],dict(points=5,xp=5))
             self.assertEqual(r["summary"]["goalPoints"],5)
-        self.assertEqual(self.wallet(),(6,5))
+        self.assertEqual(self.wallet(),(6,6))
         totals=api("home")["today"]
-        self.assertEqual((totals["points"],totals["goalPoints"],totals["goalXp"]),(1,5,4))
+        self.assertEqual((totals["points"],totals["goalPoints"],totals["goalXp"]),(1,5,5))
 
     def test_english_reservation_uses_owner_due_first_exposure_and_independent_answer(self):
         book="gz-1a"

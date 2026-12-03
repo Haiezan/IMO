@@ -109,7 +109,7 @@ class FamilyGrowthTests(unittest.TestCase):
         child = self.snapshot()["tasks"]
         sibling = self.snapshot(self.sibling)["tasks"]
         self.assertEqual([x["points"] for x in child], [4, 4])
-        self.assertEqual([x["points"] for x in sibling], [5, 5])
+        self.assertEqual([x["points"] for x in sibling], [4, 4])
         for task in child:
             self.checkin(task["id"])
         self.assertEqual(sorted(x["status"] for x in self.snapshot()["tasks"]), ["approved", "pending"])
@@ -167,7 +167,7 @@ class FamilyGrowthTests(unittest.TestCase):
         self.command(self.adult,"setPointScale",400,amounts=[3,2,9,10,11],previous=defaults)
         self.command(self.adult,"setPointScale",amounts=changed,previous=defaults)
         self.command(self.adult,"setPointScale",409,amounts=defaults,previous=defaults)
-        self.assertEqual(family.point_scale(self.db,"sibling"),defaults)
+        self.assertEqual(family.point_scale(self.db,"sibling"),changed)
         after = self.task()
         prices = dict(self.db.execute("SELECT id,points FROM family_tasks"))
         self.assertEqual((prices[before],prices[after]),(5,4))

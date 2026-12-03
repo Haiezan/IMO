@@ -117,7 +117,7 @@ def check(browser,base,parent_name,password,child,sibling):
                                     data={"id":child,"previousGrade":3,"grade":4})
         assert updated.ok
         assert values(child)["checkin.daily"]==dict(points=None,xp=0,stars=1)
-        assert wallet(child)==initial_wallet and values(sibling)==initial_sibling
+        assert wallet(child)==initial_wallet and values(sibling)==values(child)
         view.get_by_role("button",name="恢复所选原规则").click()
         result=save(page)
         assert result.ok and result.request.post_data_json["reset"] is True
@@ -131,6 +131,7 @@ def check(browser,base,parent_name,password,child,sibling):
             assert drawer.evaluate("el=>el.scrollWidth<=el.clientWidth"),width
             page.keyboard.press("Escape")
         page.set_viewport_size({"width":1024,"height":768})
+        page.goto(url)
         page.get_by_role("link",name="作业打卡").click()
         page.get_by_role("button",name="查看与修正").click()
         drawer.get_by_label("作业评分").fill("70")
@@ -167,14 +168,14 @@ def check_trial_estimates(browser,base,parent_name,password,child):
                 expect(panel.get_by_role("columnheader",name="B 档可估积分区间")).to_have_count(0)
                 expect(section).to_contain_text("A 档实得")
             else:
-                expect(panel).to_contain_text("5 积分 · 4 经验")
+                expect(panel).to_contain_text("5 积分 · 5 经验")
                 expect(panel.get_by_role("columnheader",name="B 档可估积分区间")).to_be_visible()
                 expect(section).to_contain_text("B 档可估部分")
         inspect(False)
         url=base+"/api/admin/reward-rules"
         version=parent.request.get(url+"?"+urlencode(dict(id=child))).json()["version"]
         response=parent.request.post(url,headers={"Origin":base},
-            data=dict(id=child,version=version,keys=["checkin.daily"],changes=dict(points=4)))
+            data=dict(scope="household",version=version,keys=["checkin.daily"],changes=dict(points=4)))
         assert response.ok,response.text()
         page.reload()
         inspect(True)

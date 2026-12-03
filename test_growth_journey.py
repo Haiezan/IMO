@@ -162,8 +162,8 @@ class GrowthJourneyTests(unittest.TestCase):
                          growthAwarded=True,growthPoints=37,growthStars=3,growthXp=8)
             self.db.execute("INSERT INTO progress VALUES('student',?,?,?)",("growth-math:"+name,self.day,json.dumps(receipt)))
             ledger(self.db,"student","adult","2026-11-23","练习成长经验","答题",0,1,8)
-            self.db.execute("INSERT INTO family_point_rules VALUES('student','[3,9,10,12,15]')")
-            self.db.executemany("INSERT INTO family_reward_rules(owner,rule,points,xp) VALUES('student',?,?,?)",[
+            self.db.execute("INSERT INTO household_point_scale VALUES(1,'[3,9,10,12,15]')")
+            self.db.executemany("INSERT INTO household_reward_rules(rule,points,xp) VALUES(?,?,?)",[
                 ("math.original",200,141),("trial.original",2,3),("trial.learn",7,6),
                 ("trial.break",4,8),("family.chore",7,12)])
             for cat,difficulty in (("chore",1),("sport",2)):
@@ -189,18 +189,18 @@ class GrowthJourneyTests(unittest.TestCase):
     def test_unmapped_custom_pay_or_old_english_cap_suppresses_b_estimate_only(self):
         import english_engine
         with self.db:
-            self.db.execute("INSERT INTO family_reward_rules(owner,rule,stars) VALUES('student','oral.good',7)")
+            self.db.execute("INSERT INTO household_reward_rules(rule,stars) VALUES('oral.good',7)")
             self.db.execute("INSERT INTO family_reward_rules(owner,rule,points) VALUES('other','oral.good',8)")
         forecast=lambda:self.read(self.parent,owner="student",view="preview")
-        self.assertEqual(forecast()["incomplete"],[])
+        self.assertEqual(forecast()["incomplete"],["口语结课"])
         with self.db:
-            self.db.execute("UPDATE family_reward_rules SET xp=5 WHERE owner='student'")
+            self.db.execute("UPDATE household_reward_rules SET xp=5")
         info=forecast()
         self.assertEqual(info["incomplete"],["口语结课"])
         self.assertTrue(all(w["candidateP"] is None and w["candidateXp"] is None and w["actualP"]==0 for w in info["weeks"]))
         with self.db:
-            self.db.execute("DELETE FROM family_reward_rules WHERE owner='student'")
-            english_engine.put_prefs(self.db,"student",{"cap":0})
+            self.db.execute("DELETE FROM household_reward_rules")
+            self.db.execute("INSERT INTO household_reward_rules(rule,points) VALUES('english.budget',0)")
         info=forecast()
         self.assertFalse(info["standardEnglish"])
         self.assertIn("教材英语的原有分值或每日上限",info["incomplete"])

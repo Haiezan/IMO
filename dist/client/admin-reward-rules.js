@@ -12,21 +12,21 @@ const ParentRewardRules = (() => {
   }
 
   function locationFor(base) {
-    return routeUrl("account",{...base,tab:"rewards",view:"rules"});
+    return "#reward-rules";
   }
 
   function entry(host,base) {
     const head=node("div",null,"accounts-heading");
     head.append(node("h2","奖励规则"),link("管理奖励规则",locationFor(base)));
-    host.append(head,node("p","为这个孩子调整今后学习、打卡等活动获得的积分、经验和星星。","muted"));
+    host.append(head,node("p","为全家调整今后学习、打卡等活动获得的积分、经验和星星。","muted"));
   }
 
   async function show(host,student,base) {
-    const endpoint=path+"?id="+encodeURIComponent(student.id);
+    const endpoint=path;
     const head=node("div",null,"accounts-heading");
-    head.append(node("h2","奖励规则"),link("返回成长与奖励",routeUrl("account",{...base,tab:"rewards"})));
+    head.append(node("h2","奖励规则"),link("返回工作台","#home"));
     host.classList.add("reward-rule-editor");
-    host.append(head,node("p","设置跟随"+student.name+"的账号，升年级后继续使用。今后新开始的活动按新设置结算，已有任务的约定、余额和历史奖励保留。"));
+    host.append(head,node("p","全家孩子共用这套规则，新账号自动适用。默认经验按积分＋星星×5计算。今后新开始的活动按新设置结算，已有任务的约定、余额和历史奖励保留。"));
     let snapshot=await api(endpoint);
     const selected=new Set();
     const filters=node("div",null,"toolbar");
@@ -100,7 +100,7 @@ const ParentRewardRules = (() => {
         (button?.isConnected&&!button.disabled?button:group).focus();
       }
       const target=items.length===1?items[0].title:items.length+" 项奖励规则";
-      form.append(node("p",student.name+" · "+target));
+      form.append(node("p","全家 · "+target));
       if(items.length>1) {
         const details=node("details"),names=node("ul");
         details.append(node("summary","查看所选规则"));
@@ -112,6 +112,7 @@ const ParentRewardRules = (() => {
       form.append(fields);
       const edits=new Map();
       for(const [key,title] of columns) {
+        if(!items.every(item=>!item.units || item.units.includes(key)))continue;
         const section=node("div",null,"rr-field");
         const mode=field(section,title+"设置","mode-"+key,[["keep","保持现状"],["fixed","设为固定值"],["default","恢复原规则"]],restore?"default":"keep");
         const v=items.length===1?items[0].overrides[key]:null;
@@ -155,10 +156,10 @@ const ParentRewardRules = (() => {
           if(mode.value==="fixed")changes[key]=amount.valueAsNumber;
           if(mode.value==="default")changes[key]=null;
         }
-        const resetAll=columns.every(([key])=>changes[key]===null);
+        const resetAll=restore || columns.every(([key])=>changes[key]===null);
         busy=true;fields.disabled=true;toggleSave();error.textContent="";
         try{
-          const updated=await api(path,{id:student.id,version:snapshot.version,keys,...(resetAll?{reset:true}:{changes})});
+          const updated=await api(path,{scope:'household',version:snapshot.version,keys,...(resetAll?{reset:true}:{changes})});
           if(!host.isConnected)return;
           snapshot=updated;draw();
           notice.textContent=resetAll?"已为 "+keys.length+" 项恢复原规则。":"已保存 "+keys.length+" 项规则的调整。";

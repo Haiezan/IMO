@@ -276,9 +276,9 @@ globalThis.GrowthJourney = (() => {
       if(!limited) {
         const amount=r=>r.points+" 分、"+r.xp+" 经验";
         area.append(el("p","区间从 0 起，上端假设对应成果均已提前预约。按当前规则，新学和复习每天各至多一个目标，每个 "+
-          amount(f.rates.learn)+"。教材首次掌握每天最多一个，计 "+amount(f.rates.breakthrough)+"。每天前五道不同原题首次答对，每道计 "+amount(f.rates.original)+"。"),
-          el("p","已确认的家务、习惯、运动、乐器和艺术按当前家庭档位和类别金额组合。家庭任务每日分别最多 "+
-            f.budget.points+" 积分和 "+f.budget.xp+" 经验。难题独立性、口语复述、跨教材同义词与阶段回顾等仍需单独核实。"));
+          amount(f.rates.learn)+"。教材首次掌握每天最多一个，计 "+amount(f.rates.breakthrough)+"。不同原题首次答对可获经验，按"+(f.rates.original.xp==null?"积分和难度星数":f.rates.original.xp+" 经验")+"结算。每天前五道可获得每道 "+f.rates.original.points+" 积分。"),
+          el("p","已确认的家务、习惯、运动、乐器和艺术按当前家庭档位和类别金额组合。家庭任务每日最多 "+
+            f.budget.points+" 积分，经验按完成情况累计。难题独立性、口语复述、跨教材同义词与阶段回顾等仍需单独核实。"));
       }
       area.append(el("p","仍有 "+f.pendingTasks+" 项待审核任务，按原约合计 "+f.pendingPrice+" 分。另有 "+f.recurringTasks+
         " 项未归档日常计划。"));

@@ -50,7 +50,16 @@ def check(browser, database, base, password, snapshots):
     expect(adult.locator(".en-admin")).to_contain_text("当前版本已发布")
     adult.get_by_text("目标与报告",exact=True).click()
     expect(adult.locator('select[name="book"]')).to_have_value("")
-    adult.locator('input[name="cap"]').fill("3")
+    plan=adult.url
+    adult.get_by_role("link",name="调整全家教材奖励规则").click()
+    adult.get_by_role("button",name="调整教材每日积分预算").click()
+    drawer=adult.get_by_role("dialog")
+    drawer.get_by_label("积分设置").select_option("fixed")
+    drawer.get_by_label("积分数值").fill("3")
+    drawer.get_by_role("button",name="保存设置").click()
+    expect(drawer).not_to_be_visible()
+    adult.goto(plan)
+    adult.locator('input[name="minutes"]').fill("6")
     adult.get_by_role("button",name="保存目标").click()
     expect(adult.locator(".en-admin [role=status]")).to_contain_text("已保存")
     expect(adult.locator('select[name="book"]')).to_have_value("")
@@ -142,7 +151,7 @@ def check(browser, database, base, password, snapshots):
     adult.keyboard.press("Escape")
     with closing(lan.connect(database)) as db:
         assert db.execute("SELECT count(*),sum(points) FROM english_answers").fetchone()==(3,1)
-        assert db.execute("SELECT count(*) FROM family_ledger").fetchone()==(1,)
+        assert db.execute("SELECT count(*) FROM family_ledger WHERE title LIKE '英语练习%'").fetchone()==(1,)
     assert not errors,errors
     context.close()
 

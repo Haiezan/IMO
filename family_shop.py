@@ -10,12 +10,15 @@ from reward_wallet import available_points
 
 
 KINDS = {"physical", "experience", "family", "decoration", "custom"}
+CURRENCY = "TEXT NOT NULL DEFAULT 'points' CHECK(currency IN ('points','stars'))"
 REWARD_COLUMNS = {
+    "currency":CURRENCY,
     "kind": "TEXT NOT NULL DEFAULT 'custom'", "instructions": "TEXT NOT NULL DEFAULT ''",
     "stock": "INTEGER CHECK(stock>=0)", "weeklyLimit": "INTEGER CHECK(weeklyLimit>0)",
     "version": "INTEGER NOT NULL DEFAULT 1",
 }
 ORDER_COLUMNS = {
+    "currency":CURRENCY,
     "grade": "INTEGER CHECK(grade BETWEEN 1 AND 8)", "cost": "INTEGER CHECK(cost>0)", "title": "TEXT",
     "rewardVersion": "INTEGER", "debit": "INTEGER REFERENCES family_ledger(id)",
     "wish": "INTEGER REFERENCES growth_wishes(id)", "heldStock": "INTEGER NOT NULL DEFAULT 0",
@@ -70,22 +73,24 @@ def optional_int(data, key, low):
 def save_reward(db, owner, actor, data, day):
     new = data["action"] == "createReward"
     title, cost = family.text_value(data,"title",60), family.integer(data,"cost",1,9999)
+    currency=family.choice(data,"currency",{"points","stars"}) if "currency" in data else None
     kind = family.choice(data,"kind",KINDS) if "kind" in data else "custom"
     instructions = family.text_value(data,"instructions",200,optional=True)
     stock, limit = optional_int(data,"stock",0), optional_int(data,"weeklyLimit",1)
     if new:
         total, = db.execute("SELECT count(*) FROM family_rewards WHERE owner=? AND archived=0",(owner,)).fetchone()
         family.require(total < 30, "奖励已满 30 项，请先下架暂时不用的奖励。", 409)
-        item = db.execute("""INSERT INTO family_rewards(owner,title,cost,kind,instructions,stock,weeklyLimit)
-            VALUES(?,?,?,?,?,?,?)""", (owner,title,cost,kind,instructions,stock,limit)).lastrowid
+        item = db.execute("""INSERT INTO family_rewards(owner,title,cost,kind,instructions,stock,weeklyLimit,currency)
+            VALUES(?,?,?,?,?,?,?,?)""", (owner,title,cost,kind,instructions,stock,limit,currency or "points")).lastrowid
     else:
         item = family.integer(data,"reward")
         old = product(db,owner,item)
         check_version(data,"rewardVersion",old["version"],required=True)
         family.require(kind == old["kind"], "已上架的奖励不能更改类型。")
-        db.execute("""UPDATE family_rewards SET title=?,cost=?,stock=?,weeklyLimit=?,instructions=?,version=version+1
-            WHERE id=?""", (title,cost,stock,limit,instructions,item))
-    return f"奖励 #{item} · {cost} 积分"
+        db.execute("""UPDATE family_rewards SET title=?,cost=?,stock=?,weeklyLimit=?,instructions=?,currency=?,version=version+1
+            WHERE id=?""", (title,cost,stock,limit,instructions,currency or old["currency"],item))
+    unit=currency or ("points" if new else old["currency"])
+    return f"奖励 #{item} · {cost} " + ("星" if unit=="stars" else "积分")
 
 
 def week_start(day):
@@ -133,7 +138,11 @@ def request_order(db, owner, actor, data, day):
         family.require(used < r["weeklyLimit"], "本周这项奖励的兑换名额已用完。",409)
     family.require(r["stock"] is None or r["stock"] > 0,"这项奖励暂时没有库存。",409)
     grade = family.current_grade(db,owner)
-    family.require(available_points(db,owner,grade) >= r["cost"], "账号可用积分不足。",409)
+    unit=r["currency"]
+    family.require(family.reward_wallet.account_snapshot(db,owner)[unit]>=r["cost"],"账号余额不足。",409)
+    if unit=="stars" or "currency" in data:
+        family.require(data.get("currency")==unit,"奖励币种已更新，请刷新后确认。",409)
+        check_version(data,"rewardVersion",r["version"],required=True)
     wish = db.execute("""SELECT id,grade FROM growth_wishes WHERE owner=? AND reward=? AND status='active'""",
                       (owner,r["id"])).fetchone()
     if "wish" in data:
@@ -142,25 +151,25 @@ def request_order(db, owner, actor, data, day):
         legacy_wish = wish and requested==0 and "grade" in data and wish[1]!=data["grade"]
         family.require(requested==(wish[0] if wish else 0) or legacy_wish, "相关心愿已更新，请刷新。",409)
     order = db.execute("""INSERT INTO family_redemptions(reward,day,status,grade,cost,title,rewardVersion,
-        instructions,wish,heldStock) VALUES(?,?,'pending',?,?,?,?,?,?,?)""",
+        instructions,wish,heldStock,currency) VALUES(?,?,'pending',?,?,?,?,?,?,?,?)""",
         (r["id"],day,grade,r["cost"],r["title"],r["version"],r["instructions"],wish[0] if wish else None,
-         int(r["stock"] is not None))).lastrowid
+         int(r["stock"] is not None),unit)).lastrowid
     if r["stock"] is not None:
         db.execute("UPDATE family_rewards SET stock=stock-1,version=version+1 WHERE id=?", (r["id"],))
-    family.ledger(db,owner,actor,day,r["title"],"申请兑换",-r["cost"],grade,redemption=order)
-    debit, = db.execute("SELECT id FROM family_ledger WHERE redemption=? AND points<0",(order,)).fetchone()
+    family.ledger(db,owner,actor,day,r["title"],"申请兑换",-r["cost"] if unit=="points" else 0,grade,redemption=order,stars=-r["cost"] if unit=="stars" else 0)
+    debit, = db.execute("SELECT id FROM family_ledger WHERE redemption=? AND (points<0 OR stars<0)",(order,)).fetchone()
     db.execute("UPDATE family_redemptions SET debit=? WHERE id=?",(debit,order))
     return f"兑换 #{order}"
 
 
 def refund_order(db, owner, actor, day, c, reason):
-    debit = db.execute("""SELECT title,-points,grade FROM family_ledger
-        WHERE id=? AND owner=? AND redemption=? AND points<0""",(c["debit"],owner,c["id"])).fetchone()
+    debit = db.execute("""SELECT title,-points,-stars,grade FROM family_ledger
+        WHERE id=? AND owner=? AND redemption=? AND (points<0 OR stars<0)""",(c["debit"],owner,c["id"])).fetchone()
     family.require(debit,"无法核对原扣款，请家长核对记录后处理。",409)
-    refunded = db.execute("SELECT 1 FROM family_ledger WHERE redemption=? AND points>0",(c["id"],)).fetchone()
+    refunded = db.execute("SELECT 1 FROM family_ledger WHERE redemption=? AND (points>0 OR stars>0)",(c["id"],)).fetchone()
     family.require(not refunded,"这笔订单已有退款记录，请核对账本。",409)
-    title,cost,grade = debit
-    family.ledger(db,owner,actor,day,title,reason,cost,grade,redemption=c["id"])
+    title,cost,stars,grade = debit
+    family.ledger(db,owner,actor,day,title,reason,cost,grade,redemption=c["id"],stars=stars)
 
 
 def restore_stock(db, c):
@@ -278,7 +287,7 @@ def estimate(db, owner, day, remaining):
     return week_range(totals,remaining) if observed_start else None
 
 
-def snapshot(db, owner, params, day, points):
+def snapshot(db, owner, params, day, points, stars):
     grade = family.current_grade(db,owner)
     rewards = rows(db,"""SELECT r.*,EXISTS(SELECT 1 FROM family_redemptions c
             WHERE c.reward=r.id AND c.status='pending') AS pending,
@@ -290,19 +299,19 @@ def snapshot(db, owner, params, day, points):
             (SELECT 1 FROM family_delivery_corrections x WHERE x.redemption=c.id)) AS owned
         FROM family_rewards r WHERE r.owner=? AND r.archived=0 ORDER BY r.id""",
         (week_start(day).isoformat(),day,owner))
-    current = rows(db,"""SELECT w.id,w.grade,w.reward,r.cost,r.title,r.archived FROM growth_wishes w
+    current = rows(db,"""SELECT w.id,w.grade,w.reward,r.cost,r.currency,r.title,r.archived FROM growth_wishes w
         JOIN family_rewards r ON r.id=w.reward WHERE w.owner=? AND w.status='active'""",(owner,))
     wish = current[0] if current else None
     if wish:
-        wish["points"] = points
+        wish["points"] = stars if wish["currency"]=="stars" else points
         wish["remaining"] = max(0,wish["cost"]-wish["points"])
         want_estimate = params.get("wishEstimate","0")=="1" and not wish["archived"]
-        wish["etaWeeks"] = estimate(db,owner,day,wish["remaining"]) if want_estimate else None
+        wish["etaWeeks"] = estimate(db,owner,day,wish["remaining"]) if want_estimate and wish["currency"]=="points" else None
     from family_overview import page_number
     page = page_number(params,"redemptionPage")
     source = """ FROM family_redemptions c JOIN family_rewards r ON c.reward=r.id
         LEFT JOIN family_delivery_corrections x ON x.redemption=c.id WHERE r.owner=?"""
-    history = rows(db,"""SELECT c.id,c.day,c.status,c.reward,coalesce(c.title,r.title) title,coalesce(c.cost,r.cost) cost,
+    history = rows(db,"""SELECT c.id,c.day,c.status,c.reward,c.currency,coalesce(c.title,r.title) title,coalesce(c.cost,r.cost) cost,
         c.grade,c.version,c.approvedOn,c.dueDay,c.closedOn,c.cancelAskedOn,c.wish,c.instructions,c.feedback,
         x.reason AS correction,x.refunded,x.restocked""" + source
         + " ORDER BY c.id DESC LIMIT ? OFFSET ?",(owner,family.PAGE_SIZE,(page-1)*family.PAGE_SIZE))
@@ -315,4 +324,4 @@ def snapshot(db, owner, params, day, points):
     past_count, = db.execute("SELECT count(*) FROM growth_wishes WHERE owner=? AND status='fulfilled'",(owner,)).fetchone()
     return dict(rewards=rewards,redemptions=history,redemptionPage=page,redemptionTotal=count,
                 wish=wish,pastWishes=past,pastWishTotal=past_count,wishPage=wish_page,
-                currentGrade=grade,shopGrade=grade,shopPoints=points)
+                currentGrade=grade,shopGrade=grade,shopPoints=points,shopStars=stars)

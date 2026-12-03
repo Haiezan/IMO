@@ -59,16 +59,16 @@ def initialize(db):
         for sid,owner,grade in db.execute("""SELECT s.id,s.owner,u.grade FROM english_sessions s
             JOIN users u ON u.id=s.owner WHERE s.cursor<s.total AND NOT EXISTS
             (SELECT 1 FROM activity_reward_terms t WHERE t.owner=s.owner AND t.source='english' AND t.ref=s.id)"""):
-            awards.lock(db,owner,"english",sid,english_rates(db,owner,editable_prefs(db,owner,grade),legacy=True))
+            awards.lock(db,owner,"english",sid,english_rates(db,owner,editable_prefs(db,owner,grade,legacy=True),legacy=True))
 
 
 def english_rates(db,owner,cfg,*,legacy=False):
-    from reward_rules import overrides
-    result={"cap":cfg["cap"]}
+    from reward_rules import overrides,priced
+    result={"cap":cfg["cap"],"formula":not legacy}
     for key,name in (("first","firstPoints"),("review","reviewPoints"),("master","masterPoints")):
-        default=cfg[name]
+        default=cfg[name] if legacy else (3 if key=="master" else 1)
         custom={} if legacy else overrides(db,owner,"english."+key)
-        result[key]= dict(points=default,xp=default,stars=0) | custom
+        result[key]=dict(points=default,xp=default,stars=0) if legacy else priced(custom,default,default,0)
         result[key]["linkedXp"]="xp" not in custom
     return result
 
@@ -81,7 +81,7 @@ def online_voice_default():
     return os.getenv("MATHATLAS_ENGLISH_ONLINE_VOICE") == "1"
 
 
-def editable_prefs(db, owner, grade):
+def editable_prefs(db, owner, grade, *, legacy=False):
     """Keep inherited voice permissions absent from preference writes and audits."""
     record = db.execute("SELECT prefs FROM english_prefs WHERE owner=?", (owner,)).fetchone()
     basics = grade <= 3
@@ -90,6 +90,11 @@ def editable_prefs(db, owner, grade):
                   disabled=[], intervals=memory.INTERVALS.copy(), thresholds=progress.THRESHOLDS.copy())
     if record:
         config.update(json.loads(record[0]))
+    if not legacy:
+        from reward_rules import overrides
+        config["cap"]=overrides(db,owner,"english.budget").get("points",10)
+        for key,default in (("first",1),("review",1),("master",3)):
+            config[key+"Points"]=overrides(db,owner,"english."+key).get("points",default)
     if config["locked"]:
         config.setdefault("allowedRangeMode", infer_mode(config["allowedUnits"]))
     return config
@@ -128,12 +133,11 @@ def boolean(data, key, default=False):
 
 
 def put_prefs(db, owner, settings):
-    # A future switch requires explicit consent to the standard English price mapping.
-    # After consent keep the published terms consistent with both the parent form and new goals.
-    if db.execute("SELECT 1 FROM growth_enrolments WHERE owner=?",(owner,)).fetchone():
-        defaults = {"cap":10,"firstPoints":1,"reviewPoints":1,"masterPoints":3}
-        require(all(settings.get(k,v)==v for k,v in defaults.items()),
-                "该孩子已同意 B 档试点，无法另行调整逐题计奖。生效前可在账号奖励页撤销预约。",409)
+    # Preserve archived personal prices while writing the current learning plan.
+    previous=db.execute("SELECT prefs FROM english_prefs WHERE owner=?",(owner,)).fetchone()
+    old=json.loads(previous[0]) if previous else {}
+    economic={"cap","firstPoints","reviewPoints","masterPoints"}
+    settings={k:v for k,v in settings.items() if k not in economic} | {k:v for k,v in old.items() if k in economic}
     db.execute("INSERT OR REPLACE INTO english_prefs VALUES (?,?)", (owner, encode(settings)))
 
 
@@ -391,8 +395,9 @@ def configure(db,owner,grade,data,actor):
             grade = student[0]
             ctx = Context(db,owner,grade,True)
             cfg = ctx.settings
-            for key,low,high in (("minutes",1,60),("goal",1,100),("new",0,50),("review",0,100),
-                                 ("cap",0,50),("firstPoints",0,5),("reviewPoints",0,5),("masterPoints",0,10)):
+            require(all(k not in data or data[k]==cfg[k] for k in ("cap","firstPoints","reviewPoints","masterPoints")),
+                    "请在全家奖励规则中调整教材奖励和每日积分预算。",409)
+            for key,low,high in (("minutes",1,60),("goal",1,100),("new",0,50),("review",0,100)):
                 if key in data:
                     cfg[key] = integer(data,key,low,high)
             if "disabled" in data:
@@ -671,7 +676,11 @@ def reward(ctx,item,facts,s):
     # Unchanged A rules grant XP in proportion to the points that fit the daily cap.
     xp=min(points,rate["xp"]) if rate["linkedXp"] and rate["points"]==rate["xp"] else rate["xp"]
     stars=rate["stars"]
-    if count>=cap or not (points or xp or stars):
+    if cfg.get("formula"):
+        xp=rate["xp"]
+        if count>=cap:
+            points=stars=0
+    if (count>=cap and not cfg.get("formula")) or not (points or xp or stars):
         return 0,None
     ledger(ctx.db,ctx.owner,ctx.owner,ctx.day,"英语练习 · " + item["en"][:60],reason,points,ctx.grade,xp=xp,stars=stars)
     return points,ctx.db.execute("SELECT last_insert_rowid()").fetchone()[0]

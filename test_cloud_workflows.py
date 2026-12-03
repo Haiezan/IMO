@@ -105,7 +105,7 @@ class CloudWorkflows(unittest.TestCase):
         self.request(self.phone, "/api/progress", {"owner": self.owner, "rows": [row]})
         snapshot = self.request(tablet, "/api/progress")
         self.assertEqual(snapshot["owner"], self.owner)
-        self.assertEqual(snapshot["rows"], [{**row, "value": {**row["value"], "ok": True}}])
+        self.assertEqual([r for r in snapshot["rows"] if r["name"].startswith("attempt:")], [{**row, "value": {**row["value"], "ok": True}}])
 
     def test_parent_scores_offline_homework_and_model_grades_after_reconnect(self):
         model = self.enterContext(ThreadingHTTPServer(("127.0.0.1", 0), HomeworkModel,

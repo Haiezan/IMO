@@ -39,15 +39,15 @@ class BudgetPreviewTests(unittest.TestCase):
                   "proposed":[{"task":key,"points":price} for key,price in ids],**options}
         return family.write(self.db,self.parent,inputs)
 
-    def test_two_independent_limits_and_reversal_preserves_slot(self):
+    def test_only_points_limited_and_reversal_preserves_slot(self):
         first, hard, third = self.task(3,12),self.task(5,12),self.task(2,5)
         before = self.db.total_changes
         code,data = self.preview([(first,8),(hard,3),(third,5)])
         self.assertEqual(code,200,data)
         self.assertEqual(len(data["days"]),7)
         day = data["days"][0]
-        self.assertEqual([r["outcome"] for r in day["tasks"]],["reserved","over","reserved"])
-        self.assertEqual((day["points"],day["xp"],day["legacyTotal"]),(13,13,29))
+        self.assertEqual([r["outcome"] for r in day["tasks"]],["reserved","reserved","over"])
+        self.assertEqual((day["points"],day["xp"],day["legacyTotal"]),(11,11,29))
         r=day["tasks"][0]
         deltas=[changes(r,a,b) for a,b in [("open","approved"),("approved","approved"),
                                              ("approved","undone"),("undone","approved")]]
@@ -55,7 +55,7 @@ class BudgetPreviewTests(unittest.TestCase):
         self.assertTrue(all(d["claim"]==["child",first,self.day] and d["grade"]==4 for d in deltas))
         # Points capacity is checked separately from the XP capacity.
         _,other = self.preview([(first,10),(third,8),(hard,3)])
-        self.assertEqual([t["points"] for t in other["days"][0]["tasks"]],[10,0,0])
+        self.assertEqual([t["points"] for t in other["days"][0]["tasks"]],[10,0,3])
         self.assertEqual(self.db.total_changes,before)
         self.assertEqual(family.wallet(self.db,"child"),(0,0))
 
@@ -72,7 +72,7 @@ class BudgetPreviewTests(unittest.TestCase):
         legacy, blocked=today["tasks"]
         self.assertEqual((legacy["outcome"],legacy["points"],legacy["grade"],legacy["net"]["points"]),
                          ("legacy",99,3,0))
-        self.assertEqual((blocked["outcome"],today["freePoints"],today["freeXp"]),("over",0,0))
+        self.assertEqual((blocked["outcome"],today["freePoints"],today["freeXp"]),("over",0,None))
         self.assertEqual(tomorrow["tasks"][0]["claim"],["child",new,"2026-12-04"])
         self.assertEqual(tomorrow["tasks"][0]["grade"],4)
         with self.db:
@@ -128,17 +128,17 @@ class BudgetPreviewTests(unittest.TestCase):
         with patch.object(family,"today",return_value="2026-12-04"), patch("growth_budget.trial_active",return_value=False):
             for _ in range(2):
                 self.command(self.parent,"reviewTask",**approve)
-            self.assertEqual((family.available_points(self.db,"child",4),family.wallet(self.db,"child")),(3,(3,5)))
+            self.assertEqual((family.available_points(self.db,"child",4),family.wallet(self.db,"child")),(3,(3,3)))
             args=dict(task=task,day=self.day)
             self.command(self.parent,"correctAssessment",**args,version=2,assessment=dict(verdict="fail",score=40))
             self.command(self.parent,"correctAssessment",**args,version=3,assessment=dict(verdict="pass",score=65))
             self.assertEqual(self.db.execute("SELECT grade,points,xp FROM family_ledger ORDER BY id").fetchall(),
-                             [(4,3,5),(4,-3,-5),(4,3,5)])
+                             [(4,3,3),(4,-3,-3),(4,3,3)])
             # A signed recurring plan continues at its own price when the parent returns to A.
             with patch("family_assessment.assess",return_value=dict(verdict="pass",score=80,feedback="达标",writing=None)):
                 self.command(self.child,"checkin",task=task,day="2026-12-04",note="收拾好了")
             self.command(self.parent,"reviewTask",task=task,day="2026-12-04",version=1,decision="approve")
-            self.assertEqual(family.wallet(self.db,"child"),(6,10))
+            self.assertEqual(family.wallet(self.db,"child"),(6,6))
 
     def test_active_trial_requires_accepted_terms_and_respects_old_promises(self):
         self.enterContext(patch("growth_budget.trial_active",return_value=True))
@@ -188,10 +188,10 @@ class BudgetPreviewTests(unittest.TestCase):
         self.signed(code=400,category="math",evidenceOrigin="separate",separateWork="自己测量餐桌",review=False)
         # Existing work may always be documented, even while points are disabled.
         with self.db:
-            self.db.execute("INSERT INTO english_prefs(owner,prefs) VALUES('child',?)",('{"cap":0}',))
+            self.db.execute("INSERT INTO household_reward_rules(rule,points) VALUES('english.budget',0)")
         self.signed(code=409,category="english",evidenceOrigin="separate",separateWork="另写一份家庭菜单")
         self.signed(category="english",settlementSource="record",evidenceOrigin="paper")
-        self.assertEqual(self.db.execute("SELECT sum(points),sum(xp) FROM growth_family_slots").fetchone(),(0,0))
+        self.assertEqual(self.db.execute("SELECT sum(points),sum(xp) FROM growth_family_slots").fetchone(),(0,5))
         task=self.signed(category="math",evidenceOrigin="separate",separateWork="测量餐桌并向家长讲解草图")
         action=dict(task=task,day=self.day,version=1)
         with patch("family_assessment.assess",return_value=dict(verdict="pass",score=80,feedback="达标",writing=None)):

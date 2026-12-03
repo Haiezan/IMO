@@ -173,7 +173,7 @@ def scheduled(task, day):
 
 
 def point_scale(db, owner):
-    row = db.execute("SELECT amounts FROM family_point_rules WHERE owner=?", (owner,)).fetchone()
+    row = db.execute("SELECT amounts FROM household_point_scale WHERE singleton=1").fetchone()
     return json.loads(row[0]) if row else list(POINTS)
 
 
@@ -207,8 +207,8 @@ def set_point_scale(db, owner, actor, data, day):
             and amounts == sorted(amounts), "请按难度填写五个不递减的整数，每档 1 至 99 分。")
     previous = point_scale(db,owner)
     require(data.get("previous") == previous, "积分规则已经更新，请刷新后再调整。",409)
-    db.execute("""INSERT INTO family_point_rules(owner,amounts) VALUES(?,?)
-                  ON CONFLICT(owner) DO UPDATE SET amounts=excluded.amounts""", (owner,json.dumps(amounts)))
+    db.execute("""INSERT INTO household_point_scale(singleton,amounts) VALUES(1,?)
+                  ON CONFLICT(singleton) DO UPDATE SET amounts=excluded.amounts""", (json.dumps(amounts),))
     return f"{previous} → {amounts}"
 
 

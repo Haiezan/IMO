@@ -146,8 +146,7 @@ const englishView = (() => {
       }));
   }
   const numbers=[["minutes","推荐分钟数",1,60],["goal","每日目标题数",1,100],["new","推荐新词上限",0,50],
-    ["review","复习推荐上限",0,100],["cap","每日积分上限",0,50],["firstPoints","首次答对",0,5],
-    ["reviewPoints","到期复习",0,5],["masterPoints","首次基本掌握",0,10]];
+    ["review","复习推荐上限",0,100]];
   const badges={first:"英语启航",word10:"单词小达人",word50:"单词探险家",word100:"百词勇士",word1000:"千词大师",
     listen:"听力小侦探",speak:"口语小明星",reader:"课文朗读家",review:"记忆大师",resolve:"错题终结者",
     unit:"单元征服者",book:"教材探险家",days:"坚持之星"};
@@ -269,7 +268,7 @@ const englishView = (() => {
     disclosure.id="en-voice-disclosure";online.setAttribute("aria-describedby",disclosure.id);
     privacy.append(disclosure);form.append(privacy);
     const fields=node("div",null,"toolbar");
-    form.append(fields);
+    form.append(fields,link("调整全家教材奖励规则","#reward-rules"));
     for(const [key,title,min,max] of numbers)number(fields,key,title,s[key],min,max);
     const options=details(form,"练习模式、复习间隔与成就");
     const enabled=node("div",null,"en-checks");

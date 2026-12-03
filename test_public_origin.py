@@ -393,7 +393,7 @@ class PublicOriginTests(unittest.TestCase):
         self.assertEqual(self.request("POST", path, override=parent, data=change)[0], 409)
         row["stamp"] = "2"
         self.assertEqual(self.request("POST", "/api/progress", override=student, data=sync)[0], 200)
-        saved, = json.loads(self.request("GET", "/api/progress", override=student)[2])["rows"]
+        saved, = [r for r in json.loads(self.request("GET", "/api/progress", override=student)[2])["rows"] if r["name"].startswith("attempt:")]
         value = saved["value"]
         self.assertEqual((value["inkVersion"], value["ok"], value["gain"], value["inkAI"]), (1, False, 0, result))
         self.assertEqual(value["inkParent"], dict(score=55, feedback=change["feedback"]))
@@ -436,7 +436,7 @@ class PublicOriginTests(unittest.TestCase):
         change = dict(owner=other, name=rows[0]["name"], version=0, score=60)
         self.assertEqual(self.request("POST", "/api/admin/ink-score", override=parent, data=change)[0], 200)
         self.assertEqual(json.loads(self.request("GET", history, override=parent)[2])["total"], 0)
-        saved, = json.loads(self.request("GET", "/api/progress", override=sibling)[2])["rows"]
+        saved, = [r for r in json.loads(self.request("GET", "/api/progress", override=sibling)[2])["rows"] if r["name"].startswith("attempt:")]
         self.assertEqual((saved["value"]["gain"], saved["value"]["inkPending"]), (1, False))
 
     def test_lan_keeps_local_origin_cookies_and_ignores_forwarded_headers(self):

@@ -88,6 +88,30 @@ class FamilyShopTests(unittest.TestCase):
         self.assertEqual([(l["grade"],l["points"]) for l in final["ledger"][:2]], [(4,5),(4,-5)])
         self.assertEqual(final["rewards"][0]["usedThisWeek"],0)
 
+    def test_star_order_freezes_currency_and_refunds_once_after_grade_change(self):
+        with self.db:
+            family.ledger(self.db,"child","adult",self.day,"家务","确认",0,4,xp=18,stars=8)
+        before=lan.account_snapshot(self.db,"child")
+        reward=self.reward(currency="stars")
+        fields=dict(reward=reward["id"],rewardVersion=reward["version"])
+        self.cmd(self.child,"redeem",409,**fields,currency="points")
+        self.cmd(self.child,"redeem",**fields,currency="stars")
+        paid=lan.account_snapshot(self.db,"child")
+        for key in ("xp","earnedStars","points"):
+            self.assertEqual(paid[key],before[key])
+        self.assertEqual(before["stars"]-paid["stars"],5)
+        self.cmd(self.adult,"updateReward",**fields,title="新奖励",cost=20,currency="points")
+        with self.db:
+            self.db.execute("UPDATE users SET grade=5 WHERE id='child'")
+        order=self.view()["redemptions"][0]
+        self.assertEqual((order["currency"],order["cost"]),("stars",5))
+        refund=dict(redemption=order["id"],version=1,requestId=uuid4().hex)
+        for _ in range(2):
+            self.cmd(self.child,"cancelReward",**refund)
+        final=lan.account_snapshot(self.db,"child")
+        for key in ("xp","earnedStars","points","stars"):
+            self.assertEqual(final[key],before[key])
+
     def test_changed_wish_does_not_close_new_one_and_correction_is_audited(self):
         first,second = self.reward("窗花",kind="decoration",stock=2), self.reward("读故事")
         self.cmd(self.child,"selectWish",reward=first["id"],grade=3,previousWish=0,rewardVersion=1)

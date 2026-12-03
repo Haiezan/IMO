@@ -103,6 +103,8 @@ def _read_sources(db, owner, grade):
     for r in source:
         # Rewards/exchanges contribute earned stars. Ticket/collection/revival costs are spending.
         earned = r["stars"] if r["kind"] not in ("game","collection") or r["key"].startswith("flightstar:") else 0
+        if r.get("shopOrder") is not None:
+            earned=0
         values = (r["points"],r["earnedPoints"],r["stars"],earned,r["xp"])
         items[r["key"]] = (values,r["kind"],r["label"],r["day"])
     return items

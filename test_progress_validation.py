@@ -136,7 +136,7 @@ class HttpChecks(unittest.TestCase):
         row["value"]["input"] = "不同的第二份答案"
         self.assertEqual(sync([row]), 200)
         with closing(lan.connect(path)) as db:
-            saved = [json.loads(r[0]) for r in db.execute("SELECT value FROM progress")]
+            saved = [json.loads(r[0]) for r in db.execute("SELECT value FROM progress WHERE name LIKE 'attempt:%'")]
             self.assertEqual(len(saved), 1)
             self.assertEqual((saved[0]["input"], saved[0]["ok"]), (lan.question_assets()[1][q][1], True))
 
@@ -156,7 +156,7 @@ class HttpChecks(unittest.TestCase):
         exam.update(submitted=True, day=day, at=day+"T12:00:00.000Z")
         self.assertEqual(sync([row,dict(name="math-reason:unknown",stamp="3",value="")]), 400)
         with closing(lan.connect(path)) as db:
-            self.assertEqual(db.execute("SELECT count(*) FROM progress").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT count(*) FROM progress WHERE name NOT LIKE 'growth-%'").fetchone()[0], 1)
         self.assertEqual(sync([row]), 200)
         self.assertEqual(sync([row]), 200)
         row["stamp"] = "4"
@@ -190,7 +190,7 @@ class HttpChecks(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             self.assertEqual(list(pool.map(submit, ids)), [200, 200])
         with closing(lan.connect(path)) as db:
-            rows = dict(db.execute("SELECT name,value FROM progress"))
+            rows = dict(db.execute("SELECT name,value FROM progress WHERE name NOT LIKE 'growth-%'"))
             self.assertEqual(len(rows), 2)
             winner, = json.loads(rows["math-session:1:paper-race"])["session"]["drafts"]
             self.assertIn("attempt:paper-race:"+winner, rows)

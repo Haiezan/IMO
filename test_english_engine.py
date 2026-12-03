@@ -122,6 +122,9 @@ class EnglishTests(unittest.TestCase):
         return result
 
     def configure(self,**kw):
+        if "cap" in kw:
+            with self.db:
+                self.db.execute("INSERT OR REPLACE INTO household_reward_rules(rule,points) VALUES('english.budget',?)",(kw.pop("cap"),))
         code,result = engine.configure(self.db,"alice",3,kw,"parent")
         self.assertEqual(code,200,result)
         return result

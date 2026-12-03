@@ -26,7 +26,7 @@ class ParentRules(TestCase):
         self.parent = ("parent","parent",True,3)
 
     def publish(self,version,keys,**kwargs):
-        return reward_rules.manage(self.db,self.parent,dict(id="sample",version=version,keys=keys,**kwargs),write=True)
+        return reward_rules.manage(self.db,self.parent,dict(scope="household",version=version,keys=keys,**kwargs),write=True)
 
     def test_atomic_batches_field_reset_zero_and_account_boundary(self):
         keys = ["math.original","checkin.daily"]
@@ -34,7 +34,7 @@ class ParentRules(TestCase):
         self.assertEqual((status,first["version"]),(200,1))
         for key in keys:
             self.assertEqual(reward_rules.overrides(self.db,"sample",key),dict(xp=7,stars=0))
-            self.assertEqual(reward_rules.overrides(self.db,"sibling",key),{})
+            self.assertEqual(reward_rules.overrides(self.db,"sibling",key),dict(xp=7,stars=0))
         for invalid in (["math.original","missing"],["math.original","math.original"]):
             self.assertEqual(self.publish(1,invalid,changes=dict(xp=0))[0],400)
         for value in (-1,1000,False,1.5,"5"):
@@ -44,13 +44,13 @@ class ParentRules(TestCase):
         self.assertEqual(reward_rules.overrides(self.db,"sample",keys[0]),dict(xp=7))
         self.assertEqual(self.publish(2,keys,reset=True)[1]["version"],3)
         self.assertEqual(self.publish(3,keys,reset=True)[1]["version"],3)
-        self.assertEqual(self.db.execute("SELECT count(*) FROM family_reward_rules").fetchone()[0],0)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM household_reward_rules").fetchone()[0],0)
         self.assertEqual(self.db.execute("SELECT count(*) FROM admin_audit WHERE action='调整成长奖励规则'").fetchone()[0],3)
 
     def test_concurrent_publication_from_same_version(self):
         def edit(n):
             with closing(lan.connect(self.path)) as db:
-                return reward_rules.manage(db,self.parent,dict(id="sample",version=0,keys=["basic.en","basic.zh"],
+                return reward_rules.manage(db,self.parent,dict(scope="household",version=0,keys=["basic.en","basic.zh"],
                                          changes=dict(xp=n)),write=True)[0]
         with ThreadPoolExecutor(2) as pool:
             self.assertEqual(sorted(pool.map(edit,(7,9))),[200,409])
@@ -59,7 +59,7 @@ class ParentRules(TestCase):
     def test_daily_checkin_uses_all_three_amounts_once_and_preserves_history(self):
         with closing(lan.connect(self.path)) as db:
             growth_accounting.enable(db,self.path)
-        change=dict(id="sample",version=0,keys=["checkin.daily"],changes=dict(points=4,xp=7,stars=3))
+        change=dict(scope="household",version=0,keys=["checkin.daily"],changes=dict(points=4,xp=7,stars=3))
         self.assertIn(self.post(self.host,"/api/admin/reward-rules",change,self.headers),(401,403))
         self.assertEqual(reward_rules.manage(self.db,self.parent,change,write=True)[0],200)
         def checkin(_):

@@ -430,9 +430,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply(200, {"owner":account[0], "username":account[1], "grade":account[3],
                     "wallet":{**account_snapshot(db,account[0]),
                               "policy":"B" if growth_trial.is_active(db,account[0]) else "A",
-                              "customPractice":bool(db.execute("""SELECT 1 FROM family_reward_rules
-                                  WHERE owner=? AND (rule GLOB 'math.*' OR rule GLOB 'basic.*') LIMIT 1""",
-                                  (account[0],)).fetchone())},
+                              "customPractice":True},
                     "englishStudy":english_api.learning_days(db,account[0]),
                     "familyPoints":family_balances(db,account[0]), "oralStars":oral.totals(db,account[0]), "homework":homework.snapshot(db,account[0]), "rows":[
                     {"name":n, "stamp":s, "value":json.loads(v)} for n,s,v in rows if n != "grade"]})
@@ -866,7 +864,7 @@ class Handler(SimpleHTTPRequestHandler):
                         return
                     if policy=="B":
                         growth_math.settle(db,owner,name,day,exam_prices)
-                    elif managed and (verified or ink or already_managed):
+                    elif managed:
                         growth_math.capture(db,owner,name,entry,stamp,day,prices,verified,ink)
                     elif trial:
                         db.execute("INSERT INTO progress VALUES(?,?,?,?)",

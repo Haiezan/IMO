@@ -6,7 +6,8 @@ import json
 from math import isqrt
 
 from admin_console import rows
-from family_growth import CATEGORIES, PAGE_SIZE, point_scale, require, scheduled, wallet
+from family_growth import CATEGORIES, PAGE_SIZE, point_scale, require, scheduled
+from reward_wallet import account_snapshot
 import family_shop
 
 
@@ -149,7 +150,8 @@ def overview(db, owner, params, day, parent):
     trend, badges, streak, distribution = progress_data(db,owner,trend_days,day)
     from english_engine import badges as english_badges
     badges.extend(english_badges(db, owner))
-    points, xp = wallet(db,owner)
+    balance=account_snapshot(db,owner)
+    points,xp=balance["points"],balance["xp"]
     level, level_start, next_level = level_progress(xp)
     ledger_page = page_number(params,"ledgerPage")
     ledger_total, = db.execute("SELECT count(*) FROM family_ledger WHERE owner=?",(owner,)).fetchone()
@@ -159,7 +161,7 @@ def overview(db, owner, params, day, parent):
                    streak=streak,completedToday=sum(t["status"]=="approved" for t in today_tasks),plannedToday=len(today_tasks))
     result = dict(today=day,period=period,summary=summary,tasks=tasks,trend=trend,achievements=badges,
                   distribution=distribution,ledger=entries,ledgerPage=ledger_page,ledgerTotal=ledger_total)
-    result.update(family_shop.snapshot(db,owner,params,day,points))
+    result.update(family_shop.snapshot(db,owner,params,day,points,balance["stars"]))
     if parent:
         from growth_budget import trial_active
         result["growthPolicy"] = "B1" if trial_active(db,owner,day) else "A"

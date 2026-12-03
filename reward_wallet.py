@@ -119,8 +119,9 @@ def snapshot(db, owner, grade):
     collect_cost = games.sticker_spent(db, owner, grade)
     xp, = db.execute("SELECT coalesce(sum(xp),0) FROM family_ledger WHERE owner=? AND grade=?",
                      (owner,grade)).fetchone()
+    spent,=db.execute("SELECT coalesce(-sum(stars),0) FROM family_ledger WHERE owner=? AND grade=? AND redemption IS NOT NULL",(owner,grade)).fetchone()
     return dict(grade=grade, points=wallet["points"] - wallet["redeemed"] * 5 - ticket_cost,
-                earnedPoints=wallet["earnedPoints"], earnedStars=wallet["stars"], xp=xp,
+                earnedPoints=wallet["earnedPoints"], earnedStars=wallet["stars"]+spent, xp=xp,
                 stars=wallet["stars"] - wallet["revivalSpent"] - collect_cost,
                 redeemed=wallet["redeemed"], ticketCost=ticket_cost, stickerCost=collect_cost,
                 revivalCost=wallet["revivalSpent"])
@@ -134,16 +135,17 @@ def account_snapshots(db,owner=None):
         LEFT JOIN account_reward_carry a ON a.owner=u.id """ +
         ("WHERE NOT EXISTS(SELECT 1 FROM administrators WHERE owner=u.id)" if owner is None else "WHERE u.id=?"),params)
     results = {uid:dict(id=uid,name=name,grade=grade,scope="account",accountScope=True,points=0,earnedPoints=0,
-                        stars=0,xp=0,attempts=0,correct=0,draws=0,homeworkStars=0,oralStars=0,flightStars=0,ledgerStars=0,
+                        stars=0,xp=0,attempts=0,correct=0,draws=0,homeworkStars=0,oralStars=0,flightStars=0,ledgerStars=0,shopStarSpent=0,
                         ticketCost=0,stickerCost=0,revivalCost=0,bonusOffsets=json.loads(offsets))
                for uid,name,grade,offsets in people}
     family = {}
-    for uid,g,net,earned,xp,stars in db.execute("""SELECT owner,grade,sum(points),sum(coalesce(earned_delta,xp)),sum(xp),sum(stars)
+    for uid,g,net,earned,xp,stars,spent in db.execute("""SELECT owner,grade,sum(points),sum(coalesce(earned_delta,xp)),sum(xp),sum(stars),sum(CASE WHEN redemption IS NOT NULL THEN -stars ELSE 0 END)
         FROM family_ledger"""+where+" GROUP BY owner,grade",params):
         family[uid,g] = (net,earned)
         if uid in results:
             results[uid]["xp"] += xp
-            results[uid]["ledgerStars"] += stars
+            results[uid]["ledgerStars"] += stars+spent
+            results[uid]["shopStarSpent"] += spent
     for table,column in (("homework_checkins","homeworkStars"),("oral_lessons","oralStars")):
         star_value = "coalesce(effective_stars,stars)" if table=="homework_checkins" else "stars"
         for uid,amount in db.execute(f"SELECT owner,sum({star_value}) FROM {table}"+where+" GROUP BY owner",params):
@@ -204,7 +206,7 @@ def account_snapshots(db,owner=None):
                  bonusCounts=counts,exchangeSlots=slots,redeemedByGrade=redeemed,redeemed=sum(redeemed.values()))
         w["points"] -= w["ticketCost"] + 5*w["redeemed"]
         w["earnedStars"] = sum(w[k] for k in ("practiceStars","bonus","homeworkStars","oralStars","flightStars","ledgerStars","redeemed"))
-        w["stars"] = w["earnedStars"] - w["stickerCost"] - w["revivalCost"]
+        w["stars"] = w["earnedStars"] - w["shopStarSpent"] - w["stickerCost"] - w["revivalCost"]
         return by_grade
 
     for uid,group in groupby(records,lambda row:row[0]):

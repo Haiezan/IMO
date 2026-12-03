@@ -149,7 +149,7 @@ def check_homework(adult, child, base, image):
     drawer.get_by_role("button",name="保存评分").click()
     expect(adult.get_by_text("家长 90 分 · 达标",exact=True)).to_be_visible()
     child.reload()
-    expect(card.get_by_text("最近一次 · 90 分 · 达标 · 2 颗星")).to_be_visible()
+    expect(card.get_by_text("最近一次 · 90 分 · 达标 · 10 经验 · 2 颗星")).to_be_visible()
     card.locator("summary").click()
     for result in ("AI 评分 · 无法判定","无法辨认作答。","家长修正 · 90 分 · 达标","答案正确。"):
         expect(card.locator("details")).to_contain_text(result)
@@ -206,7 +206,7 @@ def check_trial_budget(browser,adult,base,path):
     expect(adult.get_by_text(new,exact=True)).to_be_visible()
     # Both the existing agreement and the new independently reviewed work retain their amounts.
     snap=adult.request.get(base+"/api/admin/family?owner="+owner).json()
-    assert [(p["growthPolicy"],p["points"]) for p in snap["plans"]]==[("A",3),("B1",5)]
+    assert [(p["growthPolicy"],p["points"]) for p in snap["plans"]]==[("A",4),("B1",5)]
     if not adult.request.post(base+"/api/admin/grade",headers=headers,data={"id":owner,"previousGrade":4,"grade":5}).ok:
         raise AssertionError("fixture grade change failed")
     with browser.new_context(viewport={"width":390,"height":844}) as student:
@@ -228,29 +228,29 @@ def check_trial_budget(browser,adult,base,path):
         expect(child.locator("article[data-task] [data-status=approved]")).to_have_count(2)
         assert child.evaluate("document.documentElement.scrollWidth<=innerWidth")
         data=student.request.get(base+"/api/family").json()
-        assert sorted((r["title"],r["grade"],r["points"],r["xp"]) for r in data["ledger"])==sorted([(old,5,3,3),(new,4,5,5)])
-        assert data["summary"]["points"]==8
+        assert sorted((r["title"],r["grade"],r["points"],r["xp"]) for r in data["ledger"] if r["title"]!="每日登录签到")==sorted([(old,5,4,4),(new,4,5,5)])
+        assert data["summary"]["points"]==9
         adult.get_by_label("奖励名称").fill("周末看展")
-        adult.get_by_label("所需积分").fill("8")
+        adult.get_by_label("价格",exact=True).fill("9")
         adult.get_by_role("button",name="添加奖励").click()
         expect(adult.get_by_text("周末看展",exact=True)).to_be_visible()
         child.on("dialog",lambda dialog:dialog.accept())
         child.goto(base+"/#shop")
         child.get_by_role("button",name="设为心愿",exact=True).click()
-        expect(child.get_by_role("progressbar",name="心愿积分进度")).to_have_attribute("value","8")
+        expect(child.get_by_role("progressbar",name="心愿积分进度")).to_have_attribute("value","9")
         child.get_by_role("button",name="申请兑换",exact=True).click()
         expect(child.get_by_role("button",name="取消申请",exact=True)).to_be_visible()
         assert student.request.get(base+"/api/family").json()["summary"]["points"]==0
         assert adult.request.post(base+"/api/admin/grade",headers=headers,data={"id":owner,"previousGrade":5,"grade":6}).ok
         child.reload()
         child.get_by_role("button",name="取消申请",exact=True).click()
-        expect(child.get_by_role("progressbar",name="心愿积分进度")).to_have_attribute("value","8")
+        expect(child.get_by_role("progressbar",name="心愿积分进度")).to_have_attribute("value","9")
         purse=student.request.get(base+"/api/family").json()
-        assert purse["summary"]["points"]==8 and purse["wish"]["remaining"]==0
+        assert purse["summary"]["points"]==9 and purse["wish"]["remaining"]==0
         adult.get_by_role("link",name="账号管理",exact=True).click()
         adult.get_by_role("link",name=name,exact=True).click()
         adult.get_by_role("link",name="成长与奖励",exact=True).click()
-        expect(adult.locator("#wallet")).to_contain_text("可用积分 8 分")
+        expect(adult.locator("#wallet")).to_contain_text("可用积分 9 分")
         expect(adult.get_by_label("历史年级")).to_have_count(0)
 
 
@@ -295,7 +295,7 @@ def check(browser, base, password, path):
         adult.get_by_role("button",name="分配给这个孩子").click()
         expect(adult.get_by_text("复习手边的书",exact=True)).to_be_visible()
         adult.get_by_label("奖励名称").fill("选择周末家庭活动")
-        adult.get_by_label("所需积分").fill("3")
+        adult.get_by_label("价格",exact=True).fill("3")
         adult.get_by_role("button",name="添加奖励").click()
         expect(adult.get_by_text("选择周末家庭活动",exact=True)).to_be_visible()
 
@@ -313,10 +313,14 @@ def check(browser, base, password, path):
         assert preview.evaluate("el => el.scrollWidth <= el.clientWidth")
         adult.get_by_text("预演家庭任务预算",exact=True).click()
         # A temporary read failure must leave a working retry action in the normal student UI.
-        child.route("**/api/family?**",lambda route:route.abort(),times=1)
         child.goto(base+"/#tasks")
+        expect(child.get_by_role("button",name="打卡",exact=True)).to_be_visible()
+        child.route("**/api/family?period=week&**",lambda route:route.abort())
+        child.get_by_role("button",name="本周",exact=True).click()
         expect(child.get_by_text("暂时无法读取家庭记录",exact=False)).to_be_visible()
+        child.unroute("**/api/family?period=week&**")
         child.get_by_role("button",name="重试",exact=True).click()
+        child.get_by_role("button",name="今天",exact=True).click()
         child.get_by_role("button",name="打卡",exact=True).click()
         child.get_by_label("做了什么").fill("  \u200b ")
         child.get_by_role("button",name="保存并打卡").click()
@@ -382,8 +386,8 @@ def check(browser, base, password, path):
         child.get_by_role("button",name="里程碑",exact=True).click()
         expect(child.get_by_role("heading",name="里程碑",exact=True)).to_be_visible()
         snapshot = student.request.get(base+"/api/family").json()
-        assert (snapshot["summary"]["points"],snapshot["summary"]["xp"]) == (0,3)
-        assert snapshot["ledgerTotal"] == 2 and snapshot["achievements"][0]["unlockedOn"]
+        assert (snapshot["summary"]["points"],snapshot["summary"]["xp"]) == (0,4)
+        assert snapshot["ledgerTotal"] == 3 and snapshot["achievements"][0]["unlockedOn"]
         for width,height in ((1366,900),(768,1024),(390,844),(320,568)):
             for page in (adult,child):
                 page.set_viewport_size({"width":width,"height":height})
@@ -395,6 +399,26 @@ def check(browser, base, password, path):
         check_batch(adult,student,base)
         check_video(adult,child,base)
         check_homework(adult,child,base,image.getvalue())
+        owner=student.request.get(base+"/api/progress").json()["owner"]
+        adult.goto(base+"/admin#family?owner="+owner)
+        adult.get_by_label("奖励名称").fill("用两颗星选晚餐")
+        adult.get_by_label("标价币种").select_option("stars")
+        adult.get_by_label("价格",exact=True).fill("2")
+        adult.get_by_role("button",name="添加奖励").click()
+        expect(adult.get_by_text("用两颗星选晚餐",exact=True)).to_be_visible()
+        child.goto(base+"/#shop")
+        item=child.locator(".atlas-line").filter(has_text="用两颗星选晚餐")
+        item.get_by_role("button",name="设为心愿").click()
+        expect(child.get_by_role("progressbar",name="心愿星星进度")).to_be_visible()
+        before=student.request.get(base+"/api/family").json()
+        item.get_by_role("button",name="申请兑换").click()
+        cancel=child.get_by_role("button",name="取消申请",exact=True)
+        expect(cancel).to_be_visible()
+        spent=student.request.get(base+"/api/family").json()
+        assert spent["shopStars"]==before["shopStars"]-2 and spent["summary"]==before["summary"]
+        cancel.click()
+        expect(cancel).to_have_count(0)
+        assert student.request.get(base+"/api/family").json()["shopStars"]==before["shopStars"]
         check_trial_budget(browser,adult,base,path)
         assert not errors, errors
     except Exception:

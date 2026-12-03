@@ -51,7 +51,7 @@ class GrowthTrial(unittest.TestCase):
 
     def test_custom_english_rewards_never_mapped_implicitly(self):
         with self.db:
-            english_engine.put_prefs(self.db,"child",{"cap":0})
+            self.db.execute("INSERT INTO household_reward_rules(rule,points) VALUES('english.budget',0)")
         self.assertEqual(self.consent()[0],409)
 
     def test_unpaid_imported_exchange_stays_in_legacy_until_reviewed(self):

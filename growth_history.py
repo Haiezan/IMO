@@ -15,7 +15,7 @@ KINDS = {"practice", "family", "achievement", "exchange", "game", "collection", 
 def parent_summary(db,owner,day):
     current = date.fromisoformat(day)
     wish = db.execute("""SELECT w.grade,r.cost FROM growth_wishes w JOIN family_rewards r ON r.id=w.reward
-        WHERE w.owner=? AND w.status='active' AND r.archived=0""",(owner,)).fetchone()
+        WHERE w.owner=? AND w.status='active' AND r.archived=0 AND r.currency='points'""",(owner,)).fetchone()
     periods = [dict(start=(current-timedelta(days=d)).isoformat(),
                     end=(current-timedelta(days=d-27)).isoformat(),income=0,spent=0) for d in (56,28)]
     undated = 0
@@ -73,11 +73,11 @@ def entries(db, owner, grade):
             label += "首对 · B"
         yield line(a["_name"],a.get("growthDay",a["day"]),"practice",label+" · "+a["id"],points=points,stars=stars,earned=points)
 
-    for key, day, title, reason, pts, xp, earned, stars in db.execute("""SELECT id,day,title,reason,points,xp,
-        coalesce(earned_delta,xp),stars FROM family_ledger WHERE owner=? AND grade=?""",(owner,grade)):
+    for key, day, title, reason, pts, xp, earned, stars, order in db.execute("""SELECT id,day,title,reason,points,xp,
+        coalesce(earned_delta,xp),stars,redemption FROM family_ledger WHERE owner=? AND grade=?""",(owner,grade)):
         net_points += pts
         facts["points"] += earned
-        yield line("family:"+str(key),day,"family",title+" · "+reason,points=pts,xp=xp,earned=earned,stars=stars)
+        yield dict(line("family:"+str(key),day,"family",title+" · "+reason,points=pts,xp=xp,earned=earned,stars=stars),shopOrder=order)
     for category, rules in growth_rules().items():
         for title, metric, threshold in rules:
             if facts[metric] >= threshold:

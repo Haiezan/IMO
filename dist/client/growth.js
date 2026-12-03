@@ -39,7 +39,7 @@ function accountWalletFrom(saved) {
     return {...confirmed.facts, ...Object.fromEntries(["originals","basic","practiceStars","days"].map(key=>
       [key,confirmed.facts?.[key] ?? confirmed[key] ?? 0])),points:confirmed.earnedPoints,
       available:confirmed.points,bonus:confirmed.bonus,redeemed:confirmed.redeemed,
-      stars:confirmed.earnedStars-flight,bonusOffsets:confirmed.bonusOffsets,
+      stars:confirmed.earnedStars-flight-(confirmed.shopStarSpent||0),bonusOffsets:confirmed.bonusOffsets,
       homeworkStars:confirmed.homeworkStars ?? homeworkStars,oralStars:confirmed.oralStars ?? oralStars};
   }
   const facts=accountPracticeFacts(records,questionById,family);

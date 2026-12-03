@@ -155,16 +155,17 @@ const AtlasCenter = (function () {
     const weeks = wish.etaWeeks;
     const estimate = weeks ? "按近四周估算约 "+(weeks[0]===weeks[1]?weeks[0]:weeks.join("–"))+" 周，休息和其他支出会改变时间。" : "";
     return `<div class="atlas-wish"><b>${esc(wish.title)}</b>
-      ${track("心愿积分进度",wish.points,wish.cost)}<small>${wish.points} / ${wish.cost} 分 ·
-      ${wish.archived?"奖励已下架，可另选心愿":wish.remaining?"还差 "+wish.remaining+" 分":"已攒够积分"}</small>
+      ${track(wish.currency==="stars"?"心愿星星进度":"心愿积分进度",wish.points,wish.cost)}<small>${wish.points} / ${wish.cost} ${wish.currency==="stars"?"星":"分"} ·
+      ${wish.archived?"奖励已下架，可另选心愿":wish.remaining?"还差 "+wish.remaining+(wish.currency==="stars"?" 星":" 分"):"已攒够"}</small>
       ${estimate?"<p class='meta'>"+estimate+"</p>":""}</div>`;
   }
   function shop(data) {
     const funds=data.shopPoints;
     const catalog=data.rewards.map(r=>{
       const wish=data.wish?.reward===r.id;
-      const reason=r.pending?"等待确认":r.owned?"已收藏":r.stock===0?"暂时售罄":r.weeklyLimit!=null&&r.usedThisWeek>=r.weeklyLimit?"本周名额已用完":funds<r.cost?"积分不足":"";
-      const terms=[rewardKinds[r.kind],r.cost+" 积分",r.stock==null?"":"余 "+r.stock+" 件",r.weeklyLimit==null?"":"每周限兑 "+r.weeklyLimit+" 次"].filter(Boolean);
+      const funds=r.currency==="stars"?data.shopStars:data.shopPoints;
+      const reason=r.pending?"等待确认":r.owned?"已收藏":r.stock===0?"暂时售罄":r.weeklyLimit!=null&&r.usedThisWeek>=r.weeklyLimit?"本周名额已用完":funds<r.cost?"余额不足":"";
+      const terms=[rewardKinds[r.kind],r.cost+(r.currency==="stars"?" 星":" 积分"),r.stock==null?"":"余 "+r.stock+" 件",r.weeklyLimit==null?"":"每周限兑 "+r.weeklyLimit+" 次"].filter(Boolean);
       return `<div class="atlas-line"><div><b>${esc(r.title)}</b><small>${terms.join(" · ")}</small>${r.instructions?"<small>"+esc(r.instructions)+"</small>":""}</div>
         <div><button class="textbtn" data-wish="${r.id}" ${wish||r.owned?"disabled":""}>${wish?"当前心愿":"设为心愿"}</button>
         <button class="outline" data-reward="${r.id}" ${reason?"disabled":""}>${reason||"申请兑换"}</button></div></div>`;
@@ -174,18 +175,18 @@ const AtlasCenter = (function () {
       const status=r.correction?"兑现记录已更正":agreed?(r.cancelAskedOn?"已申请取消":"已同意 · 待兑现"):labels[r.status];
       const button=agreed&&!r.cancelAskedOn?`<button class="textbtn" data-ask-cancel="${r.id}">申请取消</button>`:
         pending&&!agreed?`<button class="textbtn" data-cancel-reward="${r.id}">取消申请</button>`:"";
-      return `<div class="atlas-line"><div><b>${esc(r.title)}</b><small>${esc(r.day)} · ${r.cost} 分 · ${esc(status)}${r.dueDay?" · 约定 "+esc(r.dueDay):""}</small>
+      return `<div class="atlas-line"><div><b>${esc(r.title)}</b><small>${esc(r.day)} · ${r.cost} ${r.currency==="stars"?"星":"积分"} · ${esc(status)}${r.dueDay?" · 约定 "+esc(r.dueDay):""}</small>
         ${r.instructions?"<small>"+esc(r.instructions)+"</small>":""}${r.feedback?"<small>家长留言 · "+esc(r.feedback)+"</small>":""}
         ${r.correction?"<small>"+esc(r.correction)+(r.refunded?" · 已退款":"")+"</small>":""}</div>${button}</div>`;
     }).join("");
-    return `<div class="atlas-balance"><div><strong>${funds} <small>可用积分</small></strong></div><span>累计经验 ${data.summary.xp} XP</span></div>
-      <section class="atlas-panel">${sectionHead("我的心愿")}${data.wish?wishProgress(data.wish)+button("移除心愿","clearWish","textbtn"):'<p class="atlas-empty">选一件期待的奖励，看看还要攒多少分。</p>'}</section>
+    return `<div class="atlas-balance"><div><strong>${funds} <small>可用积分 · ${data.shopStars} 可用星星</small></strong></div><span>累计经验 ${data.summary.xp} XP</span></div>
+      <section class="atlas-panel">${sectionHead("我的心愿")}${data.wish?wishProgress(data.wish)+button("移除心愿","clearWish","textbtn"):'<p class="atlas-empty">选一件期待的奖励，查看目标和余额。</p>'}</section>
       <section class="atlas-panel">${sectionHead("家庭奖励")}${catalog||'<p class="atlas-empty">商店还没有奖励。家长可以在后台添加一次家庭活动或其他约定。</p>'}</section>
       <section class="atlas-panel">${sectionHead("兑换记录")}${orders||'<p class="atlas-empty">还没有兑换记录。</p>'}<div class="atlas-pager">${redemptionPage>1?button('上一页兑换','earlierRewards'):''}${redemptionPage*25<data.redemptionTotal?button('下一页兑换','moreRewards'):''}</div></section>
       ${data.pastWishes.length?`<section class="atlas-panel">${sectionHead("已实现的心愿")}${data.pastWishes.map(w=>`<div class="atlas-line"><b>${esc(w.title)}</b><small>${esc(w.endedOn)}${w.correction?" · 兑现已更正":""}</small></div>`).join("")}
         <div class="atlas-pager">${wishPage>1?button("上一页心愿","prevWishes"):""}${wishPage*25<data.pastWishTotal?button("下一页心愿","nextWishes"):""}</div></section>`:""}
       <section class="atlas-panel">${sectionHead("家庭任务与兑换流水",button("查看账号账本","wallet","textbtn"))}
-        ${data.ledger.map(l=>`<div class="atlas-line"><div><b>${esc(l.title)}</b><small>${esc(l.day)} · ${esc(l.reason)}</small></div><strong>${activityRewardText(l)}</strong></div>`).join("")||'<p class="atlas-empty">这里会显示任务和兑换的积分记录。</p>'}
+        ${data.ledger.map(l=>`<div class="atlas-line"><div><b>${esc(l.title)}</b><small>${esc(l.day)} · ${esc(l.reason)}</small></div><strong>${activityRewardText(l)}</strong></div>`).join("")||'<p class="atlas-empty">这里会显示任务奖励和兑换记录。</p>'}
         <div class="atlas-pager">${ledgerPage>1?button("上一页","previous"):""}${data.ledgerTotal?"第 "+ledgerPage+" 页 · 共 "+data.ledgerTotal+" 条":""}${ledgerPage*25<data.ledgerTotal?button("下一页","next"):""}</div></section>`;
   }
   function badges(data) {
@@ -364,15 +365,15 @@ const AtlasCenter = (function () {
     if(action==="previous"||action==="next"){ledgerPage+=action==="next"?1:-1;return familyPage();}
     if(b.dataset.reward){
       const r=data.rewards.find(r=>r.id===Number(b.dataset.reward));
-      if(r&&confirm(`申请「${r.title}」将从账号扣除 ${r.cost} 积分，剩余 ${data.shopPoints-r.cost} 分。继续吗？`))
-        mutate({action:"redeem",reward:r.id,rewardVersion:r.version,
+      if(r&&confirm(`申请「${r.title}」将从账号扣除 ${r.cost} ${r.currency==="stars"?"星":"积分"}，剩余 ${(r.currency==="stars"?data.shopStars:data.shopPoints)-r.cost}。继续吗？`))
+        mutate({action:"redeem",currency:r.currency,reward:r.id,rewardVersion:r.version,
           wish:data.wish?.reward===r.id?data.wish.id:0},b,"已扣积分，等待家长确认。");
       return;
     }
     if(b.dataset.cancelReward || b.dataset.askCancel){
       const ask=!!b.dataset.askCancel, order=data.redemptions.find(r=>r.id===Number(b.dataset.cancelReward||b.dataset.askCancel));
-      if(order&&confirm(ask?"向家长申请取消这笔待兑现订单？":"取消这次兑换并退回积分？"))
-        mutate({action:ask?"requestCancellation":"cancelReward",redemption:order.id,version:order.version},b,ask?"取消请求已送达。":"已取消申请，积分已退回。");
+      if(order&&confirm(ask?"向家长申请取消这笔待兑现订单？":"取消这次兑换并按原币种退回？"))
+        mutate({action:ask?"requestCancellation":"cancelReward",redemption:order.id,version:order.version},b,ask?"取消请求已送达。":"已取消申请，原支付金额已退回。");
       return;
     }
     const row=b.closest("[data-task]"); if(!row)return;

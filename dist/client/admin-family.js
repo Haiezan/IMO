@@ -74,7 +74,7 @@ function familyPager(key,current,total,p){
 function familyScaleEditor(owner,scale) {
   const details=node("details",null,"panel"), form=node("form",null,"family-form");
   details.append(node("summary","调整任务积分规则"),
-    node("p","新的五档分值用于此后分配给这个孩子的任务。已分配任务沿用原分值。","muted"));
+    node("p","新的五档分值用于此后分配给全家孩子的任务。已分配任务沿用原分值。","muted"));
   familyDifficulty.forEach((name,i)=>familyField(form,name,"tier"+i,null,scale[i],
     {type:"number",min:1,max:99,required:true}));
   familySubmit(form,"保存积分规则",async(values,send)=>{
@@ -86,10 +86,11 @@ function familyScaleEditor(owner,scale) {
 }
 
 function familyTaskRate(scale,level,categoryRates,category,source,trial){
-  if(trial && !["household","contribution"].includes(source))return {};
-  const points=scale[level-1];
-  return {points,xp:trial && source!=="contribution"?[3,5,8,12,15][level-1]:points,stars:0,
-    ...categoryRates?.[category]};
+  if(trial && source==="record")return {points:0,stars:0,xp:[3,5,8,12,15][level-1]};
+  if(trial && source==="subject")return {};
+  const rate=categoryRates?.[category] || {};
+  const points=rate.points ?? scale[level-1], stars=rate.stars ?? 0;
+  return {points,stars,xp:rate.xp ?? (points+5*stars || scale[level-1])};
 }
 
 function familyTaskFields(form,today,scale,trial=false,goals=[],categoryRates={}){
@@ -101,7 +102,7 @@ function familyTaskFields(form,today,scale,trial=false,goals=[],categoryRates={}
   if(trial){
     familyField(form,"试点任务奖励来源","settlementSource",[["","请选择成果归属"],["household","单独完成的家庭成果"],
       ["contribution","额外家庭贡献（每周一次，3 或 5 分，家长审核）"],
-      ["subject","已在学科学习中结算"],["record","只记录成长足迹"]],"",{required:true});
+      ["subject","已在学科学习中结算"],["record","按难度记录成长经验"]],"",{required:true});
     familyField(form,"家庭预算优先顺序","priority",null,30,{type:"number",min:1,max:30,required:true});
     familyField(form,"成果类型","evidenceOrigin",[["","按任务类别核对"],["routine","日常家庭事务"],
       ["platform","站内学科练习、课堂或复习"],["paper","纸笔答卷或学校作业"],
@@ -594,7 +595,8 @@ const familyRewardKinds={custom:"自定义",family:"家庭选择",physical:"实�
 function familyRewardForm(owner, reward){
   const form=node("form",null,"family-form");
   familyField(form,"奖励名称","title",null,reward?.title||"",{required:true,maxLength:60,wide:true});
-  familyField(form,"所需积分","cost",null,reward?.cost??5,{type:"number",min:1,max:9999,required:true});
+  familyField(form,"标价币种","currency",[["points","积分"],["stars","星星"]],reward?.currency||"points");
+  familyField(form,"价格","cost",null,reward?.cost??5,{type:"number",min:1,max:9999,required:true});
   const kind=familyField(form,"奖励类型","kind",Object.entries(familyRewardKinds),reward?.kind||"custom");
   if(reward)kind.disabled=true;
   familyField(form,"剩余库存（留空不限）","stock",null,reward?.stock??"",{type:"number",min:0,max:9999});
@@ -612,7 +614,7 @@ function familyRewardEditor(owner,data){
   const box=panel("家庭奖励");
   box.append(node("p","每项奖励只提供给当前孩子。调整价格后，已申请的订单仍按原约定兑现。","muted"),familyRewardForm(owner));
   box.append(familyList(data.rewards,(li,r)=>{
-    li.append(node("strong",r.title),node("p",[familyRewardKinds[r.kind],r.cost+" 积分",
+    li.append(node("strong",r.title),node("p",[familyRewardKinds[r.kind],r.cost+(r.currency==="stars"?" 星":" 积分"),
       r.stock!=null?"库存 "+r.stock:"",r.weeklyLimit?"每周限兑 "+r.weeklyLimit+" 次":""].filter(Boolean).join(" · ")),
       action("调整奖励",()=>showDrawer("调整奖励",familyRewardForm(owner,r))),
       familyAction("下架",owner,{action:"archiveReward",reward:r.id,rewardVersion:r.version},"下架这项奖励？已申请的兑换仍可处理。"));
@@ -643,10 +645,10 @@ function familyBudgetPreview(owner,data){
       const response=await api("/api/admin/family",{action:"previewBudget",owner,startDay:start.value,proposed});
       const lines=[];
       for(const d of response.days){
-        lines.push(node("h3",d.day),node("p","原约总额 "+d.legacyTotal+" 分 · 预演 "+d.points+" 分、"+d.xp+" XP · 日预算各 15"));
+        lines.push(node("h3",d.day),node("p","原约总额 "+d.legacyTotal+" 分 · 预演 "+d.points+" 分、"+d.xp+" XP · 每日积分预算 15，经验按完成情况累计"));
         if(d.tasks.length)lines.push(table(["任务","年级","方案","积分","XP","星数"],d.tasks.map(t=>[
           t.title,t.grade,{legacy:"沿用原约",reserved:t.held?"已签试点协议":"已预留（模拟）",subject:"学科内结算",
-            record:"只记足迹",over:"超预算，未预留"}[t.outcome],t.points,t.xp,t.stars])));
+            record:"成长经验",over:"超预算，未预留"}[t.outcome],t.points,t.xp,t.stars])));
       }
       result.replaceChildren(...lines);
     }catch(e){result.replaceChildren();errorAt(result,e);}
@@ -658,7 +660,7 @@ function familyBudgetPreview(owner,data){
 function familyOrderRow(li,r,owner,today){
   const pending=r.status==="pending", agreed=pending&&r.approvedOn;
   const state=r.correction?"兑现记录已更正":agreed?(r.cancelAskedOn?"学生申请取消":"已同意 · 待兑现"):familyRewardStates[r.status];
-  li.append(node("strong",r.title),node("p",[r.day,r.cost+" 积分",state,
+  li.append(node("strong",r.title),node("p",[r.day,r.cost+(r.currency==="stars"?" 星":" 积分"),state,
     r.dueDay?"约定 "+r.dueDay:""].filter(Boolean).join(" · ")));
   if(r.instructions)li.append(node("p",r.instructions,"muted"));
   if(r.feedback)li.append(node("p",r.feedback,"muted"));
@@ -667,7 +669,7 @@ function familyOrderRow(li,r,owner,today){
     const details=node("details"), form=node("form",null,"family-form");
     details.append(node("summary","更正兑现记录"),form);
     familyField(form,"更正原因","reason",null,"",{required:true,maxLength:200,wide:true});
-    familyField(form,"原扣积分","refund",[["0","保留扣款"],["1","全额退回账号"]],"0");
+    familyField(form,r.currency==="stars"?"原扣星星":"原扣积分","refund",[["0","保留扣款"],["1","全额退回账号"]],"0");
     familyField(form,"库存","restock",[["0","维持现状"],["1","补回本单占用库存"]],"0");
     familySubmit(form,"保存兑现更正",async(fields,send)=>{
       if(!confirm("确认记录这次更正？同一订单只能更正一次。"))return;
@@ -693,7 +695,7 @@ function familyOrderRow(li,r,owner,today){
   }
   const cmd={action:"reviewReward",redemption:r.id,version:r.version};
   li.append(familyAction("确认已兑现",owner,{...cmd,decision:"fulfilled"},"确认已将这项奖励交给孩子？"),
-    familyAction(agreed?"取消并退还积分":"退还积分",owner,{...cmd,decision:agreed?"cancelled":"rejected"},"结束本次兑换并将原扣款退回孩子的账号？"));
+    familyAction((agreed?"取消并退还":"退还")+(r.currency==="stars"?"星星":"积分"),owner,{...cmd,decision:agreed?"cancelled":"rejected"},"结束本次兑换并将原扣款退回孩子的账号？"));
 }
 
 function familyTrends(data,p){

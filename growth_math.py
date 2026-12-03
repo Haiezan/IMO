@@ -53,7 +53,7 @@ def rule_keys(qid):
 
 def rules_for(db,owner,qid):
     from reward_rules import overrides
-    return {key:overrides(db,owner,key) for key in rule_keys(qid)}
+    return {key:{"formula":True,**overrides(db,owner,key)} for key in rule_keys(qid)}
 
 
 def managed_before(db,owner,qid):
@@ -72,7 +72,7 @@ def exam_terms(db,owner,name,policy):
         return json.loads(row[0]) if row[0] else {}
     if policy=="B":
         from reward_rules import overrides
-        return {"trial.original":overrides(db,owner,"trial.original")}
+        return {"trial.original":{"formula":True,**overrides(db,owner,"trial.original")}}
     return rules_for(db,owner,"original")
 
 
@@ -128,7 +128,8 @@ def capture(db,owner,name,a,stamp,day,terms,verified,ink):
     key=review if node and node.startswith("review:") else kind
     standard=dict(points=1 if basic else 10,xp=0,stars=0 if basic else question_assets()[0][a["id"]][1])
     # Review can be priced separately. Its default is the existing practice price for this question type.
-    price={**standard,**(terms.get(key) or {})}
+    from reward_rules import priced
+    price=priced(terms[key],**standard) if terms.get(key,{}).get("formula") else standard | terms.get(key,{})
     receipt=dict(growthPolicy="A",growthManaged=True,growthDay=day,growthRule=key,growthNode=node,
         growthContent=content,growthPotential=price,growthAwarded=False,growthFirst=False,growthVerified=verified,
         growthPoints=0,growthXp=0,growthStars=0)
@@ -163,6 +164,21 @@ def correct_ink(db,owner,actor,name,a,day):
         receipt=json.loads(row[0])
         if receipt.get("growthManaged"):
             apply_price(db,owner,actor,name,a,receipt,not a.get("inkPending"),day)
+        elif "growthInkXp" in receipt:
+            from family_growth import ledger
+            other=db.execute("""SELECT 1 FROM progress p LEFT JOIN progress r
+                ON r.owner=p.owner AND r.name='growth-math:'||p.name
+                WHERE p.owner=? AND p.name GLOB 'attempt:*' AND p.name<>?
+                AND json_extract(p.value,'$.id')=? AND json_extract(p.value,'$.ok')=1
+                AND coalesce(json_extract(p.value,'$.inkPending'),0)=0 AND
+                (r.name IS NULL OR json_extract(r.value,'$.growthFirst')=1) LIMIT 1""",
+                (owner,name,a["id"])).fetchone()
+            first=bool(a["ok"] and not other)
+            xp=receipt["growthInkXp"] if first else 0
+            if xp!=receipt["growthXp"]:
+                ledger(db,owner,actor,day,"书写首对成长经验",a["id"]+" · "+name,0,a["grade"],xp=xp-receipt["growthXp"])
+            receipt.update(growthVerified=True,growthFirst=first,growthXp=xp)
+            db.execute("UPDATE progress SET value=? WHERE owner=? AND name=?",(json.dumps(receipt),owner,PREFIX+name))
 
 
 def settle(db, owner, name, day, exam_prices=None):
@@ -182,7 +198,8 @@ def settle(db, owner, name, day, exam_prices=None):
                 WHERE p.owner=? AND p.name GLOB 'attempt:*' AND p.name!=?
                 AND json_extract(p.value,'$.id')=? AND json_extract(p.value,'$.ok')=1
                 AND coalesce(json_extract(p.value,'$.inkPending'),0)=0
-                AND (r.name IS NULL OR json_extract(r.value,'$.growthPolicy')='A'
+                AND (r.name IS NULL OR (json_extract(r.value,'$.growthPolicy')='A'
+                    AND coalesce(json_extract(r.value,'$.growthVerified'),1)=1)
                 OR json_extract(r.value,'$.growthVerified')=1) LIMIT 1""",
                 (owner,name,qid)).fetchone()
         if original and first:
@@ -192,18 +209,27 @@ def settle(db, owner, name, day, exam_prices=None):
                 AND json_extract(r.value,'$.growthPolicy')='B' AND json_extract(r.value,'$.growthFirst')=1
                 AND json_extract(p.value,'$.id') NOT LIKE 'basic-%'""",(owner,day)).fetchone()
             slot=used<5
-            from reward_rules import effective
+            from reward_rules import effective, priced
             defaults=dict(points=0,xp=0,stars=original[1])
             price=(effective(db,owner,"trial.original",**defaults) if exam_prices is None else
+                   priced(exam_prices["trial.original"],**defaults) if exam_prices.get("trial.original",{}).get("formula") else
                    defaults | (exam_prices.get("trial.original") or {}))
             stars=min(price["stars"],max(0,5-used_stars))
             if slot:
-                points,xp=price["points"],price["xp"]
-                if xp:
-                    from family_growth import ledger
-                    ledger(db,owner,owner,day,"原题首对成长经验",qid+" · "+name,0,a["grade"],xp=xp)
+                points=price["points"]
+            if slot or exam_prices is None or exam_prices.get("trial.original",{}).get("formula"):
+                xp=price["xp"]
+        elif first and a.get("basicVerified"):
+            from reward_rules import effective
+            xp=effective(db,owner,rule_keys(qid)[0],points=1,xp=1,stars=0)["xp"]
+        if xp:
+            from family_growth import ledger
+            ledger(db,owner,owner,day,"练习首对成长经验",qid+" · "+name,0,a["grade"],xp=xp)
     receipt = dict(growthPolicy="B",growthDay=day,growthFirst=first,growthStars=stars,growthVerified=verified,
                    growthPoints=points,growthXp=xp,growthOpportunity=slot)
+    if a.get("ink"):
+        from reward_rules import effective
+        receipt["growthInkXp"]=effective(db,owner,rule_keys(qid)[0],points=1,xp=1,stars=0)["xp"]
     if original:
         receipt["growthRule"]="trial.original"
     db.execute("INSERT INTO progress VALUES(?,?,?,?)",

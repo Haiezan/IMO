@@ -1,6 +1,6 @@
 function renderRewards(host,draws,catalog,wallet){
   const el=id=>host.querySelector("#"+id);
-  el("wallet").textContent="账号累计获星 "+wallet.earnedStars+" 颗 · 已用 "+(wallet.stickerCost+wallet.revivalCost)+
+  el("wallet").textContent="账号累计获星 "+wallet.earnedStars+" 颗 · 已用 "+(wallet.stickerCost+wallet.revivalCost+(wallet.shopStarSpent||0))+
     " 颗 · 可用 "+wallet.stars+" 颗 · 可用积分 "+wallet.points+" 分 · 成长经验 "+wallet.xp+" XP";
   const facts=wallet.facts;
   const list=el("milestones");

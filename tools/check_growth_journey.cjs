@@ -83,14 +83,14 @@ async function run() {
     const id=await learner.evaluate(()=>owner);
     const config=await (await parent.request.get(base+"/api/admin/reward-rules?id="+id)).json();
     const saved=await parent.request.post(base+"/api/admin/reward-rules",{headers:{Origin:base},
-      data:{id,version:config.version,keys:["math.original"],changes:{points:17,xp:9,stars:8}}});
+      data:{scope:"household",version:config.version,keys:["math.original"],changes:{points:17,xp:9,stars:8}}});
     assert.equal(saved.status(),200,await saved.text());
     await learner.goto(base+"/#daily");
     await enterAnswer(learner);
     await learner.goto(base+"/#overview");
-    await panel.getByText("累计 9 经验，距离下一级还差 21。",{exact:true}).waitFor();
+    await panel.getByText("累计 10 经验，距离下一级还差 20。",{exact:true}).waitFor();
     const mathWallet=(await (await learner.request.get(base+"/api/progress")).json()).wallet;
-    assert.deepEqual([mathWallet.points,mathWallet.earnedPoints,mathWallet.xp,mathWallet.practiceStars],[17,17,9,8]);
+    assert.deepEqual([mathWallet.points,mathWallet.earnedPoints,mathWallet.xp,mathWallet.practiceStars],[17,17,10,8]);
     await panel.getByRole("button",{name:"自选挑战"}).click();
     await panel.getByRole("button",{name:"完成挑战"}).click();
     await panel.getByText("最近挑战经历",{exact:true}).waitFor();
@@ -126,10 +126,10 @@ async function run() {
     await enterAnswer(trial);
     await trial.goto(base+"/#overview");
     await target.getByRole("button",{name:"学习小目标"}).click();
-    await target.getByText("已入账 5 积分 · 4 经验",{exact:true}).waitFor();
+    await target.getByText("已入账 5 积分 · 5 经验",{exact:true}).waitFor();
     const wallet=await (await trial.request.get(base+"/api/family")).json();
-    assert.equal(wallet.summary.points,5);assert.equal(wallet.summary.xp,4);
-    assert.equal(wallet.ledgerTotal,1);
+    assert.equal(wallet.summary.points,5);assert.equal(wallet.summary.xp,6+wallet.ledger.find(r=>r.title==="练习首对成长经验").xp);
+    assert.equal(wallet.ledgerTotal,3);
     const before=(await (await trial.request.get(base+"/api/progress")).json()).wallet;
     const studentId=await trial.evaluate(()=>owner);
     const promote=await parent.request.post(base+"/api/admin/grade",{headers:{Origin:base},
@@ -162,12 +162,12 @@ async function run() {
     await post("/api/growth/learning",{action:"reserve",domain:"english",purpose:"new",session:s.id,requestId:randomUUID()});
     for (let run=0;run<2;run++) {
       const answer=await post("/api/english",{action:"answer",id:s.id,index:0,answer:word.en});
-      assert.deepEqual(answer.feedback.growthTarget,{points:5,xp:4});assert.equal(answer.feedback.points,0);
+      assert.deepEqual(answer.feedback.growthTarget,{points:5,xp:5});assert.equal(answer.feedback.points,0);
     }
     const home=await post("/api/english",{action:"home"});
-    assert.equal(home.today.goalPoints,5);assert.equal(home.today.goalXp,4);assert.equal(home.today.points,0);
+    assert.equal(home.today.goalPoints,5);assert.equal(home.today.goalXp,5);assert.equal(home.today.points,0);
     const secondWallet=await (await english.request.get(base+"/api/family")).json();
-    assert.equal(secondWallet.ledgerTotal,1);assert.equal(secondWallet.summary.points,5);
+    assert.equal(secondWallet.ledgerTotal,2);assert.equal(secondWallet.summary.points,5);
     assert.deepEqual(errors,[]);
     console.log("Passed A student math/journal/medals, parent review/forecast, B reserved math and English goals, replay, host wallet and account isolation.");
   } finally {

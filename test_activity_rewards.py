@@ -23,9 +23,9 @@ class ActivityRewards(unittest.TestCase):
 
     def rule(self,owner,key,p,xp,stars):
         with self.db:
-            self.db.execute("""INSERT INTO family_reward_rules(owner,rule,points,xp,stars) VALUES(?,?,?,?,?)
-                ON CONFLICT(owner,rule) DO UPDATE SET points=excluded.points,xp=excluded.xp,stars=excluded.stars""",
-                (owner,key,p,xp,stars))
+            self.db.execute("""INSERT INTO household_reward_rules(rule,points,xp,stars) VALUES(?,?,?,?)
+                ON CONFLICT(rule) DO UPDATE SET points=excluded.points,xp=excluded.xp,stars=excluded.stars""",
+                (key,p,xp,stars))
 
     def amounts(self,row):
         return tuple(row.get(key,0) for key in ("points","xp","stars"))
@@ -53,16 +53,16 @@ class ActivityRewards(unittest.TestCase):
         f=self.fixture(test_growth_budget.BudgetPreviewTests)
         self.enterContext(patch("growth_budget.trial_active",return_value=True))
         self.rule("child","family.chore",0,16,1)
-        f.signed(code=409)
+        large=f.signed(review=False)
         self.rule("child","family.chore",0,0,6)
         paid=f.signed(review=False)
         record=f.signed(settlementSource="record",review=False)
         self.rule("child","family.chore",1,1,1)
         assessment=dict(verdict="pass",score=80,feedback="达标",writing=None)
         with patch("family_assessment.assess",return_value=assessment):
-            for task in (paid,record):
+            for task in (large,paid,record):
                 f.command(f.child,"checkin",task=task,day=f.day,note="归位")
-        self.assertEqual(self.db.execute("SELECT points,xp,stars FROM family_ledger").fetchall(),[(0,0,6)])
+        self.assertEqual(self.db.execute("SELECT points,xp,stars FROM family_ledger").fetchall(),[(0,16,1),(0,0,6),(0,5,0)])
         f.command(f.child,"undo",task=paid,day=f.day,version=1)
         self.assertEqual(self.db.execute("SELECT points,xp,stars FROM family_ledger ORDER BY id DESC LIMIT 1").fetchone(),
                          (0,0,-6))
@@ -97,11 +97,11 @@ class ActivityRewards(unittest.TestCase):
             value=f.answer(session,f.w["zh"])
             self.assertEqual(self.amounts(value["feedback"]),(0,6,3))
             self.assertEqual(self.amounts(value["summary"]),(0,6,3))
-        self.assertEqual(self.amounts(f.practice("spell",f.words[1]["en"],f.words[1])["feedback"]),(0,0,0))
+        self.assertEqual(self.amounts(f.practice("spell",f.words[1]["en"],f.words[1])["feedback"]),(0,8,0))
         f.now+=86400
         f.configure(cap=0)
-        self.assertEqual(self.amounts(f.practice("spell",f.words[2]["en"],f.words[2])["feedback"]),(0,0,0))
-        self.assertEqual(self.db.execute("SELECT points,xp,stars FROM family_ledger").fetchall(),[(0,6,3)])
+        self.assertEqual(self.amounts(f.practice("spell",f.words[2]["en"],f.words[2])["feedback"]),(0,8,0))
+        self.assertEqual(self.db.execute("SELECT points,xp,stars FROM family_ledger").fetchall(),[(0,6,3),(0,8,0),(0,8,0)])
 
     def test_oral_same_topic_uses_first_course_terms_with_upgrade_only(self):
         self.fixture(test_homework.HomeworkTests)
