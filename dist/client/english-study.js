@@ -271,6 +271,18 @@ function englishStudy(ui) {
     draw();
   }
 
+  on.unitRead=async unit=>{
+    media.unlock();
+    const {items}=await api("list",{unit,kind:"text"});
+    if(!items.length) throw Error("本单元还没有已收录的课文。");
+    items.sort((a,b)=>a.page-b.page);
+    const lines=items.flatMap(item=>item.lines.map((line,i)=>({...line,page:line.page||item.page,
+      section:i===0?item.en:"",zhSource:item.zhSource})));
+    screen(head("单元连续朗读")+`<section class="atlas-panel eng-focus" data-reader></section>`);
+    reader({en:items[0].unit,lines},"read");
+    on.readAll("",$("[data-en=readAll]"));
+  };
+
   function reader(x,mode) {
     const el=$("[data-reader]"), lines=x.lines;
     el.innerHTML=`<h2 lang="en">${esc(x.en)}</h2>
@@ -321,8 +333,8 @@ function englishStudy(ui) {
       $("[data-mic]").innerHTML="";
       $(".eng-definition").textContent="";
       rows.innerHTML=lines.map((v,i)=>`<div>${btn("readOne","▶ "+(i+1),i,"textbtn",`aria-label="播放第${i+1}句"`)}
-        <div lang="en">${tokens(v.en)}${v.page&&v.page!==x.page?` <small>第 ${v.page} 页</small>`:""}
-        ${$("[data-zh]").checked&&v.zh?`<p lang="zh" class="meta">${esc(v.zh)} ${x.zhSource==="教材"?"":"· "+esc(x.zhSource)}</p>`:""}</div></div>`).join("");
+        <div lang="en">${v.section?`<b>${esc(v.section)}</b><br>`:""}${tokens(v.en)}${v.page&&v.page!==x.page?` <small>第 ${v.page} 页</small>`:""}
+        ${$("[data-zh]").checked&&v.zh?`<p lang="zh" class="meta">${esc(v.zh)} ${(v.zhSource||x.zhSource)==="教材"?"":"· "+esc(v.zhSource||x.zhSource)}</p>`:""}</div></div>`).join("");
       focus(index);
     }
     async function sequence(i,all) {

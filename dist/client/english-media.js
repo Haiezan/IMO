@@ -93,16 +93,19 @@ const englishMedia = (() => {
         }
       });
     }
-    async function play(item,rate=0.9,label=()=>{},lang="en-US") {
-      stop();
-      voices?.stop("voice-preview");
-      if(capture) throw Error("请先停止录音。");
-      const job=current=new AbortController(), signal=job.signal;
+    function unlock() {
       // Unlock this player during the tap, before waiting for the speech server.
       if(!player&&window.hostNarration?.silentClip&&navigator.userActivation?.isActive!==false) {
         player=new Audio(window.hostNarration.silentClip);
         player.play().catch(()=>{});
       }
+    }
+    async function play(item,rate=0.9,label=()=>{},lang="en-US") {
+      stop();
+      voices?.stop("voice-preview");
+      if(capture) throw Error("请先停止录音。");
+      const job=current=new AbortController(), signal=job.signal;
+      unlock();
       const zh=lang==="zh-CN", text=zh?item.zh:item.en;
       if(!text)throw Error(zh?"这题没有中文释义，请换一题。":"这题没有可朗读的英文。");
       if(!zh&&url(item.audio)) {
@@ -283,7 +286,7 @@ const englishMedia = (() => {
       if(capture?.recorder.state==="recording") capture.recorder.stop();
     },{signal:events.signal});
     window.addEventListener("pagehide",reset,{signal:events.signal});
-    return {play,playDictation,record,stop,reset,close,allowOnline};
+    return {unlock,play,playDictation,record,stop,reset,close,allowOnline};
   }
   return {url,compare,create};
 })();

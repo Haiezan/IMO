@@ -278,6 +278,7 @@ const englishPractice = (() => {
           ${track("已学习",u.learned,count(u))}
           <div class="eng-row"><small>学过 ${u.learned} · 掌握 ${u.mastered}</small>
           <span class="eng-stars" aria-label="${u.stars} 星">${"★".repeat(u.stars)+"☆".repeat(3-u.stars)}</span>
+          ${enabled("reader")&&u.counts.text?btn("unitRead","▶ 单元连读",u.id):""}
           ${btn("single","练本单元 ›",u.id,"textbtn")}</div>
         </section>`).join("")}</div>
         <div class="eng-row eng-stick"><b data-units aria-live="polite"></b>
@@ -353,6 +354,8 @@ const englishPractice = (() => {
       const gamesHere = Object.entries(games).filter(([, [,m,k]])=>enabled("games") && (!k||!kind||kind===k) && available(m,k||kind));
       screen(head(titles[kind]||"综合闯关",bookButton())+
         `<section class="atlas-panel eng-stack"><div class="eng-row"><h2>${esc(scope())}</h2>${rangeButton(kind)}</div>
+        ${kind==="text"&&enabled("reader")?`<div class="eng-row">${selected().filter(u=>u.counts.text)
+          .map(u=>btn("unitRead","▶ 单元 "+u.number+" 连读",u.id)).join("")}</div>`:""}
         <div class="eng-row" data-modes>${buttons(kind)}</div>
         ${dictation.options()}
         <details><summary>调整题量、顺序和范围</summary>
