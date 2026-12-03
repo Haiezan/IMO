@@ -254,17 +254,28 @@ async function boxPreferences(host,id){
     input.type="checkbox";input.checked=checked;wrap.prepend(input);form.append(wrap);return input;
   };
   const enabled=toggle("允许抽取",config.enabled),ten=toggle("允许十连",config.tenEnabled);
-  const limit=field(form,"每周最多张数（各年级合计）","box-weekly",null,config.weeklyLimit,"number");
-  limit.min=0;limit.max=2147483647;limit.step=1;limit.required=true;
+  const limit=field(form,"每天最多张数（0 至 10）","box-daily",null,config.dailyLimit,"number");
+  limit.min=0;limit.max=10;limit.step=1;limit.required=true;
   const button=node("button","保存盲盒设置","primary"),notice=node("p",null,"muted");
   notice.setAttribute("role","status");
-  form.append(node("p","北京时间每周一重置。本周已获得 "+config.weekUsed+" 张。"),button,notice);
+  const usage=node("p");
+  const showUsage=value=>{usage.textContent=value.day+" · 今日已获得 "+value.dayUsed+" 张，剩余 "+value.remaining+" 张。北京时间每天 0 点重置。";};
+  showUsage(config);
+  const refresh=node("button","刷新今日额度");refresh.type="button";
+  refresh.onclick=async()=>{
+    refresh.disabled=true;
+    try{showUsage(await api("/api/admin/boxes?id="+encodeURIComponent(id)));}
+    catch(error){notice.textContent=error.message;}
+    finally{refresh.disabled=false;}
+  };
+  form.append(usage,refresh,button,notice);
   form.onsubmit=async e=>{
     e.preventDefault();if(button.disabled)return;button.disabled=true;
     try{
-      const saved=await api("/api/admin/boxes",{id,version:config.version,enabled:enabled.checked,tenEnabled:ten.checked,weeklyLimit:limit.valueAsNumber});
+      const saved=await api("/api/admin/boxes",{id,version:config.version,enabled:enabled.checked,tenEnabled:ten.checked,dailyLimit:limit.valueAsNumber});
       config.version=saved.version;
-      notice.textContent="设置已保存，本周剩余 "+saved.remaining+" 张。";
+      showUsage(saved);
+      notice.textContent="今日额度设置已保存。";
     }catch(error){notice.textContent=error.message;}finally{button.disabled=false;}
   };
   host.append(form);

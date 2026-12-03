@@ -11,7 +11,7 @@ function boxControls(wallet,cards) {
     ${latest?'<button class="outline" data-last-batch>查看上次获得</button>':""}<span id="draw-status" role="status"></span>`;
 }
 
-let loadedBoxes, loadingBoxes;
+let loadedBoxes, loadingBoxes, boxMidnightTimer;
 function mountFamilyBoxes(cards, refresh=false) {
   const host=$("family-box-controls");
   if(!host||!cards.length)return;
@@ -46,16 +46,34 @@ function mountFamilyBoxes(cards, refresh=false) {
 
 function renderFamilyBoxes(host,info,cards) {
   const limits=info.controls;
+  clearTimeout(boxMidnightTimer);
+  const nextDay=Date.parse(limits.day+"T00:00:00+08:00")+86400000;
+  const untilMidnight=nextDay-Date.now();
+  if(Number.isFinite(untilMidnight)){
+    // Allow a second for the host's new Beijing day. A skewed device may use manual refresh.
+    boxMidnightTimer=setTimeout(()=>{
+      if(host.isConnected && !drawingSticker)mountFamilyBoxes(cards,true);
+    },untilMidnight>0?untilMidnight+1000:60000);
+  }
   const pendingKey=cacheKey+":pending-sticker-box";
   const readPending=()=>JSON.parse(sessionStorage.getItem(pendingKey)||"null");
+  const lastKind=host.querySelector("[data-box-kind]")?.value;
+  const lastCount=host.querySelector("[data-box-count]")?.value;
   host.innerHTML='<label>盲盒 <select data-box-kind></select></label> '+
     '<label>张数 <select data-box-count><option value="1">单抽 · 1 张</option><option value="10">十连 · 10 张</option></select></label>'+
     '<p data-price></p><p data-weights class="meta"></p><details><summary>角色目录与抽取规则</summary><div data-pools></div></details>'+
-    '<p data-limit class="meta"></p><button type="button" class="primary" data-confirm-box></button><output data-box-status role="status"></output>';
+    '<p data-limit class="meta"></p><button type="button" class="outline" data-refresh-box>刷新今日额度</button> '+
+    '<button type="button" class="primary" data-confirm-box></button><output data-box-status role="status"></output>';
   const find=sel=>host.querySelector(sel);
   const kind=find("[data-box-kind]"), quantity=find("[data-box-count]"), confirmBox=find("[data-confirm-box]");
   for(const [key,box] of Object.entries(info.boxes))kind.add(new Option(box.name,key));
-  quantity.options[1].disabled=!limits.tenEnabled;
+  if(lastKind && info.boxes[lastKind])kind.value=lastKind;
+  quantity.options[1].disabled=!limits.tenEnabled || limits.remaining<10;
+  if(lastCount==="10" && !quantity.options[1].disabled)quantity.value="10";
+  find("[data-refresh-box]").onclick=event=>{
+    event.currentTarget.disabled=true;
+    mountFamilyBoxes(cards,true);
+  };
   const pools=find("[data-pools]");
   for(const tier of info.tiers){
     const line=document.createElement("p");
@@ -79,10 +97,11 @@ function renderFamilyBoxes(host,info,cards) {
       "。单张 SSR 或 UR "+high+"%。十连至少一张 SSR 或 UR "+probability(high,10)+"，至少一张 UR "+probability(box.weights[4],10)+"。";
     find("[data-price]").textContent="每张 "+box.price+" 星 · 本批 "+cost+" 星 · 账号可用 "+info.balance+
       (cost>info.balance?" 星，还差 "+(cost-info.balance)+" 星。":" 星，抽取后剩 "+(info.balance-cost)+" 星。");
-    const status=limits.enabled?"本周已用 "+limits.weekUsed+" / "+limits.weeklyLimit+" 张，剩余 "+limits.remaining+" 张。":"家长已关闭盲盒。";
-    find("[data-limit]").textContent=status+"按北京时间周一重置。";
+    const status=limits.enabled?"今日已用 "+limits.dayUsed+" / "+limits.dailyLimit+" 张，剩余 "+limits.remaining+" 张。":"家长已关闭盲盒。";
+    find("[data-limit]").textContent=status+"北京时间每天 0 点重置。";
     confirmBox.textContent=pending?"核对上次抽取结果":"核对并确认";
-    confirmBox.disabled=drawingSticker||(!pending&&(!limits.enabled||n>limits.remaining||cost>info.balance));
+    confirmBox.disabled=drawingSticker||(!pending&&(!limits.enabled||n>limits.remaining||(n===10&&!limits.tenEnabled)||cost>info.balance));
+    find("[data-refresh-box]").disabled=drawingSticker;
     return {box,n,cost};
   }
   kind.onchange=quantity.onchange=describe;
@@ -92,7 +111,7 @@ function renderFamilyBoxes(host,info,cards) {
     let payload=readPending();
     if(!payload){
       if(confirmBox.disabled || !confirm(box.name+" · "+n+" 张，共 "+cost+" 星。余额 "+info.balance+" → "+(info.balance-cost)+
-          " 星，本周剩余 "+limits.remaining+" → "+(limits.remaining-n)+" 张。确认抽取？"))return;
+          " 星，今日剩余 "+limits.remaining+" → "+(limits.remaining-n)+" 张。确认抽取？"))return;
       payload={owner,grade,box:kind.value,count:n,slot:info.nextSlot,requestId:uniqueId(),
         ruleVersion:info.ruleVersion,catalogVersion:info.catalogVersion};
       sessionStorage.setItem(pendingKey,JSON.stringify(payload));

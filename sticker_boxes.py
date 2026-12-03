@@ -9,15 +9,17 @@ import secrets
 
 import reward_wallet
 from admin_console import audit
+from growth_history import event_day
 from reward_wallet import reward_assets
 
 TIERS = ("N", "R", "SR", "SSR", "UR")
 BOXES = {
     "basic": ("初级 · 林间", 10, (45, 34, 15, 5, 1)),
-    "middle": ("中级 · 山径", 20, (25, 33, 30, 10, 2)),
-    "advanced": ("高级 · 云巅", 30, (10, 27, 45, 15, 3)),
+    "middle": ("中级 · 山径", 20, (15, 34, 32, 15, 4)),
+    "advanced": ("高级 · 云巅", 30, (1, 28, 46, 19, 6)),
 }
-VERSION = "family-boxes-v1"
+VERSION = "family-boxes-v2"
+DAILY_MAX = 10
 ZONE = timezone(timedelta(hours=8))
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sticker_box_controls(
@@ -35,6 +37,31 @@ CREATE INDEX IF NOT EXISTS sticker_box_week ON sticker_box_batches(owner,week);
 def initialize(db):
     catalog()
     db.executescript(SCHEMA)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        # Keep the v1 control settings, receipt keys and original order payloads intact.
+        db.execute("""CREATE TABLE IF NOT EXISTS sticker_box_daily_limits(
+            owner TEXT PRIMARY KEY REFERENCES sticker_box_controls(owner),
+            daily INTEGER NOT NULL CHECK(daily BETWEEN 0 AND 10))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS sticker_box_days(
+            owner TEXT NOT NULL, request TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY(owner,request),
+            FOREIGN KEY(owner,request) REFERENCES sticker_box_batches(owner,request))""")
+        db.execute("CREATE INDEX IF NOT EXISTS sticker_boxes_by_day ON sticker_box_days(owner,day,request)")
+        db.execute("""INSERT OR IGNORE INTO sticker_box_daily_limits(owner,daily)
+                      SELECT owner,min(weekly,?) FROM sticker_box_controls""",(DAILY_MAX,))
+        # The v1 batch has a week but no timestamp. Its host-generated drawbatch
+        # stamp identifies the original Beijing day; self-selected cards have no batch.
+        missing = db.execute("""SELECT b.owner,b.request,p.stamp FROM sticker_box_batches b
+            JOIN progress p ON p.owner=b.owner AND p.name='drawbatch:'||b.grade||':'||b.slot
+            LEFT JOIN sticker_box_days d ON d.owner=b.owner AND d.request=b.request
+            WHERE d.request IS NULL""").fetchall()
+        for owner,request,stamp in missing:
+            try:
+                day = event_day(stamp)
+            except (OverflowError,OSError):
+                day = ""
+            if day:
+                db.execute("INSERT INTO sticker_box_days VALUES(?,?,?)",(owner,request,day))
 
 
 @lru_cache(maxsize=1)
@@ -53,19 +80,16 @@ def catalog():
     return pools, hashlib.sha256(encoded).hexdigest()[:16]
 
 
-def week_start():
-    today = datetime.now(ZONE).date()
-    return (today - timedelta(days=today.weekday())).isoformat()
-
-
-def controls(db, owner):
-    row = db.execute("SELECT enabled,ten,weekly,version FROM sticker_box_controls WHERE owner=?", (owner,)).fetchone()
-    enabled, ten, weekly, version = row or (1, 1, 10, 0)
-    week = week_start()
-    used, = db.execute("SELECT COALESCE(SUM(count),0) FROM sticker_box_batches WHERE owner=? AND week=?",
-                       (owner, week)).fetchone()
-    return dict(enabled=bool(enabled), tenEnabled=bool(ten), weeklyLimit=weekly, version=version,
-                week=week, weekUsed=used, remaining=max(0, weekly-used))
+def controls(db, owner, day=None):
+    row = db.execute("""SELECT c.enabled,c.ten,coalesce(d.daily,min(c.weekly,?)),c.version
+        FROM sticker_box_controls c LEFT JOIN sticker_box_daily_limits d USING(owner)
+        WHERE c.owner=?""",(DAILY_MAX,owner)).fetchone()
+    enabled, ten, daily, version = row or (1,1,DAILY_MAX,0)
+    day = day or datetime.now(ZONE).date().isoformat()
+    used, = db.execute("""SELECT coalesce(sum(b.count),0) FROM sticker_box_days d
+        JOIN sticker_box_batches b USING(owner,request) WHERE d.owner=? AND d.day=?""",(owner,day)).fetchone()
+    return dict(enabled=bool(enabled),tenEnabled=bool(ten),dailyLimit=daily,version=version,
+                day=day,dayUsed=used,remaining=max(0,daily-used))
 
 
 def star_balance(db, owner, grade):
@@ -104,21 +128,23 @@ def admin_read(db, actor, owner):
 
 def configure(db, actor, data):
     owner, enabled, ten = data.get("id"), data.get("enabled"), data.get("tenEnabled")
-    weekly, version = data.get("weeklyLimit"), data.get("version")
+    daily, version = data.get("dailyLimit"), data.get("version")
     with db:
         db.execute("BEGIN IMMEDIATE")
         denied = admin_access(db, actor, owner)
         if denied:
             return denied
-        if (type(enabled) is not bool or type(ten) is not bool or type(weekly) is not int or
-                not 0 <= weekly <= 2**31-1 or type(version) is not int):
-            return 400, {"error":"请输入有效的每周张数和设置。"}
+        if (type(enabled) is not bool or type(ten) is not bool or type(daily) is not int or
+                not 0 <= daily <= DAILY_MAX or type(version) is not int):
+            return 400, {"error":"请输入 0 至 10 的每日张数和有效设置。"}
         if controls(db, owner)["version"] != version:
             return 409, {"error":"另一台设备已调整设置，请刷新后再保存。"}
-        db.execute("""INSERT INTO sticker_box_controls VALUES(?,?,?,?,?)
+        db.execute("""INSERT INTO sticker_box_controls(owner,enabled,ten,weekly,version) VALUES(?,?,?,?,?)
                       ON CONFLICT(owner) DO UPDATE SET enabled=excluded.enabled,ten=excluded.ten,
-                      weekly=excluded.weekly,version=excluded.version""", (owner, enabled, ten, weekly, version+1))
-        audit(db, actor, "角色盲盒设置", owner, f"开启={enabled}，十连={ten}，每周 {weekly} 张")
+                      version=excluded.version""",(owner,enabled,ten,DAILY_MAX,version+1))
+        db.execute("""INSERT INTO sticker_box_daily_limits VALUES(?,?)
+                      ON CONFLICT(owner) DO UPDATE SET daily=excluded.daily""",(owner,daily))
+        audit(db, actor, "角色盲盒设置", owner, f"开启={enabled}，十连={ten}，每日 {daily} 张")
         return 200, controls(db, owner)
 
 
@@ -184,11 +210,13 @@ def draw(db, account, data):
         pools, version = catalog()
         if (data["catalogVersion"], data["ruleVersion"]) != (version, VERSION):
             return 409, {"error":"价格、概率或角色目录已更新，请重新确认。"}
-        limits = controls(db, owner)
+        instant = datetime.now(ZONE)
+        today = instant.date()
+        limits = controls(db,owner,today.isoformat())
         if not limits["enabled"] or (count == 10 and not limits["tenEnabled"]):
             return 403, {"error":"家长已关闭本次抽取方式。"}
         if count > limits["remaining"]:
-            return 409, {"error":f"本周还可获得 {limits['remaining']} 张，本批未扣星。"}
+            return 409, {"error":f"今天还可获得 {limits['remaining']} 张，本批未扣星。"}
         records = collection(db,owner)
         # The grade is the immutable receipt namespace, independent of ownership.
         names = {name for name, _ in records if name.startswith(f"draw:{grade}:")}
@@ -201,12 +229,15 @@ def draw(db, account, data):
         if balance < cost:
             return 422, {"error":f"账号还差 {cost - balance} 星。"}
         cards = choose_cards(weights, pools, {json.loads(v) for _,v in records}, count)
-        stamp = datetime.now(ZONE).isoformat()
+        stamp = instant.isoformat()
         result = dict(box=box, cards=cards, card=cards[0], choice=None, extra=cost-10*count, cost=cost,
                       ruleVersion=VERSION, catalogVersion=version, requestId=request, eventId=secrets.token_hex(16),
-                      grade=grade, slot=slot, balance=balance-cost, week=limits["week"], remaining=limits["remaining"]-count)
+                      grade=grade,slot=slot,balance=balance-cost,day=limits["day"],
+                      dayUsed=limits["dayUsed"]+count,remaining=limits["remaining"]-count)
+        week = (today-timedelta(days=today.weekday())).isoformat()
         db.execute("INSERT INTO sticker_box_batches VALUES(?,?,?,?,?,?,?)",
-                   (owner,request,grade,slot,limits["week"],count,fingerprint))
+                   (owner,request,grade,slot,week,count,fingerprint))
+        db.execute("INSERT INTO sticker_box_days VALUES(?,?,?)",(owner,request,limits["day"]))
         db.executemany("INSERT INTO progress VALUES(?,?,?,?)",
                        [(owner,f"draw:{grade}:{slot+i}",stamp,json.dumps(card)) for i,card in enumerate(cards)])
         db.execute("INSERT INTO progress VALUES(?,?,?,?)", (owner,batch_key,stamp,json.dumps(result)))
