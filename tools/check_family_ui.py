@@ -447,7 +447,8 @@ def main():
         with FamilyServer(("127.0.0.1",0),QuietHandler) as server:
             host = f"127.0.0.1:{server.server_port}"
             server.hosts, server.database = {host}, path
-            server.growth_preview=True
+            server.family_growth=True
+            server.family_boxes=True
             thread = Thread(target=server.serve_forever,daemon=True)
             thread.start()
             try:

@@ -382,8 +382,9 @@ async function accountView(view,p){
       if(p.view==="rules"){await ParentRewardRules.show(box,a,base);return;}
       ParentRewardRules.entry(box,base);
     }
-    if(document.documentElement.dataset.growthPreview==="1" && a.role!=="admin"){
-      await trialPreferences(box,a.id);await boxPreferences(box,a.id);
+    if(a.role!=="admin"){
+      if(document.documentElement.dataset.familyGrowth==="1")await trialPreferences(box,a.id);
+      if(document.documentElement.dataset.familyBoxes==="1")await boxPreferences(box,a.id);
     }
     const [rewards,cards]=await Promise.all([api("/api/admin/rewards"+q),api("/stickers/catalog.json")]);
     const content=node("div");content.innerHTML='<p id="wallet"></p><div id="milestones"></div><h3>贴图收藏</h3><div id="collection" class="collection"></div>';

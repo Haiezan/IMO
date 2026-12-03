@@ -1,5 +1,5 @@
 function boxControls(wallet,cards) {
-  if(document.documentElement.dataset.growthPreview==="1") {
+  if(document.documentElement.dataset.familyBoxes==="1") {
     return '<div id="family-box-controls" aria-live="polite">正在核对账号星数…</div>'+
       (latestStickerBatch()?'<button type="button" class="outline" data-last-batch>查看上次获得</button>':"");
   }

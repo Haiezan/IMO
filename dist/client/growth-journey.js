@@ -289,7 +289,7 @@ globalThis.GrowthJourney = (() => {
     function render() {
       nav.replaceChildren();
       const entries={...sections};
-      if (document.documentElement.dataset.growthPreview==="1" && globalThis.GrowthLearning) entries.learning="学习小目标";
+      if (document.documentElement.dataset.familyGrowth==="1" && globalThis.GrowthLearning) entries.learning="学习小目标";
       if (parent) entries.preview="规则预演";
       for (const [key,label] of Object.entries(entries)) {
         const b = button(label,()=>{

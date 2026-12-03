@@ -32,7 +32,7 @@ const fixture = [
   " with lan.lan_tls.FamilyServer(('127.0.0.1',0),Quiet) as server:",
   "  host='127.0.0.1:'+str(server.server_port)",
   "  server.hosts,server.database={host},db",
-  "  server.growth_preview=True",
+  "  server.family_growth=True",
   "  print(host,flush=True)",
   "  t=Thread(target=server.serve_forever);t.start()",
   "  sys.stdin.readline();server.shutdown();t.join()"
@@ -81,6 +81,7 @@ async function run() {
     await login(parent,base+"/admin","admin",password);
     await parent.locator("#workspace").waitFor();
     const id=await learner.evaluate(()=>owner);
+    assert.equal((await parent.request.get(base+"/api/admin/boxes?id="+id)).status(),404);
     const config=await (await parent.request.get(base+"/api/admin/reward-rules?id="+id)).json();
     const saved=await parent.request.post(base+"/api/admin/reward-rules",{headers:{Origin:base},
       data:{scope:"household",version:config.version,keys:["math.original"],changes:{points:17,xp:9,stars:8}}});

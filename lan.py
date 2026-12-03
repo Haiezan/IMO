@@ -286,6 +286,9 @@ class Handler(SimpleHTTPRequestHandler):
     def reply(self, status, data, cookie=None):
         self.send(status, json.dumps(data).encode(), "application/json", cookie)
 
+    def family_feature(self, name):
+        return getattr(self.server,name,False) or getattr(self.server,"growth_preview",False)
+
     def admin_entry(self):
         path = urlsplit(self.path).path
         return path == "/admin" or path.startswith("/api/admin/")
@@ -325,17 +328,19 @@ class Handler(SimpleHTTPRequestHandler):
                 if path.endswith("/journey"):
                     return self.reply(*growth_journey.read(db,account,params))
                 if path.endswith(("/trial","/learning")):
-                    if not getattr(self.server,"growth_preview",False):
+                    if not self.family_feature("family_growth"):
                         return self.reply(404,{})
                     if path.endswith("/trial"):
                         return self.reply(*growth_trial.manage(db,account,params))
                     return self.reply(*growth_learning.read(db,account,params))
-                if path=="/api/admin/boxes" and getattr(self.server,"growth_preview",False):
+                if path=="/api/admin/boxes":
+                    if not self.family_feature("family_boxes"):
+                        return self.reply(404,{})
                     return self.reply(*sticker_boxes.admin_read(db,account[0],params.get("id")))
                 try:
                     db.execute("BEGIN")
                     uid = family_growth.student_owner(db,account,params)
-                    if path=="/api/growth" and params.get("view")=="boxes" and getattr(self.server,"growth_preview",False):
+                    if path=="/api/growth" and params.get("view")=="boxes" and self.family_feature("family_boxes"):
                         return self.reply(200,sticker_boxes.info(db,uid,account[3]))
                     view = params.get("view")
                     if path=="/api/admin/growth" and view=="summary":
@@ -373,7 +378,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if not account or bool(account[2]) != self.admin_entry():
                     return self.reply(403 if account else 401, {})
                 params = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
-                return self.reply(*family_growth.read(db, account, params,allow_trial=getattr(self.server,"growth_preview",False)))
+                return self.reply(*family_growth.read(db, account, params,allow_trial=self.family_feature("family_growth")))
             if path.startswith("/api/admin/"):
                 if not account or not account[2]:
                     return self.reply(403 if account else 401, {})
@@ -440,6 +445,10 @@ class Handler(SimpleHTTPRequestHandler):
                 html = html.replace(b'data-registration="open"', b'data-registration="closed"', 1)
             return self.send(200, html, "text/html; charset=utf-8")
         preview = b' data-growth-preview="1"' if getattr(self.server,"growth_preview",False) else b""
+        if self.family_feature("family_growth"):
+            preview += b' data-family-growth="1"'
+        if self.family_feature("family_boxes"):
+            preview += b' data-family-boxes="1"'
         if account[2]:
             html = ADMIN_PAGE.read_bytes().replace(b'<html lang=',b'<html'+preview+b' lang=',1)
             return self.send(200, html, "text/html; charset=utf-8")
@@ -587,17 +596,20 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.reply(403,{})
                 if self.path.endswith("/journey"):
                     return self.reply(*growth_journey.write(db,account,data))
-                if getattr(self.server,"growth_preview",False):
+                if self.path=="/api/admin/boxes":
+                    if self.family_feature("family_boxes"):
+                        return self.reply(*sticker_boxes.configure(db,account[0],data))
+                    return self.reply(404,{})
+                if self.family_feature("family_growth"):
                     if self.path.endswith("/trial"):
                         return self.reply(*growth_trial.manage(db,account,data,write=True))
                     if self.path.endswith("/learning"):
                         return self.reply(*growth_learning.write(db,account,data))
-                    return self.reply(*sticker_boxes.configure(db,account[0],data))
                 return self.reply(404,{})
             if self.path in ("/api/family", "/api/admin/family"):
                 if bool(account[2]) != self.admin_entry():
                     return self.reply(403, {})
-                return self.reply(*family_growth.write(db, account, data,allow_trial=getattr(self.server,"growth_preview",False)))
+                return self.reply(*family_growth.write(db, account, data,allow_trial=self.family_feature("family_growth")))
             if self.path == "/api/admin/game-time":
                 if not account[2]:
                     return self.reply(403, {})
@@ -778,7 +790,7 @@ class Handler(SimpleHTTPRequestHandler):
             if self.path == "/api/draw":
                 if data.get("owner") != account[0]:
                     return self.reply(409, {})
-                if getattr(self.server, "growth_preview", False):
+                if self.family_feature("family_boxes"):
                     return self.reply(*sticker_boxes.draw(db, account, data))
                 if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sticker_box_batches'").fetchone():
                     return self.reply(409, {"error":"本家庭已暂停新抽取，已有角色和收据可在陈列柜查看。"})
@@ -992,19 +1004,24 @@ if __name__ == "__main__":
     if args.public_origin and args.bind not in (None, "127.0.0.1", "localhost"):
         parser.error("--public-origin 要求同机代理，--bind 必须是 127.0.0.1 或 localhost。")
     host = "127.0.0.1" if args.public_origin else args.bind or lan_address()
-    if not args.growth_preview and args.database.is_file():
+    family_plans=os.getenv("MATHATLAS_FAMILY_GROWTH")=="1"
+    family_boxes=os.getenv("MATHATLAS_FAMILY_BOXES")=="1"
+    if not (args.growth_preview or family_plans) and args.database.is_file():
         # An opted-in child must keep access to the exercise and claim routes for existing agreements.
         with closing(sqlite3.connect(args.database.resolve().as_uri()+"?mode=ro",uri=True)) as check:
             if (check.execute("SELECT 1 FROM sqlite_master WHERE name='growth_enrolments'").fetchone()
                     and check.execute("SELECT 1 FROM growth_enrolments LIMIT 1").fetchone()):
-                parser.error("该库有已签成长试点约定。请用 --growth-preview 启动原预览库，保留孩子已预约的权益。")
+                parser.error("该库有已签成长试点约定。请启用家庭成长协议或用原预览模式启动，保留孩子已预约的权益。")
     initialize(args.database)
+    if args.growth_preview or family_boxes:
+        with closing(connect(args.database)) as db:
+            sticker_boxes.initialize(db)
     if args.growth_preview or args.growth_shadow:
         with closing(connect(args.database)) as db:
-            if args.growth_preview:
-                sticker_boxes.initialize(db)
             growth_accounting.enable(db,args.database)
     server = lan_tls.FamilyServer((host,args.port), Handler)
+    server.family_growth = family_plans
+    server.family_boxes = family_boxes
     server.growth_preview = args.growth_preview
     server.tls = None if args.public_origin else lan_tls.context()
     server.database = args.database
@@ -1018,6 +1035,8 @@ if __name__ == "__main__":
             with lan_tls.FamilyServer(("127.0.0.1", port), Handler) as local:
                 local.tls = server.tls
                 local.database = args.database
+                local.family_growth = family_plans
+                local.family_boxes = family_boxes
                 local.growth_preview = args.growth_preview
                 local.hosts = loopback_hosts
                 threading.Thread(target=local.serve_forever, daemon=True).start()

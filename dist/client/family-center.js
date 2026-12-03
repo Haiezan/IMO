@@ -81,7 +81,7 @@ const AtlasCenter = (function () {
     main.append(journey);
     const hero=main.querySelector(".atlas-hero"),originalHero=hero.innerHTML;
     globalThis.GrowthJourney?.mount(journey,owner,false,(data,open)=>{
-      const g=data.goal,trial=data.trial && document.documentElement.dataset.growthPreview==="1";
+      const g=data.goal,trial=data.trial && document.documentElement.dataset.familyGrowth==="1";
       hero.innerHTML=originalHero;
       if(!g && !trial)return;
       hero.querySelector("h2").textContent=g?g.title:"今天的学习小目标";

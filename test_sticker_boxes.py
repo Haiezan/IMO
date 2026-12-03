@@ -30,6 +30,10 @@ class FamilyStickerBoxes(TestCase):
             self.db.executemany("INSERT INTO progress VALUES('child',?,'0',?)",
                 [("flightstar:2:2020-01-01:fixture","600"),("flightrevive:2:a","1"),("flightrevive:1:b","1")])
 
+    def allow_draws(self):
+        change=dict(id="child",enabled=True,tenEnabled=True,dailyLimit=10,version=0)
+        self.assertEqual(boxes.configure(self.db,"parent",change)[0],200)
+
     def payload(self, **values):
         return dict(dict(owner="child", grade=3, slot=1, box="advanced", count=10, requestId="req-1",
                          ruleVersion=boxes.VERSION,catalogVersion=boxes.catalog()[1]), **values)
@@ -39,6 +43,7 @@ class FamilyStickerBoxes(TestCase):
             return boxes.draw(db, self.account, self.payload(**values))
 
     def test_concurrent_retry_cost_and_receipt(self):
+        self.allow_draws()
         with ThreadPoolExecutor(2) as workers:
             results=list(workers.map(lambda _:self.submit(), range(2)))
         self.assertEqual(results[0],results[1])
@@ -59,6 +64,7 @@ class FamilyStickerBoxes(TestCase):
             self.assertEqual(boxes.draw(self.db,self.account,original),results[0])
 
     def test_control_authority_and_cross_grade_day(self):
+        self.assertEqual(self.submit()[0],403)
         change=dict(id="child",enabled=True,tenEnabled=False,dailyLimit=2,version=0)
         self.assertEqual(boxes.configure(self.db,"child",change)[0],403)
         for invalid in (False,-1,11,2**32):
@@ -84,6 +90,7 @@ class FamilyStickerBoxes(TestCase):
         self.assertEqual(self.submit(count=1)[0],200)  # Original receipt remains readable after a grade or control change.
 
     def test_rejects_preselection_bad_version_and_insufficient_stars(self):
+        self.allow_draws()
         for values in [dict(choice=None),dict(quality="UR"),dict(cards=["pokemon-25"]),dict(count=True),dict(grade=9)]:
             self.assertEqual(self.submit(**values)[0],400)
         for values in [dict(catalogVersion="stale"),dict(ruleVersion="stale"),dict(slot=2)]:
@@ -94,6 +101,7 @@ class FamilyStickerBoxes(TestCase):
         self.assertEqual(self.db.execute("SELECT count(*) FROM sticker_box_batches").fetchone()[0],0)
 
     def test_failed_write_rolls_back_all_ten_cards_and_day_usage(self):
+        self.allow_draws()
         self.db.execute("""CREATE TRIGGER fail_tenth BEFORE INSERT ON progress WHEN NEW.name='draw:3:10'
                            BEGIN SELECT RAISE(ABORT,'interrupted'); END""")
         with self.assertRaises(sqlite3.IntegrityError):
@@ -104,6 +112,7 @@ class FamilyStickerBoxes(TestCase):
         self.assertEqual(self.submit()[0],200)
 
     def test_costs_and_historical_missing_first(self):
+        self.allow_draws()
         pools, _ = boxes.catalog()
         historical = pools["UR"][0]
         with self.db:
@@ -121,6 +130,7 @@ class FamilyStickerBoxes(TestCase):
         self.assertEqual(games.sticker_spent(self.db,"child",3),80)
 
     def test_promotion_inherits_copies_and_a_ten_pull_uses_the_whole_album(self):
+        self.allow_draws()
         (pools,_)=boxes.catalog()
         card=pools["UR"][0]
         with self.db:
@@ -160,6 +170,7 @@ class FamilyStickerBoxes(TestCase):
             self.assertEqual(batch[8:], [pools["UR"][0]]*2)
 
     def test_last_daily_slot_is_atomic_and_resets_at_beijing_midnight(self):
+        self.allow_draws()
         before_midnight=datetime(2026,12,5,23,59,59,tzinfo=boxes.ZONE)
         def single(slot,request_id):
             return self.submit(box="basic",count=1,slot=slot,requestId=request_id)

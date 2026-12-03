@@ -74,6 +74,8 @@ def check(browser, base, parent_name, student_id, password, clock):
         login(parent,"/admin#account?"+urlencode(dict(id=student_id,tab="rewards")),parent_name)
         wallet = parent.locator("#wallet")
         expect(wallet).to_contain_text("累计获星 340 颗 · 已用 21 颗 · 可用 319 颗")
+        assert parent.request.get(base+"/api/admin/growth/trial?owner="+student_id).status==404
+        expect(parent.get_by_label("允许抽取",exact=True)).not_to_be_checked()
         limit=parent.locator("[name=box-daily]")
         expect(limit).to_have_attribute("max","10")
         expect(limit).to_have_value("10")
@@ -182,7 +184,7 @@ def main():
                 return cls.instant.astimezone(tz) if tz else cls.instant.replace(tzinfo=None)
         with FamilyServer(("127.0.0.1",0),QuietHandler) as server:
             host = f"127.0.0.1:{server.server_port}"
-            server.hosts,server.database,server.growth_preview = {host},path,True
+            server.hosts,server.database,server.family_boxes = {host},path,True
             thread = Thread(target=server.serve_forever,daemon=True)
             thread.start()
             try:

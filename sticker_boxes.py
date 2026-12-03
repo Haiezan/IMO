@@ -84,7 +84,7 @@ def controls(db, owner, day=None):
     row = db.execute("""SELECT c.enabled,c.ten,coalesce(d.daily,min(c.weekly,?)),c.version
         FROM sticker_box_controls c LEFT JOIN sticker_box_daily_limits d USING(owner)
         WHERE c.owner=?""",(DAILY_MAX,owner)).fetchone()
-    enabled, ten, daily, version = row or (1,1,DAILY_MAX,0)
+    enabled, ten, daily, version = row or (0,1,DAILY_MAX,0)
     day = day or datetime.now(ZONE).date().isoformat()
     used, = db.execute("""SELECT coalesce(sum(b.count),0) FROM sticker_box_days d
         JOIN sticker_box_batches b USING(owner,request) WHERE d.owner=? AND d.day=?""",(owner,day)).fetchone()
