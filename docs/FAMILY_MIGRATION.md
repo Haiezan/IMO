@@ -36,6 +36,38 @@ python tools/backup_family.py $familySource 'D:\家庭备份\升级前.sqlite3'
 
 备份和恢复由主机所有者针对自己的文件操作。本次自动化验证只使用临时数据库。
 
+## 奥数练习升级与回退
+
+奥数练习沿用 `progress` 表和 `(owner, name)` 主键，无需建表、改索引或批量转换历史数据。旧版的题单、续练位置和作答可以直接读取。新会话、收藏和错因分别使用 `math-session:`、`math-favorite:` 和 `math-reason:` 前缀。整卷和挑战交卷时，服务器在同一事务中锁定答卷，并为已作答的题写入普通 `attempt:` 记录。[奥数练习开发说明](OLYMPIAD.md)
+
+1. 让各设备等到「已同步」再关闭练习。若显示「待同步」，恢复连接后点击状态按钮重试。未上传的草稿只在原浏览器中，升级或回退期间请保留网站数据。
+2. 暂停写入，按上文备份程序和主库。更新学生页面、家长页面与服务端，启动后在用户登录前再做一份快照。可用下方命令比较两份快照中的练习记录。
+3. 在原账号核对年级、历史作答、错题复习日期、积分和星数。用测试账号填写一道题，等「已同步」后换设备继续。交卷后刷新，核对成绩和积分，再由家长在「账号管理 → 学生 → 学习概况」查看作答统计。
+4. 回退前再次完成同步并备份最新主库。整套恢复旧程序，继续使用当前主库，让各设备重新加载页面。旧版可读取普通作答，奥数专用题单、草稿、收藏及错因在恢复新版后可见。[云端文件与缓存版本核对](CLOUD_DEPLOYMENT.md#已运行的家庭站点更新奥数练习)
+
+下例以只读方式按主键顺序比较全部练习记录，输出行数或差异提示。将末行的两个路径换成实际快照路径。若期间有学生答题或同步，先核对新增记录和更新时间。
+
+```powershell
+@'
+import sqlite3, sys
+from contextlib import closing
+from itertools import zip_longest
+from pathlib import Path
+
+def records(filename):
+    uri = Path(filename).resolve(strict=True).as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        yield from db.execute("SELECT owner, name, stamp, value FROM progress ORDER BY owner, name")
+
+count = 0
+for before, after in zip_longest(records(sys.argv[1]), records(sys.argv[2])):
+    if before != after:
+        raise SystemExit("progress differs between snapshots")
+    count += 1
+print("Verified progress rows:", count)
+'@ | python - 'D:\家庭备份\升级前.sqlite3' 'D:\家庭备份\升级后.sqlite3'
+```
+
 ## 游戏时长与历史记录
 
 `games.SCHEMA` 新增 `park_limits`、`park_time_days`、`park_presence`、`park_visits`、`park_finishes` 五张表。它们保存限时设置、分日时长、短期在线状态、最近游玩以及新增的通关纪录。已有房间、角色和摩天之城存档继续保存在原表。最近游玩、时长及新纪录从升级后开始计量。回退程序时可保留这些表；需要恢复到历史时点时按上面的快照副本步骤执行。

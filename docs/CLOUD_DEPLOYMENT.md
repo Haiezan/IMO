@@ -246,3 +246,39 @@ sudo /usr/local/sbin/mathatlas-configure-speech
 3. 手机关闭 Wi-Fi，从蜂窝网络验证学生和家长分别登录、错误密码被拒绝、答题后另一设备能读到进度、家长审批任务和积分一致。验证学生自助注册已关闭。在原站点浏览器保存的偏好或报告，需要时在旧浏览器中单独保留。
 4. 用测试作业检查照片和视频评分、家长回看和视频跳播。通过 HTTPS 允许麦克风，实测口语转写、对话、练习讲解。断开家庭隧道，再做一道普通练习并核对同步。恢复隧道后重新调用模型。重启云服务与家庭登录任务，核对账号记录、模型连接和监听地址。
 5. 上线后仍用 `tools/backup_family.py` 从云端主库生成新快照，按家庭可接受的丢失窗口决定频率，将副本保存于仅授权人员可读的异机位置，并实际演练恢复。回退时先停止云端写入、保存最新快照。若需保留上线后的记录，用该快照在兼容版本的本地程序和新数据库路径上验证后再开放本地服务。切回旧快照会回到其记录时刻。
+
+### 已运行的家庭站点更新奥数练习
+
+2026 年 12 月 3 日的云端家庭版发布了 19 个文件。该站的程序目录是 `/opt/mathatlas/app`。学生和家长页面使用资源版本 `20261203-math1`。已有站点可用 `systemctl show mathatlas -p WorkingDirectory -p ExecStart` 核对实际程序目录和主库路径。[发布与验收记录](../README.md#2026-年-12-月-3-日云端家庭版发布记录)
+
+**以站点现有程序为基础制作候选版。** 本次正式站的 `index.html` 和 `admin.html` 沿用原有基础题库，仓库完整版另加载 `expand-*.js`。发布时保留了站点的 `subjects.js` 和 `reward_wallet.py`，在 `growth.js` 中只加了全科错题集入口，并保留 `app.js` 和 `progress_validation.py` 中的基础题判题逻辑。后续更新先比对这些文件，在独立测试库上验证基础题、奥数、英语和钱包。
+
+**核对已发布版本。** 本次私有版本目录中的 `app.before` 是旧程序，`candidate` 是经验证的候选版。下面的只读命令按 `manifest.json` 核对发布前后的 SHA-256，新增文件的 `before` 为 `null`。在有读取权限的终端输入版本目录的绝对路径。活动目录若已有后续版本，先查阅后续发布清单，确认差异来源。
+
+```sh
+printf '私有版本目录：'
+read -r atlas_release
+python3 - "$atlas_release" /opt/mathatlas/app <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+
+release, active = map(Path, sys.argv[1:])
+manifest = json.loads((release / "manifest.json").read_text(encoding="utf-8"))
+if len(manifest) != 19:
+    raise SystemExit("请核对 2026 年 12 月 3 日的发布清单")
+for folder, version in [(release / "app.before", "before"), (release / "candidate", "after"), (active, "after")]:
+    for name, hashes in manifest.items():
+        path = folder / name
+        actual = hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
+        if actual != hashes[version]:
+            raise SystemExit(f"{folder.name} 文件有差异：{name}")
+    print(folder.name, "校验通过")
+PY
+```
+
+**后续切换与回退。**
+
+1. 请学生在各设备上等到「已同步」，暂停使用。停服后备份当前程序和主库。该次发布在私有目录保留了校验通过的 `lan.before.sqlite3`，并用 `baseline.json` 记录切换前 61 张表的行数和内容摘要。奥数更新无需迁表。[家庭备份与回退](FAMILY_MIGRATION.md#奥数练习升级与回退)
+2. 按本次清单成套更新 Python、学生和家长页面及其脚本、样式。每次发布或回退都给改动的静态资源换一个新的 `?v=` 值，在两个页面同步更新共同引用的资源。将最终文件摘要记入本次清单。
+3. 启动 `mathatlas`，在开放写入前核对数据库完整性、外键和各表摘要。用浏览器从公网打开 `/` 和 `/admin`，在网络面板检查资源版本和响应。未登录访问 `/api/progress` 应返回 401。用测试账号核对跨设备续练、家长统计和原有基础练习。
+4. 需要回退时，先重复第 1 步保存最新数据，再按已核实的版本清单恢复旧程序，保留当前主库。完成第 2、3 步的缓存更新和验证后再开放使用。后续发布也改过同一文件时，先在副本中合并回退内容并重新验收。

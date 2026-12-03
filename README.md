@@ -41,6 +41,10 @@ python -m venv .venv
 
 ## 开发与验收
 
+每项功能完成后，先提供可访问的本地预览。测试通过后上线应用，核验正式站，并提交、推送对应的 Git 变更。具体步骤见 [开发与发布约定](AGENTS.md)。
+
+维护奥数模块请先看 [奥数练习开发指南](docs/OLYMPIAD.md)。指南提供独立测试库的启动命令、页面与源码对照、交卷样例和回归检查项。
+
 学生与家长前端直接编辑 `dist/client`，局域网入口为 `lan.py`，单机入口为 `serve.py`。托管适配器位于 `dist/server/index.js`，依赖平台认证与 D1。新增家庭账户业务由局域网入口提供。运行以下命令进行语法、业务与浏览器回归。UI 脚本需要本机已安装的 Chrome，可通过 `--channel msedge` 使用 Edge。安装 Playwright WebKit 后可用 `--channel webkit` 检查另一浏览器引擎。
 
 ```powershell
@@ -131,37 +135,18 @@ python tools/measure_studio.py --help
 
 ### 架构、接口与兼容性
 
-学生网页直接加载 `dist/client` 的静态脚本。家庭版由 Python 和 SQLite 提供服务，托管版使用 Worker 和 D1。原系统已有共享答题页和不可变作答记录，续练仅保存最近一组题单，题库一次绘制全年级，统计混合基础题与原题。本次以原题 ID 串联各模式，保留原有六种知识点、题图、答案、试卷链接及 1–5 星难度。家庭任务、英语教材和游戏沿用各自的业务入口。
+四种练习共用原题 ID 和作答记录。旧地址继续可用，已有作答可用于报告和错题复习。家庭版和 Worker 托管版沿用各自的账号与 `/api/progress` 接口。题单、收藏和错因写入现有 `progress` 表，无需改表或批量迁移。
 
-| 主要文件 | 职责 |
-| --- | --- |
-| `dist/client/index.html`、`app.js`、`family-center.js`、`growth.js` | 主导航、旧地址、全科入口和共享答题页 |
-| `math-center.js`、`math-selection.js`、`math-analysis.js` 及同名 CSS | 首页、每日题单、选题、交卷、错题与报告 |
-| `review.js`、`practice-rewards.js`、`timer.js` | 按组及题号索引作答、判定完成、重放复习记录和按账号计时 |
-| `math-storage.js`、`sync.js` | 按账号保存题单、草稿、收藏与错因，离线排队同步 |
-| `admin.html`、`dist/client/admin-account.js` | 在原家长授权页面复用学生统计逻辑 |
-| `lan.py`、`progress_validation.py`、`dist/server/index.js`、`dist/server/progress-validation.js` | 校验新记录、服务端判分与事务写入 |
-| `test_math_*.cjs`、`test_hosted_worker.cjs`、`test_progress_validation.py`、`tools/check_math_center.py`、`tools/check_navigation.py` | 业务、并发、历史兼容与浏览器回归 |
-
-沿用 `GET /api/progress` 和 `POST /api/progress`。GET 返回当前账号的快照，POST 接收 `{owner,rows:[{name,stamp,value}]}`。服务器核对账号，每批最多 50 行。家长统计沿用 `GET /api/admin/history?id=…`。新增数据写入原 `progress` 表，沿用账号和记录名组成的主键。
-
-| 记录名 | 值及冲突处理 |
-| --- | --- |
-| `math-session:<grade>:<key>` | `{grade,page,session}`。保存题号序列、当前位置、答案草稿和用时。挑战另存时限与截止时间。交卷提交 `submitted,day,at`，服务端在同一事务中锁定整份答卷并生成普通作答行。并发时首次成功交卷生效。 |
-| `math-favorite:<id>`、`math-reason:<id>` | 收藏布尔值和学生选择的错因，空字符串清除错因。未交卷草稿和标记按设备时间保留较新版本。 |
-| `attempt:…`、`plan:…`、`target:…`、`resume` | 沿用已有记录。新作答增加时间 `at`。普通原题完成后忽略同组迟到的重试。旧版只有日期或缺少题单时，报告展示已有作答。 |
+换设备前请等同步完成。两台设备同时编辑同一题单时，保留时间戳较新的草稿。整卷和挑战以服务端首次接受的交卷为准。挑战按设备时钟计时，适合自主练习。[同步协议与交卷样例](docs/OLYMPIAD.md#同步协议)
 
 ### 部署、验证与回退
 
-本次无需建表、改索引或批量迁移。部署前保留当前程序版本，对 SQLite 做一致性备份并验证副本。让各设备先完成同步，同时更新客户端、家长页面和对应服务端。重启后用原账号核对年级、近期作答、到期错题、积分和星数。回退前再次完成同步并保存当前库，恢复整套旧程序，继续使用当前数据库。旧版可读取新增普通作答，专用题单及草稿在恢复新版后可见。托管环境同样成套回退静态资源和 Worker，保留 D1 数据。[备份与恢复验证](docs/FAMILY_MIGRATION.md)
+部署前备份现用程序和数据库，成套更新学生页面、家长页面和对应服务端。回退程序时保留最新数据库，避免丢失上线后的学习记录。奥数专用题单和草稿在恢复新版后可见。
 
-浏览器回归可运行 `python tools/check_math_center.py` 或添加 `--channel webkit`。脚本用临时 SQLite 和两个学生账号检查历史补做、断网重试、草稿恢复、收藏、调小题量、卷面评分、挑战超时和 360–1366 像素布局。Python 与 Node 测试另覆盖双设备并发交卷、旧作答兼容、间隔复习和重复计奖。
-
-2026 年 12 月 2 日本地验收通过 Python 300 项、Node 80 项和 Python 编译检查。Chrome 158 与 WebKit 27.2 验证了家庭版，Edge 158 在单机版完成 25 题整卷并核对刷新后的成绩和积分。英语、家庭打卡、手写、游戏恢复和同步重试通过浏览器回归。托管 Worker 使用 SQLite 测试环境验证。题库的 1,360 个 ID 唯一，引用的 1,507 个原卷及图片文件均存在。
-
-本机 Chrome 158 三年级空历史测试中，题库每页展示 12 题，主区域元素从 1,774 个降至 259 个。预热 10 次后测量 30 次重绘与布局，中位耗时从 16.0 降至 3.1 毫秒。报告按日志版本缓存统计。输入即时写入本地单组草稿，停止输入 650 毫秒后合并同步。以上耗时仅反映浏览器处理。
-
-现有同步接口返回完整历史快照。长期积累大量记录后可依据真实传输量评估增量同步。多设备同时编辑同组草稿时使用较新版本，建议显示同步完成后再换设备。挑战采用设备时钟，适用于自主练习。题库缺少逐题标准推导时提供思路提示，后续可补充经过核对的解析。
+- [云端发布检查与程序回退](docs/CLOUD_DEPLOYMENT.md)
+- [数据库备份、迁移和恢复验证](docs/FAMILY_MIGRATION.md)
+- [自动化测试与多终端验收](docs/TEST_REPORT.md)
+- [题库分页、报告缓存和性能测量](docs/PERFORMANCE_REPORT.md)
 
 ### 2026 年 12 月 3 日云端家庭版发布记录
 
@@ -189,7 +174,8 @@ python tools/measure_studio.py --help
 | --- | --- | --- |
 | 家庭局域网 | `python lan.py`，家庭独立账号 | 主机上的 SQLite 数据库。Windows 默认路径为 `%LOCALAPPDATA%\MathAtlas\lan.sqlite3`，可通过 `--database` 指定其他位置。 |
 | 单机练习 | `python serve.py`，打开 [本机入口](http://127.0.0.1:8765/) | 当前浏览器。服务只监听回环地址，可用环境变量 `MATH_ATLAS_PORT` 更改默认端口。 |
-| 线上托管 | [线上站点](https://shuxue-xingtu-imo.mapledugong3.chatgpt.site)，使用获准访问的 ChatGPT 账号 | 托管数据库按账号同步；与家庭局域网分别保存。 |
+| 云端家庭版 | 使用主机配置的公网地址和家庭账号。奥数入口为 `/#math`，完整英语练习入口为 `/english`。 | 云服务器上的 SQLite 主库。 |
+| Worker 托管版 | [托管站点](https://shuxue-xingtu-imo.mapledugong3.chatgpt.site)，使用获准访问的 ChatGPT 账号 | D1 按账号同步，与家庭版分别保存。 |
 
 局域网版通过家庭网络内的 HTTP 提供服务，建议使用专用练习密码。局域网版和托管版按账号保存已提交的作答、每日题量和练习进度；已生成的 AI 报告保存在当前浏览器。同一浏览器、同一站点留有旧版练习记录时，首次连接账号可按页面提示确认合并。
 
