@@ -107,6 +107,18 @@ openssl x509 -in root.crt -noout -fingerprint -sha256
 
 Windows 可将 `.cer` 导入「当前用户 → 受信任的根证书颁发机构」。iPhone 和 iPad 安装描述文件后，在「设置 → 通用 → 关于本机 → 证书信任设置」打开该家庭根证书的完全信任。从家庭成员的另一网络访问带端口的 HTTPS 地址，验证学生登录、提交作业和家长后台。新设备需要先安装同一份家庭根证书。[Apple 证书信任说明](https://support.apple.com/zh-cn/102390)
 
+### 域名使用公网高位端口
+
+云商只开放高位端口时，可以给域名申请公信证书，家庭成员用同一个带端口的 HTTPS 域名登录。DNS-01 通过 DNS 的 TXT 记录验证域名控制权。家庭设备仍须能访问该公网端口。[Let's Encrypt 验证方式](https://letsencrypt.org/docs/challenge-types/)
+
+1. 将域名的 A 记录设为云商分配的公网 IP，从公共 DNS 和云服务器核对。只有在已配置可用的公网 IPv6 入口时才设置 AAAA。
+2. 在服务器通过 DNS 插件申请证书，给续期任务配置同一份受保护的 DNS 凭据。家庭站使用 Duck DNS 时可用 Certbot 的 `dns-duckdns` 插件。以不回显的方式录入 token，保存在仅运维账户可读的文件中。[插件说明](https://github.com/infinityofspace/certbot_dns_duckdns)
+3. 将证书完整链和匹配的私钥交给 Caddy，限制私钥读取权限。代理的上游 Host 和家庭版的 `PUBLIC_ORIGIN` 都要使用新域名和公网端口，原样传递浏览器的 Origin。先在独立测试库用测试账号验证登录、刷新后读取进度、家长入口和跨来源拒绝。
+4. 切换前等已打开的学习页面完成同步，备份正在使用的 Caddy 配置、站点环境文件和一致的 SQLite 快照。旧 IP 的 GET、HEAD 请求可以临时跳转到新域名，旧页面的写入请求应提示重新打开。新域名需要重新登录。新设备直接打开新域名，旧 IP 的 HTTPS 跳转仍须先通过旧证书验证。
+5. 从公网按域名检查证书链、登录页和未登录接口。用 Certbot 的 `renew --dry-run` 验证续期，配置定时任务，在续期后重新加载证书并验证入口。若切换核验失败，恢复原 Caddy 配置和站点环境文件，重启服务并核验原入口，保留当前学习数据。
+
+家庭站的 `mathatlas-domain-renew.timer` 每天检查两次。可用 `systemctl list-timers mathatlas-domain-renew.timer` 查看下次执行时间，用 `journalctl -u mathatlas-domain-renew.service` 查看执行结果。2026 年 12 月 3 日已通过模拟续期和独立测试库的登录验收。现场排查可用新域名的 `/__https-probe` 页面单独验证 DNS、端口和 TLS；看到“HTTPS 正常”后，再从同一网络验收正式登录入口。
+
 ## 4. 从家庭 Windows 接入 Ollama
 
 家庭电脑安装并启动 Ollama，保持模型服务只监听 `127.0.0.1:11434`。在 Windows PowerShell 下载模型并创建隧道密钥。
