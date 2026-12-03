@@ -64,10 +64,10 @@ class FamilyStickerBoxes(TestCase):
             self.assertEqual(boxes.draw(self.db,self.account,original),results[0])
 
     def test_control_authority_and_cross_grade_day(self):
-        self.assertEqual(self.submit()[0],403)
+        self.assertTrue(boxes.controls(self.db,"child")["enabled"])
         change=dict(id="child",enabled=True,tenEnabled=False,dailyLimit=2,version=0)
         self.assertEqual(boxes.configure(self.db,"child",change)[0],403)
-        for invalid in (False,-1,11,2**32):
+        for invalid in (False,-1,2**53,3.5):
             self.assertEqual(boxes.configure(self.db,"parent",dict(change,dailyLimit=invalid))[0],400)
         self.assertEqual(boxes.configure(self.db,"parent",change)[0],200)
         self.assertEqual(boxes.configure(self.db,"parent",change)[0],409)
@@ -99,6 +99,22 @@ class FamilyStickerBoxes(TestCase):
         with patch.object(boxes,"star_balance",return_value=299):
             self.assertEqual(self.submit()[0],422)
         self.assertEqual(self.db.execute("SELECT count(*) FROM sticker_box_batches").fetchone()[0],0)
+
+    def test_unlimited_and_finite_changes_keep_usage_and_receipts(self):
+        def set_limit(value,version):
+            status,_=boxes.configure(self.db,"parent",dict(id="child",enabled=True,tenEnabled=True,dailyLimit=value,version=version))
+            self.assertEqual(status,200)
+        set_limit(31,0)
+        self.assertEqual(self.submit(box="basic")[1]["remaining"],21)
+        set_limit(None,1)
+        args=dict(box="basic",slot=11,requestId="second")
+        status,receipt=self.submit(**args)
+        self.assertEqual((status,receipt["dayUsed"],receipt["remaining"]),(200,20,None))
+        boxes.initialize(self.db)
+        self.assertIsNone(boxes.controls(self.db,"child")["dailyLimit"])
+        set_limit(19,2)
+        self.assertEqual(self.submit(**args),(200,receipt))
+        self.assertEqual(self.submit(box="basic",slot=21,count=1,requestId="third")[0],409)
 
     def test_failed_write_rolls_back_all_ten_cards_and_day_usage(self):
         self.allow_draws()

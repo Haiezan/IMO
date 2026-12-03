@@ -259,12 +259,15 @@ async function boxPreferences(host,id){
     input.type="checkbox";input.checked=checked;wrap.prepend(input);form.append(wrap);return input;
   };
   const enabled=toggle("允许抽取",config.enabled),ten=toggle("允许十连",config.tenEnabled);
-  const limit=field(form,"每天最多张数（0 至 10）","box-daily",null,config.dailyLimit,"number");
-  limit.min=0;limit.max=10;limit.step=1;limit.required=true;
+  const unlimited=toggle("每日不限张数",config.dailyLimit===null);
+  const limit=field(form,"每天最多张数","box-daily",null,config.dailyLimit??10,"number");
+  limit.min=0;limit.max=Number.MAX_SAFE_INTEGER;limit.step=1;limit.required=true;
+  limit.disabled=unlimited.checked;
+  unlimited.onchange=()=>{limit.disabled=unlimited.checked;};
   const button=node("button","保存盲盒设置","primary"),notice=node("p",null,"muted");
   notice.setAttribute("role","status");
   const usage=node("p");
-  const showUsage=value=>{usage.textContent=value.day+" · 今日已获得 "+value.dayUsed+" 张，剩余 "+value.remaining+" 张。北京时间每天 0 点重置。";};
+  const showUsage=value=>{usage.textContent=value.day+" · 今日已获得 "+value.dayUsed+" 张，"+(value.remaining===null?"每日不限。":"剩余 "+value.remaining+" 张。北京时间每天 0 点重置。");};
   showUsage(config);
   const refresh=node("button","刷新今日额度");refresh.type="button";
   refresh.onclick=async()=>{
@@ -277,7 +280,7 @@ async function boxPreferences(host,id){
   form.onsubmit=async e=>{
     e.preventDefault();if(button.disabled)return;button.disabled=true;
     try{
-      const saved=await api("/api/admin/boxes",{id,version:config.version,enabled:enabled.checked,tenEnabled:ten.checked,dailyLimit:limit.valueAsNumber});
+      const saved=await api("/api/admin/boxes",{id,version:config.version,enabled:enabled.checked,tenEnabled:ten.checked,dailyLimit:unlimited.checked?null:limit.valueAsNumber});
       config.version=saved.version;
       showUsage(saved);
       notice.textContent="今日额度设置已保存。";
@@ -292,7 +295,7 @@ async function trialPreferences(host,owner){
   area.append(title,body,notice);host.append(area);
   function render(){
     const r=data.report,learn=r.rates.learn,limited=r.incomplete.length>0;
-    body.replaceChildren(node("h3",data.state==="A"?"当前沿用 A 档":(data.state==="B1"?"B 档已生效":"已预约 "+data.start+" 启用 B 档")),
+    body.replaceChildren(node("p","A 档按单项练习计奖。B 档可预约新学和复习目标，按完成成果获得奖励。每个孩子单独选择，盲盒设置与档位独立。"),node("h3",data.state==="A"?"当前沿用 A 档":(data.state==="B1"?"B 档已生效":"已预约 "+data.start+" 启用 B 档")),
       node("p","按当前设置，每个新预约的 B 档学习目标可获 "+adminRewardAmount(learn)+"，每日最多两个。已开的英语会话和既有家庭任务沿用原约。"),
       limited?node("p","当前自定义规则无法用历史完整推算。需另行核对"+r.incomplete.join("、")+"。"):
         node("small","可估范围按这个孩子当前的设置计算。历史缺少当时的目标约定，最终能否获得奖励取决于实际预约和成果。"),

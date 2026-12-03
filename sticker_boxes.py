@@ -19,7 +19,7 @@ BOXES = {
     "advanced": ("高级 · 云巅", 30, (1, 28, 46, 19, 6)),
 }
 VERSION = "family-boxes-v2"
-DAILY_MAX = 10
+DEFAULT_DAILY = 10
 ZONE = timezone(timedelta(hours=8))
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sticker_box_controls(
@@ -48,7 +48,10 @@ def initialize(db):
             FOREIGN KEY(owner,request) REFERENCES sticker_box_batches(owner,request))""")
         db.execute("CREATE INDEX IF NOT EXISTS sticker_boxes_by_day ON sticker_box_days(owner,day,request)")
         db.execute("""INSERT OR IGNORE INTO sticker_box_daily_limits(owner,daily)
-                      SELECT owner,min(weekly,?) FROM sticker_box_controls""",(DAILY_MAX,))
+                      SELECT owner,min(weekly,?) FROM sticker_box_controls""",(DEFAULT_DAILY,))
+        db.execute("""CREATE TABLE IF NOT EXISTS sticker_box_quotas(
+            owner TEXT PRIMARY KEY REFERENCES sticker_box_controls(owner),
+            daily INTEGER CHECK(daily IS NULL OR daily>=0))""")
         # The v1 batch has a week but no timestamp. Its host-generated drawbatch
         # stamp identifies the original Beijing day; self-selected cards have no batch.
         missing = db.execute("""SELECT b.owner,b.request,p.stamp FROM sticker_box_batches b
@@ -81,15 +84,15 @@ def catalog():
 
 
 def controls(db, owner, day=None):
-    row = db.execute("""SELECT c.enabled,c.ten,coalesce(d.daily,min(c.weekly,?)),c.version
-        FROM sticker_box_controls c LEFT JOIN sticker_box_daily_limits d USING(owner)
-        WHERE c.owner=?""",(DAILY_MAX,owner)).fetchone()
-    enabled, ten, daily, version = row or (0,1,DAILY_MAX,0)
+    row = db.execute("""SELECT c.enabled,c.ten,CASE WHEN q.owner IS NULL THEN coalesce(d.daily,min(c.weekly,?)) ELSE q.daily END,c.version
+        FROM sticker_box_controls c LEFT JOIN sticker_box_daily_limits d USING(owner) LEFT JOIN sticker_box_quotas q USING(owner)
+        WHERE c.owner=?""",(DEFAULT_DAILY,owner)).fetchone()
+    enabled, ten, daily, version = row or (1,1,DEFAULT_DAILY,0)
     day = day or datetime.now(ZONE).date().isoformat()
     used, = db.execute("""SELECT coalesce(sum(b.count),0) FROM sticker_box_days d
         JOIN sticker_box_batches b USING(owner,request) WHERE d.owner=? AND d.day=?""",(owner,day)).fetchone()
     return dict(enabled=bool(enabled),tenEnabled=bool(ten),dailyLimit=daily,version=version,
-                day=day,dayUsed=used,remaining=max(0,daily-used))
+                day=day,dayUsed=used,remaining=None if daily is None else max(0,daily-used))
 
 
 def star_balance(db, owner, grade):
@@ -134,17 +137,19 @@ def configure(db, actor, data):
         denied = admin_access(db, actor, owner)
         if denied:
             return denied
-        if (type(enabled) is not bool or type(ten) is not bool or type(daily) is not int or
-                not 0 <= daily <= DAILY_MAX or type(version) is not int):
-            return 400, {"error":"请输入 0 至 10 的每日张数和有效设置。"}
+        if (type(enabled) is not bool or type(ten) is not bool or "dailyLimit" not in data or
+                (daily is not None and (type(daily) is not int or not 0<=daily<=2**53-1)) or type(version) is not int):
+            return 400, {"error":"请填写有效的非负整数，或选择每日不限。"}
         if controls(db, owner)["version"] != version:
             return 409, {"error":"另一台设备已调整设置，请刷新后再保存。"}
         db.execute("""INSERT INTO sticker_box_controls(owner,enabled,ten,weekly,version) VALUES(?,?,?,?,?)
                       ON CONFLICT(owner) DO UPDATE SET enabled=excluded.enabled,ten=excluded.ten,
-                      version=excluded.version""",(owner,enabled,ten,DAILY_MAX,version+1))
+                      version=excluded.version""",(owner,enabled,ten,DEFAULT_DAILY,version+1))
         db.execute("""INSERT INTO sticker_box_daily_limits VALUES(?,?)
-                      ON CONFLICT(owner) DO UPDATE SET daily=excluded.daily""",(owner,daily))
-        audit(db, actor, "角色盲盒设置", owner, f"开启={enabled}，十连={ten}，每日 {daily} 张")
+                      ON CONFLICT(owner) DO UPDATE SET daily=excluded.daily""",(owner,DEFAULT_DAILY if daily is None else min(daily,DEFAULT_DAILY)))
+        db.execute("""INSERT INTO sticker_box_quotas VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET daily=excluded.daily""",(owner,daily))
+        quota="不限" if daily is None else f"{daily} 张"
+        audit(db, actor, "角色盲盒设置", owner, f"开启={enabled}，十连={ten}，每日 {quota}")
         return 200, controls(db, owner)
 
 
@@ -215,7 +220,7 @@ def draw(db, account, data):
         limits = controls(db,owner,today.isoformat())
         if not limits["enabled"] or (count == 10 and not limits["tenEnabled"]):
             return 403, {"error":"家长已关闭本次抽取方式。"}
-        if count > limits["remaining"]:
+        if limits["remaining"] is not None and count > limits["remaining"]:
             return 409, {"error":f"今天还可获得 {limits['remaining']} 张，本批未扣星。"}
         records = collection(db,owner)
         # The grade is the immutable receipt namespace, independent of ownership.
@@ -233,7 +238,7 @@ def draw(db, account, data):
         result = dict(box=box, cards=cards, card=cards[0], choice=None, extra=cost-10*count, cost=cost,
                       ruleVersion=VERSION, catalogVersion=version, requestId=request, eventId=secrets.token_hex(16),
                       grade=grade,slot=slot,balance=balance-cost,day=limits["day"],
-                      dayUsed=limits["dayUsed"]+count,remaining=limits["remaining"]-count)
+                      dayUsed=limits["dayUsed"]+count,remaining=None if limits["remaining"] is None else limits["remaining"]-count)
         week = (today-timedelta(days=today.weekday())).isoformat()
         db.execute("INSERT INTO sticker_box_batches VALUES(?,?,?,?,?,?,?)",
                    (owner,request,grade,slot,week,count,fingerprint))
