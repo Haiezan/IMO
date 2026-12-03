@@ -736,14 +736,14 @@ async function familyView(view,p){
     const box=panel("为哪个孩子安排任务");
     box.append(filterForm("family",p,[["搜索学生","search",null,p.search]]));view.append(box);
     const accounts=await query("accounts",{...p,role:"student",sort:"name"});
-    box.append(familyList(accounts.items,(li,a)=>li.append(link(a.name+" · "+a.grade+" 年级",routeUrl("family",{owner:a.id}))),
+    box.append(familyList(accounts.items,(li,a)=>li.append(link(parentStudentLabel(a)+" · "+a.grade+" 年级",routeUrl("family",{owner:a.id}))),
                            "没有匹配的学生账号。可在「账号管理」中点击「新增学生」。"),pager("family",p,accounts.total));
     return;
   }
   const owner=p.owner,params=new URLSearchParams(p);
   const [account,data]=await Promise.all([query("accounts",{id:owner}),api("/api/admin/family?"+params)]);
   view.append(link("核对英语学习记录",routeUrl("english",{tab:"activity",owner,days:7})));
-  view.append(link("← 选择其他孩子",routeUrl("family")),node("h2",account.items[0]?.name||"孩子的计划"),
+  view.append(link("← 选择其他孩子",routeUrl("family")),node("h2",account.items[0]?parentStudentLabel(account.items[0]):"孩子的计划"),
     metrics([["积分",data.summary.points],["累计经验",data.summary.xp],
              ["今日已完成",data.summary.completedToday+" / "+data.summary.plannedToday],["待审核打卡",data.reviewTotal]]));
   const columns=node("div",null,"family-columns"),plans=panel("当前计划");

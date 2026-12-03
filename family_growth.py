@@ -184,9 +184,9 @@ def remaining_tasks(db, owner, day):
 
 
 def batch_children(db, data=None):
-    sql = """SELECT id,name,grade FROM users
-        WHERE NOT EXISTS (SELECT 1 FROM administrators WHERE owner=users.id)
-        AND NOT EXISTS (SELECT 1 FROM account_labels WHERE owner=users.id)"""
+    sql = """SELECT id,name,grade FROM parent_student_labels AS u
+        WHERE NOT EXISTS (SELECT 1 FROM administrators WHERE owner=u.id)
+        AND NOT EXISTS (SELECT 1 FROM account_labels WHERE owner=u.id)"""
     if data is None:
         return rows(db, sql + " ORDER BY name")
     owners = data.get("owners")

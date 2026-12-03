@@ -46,6 +46,7 @@ function table(head,rows){
 function metrics(items){const list=node("div",null,"metrics");
   for(const [title,value,url] of items){const c=url?link("",url):node("div");c.className="metric";c.append(node("span",title),node("strong",value));list.append(c);}return list;}
 function tabs(items,selected){const bar=node("div",null,"tabs");for(const [key,label,url] of items){const a=link(label,url);if(key===selected)a.setAttribute("aria-current","page");bar.append(a);}return bar;}
+function parentStudentLabel(account){return account.studentName ? account.studentName+" · "+account.name : account.name;}
 function field(form,title,name,options,value,type="text"){
   const label=node("label",title),input=node(options?"select":"input");
   input.name=name;if(options){for(const [v,t] of options)input.add(new Option(t,v));}else input.type=type;

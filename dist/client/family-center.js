@@ -63,7 +63,7 @@ const AtlasCenter = (function () {
       return {day,count:logs().filter(a=>a.day===day).length+(state.englishStudy?.week?.[day]||0)};
     });
     const student=$("account-name").textContent;
-    main.innerHTML = `<div class="atlas-intro"><div><p>${esc(date)} <span>·</span> ${cn[grade]}年级</p><h1>${student?esc(student)+"，你好！":"我的成长中心"}</h1></div></div>
+    main.innerHTML = `<div class="atlas-intro"><div><p>${esc(date)} <span>·</span> ${cn[grade]}年级</p><h1 data-profile-greeting>${student?esc(student)+"，你好！":"我的成长中心"}</h1></div></div>
       <section class="atlas-hero"><div><p>${icon("compass")} 今日探索</p><h2>每日奥数挑战</h2><p>今天已完成 ${done} / ${d.ids.length} 道精选真题</p><button class="atlas-start" data-go="daily">${done===d.ids.length?"查看今日成果":done?"继续练习":"开始今日练习"} <span aria-hidden="true">→</span></button></div></section>
       <div class="atlas-homegrid"><section class="atlas-panel">${sectionHead("今天的安排",editTarget)}
       ${routeRow("shape","奥数练习",`每日任务已完成 ${done} / ${d.ids.length} 题`,"math")}
@@ -384,13 +384,16 @@ const AtlasCenter = (function () {
     if(action==="undo"&&confirm("撤销后会清除本次文字和附件，并扣回已发放的奖励。确定撤销吗？"))mutate({...check,action:"undo"},b,"已撤销这次打卡。");
   }
   function profile() {
+    if (lan && studentProfile.editing && $("profile-card")) return;
     const s=stats();
-    main.innerHTML=head("我的档案",($("account-name").textContent||"本机学习空间").replace(/[&<>"']/g,c=>esc(c))+" · "+cn[grade]+"年级")+
+    main.innerHTML=head("我的档案",(lan ? "" : esc($("account-name").textContent||"本机学习空间")+" · ")+cn[grade]+"年级")+
+      (lan ? '<section class="atlas-panel profile-card" id="profile-card" aria-label="个人名片"></section>' : "") +
       `<section class="atlas-panel">${sectionHead("学习足迹")}<div class="atlas-info"><b>${activeTitle(s)}</b><span>${s.days} 天学习记录</span></div>${week()}
       ${routeRow("award","成长奖励",`累计 ${s.points} 积分 · 可用 ${s.available} 分`,"rewards","amber")}${routeRow("chart","学习报告","查看学科分布、正确率与投入时间","report","sky")}
       </section>
       <section class="atlas-panel"><h2>显示偏好</h2><div class="atlas-line"><label for="atlas-theme">网站外观</label><select id="atlas-theme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></div>
       <div class="atlas-line"><label for="atlas-motion">界面动画</label><select id="atlas-motion"><option value="system">跟随系统</option><option value="reduce">减少动态效果</option></select></div></section>`;
+    if (lan) studentProfile.mount();
     for(const k of ["theme","motion"]){const el=$("atlas-"+k);el.value=atlasPreferences.get(k,"system");el.onchange=()=>atlasPreferences.set(k,el.value);}
   }
   async function refreshVisible() {

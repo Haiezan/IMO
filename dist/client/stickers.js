@@ -78,6 +78,7 @@ function stickerFigure(card, preview=false) {
 }
 
 function updateProfileAvatar() {
+  if (lan && studentProfile.avatar) {studentProfile.paint();return;}
   const id = state.avatar;
   const usable = typeof id==="string" && /^[a-z0-9-]+$/.test(id) && Object.values(ownedStickers()).includes(id);
   document.querySelectorAll("[data-profile-avatar]").forEach(node=>{
@@ -94,12 +95,19 @@ function updateProfileAvatar() {
 function characterCard(id) {
   const card=collection().cards.find(c=>c.id===id);
   if(!card?.count) return;
-  const current=state.avatar===id;
+  const current=lan ? studentProfile.avatar==="card:"+id : state.avatar===id;
   const image="stickers/"+id+".webp";
   $("inside").innerHTML=`<article class="character-card"><img src="${image}" alt="${escapeHtml(card.name)}"><div><small>${escapeHtml(card.series)} · 图鉴 ${String(card.number).padStart(3,"0")}</small><h2>${escapeHtml(card.name)}</h2><p>${escapeHtml(card.bio)}</p><strong>${card.tier} · ${card.role}</strong><ol>${characterAbilities(card).map(a=>"<li>"+escapeHtml(a)+"</li>").join("")}</ol><button class="primary" id="set-avatar" ${current?"disabled":""}>${current?"当前头像":"设为我的头像"}</button><small role="status" id="avatar-status"></small><a href="${escapeHtml(card.source)}" target="_blank" rel="noopener noreferrer">图片来源</a></div></article>`;
   const account=cacheKey;
-  $("set-avatar").onclick=()=>{
+  $("set-avatar").onclick=async()=>{
     if(account!==cacheKey || !Object.values(ownedStickers()).includes(id)) return;
+    if (lan) {
+      const button=$("set-avatar"), status=$("avatar-status");
+      button.disabled=true;
+      try {await studentProfile.useCard(id);button.textContent="当前头像";status.textContent="已设为我的头像";}
+      catch(error){status.textContent=error.message;button.disabled=false;}
+      return;
+    }
     state=read();
     state.avatar=id;
     queueRow("avatar",id);

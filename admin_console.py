@@ -54,14 +54,14 @@ def accounts(db, params):
             json_extract(value,'$.inkPending') AS pending
         FROM progress WHERE name LIKE 'attempt:%'
     ), accounts AS (
-        SELECT u.id,u.name,u.grade,CASE WHEN a.owner IS NOT NULL THEN 'admin'
+        SELECT u.id,u.name,u.grade,c.student_name AS studentName,coalesce(c.version,0) AS profileVersion,CASE WHEN a.owner IS NOT NULL THEN 'admin'
             WHEN l.owner IS NOT NULL THEN 'test' ELSE 'student' END AS role,
             MAX(day) AS lastDay,COUNT(CASE WHEN day BETWEEN ? AND ? THEN 1 END) AS attempts,
             COUNT(CASE WHEN day BETWEEN ? AND ? AND ok THEN 1 END) AS correct,
             COUNT(CASE WHEN day BETWEEN ? AND ? AND pending THEN 1 END) AS pending
         FROM users u LEFT JOIN administrators a ON a.owner=u.id LEFT JOIN account_labels l ON l.owner=u.id
-        LEFT JOIN activity t ON t.owner=u.id GROUP BY u.id)
-        SELECT * FROM accounts WHERE instr(lower(name),lower(?))>0"""
+        LEFT JOIN student_profile_controls c ON c.owner=u.id LEFT JOIN activity t ON t.owner=u.id GROUP BY u.id)
+        SELECT * FROM accounts WHERE instr(lower(name || char(10) || coalesce(studentName,'')),lower(?))>0"""
     args = [since, today.isoformat()] * 3 + [params.get("search","")]
     for key in ("role","grade","id"):
         if params.get(key):
@@ -215,7 +215,7 @@ def read(db, name, params):
     if name == "audit":
         return dict(total=db.execute("SELECT COUNT(*) FROM admin_audit").fetchone()[0],
             items=rows(db,"""SELECT a.action,a.detail,a.stamp,u.name actor,t.name target FROM admin_audit a
-                JOIN users u ON a.actor=u.id LEFT JOIN users t ON t.id=a.target ORDER BY a.id DESC LIMIT 25 OFFSET ?""",
+                JOIN users u ON a.actor=u.id LEFT JOIN parent_student_labels t ON t.id=a.target ORDER BY a.id DESC LIMIT 25 OFFSET ?""",
                 ((page_number(params)-1)*25,)))
     raise KeyError(name)
 

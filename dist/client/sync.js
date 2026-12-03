@@ -184,6 +184,8 @@ async function synchronize() {
           checkpointMathTime();
           await synchronize();
           if (pendingRows().length) { statusText("请在同步完成后退出"); return; }
+          if (studentProfile.editing && !studentProfile.leave()) return;
+          if (page==="profile") AtlasCenter.profile();
           try {
             const response = await fetch("/api/logout",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
             if (response.ok || response.status === 401) {
@@ -218,6 +220,7 @@ async function synchronize() {
         if (localStorage.getItem(key) === JSON.stringify(r)) localStorage.removeItem(key);
       }
     }
+    if (lan) studentProfile.accept(snapshot.identity,snapshot.profilePresets);
     const changed = applyRows(snapshot.rows, snapshot.grade, snapshot.homework, snapshot.oralStars, snapshot.familyPoints,snapshot.englishStudy,snapshot.wallet);
     if (changed && lan) AtlasCenter.clearCache();
     if (mounted && lan && grade !== snapshot.grade) { location.reload(); return; }

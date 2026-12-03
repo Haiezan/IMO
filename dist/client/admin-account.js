@@ -152,17 +152,26 @@ async function accountsView(view,p){
   view.append(heading);
   const role=p.role??"student";
   const box=panel();
-  const fields=[["搜索账号","search",null,p.search],["角色","role",[["all","全部角色"],...Object.entries(roleNames)],role],
+  const fields=[["搜索账号或姓名","search",null,p.search],["角色","role",[["all","全部角色"],...Object.entries(roleNames)],role],
     ["账号年级","grade",gradeChoices,p.grade],["练习时间","active",[["","全部"],["1","今天有作答"]],p.active],
     ["排序","sort",[["recent","最近练习"],["name","账号名称"],["attempts","作答次数"]],p.sort||"recent"]];
   box.append(filterForm("accounts",p,fields));view.append(box);
   const data=await query("accounts",{...p,role:role==="all"?"":role});
   box.append(table(["账号","角色","年级","最近练习日期","近 7 天作答","近 7 天正确率"],data.items.map(a=>[
-    link(a.name,routeUrl("account",{id:a.id,back})),roleNames[a.role],a.grade,a.lastDay||"暂无",a.attempts,
+    link(parentStudentLabel(a),routeUrl("account",{id:a.id,back})),roleNames[a.role],a.grade,a.lastDay||"暂无",a.attempts,
     a.attempts>(a.pending||0)?Math.round(100*a.correct/(a.attempts-(a.pending||0)))+"%":"—"])),pager("accounts",p,data.total));
 }
 function manageAccount(a){
   const box=node("div"),gradeForm=node("form",null,"toolbar"),passwordForm=node("form",null,"toolbar");
+  const identity=node("form",null,"toolbar");
+  const studentName=field(identity,"学生姓名（仅家长可见）","studentName",null,a.studentName||"");
+  identity.append(node("button","保存姓名","primary"));
+  identity.onsubmit=async event=>{
+    event.preventDefault();
+    try {await api("/api/admin/profile-controls",{id:a.id,studentName:studentName.value,version:a.profileVersion||0});await renderRoute();}
+    catch(err){errorAt(box,err);}
+  };
+  box.append(identity);
   const grade=field(gradeForm,"账号年级","grade",gradeChoices.slice(1),a.grade);
   gradeForm.append(node("button","保存年级","primary"));
   gradeForm.onsubmit=async e=>{e.preventDefault();const value=Number(grade.value);
@@ -323,7 +332,7 @@ async function accountView(view,p){
   const account=(await query("accounts",{id:p.id})).items[0];
   if(!account)throw Error("找不到此账号");
   const a=account,tab=p.tab||"summary",base={id:a.id,back:p.back||""};
-  view.append(link("← 账号列表",routeUrl("accounts",Object.fromEntries(new URLSearchParams(p.back||"")))),node("h1",a.name),
+  view.append(link("← 账号列表",routeUrl("accounts",Object.fromEntries(new URLSearchParams(p.back||"")))),node("h1",parentStudentLabel(a)),
     node("p",roleNames[a.role]+" · "+a.grade+" 年级"+(a.lastDay?" · 最近练习 "+a.lastDay:""),"muted"));
   if(a.id === createdStudentId){
     createdStudentId = undefined;

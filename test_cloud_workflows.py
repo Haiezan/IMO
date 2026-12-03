@@ -90,6 +90,41 @@ class CloudWorkflows(unittest.TestCase):
                 return json.loads(body)
             return body
 
+    def test_profile_ownership_legacy_and_private_name(self):
+        read = lambda: self.request(self.phone, "/api/profile")
+        blank = read()
+        self.assertEqual((blank["displayName"],blank["avatar"]),("小小探索者","mountain"))
+        card = next(iter(lan.games.roster()))
+        legacy = dict(name="avatar",stamp="2026-01-01",value=card)
+        send_legacy = lambda: self.request(self.phone,"/api/progress",dict(owner=self.owner,rows=[legacy]))
+        send_legacy()
+        self.assertEqual(read()["avatar"],"mountain")
+        payload = dict(owner=self.owner,version=0,nickname="闪闪",signature="今天读书",interests=["太空"],goal="",avatar="card:"+card)
+        self.request(self.phone,"/api/profile",payload,status=403)
+        with closing(lan.connect(self.web.database)) as db, db:
+            db.execute("INSERT INTO progress VALUES(?,?,?,?)",(self.owner,"draw:3:1","1",json.dumps(card)))
+        send_legacy()
+        self.assertEqual(read()["avatar"],"card:"+card)
+        payload["avatar"]="fox"
+        saved = self.request(self.phone,"/api/profile",payload)
+        send_legacy()
+        self.assertEqual(read(),saved)
+        self.request(self.phone,"/api/profile",payload,status=409)
+        self.request(self.phone,"/api/profile",{**payload,"owner":"another"},status=403)
+        self.request(self.phone,"/api/profile?owner=another",status=403)
+        self.request(self.phone,"/api/profile",{**payload,"version":1,"signature":"a"*49},status=400)
+        self.request(SimpleCookie(),"/api/profile",status=401)
+        parent = SimpleCookie()
+        self.request(parent,"/api/admin/login",dict(name=self.parent_name,password=self.parent_password))
+        self.request(parent,"/api/admin/profile-controls",dict(id=self.owner,studentName="家庭备注",version=0))
+        self.request(self.phone,"/api/admin/profile-controls",dict(id=self.owner,studentName="改名",version=1),status=401)
+        second = SimpleCookie()
+        self.request(second,"/api/login",self.credentials)
+        snapshot = self.request(second,"/api/progress")
+        self.assertEqual(snapshot["identity"],saved)
+        self.assertEqual(snapshot["username"],self.credentials["name"])
+        self.assertNotIn("家庭备注",json.dumps(snapshot,ensure_ascii=False))
+
     def test_login_answer_and_sync_to_another_device(self):
         tablet = SimpleCookie()
         self.request(tablet, "/api/progress", status=401)

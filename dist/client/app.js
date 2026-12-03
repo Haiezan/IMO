@@ -204,6 +204,10 @@ function go(next, fromHistory = false, nextSession = null) {
   const section = legacyRewardSection(next);
   if (section) { rewardView.section = section; next = "rewards"; }
   if (!navs.some(([key]) => key === navSection(next))) return;
+  if (lan && page==="profile" && studentProfile.editing && !studentProfile.leave()) {
+    if (fromHistory) history.pushState(null,"","#profile");
+    return;
+  }
   checkpointMathTime();
   if ($("dialog").open) $("dialog").close();
   pageScroll.set(page, window.scrollY);

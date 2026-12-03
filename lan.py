@@ -12,6 +12,7 @@ import growth_learning
 import growth_math
 import growth_budget
 import reward_rules
+import student_profile
 import sticker_boxes
 import ink_assessment
 from datetime import date, timedelta
@@ -125,6 +126,7 @@ def initialize(path):
         growth_trial.initialize(db)
         growth_learning.initialize(db)
         growth_math.initialize(db)
+        db.executescript(student_profile.SCHEMA)
         initialize_accounts(db)
 
 
@@ -316,6 +318,14 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path == "/api/profile":
+            with closing(connect(self.server.database)) as db:
+                account = self.account(db)
+                if not account:
+                    return self.reply(401,{})
+                if account[2] or urlsplit(self.path).query:
+                    return self.reply(403,{})
+                return self.reply(200,student_profile.read(db,account))
         if path in ("/api/growth","/api/admin/growth","/api/growth/journey","/api/admin/growth/journey",
                     "/api/admin/boxes","/api/admin/reward-rules","/api/admin/growth/trial","/api/growth/learning","/api/admin/growth/learning"):
             with closing(connect(self.server.database)) as db:
@@ -433,6 +443,7 @@ class Handler(SimpleHTTPRequestHandler):
                 db.execute("BEGIN")
                 rows = db.execute("SELECT name,stamp,value FROM progress WHERE owner=? AND name NOT LIKE 'draft:%' ORDER BY stamp,name", (account[0],))
                 return self.reply(200, {"owner":account[0], "username":account[1], "grade":account[3],
+                    "identity":student_profile.read(db,account),"profilePresets":student_profile.PRESETS,
                     "wallet":{**account_snapshot(db,account[0]),
                               "policy":"B" if growth_trial.is_active(db,account[0]) else "A",
                               "customPractice":True},
@@ -588,6 +599,10 @@ class Handler(SimpleHTTPRequestHandler):
             account = self.account(db)
             if not account:
                 return self.reply(401, {})
+            if self.path == "/api/profile":
+                return self.reply(*student_profile.update(db,account,data))
+            if self.path == "/api/admin/profile-controls":
+                return self.reply(*student_profile.save_student_name(db,account,data))
             if self.path=="/api/admin/reward-rules":
                 return self.reply(*reward_rules.manage(db,account,data,write=True))
             if self.path in ("/api/growth/journey","/api/admin/growth/journey","/api/admin/boxes",
@@ -883,6 +898,10 @@ class Handler(SimpleHTTPRequestHandler):
                                    (owner,growth_math.PREFIX+name,stamp,'{"growthPolicy":"A"}'))
 
                 for row in batch:
+                    if row[1] == "avatar":
+                        if (db.execute("SELECT 1 FROM student_profiles WHERE owner=?",(account[0],)).fetchone()
+                                or not games.owns_card(db,account[0],account[3],json.loads(row[3]))):
+                            continue
                     if row[1].startswith("exchange:"):
                         continue
                     store("""INSERT INTO progress VALUES(?,?,?,?) ON CONFLICT(owner,name) DO UPDATE

@@ -14,7 +14,8 @@ from playwright.sync_api import expect, sync_playwright
 
 class QuietHandler(lan.Handler):
     def do_GET(self):
-        if self.server.entry_unavailable.is_set() and self.path.startswith("/admin?"):
+        unavailable = getattr(self.server,"entry_unavailable",None)
+        if unavailable and unavailable.is_set() and self.path.startswith("/admin?"):
             self.close_connection = True
             return
         super().do_GET()
@@ -51,7 +52,7 @@ def check(context, base, snapshots, entry_unavailable):
     page.get_by_label("密码", exact=True).fill(secrets.token_urlsafe(20))
     page.get_by_label("所在年级").select_option("3")
     page.get_by_role("button", name="注册并开始练习").click()
-    expect(page.get_by_role("heading", name="探索同学，你好！")).to_be_visible()
+    expect(page.get_by_role("heading", name="小小探索者，你好！")).to_be_visible()
     expect(page.locator("#atlas-summary")).to_contain_text("Lv. 1")
     strip = page.locator(".release-strip")
     strip.get_by_role("button",name="暂停滚动").click()
@@ -67,6 +68,34 @@ def check(context, base, snapshots, entry_unavailable):
     if snapshots:
         page.screenshot(path=snapshots/"home-desktop.png")
     page.locator(".sidebarfoot").click()
+    for width in (360,768,1280):
+        page.set_viewport_size({"width":width,"height":844})
+        page.get_by_role("button",name="编辑档案").click()
+        page.locator('input[name="nickname"]').fill("星图同学")
+        page.get_by_role("button",name="森林小狐").click()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.get_by_role("button",name="保存档案").click()
+        expect(page.locator("#profile-notice")).to_have_text("档案已保存")
+        expect(page.locator("#account-name")).to_have_text("星图同学")
+    page.reload()
+    expect(page.locator("#profile-card h2")).to_have_text("星图同学")
+    expect(page.locator("#profile-card [data-profile-avatar]")).to_have_text("🦊")
+    other=context.new_page()
+    other.goto(base+"/#profile")
+    expect(other.locator("#profile-card h2")).to_have_text("星图同学")
+    page.get_by_role("button",name="编辑档案").click()
+    page.locator('input[name="nickname"]').fill("草稿")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    page.locator("#nav [data-go=overview]").click()
+    expect(page.locator('input[name="nickname"]')).to_have_value("草稿")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("button",name="取消",exact=True).click()
+    expect(page.locator("#profile-card h2")).to_have_text("星图同学")
+    page.get_by_role("button",name="编辑档案").click()
+    page.locator('input[name="nickname"]').fill("同行者")
+    page.get_by_role("button",name="保存档案").click()
+    expect(other.locator("#profile-card h2")).to_have_text("同行者")
+    other.close()
     page.get_by_label("网站外观").select_option("dark")
     page.get_by_label("界面动画").select_option("reduce")
     page.reload()

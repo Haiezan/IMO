@@ -503,6 +503,38 @@ def load_game(db,code):
     return json.loads(row[0])
 
 
+def display_room(db, g, side):
+    """Project current display names without rewriting saved rooms or their receipts."""
+    from student_profile import DEFAULT_NAME
+    data = public(g,side)
+    owners = [p["owner"] for p in g["players"] if p.get("owner")]
+    slots = ",".join("?" for _ in owners)
+    names = dict(db.execute(f"SELECT owner,nickname FROM student_profiles WHERE owner IN ({slots})",owners))
+    for original, player in zip(g["players"],data["players"]):
+        if original.get("owner"):
+            player["name"] = names.get(original["owner"]) or DEFAULT_NAME
+    # Historical result/report strings could embed login names from either player.
+    def display_text(value):
+        for p in g["players"]:
+            if p.get("owner") and p["name"] != "探索伙伴" and p["name"] in value:
+                return "本轮记录已保存。" if g["phase"]!="done" else "本局已结束。"
+        return value
+    if data.get("result"):
+        data["result"] = display_text(data["result"])
+    if data.get("expedition"):
+        e = data["expedition"] = dict(data["expedition"])
+        if e.get("report"):
+            e["report"] = display_text(e["report"])
+        e["stamps"] = [display_keepsake(card) for card in e.get("stamps",[])]
+    return data
+
+
+def display_keepsake(card):
+    if "team" not in card:
+        return card
+    return {**card,"team":[{**p,"name":f"伙伴 {i}"} for i,p in enumerate(card.get("team",()),1)]}
+
+
 def public(g,i):
     data = {k:v for k,v in g.items() if k not in ("deck","moves","players","seenTiles")}
     data["players"] = [{k:v for k,v in p.items() if k not in ("owner","seen")} for p in g["players"]]
@@ -580,7 +612,8 @@ def rematch(db,g,i,fee,wallet):
 
 
 def command(db,account,d,wallet,*,growth_preview=False):
-    uid,name = account[:2]
+    uid = account[0]
+    name = "探索伙伴"
     grade, op = d.get("grade"),d.get("op")
     require(type(grade) is int and 1<=grade<=8,"年级无效。")
     require(isinstance(op,str),"请选择有效的游戏操作。")
@@ -801,7 +834,7 @@ def command(db,account,d,wallet,*,growth_preview=False):
                 game_time.pulse(db, uid, client, stop=planning, source=(grade,g["id"]), stop_room=planning)
             db.execute("INSERT OR REPLACE INTO games VALUES(?,?)",(g["id"],json.dumps(g)))
             if field_poll and g["phase"]=="play" and e.get("screen")=="battle":
-                return dict(game=public(g,i))
+                return dict(game=display_room(db,g,i))
         else:
             require(op=="status","没有正在进行的对局。")
         unlocked,balance = eligibility(db,uid,grade,wallet)
@@ -811,10 +844,10 @@ def command(db,account,d,wallet,*,growth_preview=False):
         pair_bests=dict(db.execute("SELECT level,turns FROM pair_records WHERE owner=? AND grade=?",(uid,grade)))
         best=db.execute("SELECT min(turns) FROM game_bests WHERE owner=? AND grade=?",(uid,grade)).fetchone()[0]
         pair_bests["normal"]=best
-        album=expedition.keepsakes(db,uid)
+        album=[display_keepsake(card) for card in expedition.keepsakes(db,uid)]
         return dict(duelFormats=DUEL_FORMATS,duelRules=DUEL_RULES,pairBests=pair_bests,walked=walked,expandedSkills=True,elementalEnabled=True,relayEnabled=True,entertainmentMode=entertainment,prices=prices,freeUntil=int(datetime(2026,11,27,tzinfo=BEIJING).timestamp()) if not entertainment and prices["ai"]==0 else None,
                     puzzleBests=park_puzzles.records(db,uid,grade),puzzleRules=park_puzzles.PUBLIC_RULES,
-                    skylineEnabled=True,challenge=challenge,game=public(g,i) if g else None, unlocked=unlocked,balance=balance,
+                    skylineEnabled=True,challenge=challenge,game=display_room(db,g,i) if g else None, unlocked=unlocked,balance=balance,
                     duelBadges=[r[0] for r in db.execute("SELECT DISTINCT badge FROM duel_badges WHERE owner=? ORDER BY badge",(uid,))],
                     lessonUsed=bool(db.execute("SELECT 1 FROM progress WHERE owner=? AND name=?",(uid,f"lesson:{grade}")).fetchone()),
                     expeditionCard=album[0] if album else None,expeditionCards=album,expeditionBoons=expedition.BOON_DESCRIPTIONS,

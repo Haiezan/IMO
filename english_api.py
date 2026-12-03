@@ -103,7 +103,7 @@ def activity(db, data):
         SELECT u.name,owner,day,kind,mode,game,count(*) AS done,count(correct) AS graded,
             coalesce(sum(correct),0) AS correct,sum(ms) AS ms,sum(reviewed) AS reviewed,
             sum(mastered) AS mastered,sum(points) AS points,sum(stars) AS stars
-        FROM activity a JOIN users u ON a.owner=u.id
+        FROM activity a JOIN parent_student_labels u ON a.owner=u.id
         WHERE day BETWEEN ? AND ? AND (?='' OR owner=?)
         GROUP BY owner,day,kind,mode,game
     ) """
@@ -145,7 +145,7 @@ def admin(db, actor, data):
     if action == "paperAI":
         return english_dictation_ai.run(db,actor,data.get("owner"),data)
     if action == "overview":
-        students = admin_console.rows(db, """SELECT id,name,grade FROM users
+        students = admin_console.rows(db, """SELECT id,name,grade FROM parent_student_labels
             WHERE NOT EXISTS(SELECT 1 FROM administrators WHERE owner=id) ORDER BY name""")
         return 200, dict(books=catalog.drafts(db), students=students)
     if action == "activity":
