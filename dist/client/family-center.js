@@ -28,10 +28,11 @@ const AtlasCenter = (function () {
     host.querySelector("button").onclick = () => { cache.clear(); render(); };
   }
   function mobileNav() {
-    const keys = lan ? ["overview","tasks","games","profile"] : ["overview","basic","daily","profile"];
+    const keys = lan ? ["overview","math","tasks","games"] : ["overview","basic","math","profile"];
+    const current = navSection(page);
     const items = navs.filter(([key]) => keys.includes(key)).sort((a,b)=>keys.indexOf(a[0])-keys.indexOf(b[0]));
-    $("mobile-nav").innerHTML = items.map(([key,sym,name]) => `<button data-go="${key}" ${page===key?'aria-current="page"':""}>${icon(sym)}<span>${name}</span></button>`).join("") +
-      `<button id="atlas-more" ${keys.includes(page)?"":'aria-current="page"'}>${icon("grid")}<span>更多</span></button>`;
+    $("mobile-nav").innerHTML = items.map(([key,sym,name]) => `<button data-go="${key}" ${current===key?'aria-current="page"':""}>${icon(sym)}<span>${name}</span></button>`).join("") +
+      `<button id="atlas-more" ${keys.includes(current)?"":'aria-current="page"'}>${icon("grid")}<span>更多</span></button>`;
     $("atlas-more").onclick = () => {
       $("inside").innerHTML = `<h2>全部功能</h2><div class="atlas-menu">${navs.map(([key,sym,name]) => `<button class="outline" data-go="${key}">${icon(sym)} ${name}</button>`).join("")}</div>`;
       $("dialog").showModal();
@@ -61,9 +62,9 @@ const AtlasCenter = (function () {
     main.innerHTML = `<div class="atlas-intro"><div><p>${esc(date)} <span>·</span> ${cn[grade]}年级</p><h1>${student?esc(student)+"，你好！":"我的成长中心"}</h1></div></div>
       <section class="atlas-hero"><div><p>${icon("compass")} 今日探索</p><h2>每日奥数挑战</h2><p>今天已完成 ${done} / ${d.ids.length} 道精选真题</p><button class="atlas-start" data-go="daily">${done===d.ids.length?"查看今日成果":done?"继续练习":"开始今日练习"} <span aria-hidden="true">→</span></button></div></section>
       <div class="atlas-homegrid"><section class="atlas-panel">${sectionHead("今天的安排",editTarget)}
-      ${routeRow("pen","每日数学练习",`已完成 ${done} / ${d.ids.length} 题`,"daily")}
+      ${routeRow("shape","奥数练习",`每日任务已完成 ${done} / ${d.ids.length} 题`,"math")}
       ${lan?routeRow("chat","英语练习","学教材、复习单词或练口语","english","sky"):""}
-      ${due?routeRow("book","错题复习",`${due} 道题可以再试一次`,"mistakes","amber"):""}
+      ${due?routeRow("book","全科错题复习",`${due} 道题可以再试一次`,"all-mistakes","amber"):""}
       ${lan?'<div id="atlas-family-today" role="status">正在读取家庭任务…</div>':routeRow("calc","基础练习","按科目选择今天的内容","basic","sky")}
       </section><section class="atlas-panel">${sectionHead("近七天练习",navbutton("学习报告","report"))}
       <p class="atlas-number">${points.reduce((n,p)=>n+p.count,0)} <small>次练习${lan?"（含英语教材）":""}</small></p>${chart(points,"次练习")}</section></div>

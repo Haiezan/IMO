@@ -5,7 +5,11 @@ let cacheKey = cloud ? "" : "atlas-v1";
 const practiceKey = () => cacheKey + ":practice";
 const pendingPrefix = () => cacheKey + ":pending:";
 const uniqueId = () => crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,"0")).join("");
-const stamp = () => new Date().toISOString() + ":" + uniqueId();
+let lastStampMs = 0;
+const stamp = () => {
+  lastStampMs = Math.max(Date.now(), lastStampMs + 1);
+  return new Date(lastStampMs).toISOString() + ":" + uniqueId();
+};
 const statusText = message => { $("sync-status").textContent = message; };
 
 function queueRow(name, value, time = stamp()) {
@@ -13,16 +17,22 @@ function queueRow(name, value, time = stamp()) {
   localStorage.setItem(pendingPrefix() + name, JSON.stringify({name, value, stamp:time}));
   statusText("正在同步…");
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(synchronize, 150);
+  syncTimer = setTimeout(synchronize, name.startsWith("math-session:") && !value.session.submitted ? 650 : 150);
 }
 function pendingRows() {
   return Object.keys(localStorage).filter(k => k.startsWith(pendingPrefix()))
-    .map(k => JSON.parse(localStorage.getItem(k))).filter(Boolean);
+    .map(k => JSON.parse(localStorage.getItem(k))).filter(Boolean)
+    .sort((a,b) => (a.value?.tryNo || 1) - (b.value?.tryNo || 1) || a.stamp.localeCompare(b.stamp));
 }
 function importHistory(old) {
   (old.logs || []).forEach((a,i) => {
-    queueRow(attemptName(a), a, a.day + "T00:00:00.000Z:" + String(i).padStart(10,"0"));
+    if (/^(paper|challenge)-/.test(a.key)) return; // Imported atomically below.
+    queueRow(attemptName(a), a, (a.at || a.day + "T00:00:00.000Z") + ":" + String(i).padStart(10,"0"));
   });
+  for (const key of Object.keys(localStorage).filter(k => k.startsWith("atlas-v1:math-"))) {
+    const row = JSON.parse(localStorage.getItem(key));
+    queueRow(row.name, row.value, row.stamp);
+  }
   for (const [k,n] of Object.entries(old.exchanges || {})) if(n>0) queueRow("exchange:"+k+":"+n,n,"0");
   for (const [k,v] of Object.entries(old.dailyTargets || {})) queueRow("target:"+k,v,"0");
   for (const [k,v] of Object.entries(old.plans || {})) queueRow("plan:"+k,v,"0");
@@ -32,9 +42,25 @@ function applyRows(remote, accountGrade, homework, oralStars, familyPoints, engl
   const rows = new Map(remote.map(r => [r.name,r]));
   for (const r of pendingRows()) {
     const prev = rows.get(r.name);
-    if (!prev || (!r.name.startsWith("attempt:") && r.stamp > prev.stamp)) rows.set(r.name,r);
+    if (prev?.value?.session?.submitted) continue;
+    if (r.name.startsWith("math-session:") && r.value.session.submitted) {
+      // A student may finish an exam while an earlier GET is still in flight.
+      // Keep their optimistic answers visible until the atomic submission returns.
+      rows.set(r.name,r);
+      const s = r.value.session;
+      s.ids.forEach((id,i) => {
+        const input = s.drafts?.[id];
+        if (!input?.trim()) return;
+        const value = {grade:r.value.grade, day:s.day, at:s.at, key:s.key, id, input,
+          tryNo:1, durationMs:s.times?.[id] || 0, ok:matches(input,byId.get(id).answer)};
+        const name = attemptName(value);
+        rows.set(name, {name,value,stamp:r.stamp+":"+String(i).padStart(4,"0")});
+      });
+    } else if (!prev || (!r.name.startsWith("attempt:") && r.stamp > prev.stamp)) rows.set(r.name,r);
   }
-  const next = {draws:{...read().draws, ...state.draws},logs:[],plans:{},dailyTargets:{},reports:read().reports || {}};
+  const cached = read();
+  const next = {draws:{...cached.draws, ...state.draws},logs:[],plans:{},dailyTargets:{},reports:cached.reports || {}};
+  let mathChanged = false;
   const slotOwners = new Map();
   next.exchanges = {};
   if (lan && familyPoints) next.familyPoints = familyPoints;
@@ -47,7 +73,9 @@ function applyRows(remote, accountGrade, homework, oralStars, familyPoints, engl
   next.drawBatches = {};
   next.drawTimes = {...state.drawTimes};
   for (const {name,value:v,stamp:time} of [...rows.values()].sort((a,b) => a.stamp.localeCompare(b.stamp) || a.name.localeCompare(b.name))) {
-    if (name.startsWith("attempt:") && questionById(v.id)) {
+    if (name.startsWith("math-")) {
+      if (cacheMathRow({name,value:v,stamp:time})) mathChanged = true;
+    } else if (name.startsWith("attempt:") && questionById(v.id)) {
       const q=questionById(v.id);
       if(q.basic && !(v.key?.startsWith('review-') && !v.basicSlot)) {
         const key=subjectOf(q)+":"+v.day+":"+v.basicSlot;
@@ -73,7 +101,7 @@ function applyRows(remote, accountGrade, homework, oralStars, familyPoints, engl
     else if (name.startsWith("target:")) next.dailyTargets[name.slice(7)] = v;
     else if (name === "avatar" && typeof v === "string") next.avatar = v;
     else if (name === "grade" && !lan) next.grade = v;
-    else if (name === "resume") next.resume = v;
+    else if (name === "resume") next.resume = {...v, updated:time.slice(0,24)};
   }
   scoreAttempts(next.logs);
   next.reviewRewards = true;
@@ -81,7 +109,24 @@ function applyRows(remote, accountGrade, homework, oralStars, familyPoints, engl
   const changed = JSON.stringify(next) !== JSON.stringify(state);
   state = next;
   save();
-  return changed;
+  return changed || mathChanged;
+}
+
+// Respect both the 50-row limit and the LAN host's 3 MB JSON limit.
+function* progressBatches(pending) {
+  let rows = [], bytes = 0;
+  const encoder = new TextEncoder();
+  for (const row of pending) {
+    const size = encoder.encode(JSON.stringify(row)).length + 1;
+    if (rows.length && (rows.length === 50 || bytes + size > 2900000)) {
+      yield rows;
+      rows = [];
+      bytes = 0;
+    }
+    rows.push(row);
+    bytes += size;
+  }
+  if (rows.length) yield rows;
 }
 async function progressRequest(options) {
   const res = await fetch("/api/progress",{cache:"no-store",...options});
@@ -103,6 +148,7 @@ function reloadPracticeRules() {
 }
 async function synchronize() {
   if (syncing || !cloud) return;
+  clearTimeout(syncTimer);
   syncing = true;
   try {
     if (typeof globalThis.replayPractice !== "function" && !await reloadPracticeRules()) {
@@ -110,9 +156,9 @@ async function synchronize() {
       if (!mounted) main.textContent = "请检查网络，再点击上方的重试按钮加载练习规则。";
       return;
     }
-    let snapshot = await progressRequest();
-    if (owner && owner !== snapshot.owner) throw Error("account");
+    let snapshot;
     if (!owner) {
+      snapshot = await progressRequest();
       owner = snapshot.owner;
       $("account-name").textContent = snapshot.username || "";
       $("account-name").title = snapshot.username || "";
@@ -123,12 +169,15 @@ async function synchronize() {
         logout.textContent = "退出";
         logout.title = "退出账号 " + snapshot.username;
         logout.onclick = async () => {
+          checkpointMathTime();
           await synchronize();
           if (pendingRows().length) { statusText("请在同步完成后退出"); return; }
           try {
             const response = await fetch("/api/logout",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
-            if (response.ok || response.status === 401) location.replace("/");
-            else statusText("退出失败，请重试");
+            if (response.ok || response.status === 401) {
+              leaveMathQuestion();
+              location.replace("/");
+            } else statusText("退出失败，请重试");
           } catch { statusText("退出失败，请检查网络"); }
         };
         $("header-wallet").after(logout);
@@ -142,11 +191,12 @@ async function synchronize() {
       }
     }
     const pending = pendingRows();
-    for (let i=0; i<pending.length; i+=50) {
-      const rows = pending.slice(i,i+50);
+    for (const rows of progressBatches(pending)) {
       await progressRequest({method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({owner,rows})});
     }
-    if (pending.length) {
+    // Once the account is known, POST already verifies the owner. Fetch a
+    // single authoritative snapshot after writing, including for draft edits.
+    if (pending.length || !snapshot) {
       snapshot = await progressRequest();
       if (snapshot.owner !== owner) throw Error("account");
       for (const r of pending) {
@@ -163,11 +213,18 @@ async function synchronize() {
       if (lan) $("grade").title = "所在年级由管理员修改";
       startApp();
       mounted = true;
-    } else if (changed && !document.querySelector("#answerform :focus, #answerform input:checked, #ink-pad[data-started], main .voice-settings[open], main .sky-game, main form :focus, main select:focus, main textarea:focus") && !$("dialog").open && !reportBusy) {
-      if (page === "daily" && session) session = {...daily(),index:session.index};
-      render();
+    } else {
+      const editing = reportBusy || $("dialog").open || document.querySelector(
+        "#answerform :focus, #answerform input:checked, #ink-pad[data-started], main .voice-settings[open], " +
+        "main .sky-game, main form :focus, main select:focus, main textarea:focus");
+      if (refreshMathSession() || (changed && !editing)) {
+        if (page === "daily" && session?.key === "daily-"+grade+"-"+dayKey()) session = mathDailySession(daily(),true);
+        render();
+      }
     }
     dailyCelebration();
+    // startApp/render can queue a plan and arm another timer during this sync.
+    clearTimeout(syncTimer);
     if (pendingRows().length) syncTimer = setTimeout(synchronize, 200);
     else statusText("已同步");
   } catch (err) {

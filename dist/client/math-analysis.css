@@ -1,0 +1,109 @@
+.ma-view {
+  display:grid;
+  gap:var(--gap);
+  color:var(--ink);
+  overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums;
+}
+.ma-view > *, .ma-line > *, .ma-filters label { min-width:0 }
+.ma-view p { line-height:1.6 }
+.ma-view h2, .ma-view h3 { margin:0 }
+.ma-view h2 { font-size:clamp(17px,1.6vw,21px) }
+.ma-view .ma-note { color:var(--muted); margin:.65rem 0 1rem; font-size:.89rem }
+.ma-view small { display:block; color:var(--muted); font-size:.84rem }
+.ma-view :is(button,select,input) { min-height:44px; min-width:0 }
+.ma-view details > summary { cursor:pointer; color:var(--brand); min-height:44px; align-content:center }
+.ma-state { color:var(--brand); font-size:.9rem }
+.ma-box, .ma-stats {
+  padding:clamp(16px,2vw,26px);
+  min-width:0;
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  background:var(--surface);
+  box-shadow:var(--shadow);
+}
+.ma-grid, .ma-honours {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:var(--gap);
+  align-items:start;
+}
+.ma-honours { grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); padding-top:12px }
+.ma-stats {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:16px;
+  color:var(--muted);
+  font-size:.91rem;
+}
+.ma-stats strong { display:block; color:var(--ink); font-size:clamp(18px,2.1vw,29px); margin-top:.3rem }
+.ma-line, .ma-legend, .ma-dates, .ma-pager {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:.4rem .9rem;
+}
+.ma-pager { justify-content:center; margin-top:1rem }
+.ma-legend, .ma-dates { color:var(--muted); font-size:.82rem }
+.ma-dates { margin:.55rem 0 }
+.ma-legend { justify-content:center }
+.ma-legend span::before {
+  content:"";
+  display:inline-block;
+  width:13px;
+  height:12px;
+  margin-right:5px;
+  border-radius:3px;
+  background:var(--brand);
+  vertical-align:middle;
+  opacity:.5;
+}
+.ma-legend span+span::before { background:var(--warning); height:3px; opacity:1 }
+.ma-chart { display:grid; grid-template-columns:auto 1fr auto; gap:5px; margin:.6rem 0 }
+.ma-chart > div { display:flex; flex-direction:column; justify-content:space-between; color:var(--muted); font-size:.78rem }
+.ma-chart svg { display:block; width:100% }
+.ma-chart path { stroke:var(--line) }
+.ma-chart rect { fill:var(--brand); opacity:.5 }
+.ma-chart polyline { fill:none; stroke:var(--warning); stroke-width:2; vector-effect:non-scaling-stroke }
+.ma-chart circle { fill:var(--warning); stroke:var(--surface); stroke-width:1 }
+.ma-scroll { overflow:auto; max-width:100% }
+.ma-view table { border-collapse:collapse; width:100%; font-size:.86rem; white-space:nowrap }
+.ma-view :is(th,td) { padding:.45rem .54rem; text-align:left; border-bottom:1px solid var(--line) }
+.ma-heat {
+  display:grid;
+  grid-auto-flow:column;
+  grid-template-columns:2em repeat(12,1fr);
+  grid-template-rows:repeat(7,minmax(18px,1fr));
+  gap:clamp(3px,.55vw,6px);
+}
+.ma-heat small { text-align:center; align-self:center; font-size:12px }
+.ma-heat span { background:var(--brand); border-radius:4px; height:clamp(18px,1.4vw,24px); align-self:center }
+.ma-heat [data-level="0"] { background:var(--surface-2) }
+.ma-heat [data-level="1"] { opacity:.4 }
+.ma-heat [data-level="2"] { opacity:.68 }
+.ma-view progress { display:block; margin:.45rem 0; width:100%; height:.58rem; accent-color:var(--brand) }
+.ma-topic { padding:.5rem 0 }
+.ma-kind, .ma-session, .ma-mistake { padding:1rem 0; border-top:1px solid var(--line) }
+.ma-session small { margin-top:.25rem }
+.ma-sessions { margin-top:.8rem }
+.ma-kind { font-size:.91rem; padding:.7rem 0 }
+.ma-mistake > p { margin:.5rem 0 }
+.ma-record > p { color:var(--muted); font-size:.87rem }
+.ma-filters {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:12px;
+  margin-top:.8rem;
+}
+.ma-filters label { display:grid; font-size:.85rem; gap:4px; color:var(--muted) }
+.ma-filters :is(select,input) { width:100%; padding:.5rem; font-size:16px }
+.ma-filters input[type=date] { max-width:100% }
+@media(max-width:1000px) {
+  .ma-grid { grid-template-columns:minmax(0,1fr) }
+  .ma-filters { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}
+@media(max-width:640px) {
+  .ma-stats { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .ma-view details .ma-filters { grid-template-columns:minmax(0,1fr) }
+}

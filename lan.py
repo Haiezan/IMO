@@ -17,7 +17,7 @@ import host_speech
 import review_cards
 import model_usage
 from reward_wallet import family_balances, grade_wallet, practice_totals, question_assets, reward_assets
-from progress_validation import validated
+from progress_validation import exam_attempts, validated
 from explanation import explain
 from ink_recognition import recognize_ink
 import json
@@ -42,7 +42,8 @@ ADMIN_PAGE = Path(__file__).with_name("admin.html")
 AUTH_PAGE = Path(__file__).with_name("login.html")
 COOKIE = "atlas_lan_session"
 COOKIE_AGE = 30 * 86400
-ROW = re.compile(r"exchange:[1-8]:[1-9]\d*|attempt:.+|plan:[1-8]-\d{4}-\d{2}-\d{2}|target:[1-8]|grade|resume|avatar")
+ROW = re.compile(r"exchange:[1-8]:[1-9]\d*|attempt:.+|plan:[1-8]-\d{4}-\d{2}-\d{2}|target:[1-8]|grade|resume|avatar"
+                 r"|math-session:[1-8]:[\w-]+|math-(?:favorite|reason):[\w-]+")
 
 
 def public_https_origin(value):
@@ -732,7 +733,7 @@ class Handler(SimpleHTTPRequestHandler):
             rows = data.get("rows")
             if not isinstance(rows, list) or len(rows) > 50:
                 return self.reply(400, {})
-            batch = []
+            batch, exams, retries = [], [], []
             for r in rows:
                 if not isinstance(r,dict):
                     return self.reply(400,{})
@@ -748,13 +749,40 @@ class Handler(SimpleHTTPRequestHandler):
                     s.encode("utf-8")
                 except (ValueError, RecursionError):
                     return self.reply(400, {"error":"练习记录格式有误，请核对日期和作答。"})
-                if n != "grade":  # Discard obsolete preferences from older clients.
+                if n.startswith("math-session:") and value["session"].get("mode"):
+                    exams.append((n, s, value, encoded))
+                elif n.startswith("attempt:") and value.get("tryNo", 1) > 1 and value["id"] in question_assets()[1]:
+                    first = n.rsplit(":", 1)[0]
+                    retries.append((account[0], n, s, encoded, account[0], first, first + ":try2"))
+                elif n != "grade":  # Discard obsolete preferences from older clients.
                     batch.append((account[0],n,s,encoded))
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 db.executemany("""INSERT INTO progress VALUES(?,?,?,?) ON CONFLICT(owner,name) DO UPDATE
                     SET stamp=excluded.stamp,value=excluded.value
                     WHERE excluded.name NOT LIKE 'attempt:%' AND excluded.stamp>progress.stamp""",batch)
+                # A second device may retry a question already closed by the first.
+                # Apply the initial answer first, including legacy one-shot answers.
+                db.executemany("""INSERT OR IGNORE INTO progress SELECT ?,?,?,? WHERE NOT EXISTS (
+                    SELECT 1 FROM progress WHERE owner=? AND name IN (?,?)
+                    AND (json_extract(value,'$.ok')=1 OR json_extract(value,'$.tryNo') IS NULL))""",
+                    sorted(retries, key=lambda r: r[1]))
+                # Close the exam and write its answers in the same transaction.
+                # A late device cannot reopen it or fill in a previously blank answer.
+                for name, stamp, value, encoded in exams:
+                    result = db.execute("""INSERT INTO progress VALUES(?,?,?,?) ON CONFLICT(owner,name) DO UPDATE
+                        SET stamp=excluded.stamp,value=excluded.value
+                        WHERE coalesce(json_extract(progress.value,'$.session.submitted'),0)=0
+                        AND json_extract(progress.value,'$.session.ids')=json_extract(excluded.value,'$.session.ids')
+                        AND json_extract(progress.value,'$.session.deadline') IS json_extract(excluded.value,'$.session.deadline')
+                        AND json_extract(progress.value,'$.session.limitMs') IS json_extract(excluded.value,'$.session.limitMs')
+                        AND (excluded.stamp>progress.stamp OR json_extract(excluded.value,'$.session.submitted')=1)""",
+                        (account[0], name, stamp, encoded))
+                    if result.rowcount and value["session"].get("submitted"):
+                        db.executemany("INSERT OR IGNORE INTO progress VALUES(?,?,?,?)", [
+                            (account[0], key, f"{stamp}:{i:04}", json.dumps(entry, ensure_ascii=False))
+                            for i, key, entry in exam_attempts(value, question_assets()[1])
+                        ])
                 for level in {int(n.split(":")[1]) for _,n,_,_ in batch if n.startswith("exchange:")}:
                     used = games.spent(db,account[0],level)
                     if not used:

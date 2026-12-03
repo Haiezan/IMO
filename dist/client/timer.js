@@ -23,12 +23,12 @@ const attemptClock = (() => {
     pause();
     key = "";
   }
-  function start(sessionKey, id) {
-    const next = "atlas-time:" + sessionKey + ":" + id;
+  function start(sessionKey, id, savedMs = 0) {
+    const next = cacheKey + ":time:" + sessionKey + ":" + id;
     if (next !== key) {
       leave();
       key = next;
-      accumulated = Number(sessionStorage.getItem(key)) || 0;
+      accumulated = Math.max(Number(sessionStorage.getItem(key)) || 0, savedMs);
     }
     paint();
     resume();
@@ -42,7 +42,7 @@ const attemptClock = (() => {
   document.addEventListener("visibilitychange", () => document.hidden ? pause() : resume());
   window.addEventListener("pagehide", pause);
   window.addEventListener("pageshow", resume);
-  return { start, leave, finish };
+  return { start, leave, finish, elapsed };
 })();
 function formatDuration(ms) {
   if (!Number.isFinite(ms)) return "未记录";

@@ -1,5 +1,5 @@
 // Keep row keys and original-question judging in step with LAN progress_validation.py.
-const rowName = /^(?:grade|avatar|resume|target:[1-8]|exchange:[1-8]:[1-9]\d*|plan:[1-8]-\d{4}-\d{2}-\d{2}|attempt:.+)$/;
+const rowName = /^(?:grade|avatar|resume|target:[1-8]|exchange:[1-8]:[1-9]\d*|plan:[1-8]-\d{4}-\d{2}-\d{2}|attempt:.+|math-session:[1-8]:[\p{L}\p{N}_-]+|math-(?:favorite|reason):[\w-]+)$/u;
 const bankCache = new WeakMap();
 const integer = (n,lo,hi) => Number.isSafeInteger(n) && n>=lo && n<=hi;
 const text = (s,max) => typeof s==="string" && s.length>0 && s.length<=max;
@@ -86,12 +86,45 @@ function attempt(name,value,bank) {
   const ok=matches(input,bank.get(id).answer);
   return {...value,ok,...(ok?{}:{gain:0,stars:0})};
 }
+function validateMathSession(name, value, bank) {
+  requireValue(object(value) && integer(value.grade,1,8) && ["daily","topics","library","mistakes"].includes(value.page));
+  const s = value.session;
+  requireValue(object(s) && text(s.title,100) && text(s.key,150) && name === "math-session:"+value.grade+":"+s.key);
+  requireValue(Array.isArray(s.ids) && s.ids.length && s.ids.length <= bank.size &&
+               s.ids.every(id => subject(id,value.grade,bank) === "original"));
+  const selected = new Set(s.ids);
+  requireValue(selected.size === s.ids.length && (!("index" in s) || integer(s.index,-1,s.ids.length)));
+  if (s.mode != null) {
+    requireValue(["paper","challenge"].includes(s.mode) && value.page === "library" && s.key.startsWith(s.mode+"-"));
+  } else requireValue(!/^(paper|challenge)-/.test(s.key));
+  if (s.mode === "challenge") {
+    requireValue(integer(s.limitMs,1,86400000) && integer(s.deadline,1,Number.MAX_SAFE_INTEGER));
+  }
+  const {drafts={}, times={}, submitted=false} = s;
+  requireValue(object(drafts) && object(times) && typeof submitted === "boolean");
+  requireValue(Object.entries(drafts).every(([id,v]) => selected.has(id) && typeof v === "string" && v.length <= 150));
+  requireValue(Object.entries(times).every(([id,n]) => selected.has(id) && integer(n,0,Number.MAX_SAFE_INTEGER)));
+  if (submitted) requireValue(s.mode && validDay(s.day) && text(s.at,24) && Number.isFinite(Date.parse(s.at)));
+}
+export function examAttempts(value, bank, stamp) {
+  const {grade,session:s} = value;
+  return s.ids.flatMap((id,i) => {
+    const input = s.drafts?.[id];
+    if (!input?.trim()) return [];
+    const entry = {grade,day:s.day,at:s.at,id,key:s.key,tryNo:1,input,
+      durationMs:s.times?.[id] || 0,ok:matches(input,bank.get(id).answer)};
+    return [{name:"attempt:"+s.key+":"+id,stamp:stamp+":"+String(i).padStart(4,"0"),value:entry}];
+  });
+}
 export function validateRow(row,bank) {
   requireValue(object(row) && text(row.name,320) && rowName.test(row.name) &&
     typeof row.stamp==="string" && row.stamp.length<=100 && row.value!=null &&
-    JSON.stringify(row.value).length<=50000);
+    JSON.stringify(row.value).length<=(row.name.startsWith("math-session:") ? 200000 : 50000));
   const {name,value}=row;
-  if (name.startsWith("attempt:")) return attempt(name,value,bank);
+  if (name.startsWith("attempt:")) {
+    requireValue(!/^attempt:(paper|challenge)-/.test(name));
+    return attempt(name,value,bank);
+  }
   if (name==="grade") requireValue(integer(value,1,8));
   else if (name==="avatar") requireValue(text(value,120) && /^[a-zA-Z0-9_-]+$/.test(value));
   else if (name.startsWith("exchange:")) requireValue(integer(value,1,2147483647) && String(value)===name.split(":")[2]);
@@ -104,8 +137,15 @@ export function validateRow(row,bank) {
     const grade=Number(name[5]);
     requireValue(validDay(name.slice(7)) && Array.isArray(value) && value.length<=bank.size &&
       value.every(id=>subject(id,grade,bank)==="original"));
+  } else if (name.startsWith("math-favorite:")) {
+    requireValue(bank.has(name.split(":")[1]) && typeof value === "boolean");
+  } else if (name.startsWith("math-reason:")) {
+    requireValue(bank.get(name.split(":")[1])?.answer != null &&
+      ["", "概念理解错误", "计算错误", "审题错误", "解题方法错误", "粗心失误", "不会解答"].includes(value));
+  } else if (name.startsWith("math-session:")) {
+    validateMathSession(name,value,bank);
   } else if (name==="resume") {
-    requireValue(object(value) && integer(value.grade,1,8) && ["daily","topics","library","mistakes","basic"].includes(value.page));
+    requireValue(object(value) && integer(value.grade,1,8) && ["daily","topics","library","mistakes","basic","all-mistakes"].includes(value.page));
     const s=value.session;
     requireValue(object(s) && text(s.key,150) && text(s.title,100) && Array.isArray(s.ids) && s.ids.length<=10000 &&
                  s.ids.every(id=>subject(id,value.grade,bank)));

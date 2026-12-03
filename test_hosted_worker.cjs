@@ -87,6 +87,69 @@ test("托管写入校验日期、题目、年级、键和归属，整批原子�
   assert.equal(read().length,3);
 });
 
+test("整卷与限时挑战按完整提交结算，空题和截止时间不可被另一设备改写",async t=>{
+  const {send,read,post,db}=await fixture(t);
+  const selected=bank.filter(q=>q.grade===3 && q.answer!=null).slice(0,60);
+  const drafts=Object.fromEntries(selected.slice(0,-1).map(q=>[q.id,q.answer]));
+  const session={key:"challenge-test",title:"挑战",mode:"challenge",limitMs:60000,deadline:Date.now()+60000,
+    ids:selected.map(q=>q.id),drafts};
+  const row={name:"math-session:3:challenge-test",stamp:"1",value:{session,grade:3,page:"library"}};
+  const favorite={name:"math-favorite:"+bank.find(q=>q.answer==null).id,value:true,stamp:"1"};
+  const reason={name:"math-reason:"+selected[0].id,value:"计算错误",stamp:"1"};
+  assert.equal((await send([row,favorite,reason])).status,200);
+  Object.assign(session,{submitted:true,day,at:new Date().toISOString()});
+  session.deadline++;
+  row.stamp="2";
+  assert.equal((await send([row])).status,200);
+  assert.equal(read().length,3);
+  session.deadline--;
+  assert.equal((await send([row,{...reason,value:42}])).status,400);
+  assert.equal(read().length,3);
+  assert.equal((await send([row])).status,200);
+  assert.equal((await send([row])).status,200);
+  drafts[selected.at(-1).id]="late";
+  row.stamp="3";
+  assert.equal((await send([row])).status,200);
+  const attempts=read().filter(r=>r.name.startsWith("attempt:"));
+  assert.equal(attempts.length,59);
+  assert.ok(attempts.every(r=>r.value.ok && r.value.tryNo===1 && r.value.at===session.at));
+  const injected={...record(selected.at(-1)),name:"attempt:"+session.key+":"+selected.at(-1).id};
+  injected.value.key=session.key;
+  assert.equal((await send([injected])).status,400);
+  assert.equal((await post("/api/progress",{rows:[row]},"sibling")).status,200);
+  const attemptsByOwner=owner=>db.prepare("SELECT count(*) AS n FROM progress WHERE name LIKE 'attempt:%' AND owner=?").get(owner).n;
+  assert.equal(attemptsByOwner("student"),59);
+  assert.equal(attemptsByOwner("sibling"),60);
+});
+
+test("并发交两份不同答案只接受整份，关闭的普通练习拒绝后续重试",async t=>{
+  const {send,read}=await fixture(t);
+  const pair=questions.slice(0,2);
+  function submission(q) {
+    const session={key:"paper-race",mode:"paper",title:"整卷",ids:pair.map(x=>x.id),drafts:{[q.id]:q.answer},
+      submitted:true,day,at:new Date().toISOString()};
+    return send([{name:"math-session:3:paper-race",stamp:"1",value:{grade:3,page:"library",session}}]);
+  }
+  const responses=await Promise.all(pair.map(submission));
+  assert.ok(responses.every(r=>r.ok));
+  assert.equal(read().length,2);
+  const winner=Object.keys(read()[1].value.session.drafts)[0];
+  assert.equal(read()[0].name,"attempt:paper-race:"+winner);
+  function retry(q,n,input){
+    const r=record(q,{input,tryNo:n,gain:10,stars:5});
+    return {...r,name:r.name+":try"+n};
+  }
+  const q=pair[0];
+  assert.ok((await send([retry(q,3,"wrong"),retry(q,2,q.answer),record(q,{input:"wrong"})])).ok);
+  assert.ok((await send([retry(q,3,q.answer),retry(q,2,"wrong")])).ok);
+  const daily=read().filter(r=>r.name.startsWith("attempt:daily"));
+  assert.deepEqual(daily.map(r=>r.value.ok),[false,true]);
+  const old=record(pair[1],{input:"wrong"});
+  delete old.value.tryNo;
+  assert.ok((await send([old,retry(pair[1],2,pair[1].answer)])).ok);
+  assert.equal(read().filter(r=>r.name.startsWith(old.name)).length,1);
+});
+
 test("兑换已知贴图每张 10 星；并发、重试、余额不足及旧回执",async t=>{
   const {send,draw,read,db}=await fixture(t);
   assert.equal((await draw(1)).status,422);

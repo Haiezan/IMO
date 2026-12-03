@@ -335,5 +335,15 @@ async function accountView(view,p){
     const group=records.filter(r=>subjectOf(questionById(r.id))===k),first=group.filter(r=>!r.inkPending&&questionById(r.id).basic&&(r.tryNo||1)===1);
     return [v,group.length,group.filter(r=>r.ok).length,first.filter(r=>r.ok).length+" / "+first.length];
   })));view.append(detail);
+  const level=Number(p.level || a.grade);
+  const math=panel("奥数学习报告 · "+level+" 年级");
+  const report=node("div",null,"ma-view");
+  const originals=records.filter(r=>r.grade===level && !byId.get(r.id).basic);
+  scoreAttempts(originals);
+  const today=new Date().toLocaleDateString("sv-SE");
+  const questions=window.BANK.filter(q=>q.grade===level);
+  mathPanels(report,mathAnalysis.analyze(originals,questions,today),false);
+  math.append(node("p","依据已同步作答生成。选择历史年级可查看其他年级。","muted"),report);
+  view.append(math);
 }
 

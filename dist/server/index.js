@@ -1,5 +1,5 @@
 import "../client/practice-rewards.js";
-import {questionBank, subject, validDay, validateRow} from "./progress-validation.js";
+import {examAttempts, questionBank, subject, validDay, validateRow} from "./progress-validation.js";
 
 const json = (value, status = 200) => Response.json(value, {
   status, headers: { "Cache-Control": "private, no-store" }
@@ -93,16 +93,41 @@ export default {
         try { bank=await questionBank(env.ASSETS,url); }
         catch { return json({error:"暂时无法读取题库，请稍后重试。"},503); }
       }
-      const statements = [];
+      const statements = [], retries = [];
       for (const row of body.rows) {
         let value;
         try { value=validateRow(row,bank); }
         catch { return json({error:"练习记录格式有误，请核对日期、题目和作答。"},400); }
-        const conflict = row.name.startsWith("attempt:") ? "DO NOTHING" :
+        const encoded = JSON.stringify(value);
+        if (row.name.startsWith("attempt:") && value.tryNo > 1 && bank.has(value.id)) {
+          const first = row.name.slice(0,row.name.lastIndexOf(":"));
+          const statement = env.DB.prepare(`INSERT OR IGNORE INTO progress SELECT ?,?,?,? WHERE NOT EXISTS (
+            SELECT 1 FROM progress WHERE owner=? AND name IN (?,?)
+            AND (json_extract(value,'$.ok')=1 OR json_extract(value,'$.tryNo') IS NULL))`)
+            .bind(owner,row.name,row.stamp,encoded,owner,first,first+":try2");
+          retries.push({number:value.tryNo, statement});
+          continue;
+        }
+        const exam = row.name.startsWith("math-session:") && value.session.mode;
+        const conflict = exam ? `DO UPDATE SET stamp=excluded.stamp,value=excluded.value
+          WHERE coalesce(json_extract(progress.value,'$.session.submitted'),0)=0
+          AND json_extract(progress.value,'$.session.ids')=json_extract(excluded.value,'$.session.ids')
+          AND json_extract(progress.value,'$.session.deadline') IS json_extract(excluded.value,'$.session.deadline')
+          AND json_extract(progress.value,'$.session.limitMs') IS json_extract(excluded.value,'$.session.limitMs')
+          AND (excluded.stamp>progress.stamp OR json_extract(excluded.value,'$.session.submitted')=1)` :
+          row.name.startsWith("attempt:") ? "DO NOTHING" :
           "DO UPDATE SET stamp=excluded.stamp, value=excluded.value WHERE excluded.stamp > progress.stamp";
         statements.push(env.DB.prepare("INSERT INTO progress(owner,name,stamp,value) VALUES(?,?,?,?) ON CONFLICT(owner,name) " + conflict)
-          .bind(owner,row.name,row.stamp,JSON.stringify(value)));
+          .bind(owner,row.name,row.stamp,encoded));
+        if (exam && value.session.submitted) {
+          // Include all answers in this transaction, only for the winning submission.
+          statements.push(env.DB.prepare(`INSERT OR IGNORE INTO progress(owner,name,stamp,value)
+            SELECT ?,json_extract(value,'$.name'),json_extract(value,'$.stamp'),json_extract(value,'$.value')
+            FROM json_each(?) WHERE EXISTS (SELECT 1 FROM progress WHERE owner=? AND name=? AND stamp=? AND value=?)`)
+            .bind(owner,JSON.stringify(examAttempts(value,bank,row.stamp)),owner,row.name,row.stamp,encoded));
+        }
       }
+      for (const retry of retries.sort((a,b) => a.number-b.number)) statements.push(retry.statement);
       if (statements.length) await env.DB.batch(statements);
       return json({owner});
     }

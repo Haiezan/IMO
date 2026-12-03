@@ -47,10 +47,15 @@ def check(context, base, snapshots):
     if snapshots:
         page.screenshot(path=snapshots/"home-mobile.png")
     # Every visible route in the student's More menu must open under its own title.
-    for key in ["tasks","english","rewards","report","library","mistakes","topics","basic","daily","profile","games"]:
+    for key in ["tasks","english","rewards","report","math","basic","profile","games"]:
         page.locator("#atlas-more").click()
         page.locator("#dialog [data-go="+key+"]").click()
         expect(page.locator("main h1, main h2").first).to_be_visible()
+        if key == "math":
+            for route in ["library", "mistakes", "topics", "daily", "math-report", "math"]:
+                page.locator(".math-nav [data-go="+route+"]").click()
+                expect(page.locator("#mobile-nav [data-go=math]")).to_have_attribute("aria-current","page")
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), route
         if key == "rewards":
             for section in ["成长徽章","奖励商店"]:
                 page.locator('[data-reward-page="'+section+'"]').click()

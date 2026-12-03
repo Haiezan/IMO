@@ -205,7 +205,7 @@ function foundationPage() {
   if(!topics.includes(basicTopic))basicTopic="";
   const plan=basicPlan();
   main.innerHTML=head("基础练习",cn[grade]+"年级")+
-    '<section class="card"><div class="cardtop"><h2>选择科目</h2></div>'+
+    '<section class="card"><div class="cardtop"><h2>选择科目</h2>'+navbutton("全科错题集","all-mistakes")+'</div>'+
     '<div class="subject-tabs">'+available.map(subjectTile).join("")+'</div>'+
     '<label>练习内容 <select id="basic-topic"><option value="">综合练习</option>'+topics.map(t=>'<option>'+t+'</option>').join("")+'</select></label>'+
     '<p class="meta sectiongap">当前范围共 '+plan.total+' 题，未练 '+plan.unseen+' 题。优先练新题，练完后从最久没练的题开始。'+(basicSubject==="math"?'数学题量含每日生成题。':'')+'</p>'+

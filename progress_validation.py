@@ -1,7 +1,7 @@
 """Validate legacy practice sync writes without modifying stored history."""
 import re
 import unicodedata
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 
 class InvalidProgress(ValueError):
@@ -114,8 +114,55 @@ def validate_attempt(name, value, answers):
     return value
 
 
+def validate_math_session(name, value, answers):
+    require(isinstance(value, dict) and integer(value.get("grade"), 1, 8))
+    grade, session = value["grade"], value.get("session")
+    require(value.get("page") in ("daily", "topics", "library", "mistakes"))
+    require(isinstance(session, dict) and text_value(session.get("title"), 100))
+    key, ids = session.get("key"), session.get("ids")
+    require(text_value(key, 150) and re.fullmatch(r"[\w-]+", key))
+    require(name == f"math-session:{grade}:{key}")
+    require(isinstance(ids, list) and 0 < len(ids) <= len(answers))
+    require(all(subject_for(qid, grade, answers) == "original" for qid in ids))
+    selected = set(ids)
+    require(len(selected) == len(ids) and integer(session.get("index", 0), -1, len(ids)))
+    mode = session.get("mode")
+    require(mode in (None, "paper", "challenge"))
+    if mode:
+        require(value["page"] == "library" and key.startswith(mode + "-"))
+    else:
+        require(not key.startswith(("paper-", "challenge-")))
+    if mode == "challenge":
+        require(integer(session.get("limitMs"), 1, 86_400_000))
+        require(integer(session.get("deadline"), 1, 2**53-1))
+    drafts, times = session.get("drafts", {}), session.get("times", {})
+    require(isinstance(drafts, dict) and isinstance(times, dict))
+    require(all(qid in selected and isinstance(s, str) and len(s) <= 150 for qid, s in drafts.items()))
+    require(all(qid in selected and integer(n, 0, 2**53-1) for qid, n in times.items()))
+    require(type(session.get("submitted", False)) is bool)
+    if session.get("submitted"):
+        require(mode and valid_day(session.get("day")))
+        require(text_value(session.get("at"), 24))
+        datetime.fromisoformat(session["at"])
+
+
+def exam_attempts(value, answers):
+    """Expand a validated submission into ordinary, immutable attempt rows."""
+    session = value["session"]
+    key = session["key"]
+    for i, qid in enumerate(session["ids"]):
+        response = session.get("drafts", {}).get(qid, "")
+        if not response.strip():
+            continue
+        entry = dict(id=qid, key=key, grade=value["grade"], tryNo=1, day=session["day"],
+                     at=session["at"], durationMs=session.get("times", {}).get(qid, 0),
+                     input=response, ok=matches(response, answers[qid][1]))
+        yield i, f"attempt:{key}:{qid}", entry
+
+
 def validated(name, value, answers):
     if name.startswith("attempt:"):
+        require(not name.startswith(("attempt:paper-", "attempt:challenge-")))
         return validate_attempt(name, value, answers)
     if name == "grade":
         require(integer(value, 1, 8))
@@ -130,9 +177,17 @@ def validated(name, value, answers):
         grade = int(name[5])
         require(valid_day(name[7:]) and isinstance(value, list) and len(value) <= len(answers))
         require(all(subject_for(q, grade, answers) == "original" for q in value))
+    elif name.startswith("math-favorite:"):
+        require(name.split(":", 1)[1] in answers and type(value) is bool)
+    elif name.startswith("math-reason:"):
+        qid = name.split(":", 1)[1]
+        require(qid in answers and answers[qid][1] is not None)
+        require(value in ("", "概念理解错误", "计算错误", "审题错误", "解题方法错误", "粗心失误", "不会解答"))
+    elif name.startswith("math-session:"):
+        validate_math_session(name, value, answers)
     elif name == "resume":
         require(isinstance(value, dict) and integer(value.get("grade"), 1, 8))
-        require(value.get("page") in ("daily", "topics", "library", "mistakes", "basic"))
+        require(value.get("page") in ("daily", "topics", "library", "mistakes", "basic", "all-mistakes"))
         session = value.get("session")
         require(isinstance(session, dict) and text_value(session.get("key"), 150) and text_value(session.get("title"), 100))
         ids = session.get("ids")

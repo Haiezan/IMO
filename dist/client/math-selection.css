@@ -1,0 +1,67 @@
+.math-picker {display:grid; gap:14px; grid-template-columns:minmax(0,1fr)}
+.math-fields {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px}
+#math-bank-filters .math-fields {grid-template-columns:repeat(4,minmax(0,1fr))}
+#inside .math-fields {grid-template-columns:minmax(0,1fr)}
+.math-fields label {display:grid; min-width:0; gap:5px; font-size:.88rem; color:var(--muted)}
+.math-fields select, .math-fields input {
+  width:100%; min-width:0; min-height:44px; padding:6px 10px;
+  font-size:1rem; text-overflow:ellipsis
+}
+.math-spread, .math-actions {display:flex; align-items:center; gap:8px 16px; flex-wrap:wrap}
+.math-spread {justify-content:space-between}
+.math-actions label, .math-topic-choice label {
+  display:flex; align-items:center; gap:8px; min-height:44px; cursor:pointer
+}
+.math-spread button, .math-actions button {min-height:44px}
+#math-topic-form [type=checkbox] {width:1.16rem; height:1.16rem; margin:0; accent-color:var(--brand)}
+#math-topic-form :is(input,button,select) {scroll-margin-block:30px 160px}
+.math-topic-grid {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px}
+.math-topic-choice.card {padding:14px 16px 7px}
+.math-topic-choice:has(input:checked) {border-color:var(--brand); box-shadow:inset 0 0 0 1px var(--brand)}
+.math-topic-choice label {font-size:1.07rem; margin-bottom:8px}
+#math-topic-form .math-topic-choice input {margin-left:auto}
+.math-topic-choice .track {background:var(--surface-2); margin:7px 0}
+.math-topic-choice .track i {background:var(--brand)}
+.math-topic-choice .math-spread {font-size:.9rem; gap:5px}
+.math-weak {color:var(--warning)}
+#math-topic-actions {padding:12px 16px}
+#math-topic-count {flex:1; min-width:min(120px,100%)}
+#math-bank-count {font-weight:600; margin-bottom:10px}
+.math-bank-row {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px;
+  align-items:start; padding:12px 0; border-top:1px solid var(--line)
+}
+.math-bank-row [data-id] {
+  text-align:left; background:transparent; border:none; padding:6px;
+  min-width:0; border-radius:.55rem
+}
+.math-bank-row [data-id]:hover {background:var(--surface-2)}
+.math-bank-row .bankexcerpt {font-size:1rem; color:var(--ink)}
+.math-bank-row .paper-link {font-size:.83rem; grid-column:1 / -1; overflow-wrap:anywhere; margin:0 6px}
+[data-bank-favorite] {display:flex; justify-content:center; align-items:center; gap:4px; min-height:44px}
+[data-bank-favorite][aria-pressed=true] .ico {fill:var(--accent); stroke:var(--warning)}
+#math-bank-pages {justify-content:center; gap:8px; margin-top:12px; overflow:visible}
+#math-bank-pages select {min-height:44px}
+@media (min-height:620px) {
+  #math-topic-actions {position:sticky; bottom:12px; z-index:2; box-shadow:0 6px 18px #19322424}
+}
+@media (max-width:1070px) {
+  .math-topic-grid, #math-bank-filters .math-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:790px) {
+  #math-topic-actions {bottom:calc(65px + env(safe-area-inset-bottom))}
+}
+@media (max-width:570px) {
+  .math-topic-grid {grid-template-columns:minmax(0,1fr)}
+  .math-fields {gap:8px}
+  #math-topic-form .math-fields {grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) minmax(0,.75fr)}
+  .math-fields select, .math-fields input {padding-inline:5px}
+  #math-topic-form .math-actions {gap:0 10px; font-size:.9rem}
+  #math-topic-actions {gap:8px; padding:8px 10px}
+  #math-bank-actions {gap:8px}
+  #math-bank-actions button {flex:auto; padding-inline:.6rem}
+  #math-bank-pages button {padding-inline:.5rem}
+  .math-bank-row {column-gap:2px}
+  .math-bank-row [data-bank-favorite] {font-size:0; min-width:44px}
+  .math-bank-row [data-bank-favorite] .ico {width:22px; height:22px}
+}

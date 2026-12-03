@@ -1,13 +1,28 @@
-const TRY_LIMIT = 3;
-
+// Sync replaces the log array. Within a snapshot submissions only append.
+let indexedLogs, indexedGrade, indexedCount = 0;
+const triesBySession = new Map();
 function attemptsFor(s, id) {
-  return logs().filter(a => a.key === s.key && a.id === id);
+  if (indexedLogs !== state.logs || indexedGrade !== grade || indexedCount > state.logs.length) {
+    indexedLogs = state.logs;
+    indexedGrade = grade;
+    indexedCount = 0;
+    triesBySession.clear();
+  }
+  while (indexedCount < indexedLogs.length) {
+    const a = indexedLogs[indexedCount++];
+    if (a.grade !== grade) continue;
+    if (!triesBySession.has(a.key)) triesBySession.set(a.key, new Map());
+    const items = triesBySession.get(a.key);
+    if (!items.has(a.id)) items.set(a.id, []);
+    items.get(a.id).push(a);
+  }
+  return triesBySession.get(s.key)?.get(id) || [];
 }
 
 function answered(s, id) {
   const tries = attemptsFor(s, id);
   // Older versions closed the question on its first submission.
-  return tries.find(a => a.ok || a.inkPending || !a.tryNo || a.tryNo >= TRY_LIMIT);
+  return tries.find(practiceFinished);
 }
 
 function attemptName(a) {
