@@ -1,5 +1,6 @@
 """Student display identity for the family server."""
 import json
+import profile_collection
 import unicodedata
 
 from admin_console import audit
@@ -46,8 +47,11 @@ def read(db, account):
                     avatar = "card:" + card
             except ValueError:
                 pass
+    style=profile_collection.style(db,uid)
+    if avatar.startswith("photo:") and avatar != "photo:"+str(style["photo"]):
+        avatar="mountain"
     level = level_card(db,uid)
-    return dict(growth={k:level[k] for k in ("level","xp","start","end","title")},owner=uid, nickname=nickname, displayName=nickname or DEFAULT_NAME, signature=signature,
+    return dict(style=style,growth={k:level[k] for k in ("level","xp","start","end","title")},owner=uid, nickname=nickname, displayName=nickname or DEFAULT_NAME, signature=signature,
                 interests=json.loads(tags), goal=goal, avatar=avatar, version=version, grade=account[3])
 
 
@@ -74,7 +78,7 @@ def update(db, account, data):
         current = read(db,account)
         if current["version"] != data["version"]:
             return 409, {"error":"档案在其他页面有更新，请重新读取后再保存。"}
-        if avatar not in PRESETS and not (avatar.startswith("card:") and owns_card(db,account[0],account[3],avatar[5:])):
+        if avatar not in PRESETS and not profile_collection.owned_avatar(db,account[0],avatar) and not (avatar.startswith("card:") and owns_card(db,account[0],account[3],avatar[5:])):
             return 403, {"error":"请先取得这个头像。"}
         db.execute("""INSERT INTO student_profiles VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner) DO UPDATE SET
             nickname=excluded.nickname,signature=excluded.signature,interests=excluded.interests,
@@ -91,7 +95,7 @@ def update(db, account, data):
 def save_student_name(db, account, data):
     if not account[2]:
         return 403, {}
-    if set(data) != {"id","studentName","version"} or not isinstance(data["id"],str) or type(data["version"]) is not int:
+    if set(data)-{"allowPhoto"} != {"id","studentName","version"} or ("allowPhoto" in data and type(data["allowPhoto"]) is not bool) or not isinstance(data["id"],str) or type(data["version"]) is not int:
         return 400, {}
     try:
         name = clean(data["studentName"],32)
@@ -108,5 +112,7 @@ def save_student_name(db, account, data):
             return 409, {"error":"姓名在其他页面有更新，请刷新。"}
         db.execute("""INSERT INTO student_profile_controls VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET
             student_name=excluded.student_name,version=excluded.version""",(uid,name,version+1))
-        audit(db,account[0],"更新学生姓名",uid,"")
+        if "allowPhoto" in data:
+            profile_collection.set_photo_access(db,uid,data["allowPhoto"])
+        audit(db,account[0],"更新档案管理设置",uid,"")
         return 200, {"version":version+1}

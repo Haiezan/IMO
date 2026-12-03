@@ -165,10 +165,15 @@ function manageAccount(a){
   const box=node("div"),gradeForm=node("form",null,"toolbar"),passwordForm=node("form",null,"toolbar");
   const identity=node("form",null,"toolbar");
   const studentName=field(identity,"学生姓名（仅家长可见）","studentName",null,a.studentName||"");
-  identity.append(node("button","保存姓名","primary"));
+  const permission=node("label","允许使用自定义头像（关闭后删除已上传照片）");
+  const allowPhoto=document.createElement("input"); allowPhoto.type="checkbox"; allowPhoto.checked=Boolean(a.allowPhoto);
+  permission.prepend(allowPhoto);
+  identity.append(permission,node("button","保存档案设置","primary"));
   identity.onsubmit=async event=>{
     event.preventDefault();
-    try {await api("/api/admin/profile-controls",{id:a.id,studentName:studentName.value,version:a.profileVersion||0});await renderRoute();}
+    if(a.allowPhoto && !allowPhoto.checked && !confirm("关闭后将删除当前自定义头像。继续吗？"))return;
+    try {await api("/api/admin/profile-controls",{id:a.id,studentName:studentName.value,allowPhoto:allowPhoto.checked,version:a.profileVersion||0});
+      localStorage.setItem("atlas-profile-change",JSON.stringify([a.id,Date.now()]));await renderRoute();}
     catch(err){errorAt(box,err);}
   };
   box.append(identity);

@@ -370,6 +370,8 @@ def change(db,account,owner,data,day):
         require(stage in level_card(db,owner)["options"],"这个阶段称号还未解锁。",409)
         db.execute("""INSERT INTO growth_display_titles VALUES(?,?) ON CONFLICT(owner)
             DO UPDATE SET stage=excluded.stage""",(owner,stage))
+        db.execute("UPDATE profile_style SET hide_title=0 WHERE owner=?",(owner,))
+        db.execute("UPDATE student_profiles SET version=version+1 WHERE owner=?",(owner,))
         return
     if action == "savePage":
         period,start,_ = period_of(data,day)

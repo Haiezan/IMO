@@ -12,6 +12,7 @@ import growth_learning
 import growth_math
 import growth_budget
 import reward_rules
+import profile_collection
 import student_profile
 import sticker_boxes
 import ink_assessment
@@ -127,6 +128,7 @@ def initialize(path):
         growth_learning.initialize(db)
         growth_math.initialize(db)
         db.executescript(student_profile.SCHEMA)
+        db.executescript(profile_collection.SCHEMA)
         initialize_accounts(db)
 
 
@@ -318,6 +320,17 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path == "/api/profile/photo":
+            with closing(connect(self.server.database)) as db:
+                account=self.account(db)
+                if not account:
+                    return self.reply(401,{})
+                db.execute("BEGIN")
+                version=parse_qs(urlsplit(self.path).query).get("revision",[""])[0]
+                if account[2] or not profile_collection.photo_allowed(db,account[0]):
+                    return self.reply(403,{})
+                row=db.execute("SELECT image FROM profile_photos WHERE owner=? AND revision=?",(account[0],version)).fetchone()
+                return self.send(200,row[0],"image/jpeg") if row else self.reply(404,{})
         if path == "/api/profile":
             with closing(connect(self.server.database)) as db:
                 account = self.account(db)
@@ -564,6 +577,24 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(403, {})
         if self.path == "/api/register" and not self.registration_allowed():
             return self.reply(403, {"error":"学生注册已关闭，请使用已有家庭账号登录。"})
+        if self.path == "/api/profile/photo":
+            with closing(connect(self.server.database)) as db:
+                account=self.account(db)
+                if not account:
+                    return self.reply(401,{})
+                uid=self.headers.get("X-Profile-Owner")
+                if account[2] or account[0]!=uid or not profile_collection.photo_allowed(db,uid):
+                    return self.reply(403,{"error":"自定义头像尚未开启。"})
+                try:
+                    size=int(self.headers.get("Content-Length","0"))
+                    version=int(self.headers.get("X-Profile-Version",""))
+                except ValueError:
+                    return self.reply(400,{})
+                if not 0<size<=profile_collection.PHOTO_LIMIT:
+                    return self.reply(413,{"error":"请选择小于 512 KiB 的图片。"})
+                if self.headers.get_content_type() not in ("image/jpeg","image/png"):
+                    return self.reply(415,{})
+                return self.reply(*profile_collection.change_photo(db,account,uid,version,self.rfile.read(size)))
         if self.path == "/api/homework/video":
             return self.upload_homework_video()
         if self.path == "/api/family/media":
@@ -599,6 +630,10 @@ class Handler(SimpleHTTPRequestHandler):
             account = self.account(db)
             if not account:
                 return self.reply(401, {})
+            if self.path == "/api/profile/wardrobe":
+                return self.reply(*profile_collection.transact(db,account,data))
+            if self.path == "/api/profile/photo/remove":
+                return self.reply(*profile_collection.change_photo(db,account,data.get("owner"),data.get("version")))
             if self.path == "/api/profile":
                 return self.reply(*student_profile.update(db,account,data))
             if self.path == "/api/admin/profile-controls":

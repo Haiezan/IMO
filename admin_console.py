@@ -54,13 +54,13 @@ def accounts(db, params):
             json_extract(value,'$.inkPending') AS pending
         FROM progress WHERE name LIKE 'attempt:%'
     ), accounts AS (
-        SELECT u.id,u.name,u.grade,c.student_name AS studentName,coalesce(c.version,0) AS profileVersion,CASE WHEN a.owner IS NOT NULL THEN 'admin'
+        SELECT u.id,u.name,u.grade,c.student_name AS studentName,coalesce(photo.allowed,0) AS allowPhoto,coalesce(c.version,0) AS profileVersion,CASE WHEN a.owner IS NOT NULL THEN 'admin'
             WHEN l.owner IS NOT NULL THEN 'test' ELSE 'student' END AS role,
             MAX(day) AS lastDay,COUNT(CASE WHEN day BETWEEN ? AND ? THEN 1 END) AS attempts,
             COUNT(CASE WHEN day BETWEEN ? AND ? AND ok THEN 1 END) AS correct,
             COUNT(CASE WHEN day BETWEEN ? AND ? AND pending THEN 1 END) AS pending
         FROM users u LEFT JOIN administrators a ON a.owner=u.id LEFT JOIN account_labels l ON l.owner=u.id
-        LEFT JOIN student_profile_controls c ON c.owner=u.id LEFT JOIN activity t ON t.owner=u.id GROUP BY u.id)
+        LEFT JOIN profile_photo_access photo ON photo.owner=u.id LEFT JOIN student_profile_controls c ON c.owner=u.id LEFT JOIN activity t ON t.owner=u.id GROUP BY u.id)
         SELECT * FROM accounts WHERE instr(lower(name || char(10) || coalesce(studentName,'')),lower(?))>0"""
     args = [since, today.isoformat()] * 3 + [params.get("search","")]
     for key in ("role","grade","id"):

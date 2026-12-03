@@ -7,12 +7,13 @@ const studentProfile = (() => {
     if (node.dataset.face === id) return;
     node.dataset.face = id;
     const preset = presets[id] || presets.mountain || ["探索者","⛰️"];
-    node.textContent = preset[1];
-    if (id.startsWith("card:")) {
+    node.textContent = ({owl:"🦉",comet:"☄️"})[id] || preset[1];
+    if (id.startsWith("card:") || id.startsWith("photo:")) {
       const img = document.createElement("img");
       img.alt = "";
       img.onerror = () => { if (node.contains(img)) node.textContent = preset[1]; };
-      img.src = "/stickers/" + encodeURIComponent(id.slice(5)) + ".webp";
+      img.src = id.startsWith("photo:") ? "/api/profile/photo?revision="+encodeURIComponent(id.slice(6)) : "/stickers/" + encodeURIComponent(id.slice(5)) + ".webp";
+      img.loading="lazy";
       node.replaceChildren(img);
     }
   }
@@ -22,13 +23,13 @@ const studentProfile = (() => {
     $("account-name").title = current.displayName;
     const greeting=document.querySelector("[data-profile-greeting]");
     if(greeting) greeting.textContent=current.displayName+"，你好！";
-    document.querySelectorAll("[data-profile-avatar]").forEach(node => face(node,current.avatar));
+    document.querySelectorAll("[data-profile-avatar]").forEach(node => {face(node,current.avatar);node.dataset.frame=current.style?.frame||"";});
   }
   function accept(value, catalog) {
     if (!value || value.owner !== owner || (current && value.version < current.version)) return;
     if (catalog) presets = catalog;
     const changed = !current || current.version !== value.version || current.avatar !== value.avatar ||
-      current.growth?.xp !== value.growth?.xp || current.growth?.title !== value.growth?.title;
+      JSON.stringify(current.style)!==JSON.stringify(value.style) || current.growth?.xp !== value.growth?.xp || current.growth?.title !== value.growth?.title;
     current = value;
     paint();
     if (changed && !editing && document.querySelector("#profile-card")) mount();
@@ -79,11 +80,17 @@ const studentProfile = (() => {
       const {level,title,xp,start,end}=p.growth;
       const growth=host.querySelector(".profile-growth"), bar=document.createElement("progress");
       bar.max=Math.max(1,end-start);bar.value=Math.max(0,xp-start);bar.setAttribute("aria-label","当前等级经验");
-      growth.append(document.createTextNode("Lv. "+level+" · "+title+" · "+xp+" XP"),bar);
+      growth.append(document.createTextNode("Lv. "+level+(p.style?.hideTitle ? "" : " · "+title)+" · "+xp+" XP"),bar);
     }
     const [edit,avatar] = host.querySelectorAll("button");
     edit.onclick = () => editor(host,p,false);
     avatar.onclick = () => editor(host,p,true);
+    if(p.style) profileCollection.mount(host,p,{face,equip:(id,source)=>save(payload(source,{avatar:id})),changed:value=>{
+      const unchanged=current?.version===value.version;
+      accept(value);
+      if(unchanged && $("profile-card")&&!editing)mount();
+      try {localStorage.setItem("atlas-profile-change",JSON.stringify([owner,value.version]));} catch {}
+    }});
     paint();
   }
   function editor(host,p,pickAvatar) {
@@ -100,7 +107,7 @@ const studentProfile = (() => {
     for (const id of ids) {
       const btn = document.createElement("button"), icon = document.createElement("span");
       btn.type="button"; btn.className="profile-choice"; btn.value=id;
-      const name = presets[id]?.[0] || catalogCards?.find(c=>c.id===id.slice(5))?.name || "收藏人物 "+id.slice(5);
+      const name = ({owl:"阅读小鸮",comet:"星轨探索者"})[id] || (id.startsWith("photo:")?"自定义头像":"") || presets[id]?.[0] || catalogCards?.find(c=>c.id===id.slice(5))?.name || "收藏人物 "+id.slice(5);
       face(icon,id); btn.append(icon,document.createTextNode(name));
       btn.setAttribute("aria-pressed",String(id===selected));
       btn.onclick=()=>{ selected=id; for(const item of picker.children) item.setAttribute("aria-pressed",String(item===btn)); validate(); };
