@@ -1,14 +1,10 @@
-function renderRewards(host,rows,selected,draws,exchanges,catalog,homeworkStars,oralStars,familyPoints){
+function renderRewards(host,rows,selected,draws,exchanges,catalog,wallets,familyPoints){
   const el=id=>host.querySelector("#"+id);
   const boxes=draws.filter(d=>!selected || String(d.grade)===selected);
-  let stars=0, available=0;
-  for(let g=1;g<=8;g++){
-    if(selected && String(g)!==selected) continue;
-    const earned=walletFor(rows.filter(a=>a.grade===g),exchanges[g],homeworkStars?.[g],oralStars?.[g],familyPoints?.[g]).stars;
-    stars+=earned;
-    available+=Math.max(0,earned-boxes.filter(d=>d.grade===g).length*10);
-  }
-  el("wallet").textContent="累计获星 "+stars+" 颗 · 已用 "+boxes.length*10+" 颗 · 可用 "+available+" 颗";
+  const levels=Object.values(wallets).filter(w=>!selected || String(w.grade)===selected);
+  const total=key=>levels.reduce((n,w)=>n+w[key],0);
+  el("wallet").textContent="累计获星 "+total("earnedStars")+" 颗 · 已用 "+(total("stickerCost")+total("revivalCost"))+
+    " 颗 · 可用 "+total("stars")+" 颗 · 可用积分 "+total("points")+" 分 · 成长经验 "+total("xp")+" XP";
   const grades=selected?[Number(selected)]:[...new Set([...rows.map(a=>a.grade), ...Object.keys(familyPoints||{}).map(Number)])].sort((a,b)=>a-b);
   const list=el("milestones");
   list.replaceChildren();
@@ -257,6 +253,58 @@ function reviewHomework(row){
   showDrawer(row.day+" · 第 "+row.slot+" 次作业打卡",box);
   if(isVideo)box.closest("dialog").addEventListener("close",()=>media.pause(),{once:true});
 }
+async function boxPreferences(host,id){
+  const config=await api("/api/admin/boxes?id="+encodeURIComponent(id));
+  const form=node("form",null,"family-form");
+  form.append(node("h3","角色盲盒"));
+  const toggle=(label,checked)=>{
+    const wrap=node("label",label),input=node("input");
+    input.type="checkbox";input.checked=checked;wrap.prepend(input);form.append(wrap);return input;
+  };
+  const enabled=toggle("允许抽取",config.enabled),ten=toggle("允许十连",config.tenEnabled);
+  const limit=field(form,"每周最多张数（各年级合计）","box-weekly",null,config.weeklyLimit,"number");
+  limit.min=0;limit.max=2147483647;limit.step=1;limit.required=true;
+  const button=node("button","保存盲盒设置","primary"),notice=node("p",null,"muted");
+  notice.setAttribute("role","status");
+  form.append(node("p","北京时间每周一重置。本周已获得 "+config.weekUsed+" 张。"),button,notice);
+  form.onsubmit=async e=>{
+    e.preventDefault();if(button.disabled)return;button.disabled=true;
+    try{
+      const saved=await api("/api/admin/boxes",{id,version:config.version,enabled:enabled.checked,tenEnabled:ten.checked,weeklyLimit:limit.valueAsNumber});
+      config.version=saved.version;
+      notice.textContent="设置已保存，本周剩余 "+saved.remaining+" 张。";
+    }catch(error){notice.textContent=error.message;}finally{button.disabled=false;}
+  };
+  host.append(form);
+}
+async function trialPreferences(host,owner){
+  let data=await api("/api/admin/growth/trial?owner="+encodeURIComponent(owner));
+  const area=node("details"),title=node("summary","学习和家庭计奖试点"),body=node("div",null,"family-form");
+  const notice=node("p",null,"muted");notice.setAttribute("role","status");
+  area.append(title,body,notice);host.append(area);
+  function render(){
+    const r=data.report;
+    body.replaceChildren(node("h3",data.state==="A"?"当前沿用 A 档":(data.state==="B1"?"B 档已生效":"已预约 "+data.start+" 启用 B 档")),
+      node("p","B 档每个预约学习目标可获 5 分和 4 经验，每日最多两个。按题的旧奖励会改变。已开的英语会话、既有家庭任务和钱包余额保留。"),
+      table(["最近四个完整周","原规则实得分","B 档可估积分区间"],r.weeks.map(w=>[w.start,w.actualP,"0–"+w.candidateP])),
+      node("small","历史缺少当时的目标约定，区间仅供参考。当前有 "+data.openEnglish+" 个未完英语会话、"+r.pendingTasks+" 项待审任务、"+r.recurringTasks+" 项重复计划。"));
+    if(data.state==="B1")return;
+    if(data.exchangeGaps.length && data.state==="A"){body.append(node("p",data.exchangeGaps.join("、")+" 年级有旧换星序号待核对，暂缓切换。"));return;}
+    if(!r.standardEnglish && data.state==="A"){body.append(node("p","英语使用特殊分值或关闭了奖励。未确认映射，此账号保留 A 档。"));return;}
+    const cancel=data.state==="scheduled", label=cancel?"撤销试点预约":"预约 "+data.nextStart+" 启用 B 档";
+    const agree=node("input");agree.type="checkbox";
+    if(!cancel){const wrap=node("label","我已核对近期收入和旧约，愿意为这个孩子试用 B 档。");wrap.prepend(agree);body.append(wrap);}
+    const b=node("button",label);b.type="button";b.disabled=!cancel;
+    agree.onchange=()=>b.disabled=!agree.checked;
+    b.onclick=async()=>{
+      if(b.disabled)return;b.disabled=true;
+      try{data=await api("/api/admin/growth/trial",{owner,action:cancel?"cancel":"schedule",review:data.review,agreed:agree.checked});
+          render();notice.textContent=cancel?"已保留原计奖约定。":"预约已保存，生效前可在此撤销。";}
+      catch(e){notice.textContent=e.message;b.disabled=false;}
+    };body.append(b);
+  }
+  render();
+}
 async function accountView(view,p){
   const account=(await query("accounts",{id:p.id})).items[0];
   if(!account)throw Error("找不到此账号");
@@ -322,9 +370,32 @@ async function accountView(view,p){
   // Wallet scoring replays submissions oldest first. The history API returns newest first.
   const records=attempts.filter(r=>!p.level||String(r.grade)===p.level).reverse();
   if(tab==="rewards"){
+    if(document.documentElement.dataset.growthPreview==="1" && a.role!=="admin"){
+      await trialPreferences(box,a.id);await boxPreferences(box,a.id);
+    }
     const [rewards,cards]=await Promise.all([api("/api/admin/rewards"+q),api("/stickers/catalog.json")]);
     const content=node("div");content.innerHTML='<p id="wallet"></p><div id="milestones"></div><h3>贴图收藏</h3><div id="collection" class="collection"></div>';
-    box.append(content);renderRewards(content,records,p.level,rewards.draws,rewards.exchanges,new Map(cards.map(c=>[c.id,c])),rewards.homeworkStars,rewards.oralStars,rewards.familyPoints);return;
+    box.append(content);renderRewards(content,records,p.level,rewards.draws,rewards.exchanges,new Map(cards.map(c=>[c.id,c])),rewards.wallets,rewards.familyPoints);
+    if(a.role!=="admin"){
+      const details=node("details"),body=node("div");
+      details.append(node("summary","积分收支与待办提醒"),body);box.append(details);
+      details.ontoggle=async()=>{
+        if(!details.open||details.dataset.loaded)return;
+        details.dataset.loaded="1";body.textContent="正在读取已确认的收支…";
+        try {
+          const s=await api("/api/admin/growth?view=summary&owner="+encodeURIComponent(a.id));
+          body.replaceChildren(node("p",s.grade+" 年级 · 当前可用 "+s.balance+" 分"),
+            table(["已过的 28 天","净获分","净支出（已扣退款）"],s.periods.map(w=>[w.start+" 至 "+w.end,w.income,w.spent])),
+            node("p","此孩子各年级有 "+s.pending+" 笔申请已等待至少七天，"+s.overdue+" 笔待兑现订单超过约定日。"));
+          if(s.unknownDates)body.append(node("small",s.unknownDates+" 笔历史记录日期未知，已留在账本，不参与按期统计。"));
+          if(s.checkRewards)body.append(node("p","连续两期支出不足收入一半，余额已超过当前心愿价格三倍。可以和孩子核对是否在攒更大的心愿，或有想兑却无法兑现的奖励。"));
+        }catch(e){delete details.dataset.loaded;body.textContent=e.message;}
+      };
+    }
+    const journey=node("section");
+    box.append(journey);
+    globalThis.GrowthJourney?.mount(journey,a.id,true);
+    return;
   }
   const right=records.filter(r=>r.ok).length,graded=records.filter(r=>!r.inkPending).length;
   if(graded<records.length)view.append(link("待复核手写 · "+(records.length-graded)+" 次",routeUrl("account",{...base,tab:"history",level:p.level,ink:"pending"})));

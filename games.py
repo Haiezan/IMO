@@ -99,6 +99,18 @@ def eligibility(db, owner, grade, wallet):
     balance = w["points"] - 5*w["redeemed"] - spent(db, owner, grade)
     if entertainment_enabled(db):
         return True, balance
+    import growth_math
+    from homework import today
+    host_day = today()
+    if growth_math.active(db,owner,host_day):
+        approved = db.execute("""SELECT 1 FROM family_checkins c JOIN family_tasks t ON t.id=c.task
+            WHERE t.owner=? AND t.category IN ('chore','habit') AND t.growthPolicy='B1'
+            AND t.settlementSource='household' AND c.status='approved' AND c.day=? LIMIT 1""",
+            (owner,host_day)).fetchone()
+        goal = db.execute("""SELECT 1 FROM growth_trial_claims WHERE owner=? AND kind='learn'
+            AND budget_day=? AND ledger IS NOT NULL LIMIT 1""",(owner,host_day)).fetchone()
+        if approved or goal:
+            return True, balance
     day = date.today().isoformat()
     target = db.execute("SELECT value FROM progress WHERE owner=? AND name=?", (owner, f"target:{grade}")).fetchone()
     count = db.execute("""SELECT count(DISTINCT json_extract(value,'$.id')) FROM progress
@@ -118,7 +130,7 @@ def owns_card(db, owner, grade, card):
         (owner,f"draw:{grade}:%",json.dumps(card))).fetchone() is not None
 
 
-def check_player(db, p, kind, wallet, fee):
+def check_player(db, p, kind, wallet, fee, loan=False):
     game_time.allow_next(db, p["owner"])
     unlocked, balance = eligibility(db,p["owner"],p["grade"],wallet)
     require(unlocked, "请先完成本年级今天的每日练习。")
@@ -128,14 +140,14 @@ def check_player(db, p, kind, wallet, fee):
         if reserve is not None:
             require(kind in ("ai","friend","challenge") and isinstance(reserve,str) and reserve!=p["card"],"请选择另一名已收藏伙伴接力。")
         for card in [p["card"]]+([reserve] if reserve is not None else []):
-            require((card == "pokemon-25" and entertainment_enabled(db)) or
+            require((card == "pokemon-25" and (loan or entertainment_enabled(db))) or
                     owns_card(db,p["owner"],p["grade"],card), "请使用本年级已收藏的角色。")
 
 
 def charge(db, g, wallet, fee):
     for p in g["players"]:
         if p["owner"]:
-            check_player(db,p,g["kind"],wallet,fee)
+            check_player(db,p,g["kind"],wallet,fee,g.get("starterLoan",False))
             db.execute("INSERT INTO progress VALUES(?,?,?,?)",(p["owner"],
                 f"gamecost:{p['grade']}:{g['id']}",str(time.time_ns()),str(fee)))
             game_time.visit(db, p["owner"], p["grade"], g["kind"] if g["kind"] in ("pairs","maze","expedition") else "duel")
@@ -542,11 +554,13 @@ def rematch(db,g,i,fee,wallet):
     for p in players:
         link=db.execute("SELECT game FROM game_members WHERE owner=? AND grade=?",(p["owner"],p["grade"])).fetchone()
         require(link and link[0]==g["id"],"好友已进入其他游戏，请重新建房。")
-    check_player(db,players[i],"friend",wallet,fee)
+    check_player(db,players[i],"friend",wallet,fee,g.get("starterLoan",False))
     players[i]["rematchFee"]=fee
     if not all(p.get("rematchFee")==fee for p in players):
         return g
     match=new_game(db,"friend",g["level"],g.get("format","standard"),g.get("equalRanks",False))
+    if g.get("starterLoan"):
+        match["starterLoan"] = True
     if g.get("terrain"):
         match["terrain"]=elemental_rounds()
     match["previous"]=g["id"]
@@ -562,7 +576,7 @@ def rematch(db,g,i,fee,wallet):
     return match
 
 
-def command(db,account,d,wallet):
+def command(db,account,d,wallet,*,growth_preview=False):
     uid,name = account[:2]
     grade, op = d.get("grade"),d.get("op")
     require(type(grade) is int and 1<=grade<=8,"年级无效。")
@@ -635,7 +649,9 @@ def command(db,account,d,wallet):
                     kind = d.get("kind")
                     require(isinstance(kind,str) and kind in PRICE,"游戏不存在。")
                     duel_format=d.get("format","standard") if kind in ("ai","friend") else "standard"
-                    g = new_game(db,kind,d.get("level","easy"),duel_format,d.get("equalRanks") is True)
+                    g = new_game(db,kind,d.get("level","easy"),duel_format,d.get("equalRanks",growth_preview) is True)
+                    if growth_preview:
+                        g["starterLoan"] = True
                     if kind=="expedition":
                         require(d.get("mode","party") in ("party","solo"),"请选择远征模式。")
                         if d.get("mode")=="solo":
@@ -646,7 +662,7 @@ def command(db,account,d,wallet):
                 p = fighter(g,uid,name,grade,card,d.get("reserve") if kind in ("friend","challenge","ai") else None)
                 fee = prices[kind]
                 require(d.get("fee",fee)==fee,"票价已更新，请刷新游戏乐园后确认。")
-                check_player(db,p,kind,wallet,fee)
+                check_player(db,p,kind,wallet,fee,g.get("starterLoan",False))
                 if kind=="lesson":
                     require(not db.execute("SELECT 1 FROM progress WHERE owner=? AND name=?",(uid,f"lesson:{grade}")).fetchone(),"本年级教学已体验。")
                     db.execute("INSERT INTO progress VALUES(?,?,?,?)",(uid,f"lesson:{grade}","0","1"))
@@ -676,7 +692,8 @@ def command(db,account,d,wallet):
                     g["moves"] = [None,ai_move(g)]
                 elif kind=="expedition" and g.get("solo"):
                     teammate=d.get("aiCard")
-                    require(owns_card(db,uid,grade,teammate),"请从本年级已收藏的角色中选择 AI 队友。")
+                    require((g.get("starterLoan") and teammate=="pokemon-25") or owns_card(db,uid,grade,teammate),
+                            "请选择可出场的 AI 队友。")
                     g["players"].append(fighter(g,None,"AI 队友",grade,teammate))
                     charge(db,g,wallet,fee)
                     expedition.start(g)
@@ -795,5 +812,5 @@ def command(db,account,d,wallet):
                     lessonUsed=bool(db.execute("SELECT 1 FROM progress WHERE owner=? AND name=?",(uid,f"lesson:{grade}")).fetchone()),
                     expeditionCard=album[0] if album else None,expeditionCards=album,expeditionBoons=expedition.BOON_DESCRIPTIONS,
                     expeditionCombos=expedition_combo.RULES,best=best,
-                    playTime=game_time.status(db,uid),spent=spent(db,uid,grade))
+                    starterLoan=growth_preview, playTime=game_time.status(db,uid),spent=spent(db,uid,grade))
 

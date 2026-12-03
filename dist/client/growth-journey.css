@@ -1,0 +1,22 @@
+.growth-journey { margin-block: var(--gap,16px); color: var(--ink); }
+.growth-journey h2,.growth-journey h3,.growth-journey h4 { margin: 0 0 .6rem; }
+.growth-journey h3 { margin-top: .9rem; }
+.growth-journey p { margin: .4rem 0 .8rem; }
+.gj-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); }
+.gj-card,.gj-panel { padding: 16px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); }
+.gj-panel .gj-grid { margin-block: 14px; }
+.gj-card { min-width: 0; overflow-wrap: anywhere; }
+.gj-card strong { color: var(--brand); font-size: 1.35rem; }
+.growth-journey small,.gj-card p { display:block; font-size: .9rem; color: var(--muted); }
+.gj-card summary,.growth-journey button { cursor: pointer; }
+.gj-nav,.gj-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; margin: 10px 0; }
+.gj-nav [aria-current] { color: var(--brand-on); background: var(--brand); }
+.growth-journey label { display: grid; gap: 4px; }
+.growth-journey :is(select,input,textarea) { min-height: 40px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
+.growth-journey textarea { resize: vertical; max-width: 100%; }
+.growth-journey :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.growth-journey ul { padding-inline-start: 20px; text-align: start; }
+.growth-journey progress { width: min(100%,340px); accent-color: var(--brand); }
+.gj-message:empty { display:none; }
+.gj-message button { margin-inline-start: 8px; }
+.gj-panel > label { margin: 12px 0; }

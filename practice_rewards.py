@@ -2,7 +2,7 @@
 from datetime import date, timedelta
 
 
-def awarded_attempts(records):
+def awarded_attempts(records, on_mastered=None):
     reviews, last_reward = {}, {}
     pending = set()
     intervals = (1, 3, 7)
@@ -27,6 +27,8 @@ def awarded_attempts(records):
             passed = review[1] + 1
             if passed == len(intervals):
                 del reviews[question]
+                if on_mastered:
+                    on_mastered(a)
                 continue
         else:
             passed = 0

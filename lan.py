@@ -1,8 +1,17 @@
 """Serve the practice site and independent family accounts on a LAN."""
 import argparse
+import basic_grading
 import admin_console
 import family_growth
 import family_media
+import growth_history
+import growth_accounting
+import growth_journey
+import growth_trial
+import growth_learning
+import growth_math
+import growth_budget
+import sticker_boxes
 import ink_assessment
 from datetime import date, timedelta
 from itertools import groupby
@@ -16,7 +25,7 @@ import english_api
 import host_speech
 import review_cards
 import model_usage
-from reward_wallet import family_balances, grade_wallet, practice_totals, question_assets, reward_assets
+from reward_wallet import family_balances, grade_wallet, practice_totals, question_assets, reward_assets, snapshot as wallet_snapshot
 from progress_validation import exam_attempts, validated
 from explanation import explain
 from ink_recognition import recognize_ink
@@ -66,7 +75,8 @@ def public_https_origin(value):
 
 
 def connect(path):
-    db = sqlite3.connect(path, timeout=15)
+    factory = growth_accounting.Connection if growth_accounting.observed(path) else sqlite3.Connection
+    db = sqlite3.connect(path, timeout=15, factory=factory)
     db.execute("PRAGMA foreign_keys = ON")
     return db
 
@@ -109,6 +119,10 @@ def initialize(path):
         db.executescript(oral.SCHEMA)
         family_growth.initialize(db)
         english_api.initialize(db)
+        growth_journey.initialize(db)
+        growth_trial.initialize(db)
+        growth_learning.initialize(db)
+        growth_math.initialize(db)
 
 
 def provision_admin(path, password):
@@ -196,14 +210,15 @@ def account_overview(db):
         FROM progress WHERE name LIKE 'exchange:_:%' AND substr(name,10,1) BETWEEN '1' AND '8'
         GROUP BY owner, substr(name,10,1)""")}
     family = {(uid, g): {"net":n, "earned":xp} for uid, g, n, xp in db.execute(
-        "SELECT owner,grade,sum(points),sum(xp) FROM family_ledger GROUP BY owner,grade")}
+        "SELECT owner,grade,sum(points),sum(coalesce(earned_delta,xp)) FROM family_ledger GROUP BY owner,grade")}
     # Match grade_wallet's per-grade submission order while retaining only one group in memory.
-    attempts = db.execute("""SELECT owner,json_extract(value,'$.grade') AS grade,value FROM progress
-        WHERE name LIKE 'attempt:%' AND json_extract(value,'$.grade') BETWEEN 1 AND 8
-        ORDER BY owner,grade,stamp,name""")
+    attempts = db.execute("""SELECT p.owner,json_extract(p.value,'$.grade') AS grade,p.value,r.value
+        FROM progress p LEFT JOIN progress r ON r.owner=p.owner AND r.name='growth-math:'||p.name
+        WHERE p.name LIKE 'attempt:%' AND json_extract(p.value,'$.grade') BETWEEN 1 AND 8
+        ORDER BY p.owner,grade,p.stamp,p.name""")
     for (uid, grade), records in groupby(attempts, key=lambda record: (record[0], record[1])):
         if uid in users and grade in range(1,9):
-            rows = [json.loads(record[2]) for record in records]
+            rows = [growth_math.economic_attempt(record[2],record[3]) for record in records]
             totals = practice_totals(rows, int(grade), exchanges.get((uid, grade), 0), family.pop((uid, grade), None))
             for key in ("points", "stars", "attempts", "correct"):
                 users[uid][key] += totals["earnedPoints" if key=="points" else key]
@@ -327,6 +342,45 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path in ("/api/growth","/api/admin/growth","/api/growth/journey","/api/admin/growth/journey",
+                    "/api/admin/boxes","/api/admin/growth/trial","/api/growth/learning","/api/admin/growth/learning"):
+            with closing(connect(self.server.database)) as db:
+                account = self.account(db)
+                if not account or bool(account[2]) != self.admin_entry():
+                    return self.reply(403 if account else 401, {})
+                params = {k:v[0] for k,v in parse_qs(urlsplit(self.path).query).items()}
+                if path.endswith("/journey"):
+                    return self.reply(*growth_journey.read(db,account,params))
+                if path.endswith(("/trial","/learning")):
+                    if not getattr(self.server,"growth_preview",False):
+                        return self.reply(404,{})
+                    if path.endswith("/trial"):
+                        return self.reply(*growth_trial.manage(db,account,params))
+                    return self.reply(*growth_learning.read(db,account,params))
+                if path=="/api/admin/boxes" and getattr(self.server,"growth_preview",False):
+                    return self.reply(*sticker_boxes.admin_read(db,account[0],params.get("id")))
+                try:
+                    db.execute("BEGIN")
+                    uid = family_growth.student_owner(db,account,params)
+                    if path=="/api/growth" and params.get("view")=="boxes" and getattr(self.server,"growth_preview",False):
+                        return self.reply(200,sticker_boxes.info(db,uid,account[3]))
+                    view = params.get("view")
+                    if path=="/api/admin/growth" and view=="summary":
+                        return self.reply(200,growth_history.parent_summary(db,uid,homework.today()))
+                    if path not in ("/api/growth","/api/admin/growth") or view not in ("ledger","postings"):
+                        return self.reply(404,{})
+                    grade = int(params.get("grade",family_growth.current_grade(db,uid)))
+                    if grade not in range(1,9):
+                        raise ValueError
+                    if view=="postings":
+                        if not growth_accounting.observed(self.server.database):
+                            return self.reply(404,{})
+                        return self.reply(200,growth_accounting.page(db,uid,grade,params))
+                    return self.reply(200,growth_history.history(db,uid,grade,params))
+                except family_growth.Invalid as error:
+                    return self.reply(error.status,{"error":str(error)})
+                except ValueError:
+                    return self.reply(400,{"error":"请核对年级、来源和分页。"})
         if path.startswith(("/api/english/media/", "/api/admin/english/media/")):
             with closing(connect(self.server.database)) as db:
                 return english_api.media(self, db, self.account(db), path)
@@ -349,7 +403,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if not account or bool(account[2]) != self.admin_entry():
                     return self.reply(403 if account else 401, {})
                 params = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
-                return self.reply(*family_growth.read(db, account, params))
+                return self.reply(*family_growth.read(db, account, params,allow_trial=getattr(self.server,"growth_preview",False)))
             if path.startswith("/api/admin/"):
                 if not account or not account[2]:
                     return self.reply(403 if account else 401, {})
@@ -385,10 +439,13 @@ class Handler(SimpleHTTPRequestHandler):
                 if path == "/api/admin/homework-photo":
                     return self.homework_media(db, uid)
                 if path == "/api/admin/rewards":
+                    db.execute("BEGIN")
+                    wallets = {g:wallet_snapshot(db,uid,g) for g in range(1,9)}
                     draws = db.execute("SELECT name,value FROM progress WHERE owner=? AND name LIKE 'draw:%' ORDER BY name", (uid,))
                     return self.reply(200, {"draws":[{"grade": int(name.split(":")[1]), "card": json.loads(value)} for name,value in draws],
                         "homeworkStars":homework.totals(db,uid),"oralStars":oral.totals(db,uid),
-                        "familyPoints":family_balances(db,uid), "exchanges":{g:grade_wallet(db,uid,g)["redeemed"] for g in range(1,9)}})
+                        "familyPoints":family_balances(db,uid), "wallets":wallets,
+                        "exchanges":{g:w["redeemed"] for g,w in wallets.items()}})
                 rows = db.execute("""SELECT value FROM progress WHERE owner=? AND name LIKE 'attempt:%'
                     ORDER BY stamp DESC,name DESC""",(uid,))
                 return self.reply(200,[json.loads(row[0]) for row in rows])
@@ -398,6 +455,8 @@ class Handler(SimpleHTTPRequestHandler):
                 db.execute("BEGIN")
                 rows = db.execute("SELECT name,stamp,value FROM progress WHERE owner=? AND name NOT LIKE 'draft:%' ORDER BY stamp,name", (account[0],))
                 return self.reply(200, {"owner":account[0], "username":account[1], "grade":account[3],
+                    "wallet":{**wallet_snapshot(db,account[0],account[3]),
+                              "policy":"B" if growth_trial.is_active(db,account[0]) else "A"},
                     "englishStudy":english_api.learning_days(db,account[0]),
                     "familyPoints":family_balances(db,account[0]), "oralStars":oral.totals(db,account[0]), "homework":homework.snapshot(db,account[0]), "rows":[
                     {"name":n, "stamp":s, "value":json.loads(v)} for n,s,v in rows if n != "grade"]})
@@ -406,11 +465,13 @@ class Handler(SimpleHTTPRequestHandler):
             if not self.registration_allowed():
                 html = html.replace(b'data-registration="open"', b'data-registration="closed"', 1)
             return self.send(200, html, "text/html; charset=utf-8")
+        preview = b' data-growth-preview="1"' if getattr(self.server,"growth_preview",False) else b""
         if account[2]:
-            return self.send(200, ADMIN_PAGE.read_bytes(), "text/html; charset=utf-8")
+            html = ADMIN_PAGE.read_bytes().replace(b'<html lang=',b'<html'+preview+b' lang=',1)
+            return self.send(200, html, "text/html; charset=utf-8")
         if path == "/admin":
             return self.reply(403, {})
-        html = (ROOT / "index.html").read_bytes().replace(b'<html lang=', b'<html data-lan="1" lang=', 1)
+        html = (ROOT / "index.html").read_bytes().replace(b'<html lang=', b'<html data-lan="1"'+preview+b' lang=', 1)
         html = html.replace(b'<script defer src="narration.js', b'<script defer src="host-narration.js?v=20261202-en3"></script><script defer src="narration.js', 1)
         self.send(200, html, "text/html; charset=utf-8")
 
@@ -544,10 +605,23 @@ class Handler(SimpleHTTPRequestHandler):
             account = self.account(db)
             if not account:
                 return self.reply(401, {})
+            if self.path in ("/api/growth/journey","/api/admin/growth/journey","/api/admin/boxes",
+                             "/api/admin/growth/trial","/api/growth/learning","/api/admin/growth/learning"):
+                if bool(account[2]) != self.admin_entry():
+                    return self.reply(403,{})
+                if self.path.endswith("/journey"):
+                    return self.reply(*growth_journey.write(db,account,data))
+                if getattr(self.server,"growth_preview",False):
+                    if self.path.endswith("/trial"):
+                        return self.reply(*growth_trial.manage(db,account,data,write=True))
+                    if self.path.endswith("/learning"):
+                        return self.reply(*growth_learning.write(db,account,data))
+                    return self.reply(*sticker_boxes.configure(db,account[0],data))
+                return self.reply(404,{})
             if self.path in ("/api/family", "/api/admin/family"):
                 if bool(account[2]) != self.admin_entry():
                     return self.reply(403, {})
-                return self.reply(*family_growth.write(db, account, data))
+                return self.reply(*family_growth.write(db, account, data,allow_trial=getattr(self.server,"growth_preview",False)))
             if self.path == "/api/admin/game-time":
                 if not account[2]:
                     return self.reply(403, {})
@@ -665,6 +739,7 @@ class Handler(SimpleHTTPRequestHandler):
                         return self.reply(404, {"error":"找不到此练习账号，请刷新数据。"})
                     if previous is not None and current[0] not in (previous, grade):
                         return self.reply(409, {"error":f"该账号已改为 {current[0]} 年级，请刷新数据后再修改。"})
+                    growth_budget.reserve_day(db,uid,homework.today())
                     db.execute("UPDATE users SET grade=? WHERE id=?", (grade,uid))
                     admin_console.audit(db,account[0],"修改年级",uid,f"{current[0]} → {grade}")
                 return self.reply(200, {"grade":grade})
@@ -707,7 +782,8 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.reply(403, {})
                 try:
                     if self.path == "/api/game":
-                        result = games.command(db, account, data, grade_wallet)
+                        result = games.command(db, account, data, grade_wallet,
+                                               growth_preview=getattr(self.server,"growth_preview",False))
                     else:
                         grade, slot = data.get("grade"), data.get("slot")
                         games.require(type(grade) is int and 1<=grade<=8 and type(slot) is int,"兑换参数无效。")
@@ -724,6 +800,10 @@ class Handler(SimpleHTTPRequestHandler):
             if self.path == "/api/draw":
                 if data.get("owner") != account[0]:
                     return self.reply(409, {})
+                if getattr(self.server, "growth_preview", False):
+                    return self.reply(*sticker_boxes.draw(db, account, data))
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sticker_box_batches'").fetchone():
+                    return self.reply(409, {"error":"本家庭已暂停新抽取，已有角色和收据可在陈列柜查看。"})
                 code, result = draw_reward(db, account[0], data.get("grade"), data.get("slot"),data.get("choice"),data.get("box","basic"),data.get("count",1))
                 return self.reply(code, result)
             if self.path != "/api/progress":
@@ -743,7 +823,9 @@ class Handler(SimpleHTTPRequestHandler):
                 try:
                     value = validated(n, v, question_assets()[1])
                     if n.startswith("attempt:"):
+                        value = growth_math.strip_terms(value)
                         ink_assessment.bind(db,account[0],value)
+                        value.pop("basicVerified",None)
                     encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
                     encoded.encode("utf-8")
                     s.encode("utf-8")
@@ -758,18 +840,58 @@ class Handler(SimpleHTTPRequestHandler):
                     batch.append((account[0],n,s,encoded))
             with db:
                 db.execute("BEGIN IMMEDIATE")
-                db.executemany("""INSERT INTO progress VALUES(?,?,?,?) ON CONFLICT(owner,name) DO UPDATE
+                day = homework.today()
+                trial = growth_math.active(db,account[0],day)
+                protected_exchanges = trial or growth_math.enrolled(db,account[0])
+                skipped_exchanges = 0
+                validate_basic = trial or getattr(self.server,"growth_preview",False)
+                scheduled = {f"basic-{day}-{account[3]}-{i}" for i in range(1,21)}
+                if trial:
+                    scheduled.update(growth_learning.reserved_basic_ids(db,account[0]))
+
+                def store(sql, row, policy=None):
+                    owner,name,stamp,raw,*condition = row
+                    if validate_basic and name.startswith("attempt:"):
+                        entry = json.loads(raw)
+                        if entry["id"].startswith("basic-"):
+                            if ink_assessment.target_for(entry["id"]):
+                                entry["basicVerified"] = not entry.get("inkPending",True)
+                            else:
+                                correct = basic_grading.verify_attempt(entry,scheduled_ids=scheduled)
+                                entry["basicVerified"] = correct is not None
+                                if correct is not None:
+                                    entry.update(ok=correct,gain=int(correct),stars=0)
+                            raw = json.dumps(entry,ensure_ascii=False)
+                    result = db.execute(sql,(owner,name,stamp,raw,*condition))
+                    if trial and result.rowcount and name.startswith("attempt:"):
+                        if policy == "A":
+                            db.execute("INSERT INTO progress VALUES(?,?,?,?)",
+                                       (owner,growth_math.PREFIX+name,stamp,'{"growthPolicy":"A"}'))
+                        else:
+                            growth_math.settle(db,owner,name,day)
+
+                for row in batch:
+                    if protected_exchanges and row[1].startswith("exchange:"):
+                        continue
+                    store("""INSERT INTO progress VALUES(?,?,?,?) ON CONFLICT(owner,name) DO UPDATE
                     SET stamp=excluded.stamp,value=excluded.value
-                    WHERE excluded.name NOT LIKE 'attempt:%' AND excluded.stamp>progress.stamp""",batch)
+                    WHERE excluded.name NOT LIKE 'attempt:%' AND excluded.stamp>progress.stamp""",row)
                 # A second device may retry a question already closed by the first.
                 # Apply the initial answer first, including legacy one-shot answers.
-                db.executemany("""INSERT OR IGNORE INTO progress SELECT ?,?,?,? WHERE NOT EXISTS (
+                for row in sorted(retries, key=lambda r:r[1]):
+                    store("""INSERT OR IGNORE INTO progress SELECT ?,?,?,? WHERE NOT EXISTS (
                     SELECT 1 FROM progress WHERE owner=? AND name IN (?,?)
-                    AND (json_extract(value,'$.ok')=1 OR json_extract(value,'$.tryNo') IS NULL))""",
-                    sorted(retries, key=lambda r: r[1]))
+                    AND (json_extract(value,'$.ok')=1 OR json_extract(value,'$.tryNo') IS NULL))""",row)
                 # Close the exam and write its answers in the same transaction.
                 # A late device cannot reopen it or fill in a previously blank answer.
                 for name, stamp, value, encoded in exams:
+                    policy = None
+                    contract_key = "growth-contract:"+name
+                    if trial:
+                        contract = db.execute("""SELECT receipt.value FROM progress draft LEFT JOIN progress receipt
+                            ON receipt.owner=draft.owner AND receipt.name=? WHERE draft.owner=? AND draft.name=?""",
+                            (contract_key,account[0],name)).fetchone()
+                        policy = "A" if contract is not None and contract[0] is None else "B"
                     result = db.execute("""INSERT INTO progress VALUES(?,?,?,?) ON CONFLICT(owner,name) DO UPDATE
                         SET stamp=excluded.stamp,value=excluded.value
                         WHERE coalesce(json_extract(progress.value,'$.session.submitted'),0)=0
@@ -778,12 +900,29 @@ class Handler(SimpleHTTPRequestHandler):
                         AND json_extract(progress.value,'$.session.limitMs') IS json_extract(excluded.value,'$.session.limitMs')
                         AND (excluded.stamp>progress.stamp OR json_extract(excluded.value,'$.session.submitted')=1)""",
                         (account[0], name, stamp, encoded))
+                    if trial and policy=="B" and result.rowcount:
+                        db.execute("INSERT OR IGNORE INTO progress VALUES(?,?,?,?)",
+                                   (account[0],contract_key,stamp,'"B"'))
                     if result.rowcount and value["session"].get("submitted"):
-                        db.executemany("INSERT OR IGNORE INTO progress VALUES(?,?,?,?)", [
-                            (account[0], key, f"{stamp}:{i:04}", json.dumps(entry, ensure_ascii=False))
-                            for i, key, entry in exam_attempts(value, question_assets()[1])
-                        ])
+                        for i,key,entry in exam_attempts(value, question_assets()[1]):
+                            store("INSERT OR IGNORE INTO progress VALUES(?,?,?,?)",
+                                  (account[0],key,f"{stamp}:{i:04}",json.dumps(entry,ensure_ascii=False)),policy)
+                if protected_exchanges:
+                    for row in batch:
+                        if not row[1].startswith("exchange:"):
+                            continue
+                        owner,name,stamp,encoded = row
+                        _,g,n = name.split(":")
+                        level,slot = int(g),int(n)
+                        wallet = grade_wallet(db,owner,level)
+                        cap = max(0,(wallet["points"]-games.spent(db,owner,level))//5)
+                        if slot <= cap:
+                            db.execute("INSERT OR IGNORE INTO progress VALUES(?,?,?,?)",row)
+                        else:
+                            skipped_exchanges += 1
                 for level in {int(n.split(":")[1]) for _,n,_,_ in batch if n.startswith("exchange:")}:
+                    if protected_exchanges:
+                        continue
                     used = games.spent(db,account[0],level)
                     if not used:
                         continue
@@ -791,7 +930,7 @@ class Handler(SimpleHTTPRequestHandler):
                     limit = (w["points"] - used) // 5
                     db.execute("DELETE FROM progress WHERE owner=? AND name LIKE ? AND CAST(substr(name,12) AS INTEGER)>?",
                                (account[0], f"exchange:{level}:%", limit))
-            return self.reply(200, {"owner":account[0]})
+            return self.reply(200, {"owner":account[0],"skippedExchanges":skipped_exchanges})
 
     def clear_entry_sessions(self, db):
         db.execute("""DELETE FROM sessions WHERE token IN (?,?) AND
@@ -859,12 +998,28 @@ if __name__ == "__main__":
     parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE)
     parser.add_argument("--public-origin", type=public_https_origin, help="同机 HTTPS 反向代理使用的唯一公网来源")
     parser.add_argument("--allow-registration", action="store_true", help="在公网模式下开放学生自助注册")
+    parser.add_argument("--growth-preview", action="store_true", help="在指定的独立家庭库启用成长试点及角色盲盒")
+    parser.add_argument("--growth-shadow", action="store_true", help="沿用兼容版规则，记录影子账本供核对")
     args = parser.parse_args()
+    if args.growth_preview and (args.public_origin or args.database.resolve()==DEFAULT_DATABASE.resolve()):
+        parser.error("--growth-preview 要求指定独立测试库并使用本地家庭入口。")
     if args.public_origin and args.bind not in (None, "127.0.0.1", "localhost"):
         parser.error("--public-origin 要求同机代理，--bind 必须是 127.0.0.1 或 localhost。")
     host = "127.0.0.1" if args.public_origin else args.bind or lan_address()
+    if not args.growth_preview and args.database.is_file():
+        # An opted-in child must keep access to the exercise and claim routes for existing agreements.
+        with closing(sqlite3.connect(args.database.resolve().as_uri()+"?mode=ro",uri=True)) as check:
+            if (check.execute("SELECT 1 FROM sqlite_master WHERE name='growth_enrolments'").fetchone()
+                    and check.execute("SELECT 1 FROM growth_enrolments LIMIT 1").fetchone()):
+                parser.error("该库有已签成长试点约定。请用 --growth-preview 启动原预览库，保留孩子已预约的权益。")
     initialize(args.database)
+    if args.growth_preview or args.growth_shadow:
+        with closing(connect(args.database)) as db:
+            if args.growth_preview:
+                sticker_boxes.initialize(db)
+            growth_accounting.enable(db,args.database)
     server = lan_tls.FamilyServer((host,args.port), Handler)
+    server.growth_preview = args.growth_preview
     server.tls = None if args.public_origin else lan_tls.context()
     server.database = args.database
     server.public_origin = args.public_origin
@@ -877,6 +1032,7 @@ if __name__ == "__main__":
             with lan_tls.FamilyServer(("127.0.0.1", port), Handler) as local:
                 local.tls = server.tls
                 local.database = args.database
+                local.growth_preview = args.growth_preview
                 local.hosts = loopback_hosts
                 threading.Thread(target=local.serve_forever, daemon=True).start()
                 print(f"http://{host}:{port}  http://127.0.0.1:{port}", flush=True)

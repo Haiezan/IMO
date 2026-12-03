@@ -109,6 +109,12 @@ def boolean(data, key, default=False):
 
 
 def put_prefs(db, owner, settings):
+    # A future switch requires explicit consent to the standard English price mapping.
+    # After consent keep the published terms consistent with both the parent form and new goals.
+    if db.execute("SELECT 1 FROM growth_enrolments WHERE owner=?",(owner,)).fetchone():
+        defaults = {"cap":10,"firstPoints":1,"reviewPoints":1,"masterPoints":3}
+        require(all(settings.get(k,v)==v for k,v in defaults.items()),
+                "该孩子已同意 B 档试点，无法另行调整逐题计奖。生效前可在账号奖励页撤销预约。",409)
     db.execute("INSERT OR REPLACE INTO english_prefs VALUES (?,?)", (owner, encode(settings)))
 
 
@@ -277,7 +283,8 @@ def home(ctx):
         WHERE owner=? AND book=? AND skipped=0 GROUP BY unit ORDER BY max(rowid) DESC""",
         (ctx.owner,ctx.book_id)) if k in ctx.units]
     voice_default = online_voice_default()
-    return dict(books=ctx.books, book=book, grade=ctx.grade, match=ctx.match,
+    from growth_trial import is_active
+    return dict(books=ctx.books, book=book, grade=ctx.grade, match=ctx.match,growthTrial=is_active(ctx.db,ctx.owner,ctx.day),
                 onlineVoiceDefault=voice_default, settings={"onlineVoice":voice_default, **ctx.settings},
                 rangeMode=ctx.range_mode, units=ctx.selected, lessons=ctx.lessons, lastUnits=last[:3],
                 today=today, active=active, papers=paper.recent(ctx),
@@ -558,7 +565,7 @@ def session(ctx,key):
 def summary(ctx,key):
     attempts = rows(ctx.db,"""SELECT item,correct,ms,points,mastered,feedback FROM english_answers
                        WHERE session=? AND owner=? AND skipped=0 ORDER BY idx""", (key,ctx.owner))
-    result = dict(done=len(attempts),graded=0,correct=0,ms=0,points=0,mastered=[],weak=[],
+    result = dict(done=len(attempts),graded=0,correct=0,ms=0,points=0,goalPoints=0,goalXp=0,mastered=[],weak=[],
                   achievements=progress.earned(ctx.db,ctx.owner,key),due=None)
     last = {}
     for a in attempts:
@@ -567,6 +574,9 @@ def summary(ctx,key):
         result["correct"] += bool(a["correct"])
         result["ms"] += a["ms"]
         result["points"] += a["points"]
+        growth = feedback.get("growthTarget",{})
+        result["goalPoints"] += growth.get("points",0)
+        result["goalXp"] += growth.get("xp",0)
         en = ctx.items[a["item"]][1]["en"]
         if a["mastered"]:
             result["mastered"].append(en)
@@ -577,6 +587,7 @@ def summary(ctx,key):
 
 
 def view(ctx,s,feedback=None):
+    from growth_trial import use_b_english
     public = None
     idx = s["paper"]["position"] if s["paper"] else s["cursor"]
     if idx < s["total"]:
@@ -584,7 +595,7 @@ def view(ctx,s,feedback=None):
         unit,item = ctx.items[q["item"]]
         level = memory.level(ctx.states.get(q["item"]),item["kind"],ctx.now)
         public = questions.visible(q,item,unit,level)
-    result = dict(id=s["id"],index=idx,book=s["book"],total=s["total"],game=s["game"],
+    result = dict(id=s["id"],index=idx,book=s["book"],total=s["total"],game=s["game"],growthTrial=use_b_english(ctx,s),
                   question=public,summary=summary(ctx,s["id"]))
     if s["paper"]:
         result["paper"] = paper.student_view(ctx,s)
@@ -614,7 +625,10 @@ def start(ctx,data):
     return view(ctx,session(ctx,key))
 
 
-def reward(ctx,item,facts):
+def reward(ctx,item,facts,s):
+    from growth_trial import use_b_english
+    if use_b_english(ctx,s):
+        return 0,None
     if not facts["independent"]:
         return 0,None
     paid,previous = ctx.db.execute("""SELECT coalesce(sum(points),0),
@@ -695,7 +709,7 @@ def record(ctx,s,answer,ms,hinted,*,mark=None):
         ctx.db.execute("""INSERT INTO english_concepts(owner,book,item,state) VALUES(?,?,?,?)
             ON CONFLICT(owner,book,item) DO UPDATE SET state=excluded.state""",
             (ctx.owner,ctx.book_id,key,encode(state)))
-        points,receipt = reward(ctx,item,facts)
+        points,receipt = reward(ctx,item,facts,s)
         progress.milestones(ctx,s["id"],idx,unit,item,state,facts)
         why = item.get("grammar") or item.get("example") or (item["en"]+" · "+item["zh"])
         if correct is None:
@@ -705,6 +719,8 @@ def record(ctx,s,answer,ms,hinted,*,mark=None):
     feedback = dict(correct=correct,skipped=skipped,expected="" if skipped else q["expected"],
                     points=points,level=memory.level(state,kind,ctx.now),why=why,
                     due=state.get("due"),weak=state.get("weak",False))
+    if not skipped and facts.get("reviewNode") is not None:
+        feedback["reviewNode"]=facts["reviewNode"]
     if q["mode"]=="dictation":
         feedback.update(lang=q.get("lang","en"),paper=mark is not None)
     ctx.db.execute("""INSERT INTO english_answers
@@ -713,6 +729,16 @@ def record(ctx,s,answer,ms,hinted,*,mark=None):
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (s["id"],idx,ctx.owner,ctx.book_id,unit["id"],key,kind,mode,s["game"],ctx.now,ctx.day,
          answer,q["expected"],ms,hinted,skipped,correct,first,reviewed,mastered,points,receipt,encode(feedback)))
+    from growth_trial import use_b_english
+    if use_b_english(ctx,s):
+        import growth_learning
+        goal_receipt=growth_learning.observe_english(ctx.db,ctx.owner,s["id"],idx)
+        breakthrough_receipt=None
+        if mastered and not skipped and correct and not hinted and ctx.settings["cap"] and ctx.settings["masterPoints"]:
+            breakthrough_receipt=growth_learning.breakthrough(ctx.db,ctx.owner,ctx.grade,
+                growth_learning.english_key(item),f'english:{s["id"]}:{idx}')
+        feedback["growthTarget"]=dict(points=5 if goal_receipt else 0,xp=(4 if goal_receipt else 0)+(3 if breakthrough_receipt else 0))
+        ctx.db.execute("UPDATE english_answers SET feedback=? WHERE session=? AND idx=?",(encode(feedback),s["id"],idx))
     ctx.db.execute("UPDATE english_sessions SET cursor=cursor+1,hinted=0,updated=? WHERE owner=? AND id=?",
                    (ctx.now,ctx.owner,s["id"]))
     s["cursor"] += 1

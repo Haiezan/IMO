@@ -9,9 +9,9 @@ function questionById(id) {
 function scoreAttempts(records) {
   for (const a of records) {
     a.gain = 0;
-    a.stars = 0;
+    a.stars = a.growthPolicy === "B" ? a.growthStars : 0;
   }
-  replayPractice(records, a => {
+  replayPractice(records.filter(a=>!a.growthPolicy || a.growthPolicy==="A"), a => {
     const q = questionById(a.id);
     if (q) {
       a.gain = q.basic ? 1 : 10;
@@ -21,14 +21,21 @@ function scoreAttempts(records) {
 }
 function walletFor(records, exchanged, homeworkStars = 0, oralStars = 0, familyPoints = {}) {
   const facts = {points:0,originals:0,basic:0,practiceStars:0,days:0};
-  replayPractice(records, (entry, first) => {
+  replayPractice(records.filter(a=>!a.growthPolicy || a.growthPolicy==="A"), (entry, first) => {
     const q = questionById(entry.id);
     if (!q) return;
     if (first) facts[q.basic ? "basic" : "originals"]++;
     facts.practiceStars += q.difficulty;
     facts.points += q.basic ? 1 : 10;
   });
-  facts.days = new Set(records.map(a => a.day)).size;
+  for (const a of records) {
+    if (a.growthPolicy !== "B" || !a.growthFirst) continue;
+    const q=questionById(a.id);
+    if (!q) continue;
+    facts[q.basic ? "basic" : "originals"]++;
+    facts.practiceStars += a.growthStars;
+  }
+  facts.days = new Set(records.filter(a=>!a.growthPolicy || a.growthPolicy==="A" || a.growthVerified).map(a=>a.growthDay || a.day)).size;
   const pointBalance = facts.points + (familyPoints.net || 0);
   facts.points += familyPoints.earned || 0;
   const bonus = Object.values(growthRules).flat().filter(([,metric,n]) => facts[metric] >= n).length * 5;
@@ -209,7 +216,7 @@ function foundationPage() {
     '<div class="subject-tabs">'+available.map(subjectTile).join("")+'</div>'+
     '<label>练习内容 <select id="basic-topic"><option value="">综合练习</option>'+topics.map(t=>'<option>'+t+'</option>').join("")+'</select></label>'+
     '<p class="meta sectiongap">当前范围共 '+plan.total+' 题，未练 '+plan.unseen+' 题。优先练新题，练完后从最久没练的题开始。'+(basicSubject==="math"?'数学题量含每日生成题。':'')+'</p>'+
-    '<p class="meta sectiongap">每科每天可练 20 道，同一科目跨年级共用额度。每题首次答对得 1 积分，错题复习不占新题额度。</p>'+
+    '<p class="meta sectiongap">每科每天可练 20 道，同一科目跨年级共用额度。'+(state.confirmedWallet?.policy==="B"?"预约学习小目标可获得积分。":"每题首次答对得 1 积分。")+'错题复习不占新题额度。</p>'+
     '<button id="start-basic" class="primary" '+(!plan.ids.length?'disabled':'')+'>'+(plan.ids.length?'开始 '+plan.ids.length+' 题':'今日此项已练完')+'</button></section>';
   main.querySelectorAll("[data-subject]").forEach(b=>b.onclick=()=>{basicSubject=b.dataset.subject;basicTopic="";foundationPage();});
   $("basic-topic").value=basicTopic;

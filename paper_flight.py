@@ -125,21 +125,26 @@ def command(db, uid, grade, d, wallet, eligibility, revive_flight, sticker_spent
         require(run is not None, "主机上找不到这次飞行，可重新起飞。")
         fields = ("seed","segment","score","collected","limit","done")
         require(all(key in run for key in fields), "这份旧飞行缺少接续资料，可以重新起飞。")
-        return dict(**{key:run[key] for key in fields}, rules=run.get("rules", RULES_V1), starVersion=run.get("starVersion",1))
+        return dict(**{key:run[key] for key in fields}, rules=run.get("rules", RULES_V1),
+                    starVersion=run.get("starVersion",1),recordOnly=run.get("rewardPolicy")=="B")
     today = datetime.now(ZONE).date().isoformat()
     if op == "flightStart":
         if not run:
             game_time.allow_next(db, uid)
             require(eligibility(db,uid,grade,wallet)[0], "请先完成每日练习。")
             require(d.get("starVersion")==2, "拾星规则已更新，请刷新游戏页面后起飞。")
+            import growth_math
+            record_only = growth_math.active(db,uid,today)
             run = dict(segment=0, score=0, collected=[], starVersion=2, seed=secrets.randbelow(2**32), started=time.time(),
-                       limit=min(3,max(0,10-rewards(db,uid,day=today))), done=False, rules=RULES.copy())
+                       limit=3 if record_only else min(3,max(0,10-rewards(db,uid,day=today))),
+                       rewardPolicy="B" if record_only else "A",done=False,rules=RULES.copy())
             game_time.visit(db, uid, grade, "flight")
         else:
             # Replaying an existing start receipt cannot create a new segment or reward.
             if not run["done"]:
                 game_time.allow_next(db, uid)
-        result = dict(seed=run["seed"], starVersion=run.get("starVersion",1), limit=run["limit"], boards=boards(db,uid,grade), rules=run.get("rules", RULES_V1))
+        result = dict(seed=run["seed"], starVersion=run.get("starVersion",1), limit=run["limit"],
+                      recordOnly=run.get("rewardPolicy")=="B",boards=boards(db,uid,grade), rules=run.get("rules", RULES_V1))
     else:
         require(run is not None and type(d.get("segment")) is int and d["segment"] >= 0, "找不到这次飞行。")
         seg = d["segment"]
@@ -163,7 +168,9 @@ def command(db, uid, grade, d, wallet, eligibility, revive_flight, sticker_spent
                         board["mine"]["name"] = "我"
                 return run["receipt"]
             score, found, stats = replay(run,d.get("ticks"),d.get("flaps"))
-            award = min(len(found)-len(run["collected"]),max(0,10-rewards(db,uid,day=today)))
+            collected = len(found)-len(run["collected"])
+            record_only = run.get("rewardPolicy")=="B"
+            award = 0 if record_only else min(collected,max(0,10-rewards(db,uid,day=today)))
             if award:
                 db.execute("INSERT INTO progress VALUES(?,?,?,?)",(uid,f"flightstar:{grade}:{today}:{key}:{seg}",str(time.time_ns()),str(award)))
             before = boards(db,uid,grade)
@@ -175,12 +182,13 @@ def command(db, uid, grade, d, wallet, eligibility, revive_flight, sticker_spent
                               DO UPDATE SET streak=max(streak,excluded.streak)""",(uid,grade,stats["best"]))
             after = boards(db,uid,grade)
             funds = wallet(db,uid,grade)
-            result = dict(score=score, award=award, earned=rewards(db,uid,grade), boards=after, precision=stats,
+            result = dict(score=score, award=award, collected=collected,recordOnly=record_only,
+                          earned=rewards(db,uid,grade), boards=after, precision=stats,
                           previousBest=(before["grade"]["mine"] or {}).get("score",0),
                           stars=max(0,funds["stars"]-funds["revivalSpent"]-sticker_spent(db,uid,grade)),
                           records=[k for k in after if score > max((e["score"] for e in before[k]["entries"]),default=0)])
             run.update(score=score,collected=found,done=True,receipt=result,
-                       limit=min(run["limit"],len(found)+max(0,10-rewards(db,uid,day=today))))
+                       limit=run["limit"] if record_only else min(run["limit"],len(found)+max(0,10-rewards(db,uid,day=today))))
             result["limit"] = run["limit"]
     db.execute("INSERT OR REPLACE INTO flight_runs VALUES(?,?,?,?)",(*args,json.dumps(run)))
     return result

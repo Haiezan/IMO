@@ -150,6 +150,7 @@ function paintRewards() {
   panel.innerHTML=navigation+(familySection ? '<div id="family-reward-section"></div>' : rewardView.section==="陈列柜" ?
     `<section class="card sectiongap" id="cabinet" tabindex="-1" aria-label="陈列柜"><div class="cardtop"><h2>陈列柜</h2><small>已收藏 ${recent.length} / ${cards.length} 款</small></div>${boxControls(wallet,cards)}<div class="cabinet-filters">${filterSelect("陈列柜")}${attributeFilter("品质",characterTiers)}${attributeFilter("类型",Object.keys(characterRoles))}</div>${shelf}</section>` : achievementSection(rewardView.section,s));
   if (familySection) AtlasCenter.familyPage();
+  if ($("family-box-controls")) mountFamilyBoxes(cards);
   preview.onclick=panel.onclick=e=>{
     const b=e.target.closest("button");
     if(!b) return;

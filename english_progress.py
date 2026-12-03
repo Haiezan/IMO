@@ -142,7 +142,7 @@ def unit_views(ctx):
     return result
 
 
-TOTALS = ("done", "graded", "correct", "ms", "points", "reviewed", "mastered", "introduced",
+TOTALS = ("done", "graded", "correct", "ms", "points", "goalPoints", "goalXp", "reviewed", "mastered", "introduced",
           "word", "phrase", "sentence", "text", "listen", "shadow", "game")
 
 
@@ -150,7 +150,9 @@ def daily_counts(ctx, length):
     dates = [(date_at(ctx.now) - timedelta(days=i)).isoformat() for i in reversed(range(length))]
     records = {r["day"]:r for r in rows(ctx.db, """
         SELECT day, count(*) done,count(correct) graded,coalesce(sum(correct),0) correct,sum(ms) ms,
-          sum(points) points,sum(reviewed) reviewed,sum(mastered AND kind='word') mastered,
+          sum(points) points, sum(coalesce(json_extract(feedback,'$.growthTarget.points'),0)) goalPoints,
+          sum(coalesce(json_extract(feedback,'$.growthTarget.xp'),0)) goalXp,
+          sum(reviewed) reviewed,sum(mastered AND kind='word') mastered,
           sum(introduced AND kind='word') introduced, sum(kind='word') word,sum(kind='phrase') phrase,
           sum(kind='sentence') sentence,sum(kind='text') text,sum(mode IN ('listen','dictation')) listen,
           sum(mode='shadow') shadow,sum(game<>'') game

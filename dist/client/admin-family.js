@@ -3,6 +3,7 @@ const familyCategories={chinese:"语文",math:"数学",english:"英语",reading:
 const familyDifficulty=["单步","独立常规","多步骤","迁移挑战","持续探究"];
 const familyRewardStates={pending:"待确认",fulfilled:"已兑现",rejected:"已退回",cancelled:"已取消"};
 const familyAutoReview="AI 达标自动确认，其余交家长审核";
+const familySources={household:"独立家庭成果",contribution:"每周额外贡献",subject:"由学科结算",record:"仅记录"};
 
 function familyMutation(owner){
   // Keep the same token after a lost response, including on plain HTTP LAN origins.
@@ -84,12 +85,26 @@ function familyScaleEditor(owner,scale) {
   return details;
 }
 
-function familyTaskFields(form,today,scale){
+function familyTaskFields(form,today,scale,trial=false,goals=[]){
   const name=familyField(form,"任务名称","title",null,"",{wide:true,required:true,maxLength:60});
   familyField(form,"怎样算完成","condition",null,"",{wide:true,required:true,maxLength:200});
   familyField(form,"类别","category",Object.entries(familyCategories),"reading");
   const levels=familyDifficulty.map((text,i)=>[i+1,scale?text+" · "+scale[i]+" 分":text]);
   familyField(form,scale?"难度与积分":"难度","difficulty",levels,1);
+  if(trial){
+    familyField(form,"试点任务奖励来源","settlementSource",[["","请选择成果归属"],["household","单独完成的家庭成果"],
+      ["contribution","额外家庭贡献（每周一次，3 或 5 分，家长审核）"],
+      ["subject","已在学科学习中结算"],["record","只记录成长足迹"]],"",{required:true});
+    familyField(form,"家庭预算优先顺序","priority",null,30,{type:"number",min:1,max:30,required:true});
+    familyField(form,"成果类型","evidenceOrigin",[["","按任务类别核对"],["routine","日常家庭事务"],
+      ["platform","站内学科练习、课堂或复习"],["paper","纸笔答卷或学校作业"],
+      ["separate","另做一件可由家长核验的独立作品"]],"");
+    familyField(form,"独立作品要交付什么（如适用）","separateWork",null,"",{wide:true,maxLength:160});
+    if(goals.length)familyField(form,"关联今天的学科目标（选填）","linkedGoal",
+      [["","不关联"],...goals.map(g=>[g.id,(g.domain==="english"?"英语":g.domain==="basic"?"数学基础":"奥数原题")
+        +" · "+(g.purpose==="new"?"新学习":"复习")+" · "+g.day])],"");
+    form.append(node("p","学科练习和已有答卷可留记录。有奖的学科或自定义任务须提交另外约定的家庭作品，由家长核验。","muted trial-help"));
+  }
   familyField(form,"预计分钟","minutes",null,5,{type:"number",min:1,max:180,required:true});
   familyField(form,"打卡后","review",[["1","家长审核"],["0","AI 达标自动确认"]],"1");
   const lastDay=new Date(today);
@@ -107,15 +122,19 @@ function fillFamilyTask(form,draft){
 }
 
 function familyTaskData(data){
-  return {...data,title:data.title.trim(),condition:data.condition.trim(),
+  return {...data,...(data.priority?{priority:Number(data.priority)}:{}),title:data.title.trim(),condition:data.condition.trim(),
     minutes:Number(data.minutes),difficulty:Number(data.difficulty),review:data.review==="1"};
 }
 
 function familyTaskEditor(owner,snapshot){
   const box=panel("分配任务"),form=node("form",null,"family-form");
-  const name=familyTaskFields(form,snapshot.today,snapshot.pointScale);
+  if(snapshot.contractsPaused){
+    box.append(node("p","这个孩子的试点未在当前主机开放。请在原试点预览中签订新约。已有任务仍可查看。"));
+    return box;
+  }
+  const name=familyTaskFields(form,snapshot.today,snapshot.pointScale,snapshot.growthPolicy==="B1",snapshot.subjectGoals);
   familySubmit(form,"分配给这个孩子",async(data,send)=>{
-    await send({...familyTaskData(data),action:"createTask"});
+    await send({...familyTaskData(data),action:"createTask",growthPolicy:snapshot.growthPolicy});
     await renderRoute();
   },owner);
   const helper=node("details"),plan=node("form",null,"family-form"),notice=node("p",null,"family-notice");
@@ -204,14 +223,18 @@ function familyBatchReview(editor,children,tasks,send){
   box.append(familyList(tasks,(li,task)=>{
     li.append(node("strong",task.title),node("p",task.condition),node("p",[
       familyCategories[task.category],familyDifficulty[task.difficulty-1],task.minutes+" 分钟",
-      task.startDay,task.repeat==="daily"?"每天":"仅当天",task.review?"AI 评分后由家长审核":familyAutoReview
-    ].join(" · ")));
+      task.startDay,task.repeat==="daily"?"每天":"仅当天",task.review?"AI 评分后由家长审核":familyAutoReview,
+      task.settlementSource?"试点 · "+familySources[task.settlementSource]:""
+    ].filter(Boolean).join(" · ")));
   }));
   const levels = [...new Set(tasks.map(task=>task.difficulty))].sort();
   box.append(node("h3","每位学生完成一项任务可得的积分"),
     node("p","积分按分配时每位学生的规则计算。","muted"),
     familyList(children,(li,child)=>{
-      const points = levels.map(level=>familyDifficulty[level-1]+" "+child.pointScale[level-1]+" 分");
+      const points = child.growthPolicy==="B1"?tasks.map(t=>t.title+" "+
+        (["household","contribution"].includes(t.settlementSource)?child.pointScale[t.difficulty-1]+" 分、"+
+          (t.settlementSource==="contribution"?child.pointScale[t.difficulty-1]:[3,5,8,12,15][t.difficulty-1])+" XP":"只记录"))
+        :levels.map(level=>familyDifficulty[level-1]+" "+child.pointScale[level-1]+" 分");
       li.append(node("strong",child.name+" · "+child.grade+" 年级"),node("p",points.join(" · ")));
     }));
   const actions = node("fieldset",null,"batch-actions");
@@ -229,7 +252,8 @@ function familyBatchReview(editor,children,tasks,send){
     save.textContent = "正在分配…";
     box.querySelector("[role=alert]")?.remove();
     try{
-      await send({action:"createBatch",owners:children.map(child=>child.id),tasks});
+      await send({action:"createBatch",owners:children.map(child=>child.id),tasks,
+        growthPolicies:Object.fromEntries(children.map(c=>[c.id,c.growthPolicy]))});
       editor.remove();
       const notice = node("p","已向 "+children.length+" 名学生分配任务，每人 "+tasks.length+" 项，共 "+total+" 项。","family-notice");
       notice.setAttribute("role","status");
@@ -297,6 +321,15 @@ async function familyBatchView(view){
   editor.append(setup,form);
   view.append(editor);
 
+  function syncRewardSource(){
+    const visible=selected().some(c=>c.growthPolicy==="B1");
+    for(const input of list.querySelectorAll("[name=settlementSource],[name=priority],[name=evidenceOrigin],[name=separateWork]")){
+      input.disabled=!visible;
+      input.closest("label").hidden=!visible;
+    }
+    for(const note of list.querySelectorAll(".trial-help"))note.hidden=!visible;
+  }
+  setup.addEventListener("change",syncRewardSource);
   function updateTasks(){
     const size = list.childElementCount;
     list.querySelectorAll("h3").forEach((title,i)=>{ title.textContent = "任务 "+(i+1); });
@@ -311,7 +344,7 @@ async function familyBatchView(view){
     const card = panel();
     const bar = node("div",null,"batch-actions");
     const fields = node("fieldset",null,"family-form");
-    const name = familyTaskFields(fields,today);
+    const name = familyTaskFields(fields,today,null,children.some(c=>c.growthPolicy==="B1"));
     if(draft)fillFamilyTask(fields,draft);
     bar.append(node("h3"),action("删除任务",()=>{
       card.remove();
@@ -319,6 +352,7 @@ async function familyBatchView(view){
     }));
     card.append(bar,fields);
     list.append(card);
+    syncRewardSource();
     return name;
   }
   add.onclick = ()=>{
@@ -358,6 +392,7 @@ async function familyBatchView(view){
     form.querySelector("[role=alert]")?.remove();
     const recipients = selected();
     if(!recipients.length)return errorAt(form,Error("请先选择学生。"));
+    if(recipients.some(c=>c.contractsPaused))return errorAt(form,Error("所选学生含未在本机开放的试点账号，请在原试点预览中分配。"));
     const tasks = Array.from(list.querySelectorAll("fieldset"),fields=>{
       const entries = Array.from(fields.elements,input=>[input.name,input.value]);
       return familyTaskData(Object.fromEntries(entries));
@@ -474,7 +509,10 @@ function familyCorrectScore(owner,record){
     const assessment = grade(Number(values.score),values.feedback);
     assessment.writing = values.writing === "" ? null : grade(Number(values.writing),values.writingFeedback);
     if(record.status==="approved" && assessment.verdict==="fail" && !confirm("退回这次打卡并扣回已发放的奖励？"))return;
-    await send({action:"correctAssessment",task:record.task??record.id,day:record.day,version:record.version,assessment});
+    const separate=record.separateWork&&record.status!=="approved"&&assessment.verdict==="pass";
+    if(separate&&!confirm("已核对这份独立的家庭作品？ "+record.separateWork))return;
+    await send({action:"correctAssessment",task:record.task??record.id,day:record.day,version:record.version,assessment,
+      ...(separate?{confirmSeparateWork:true}:{})});
     await renderRoute();
   },owner);
   showDrawer("修正评分",box);
@@ -490,7 +528,8 @@ function familyApprovals(owner,data,p){
     familyCheckinEvidence(li,r);
     familyScores(li,r);
     const verdict = r.ai?.verdict;
-    if(verdict!=="fail")li.append(familyAction("确认完成",owner,{...command,decision:"approve"}));
+    if(verdict!=="fail")li.append(familyAction("确认完成",owner,{...command,decision:"approve",...(r.separateWork?{confirmSeparateWork:true}:{})},
+      r.separateWork?"已核对这份独立的家庭作品？ "+r.separateWork:""));
     if(verdict!=="pass")li.append(familyAction("请再试试",owner,{...command,decision:"reject"},"退回这次打卡，今天的任务可以重新提交。"));
     li.append(action("修正评分",()=>familyCorrectScore(owner,r)));
   },"当前没有待审核的打卡。"),familyPager("reviewPage",Number(p.reviewPage)||1,data.reviewTotal,p));
@@ -510,25 +549,117 @@ function familyCheckinHistory(data,p){
       li.append(node("strong",t.title),node("p",t.day+" · "+status+" · "+t.condition));
       familyCheckinEvidence(li,t);
       familyScores(li,t);
-      li.append(action("修正评分",()=>familyCorrectScore(p.owner,t)));
+      if(!t.linkedGoal)li.append(action("修正评分",()=>familyCorrectScore(p.owner,t)));
     },"所选日期内没有已确认或已退回的打卡。"),
     familyPager("checkinPage",page,all ? data.checkinTotal : records.length,p));
   return section;
 }
 
-function familyRewardEditor(owner,data){
-  const box=panel("家庭奖励"),form=node("form",null,"family-form");
-  box.append(node("p","可约定一次共同活动、选择周末去处或一件纪念装饰。","muted"));
-  familyField(form,"奖励名称","title",null,"",{required:true,maxLength:60,wide:true});
-  familyField(form,"所需积分","cost",null,5,{type:"number",min:1,max:9999,required:true});
-  familySubmit(form,"添加奖励",async(item,send)=>{
-    await send({...item,cost:Number(item.cost),action:"createReward"});await renderRoute();
+const familyRewardKinds={custom:"自定义",family:"家庭选择",physical:"实物",experience:"体验",decoration:"纪念装饰"};
+
+function familyRewardForm(owner, reward){
+  const form=node("form",null,"family-form");
+  familyField(form,"奖励名称","title",null,reward?.title||"",{required:true,maxLength:60,wide:true});
+  familyField(form,"所需积分","cost",null,reward?.cost??5,{type:"number",min:1,max:9999,required:true});
+  const kind=familyField(form,"奖励类型","kind",Object.entries(familyRewardKinds),reward?.kind||"custom");
+  if(reward)kind.disabled=true;
+  familyField(form,"剩余库存（留空不限）","stock",null,reward?.stock??"",{type:"number",min:0,max:9999});
+  familyField(form,"每周限兑（留空不限）","weeklyLimit",null,reward?.weeklyLimit??"",{type:"number",min:1,max:9999});
+  familyField(form,"兑现说明（选填）","instructions",null,reward?.instructions||"",{maxLength:200,wide:true});
+  familySubmit(form,reward?"保存奖励":"添加奖励",async(item,send)=>{
+    await send({...item,kind:kind.value,cost:Number(item.cost),stock:item.stock===""?null:Number(item.stock),
+      weeklyLimit:item.weeklyLimit===""?null:Number(item.weeklyLimit),reward:reward?.id,rewardVersion:reward?.version,
+      action:reward?"updateReward":"createReward"});
+    await renderRoute();
   },owner);
-  box.append(form,familyList(data.rewards,(li,r)=>{
-    li.append(node("strong",r.title),node("p",r.cost+" 积分"),
-      familyAction("下架",owner,{action:"archiveReward",reward:r.id},"下架这项奖励？已申请的兑换仍可处理。"));
+  return form;
+}
+function familyRewardEditor(owner,data){
+  const box=panel("家庭奖励");
+  box.append(node("p","每项奖励只提供给当前孩子。调整价格后，已申请的订单仍按原约定兑现。","muted"),familyRewardForm(owner));
+  box.append(familyList(data.rewards,(li,r)=>{
+    li.append(node("strong",r.title),node("p",[familyRewardKinds[r.kind],r.cost+" 积分",
+      r.stock!=null?"库存 "+r.stock:"",r.weeklyLimit?"每周限兑 "+r.weeklyLimit+" 次":""].filter(Boolean).join(" · ")),
+      action("调整奖励",()=>showDrawer("调整奖励",familyRewardForm(owner,r))),
+      familyAction("下架",owner,{action:"archiveReward",reward:r.id,rewardVersion:r.version},"下架这项奖励？已申请的兑换仍可处理。"));
   },"还没有可兑换的家庭奖励。"));
   return box;
+}
+
+function familyBudgetPreview(owner,data){
+  const box=node("details",null,"panel"), form=node("form",null,"family-form"), result=node("div");
+  box.append(node("summary","预演家庭任务预算"),node("p","勾选拟换约的任务，按优先顺序试算。预演不改已签协议和余额。","muted"),form,result);
+  const start=familyField(form,"预演起始日","startDay",null,data.today,{type:"date",min:data.today,required:true});
+  const choices=data.plans.filter(t=>t.growthPolicy!=="B1").map((t,i)=>{
+    const fieldset=node("fieldset",null,"wide"), label=node("label"), checked=node("input");
+    checked.type="checkbox"; label.append(checked,node("span",t.title+" · 原约 "+t.points+" 分")); fieldset.append(label);
+    const priority=familyField(fieldset,"优先顺序","priority",null,i+1,{type:"number",min:1,max:30,required:true});
+    const points=familyField(fieldset,"拟定积分","points",null,t.points,{type:"number",min:1,max:99,required:true});
+    priority.disabled=points.disabled=true;
+    checked.onchange=()=>{priority.disabled=points.disabled=!checked.checked;};
+    form.append(fieldset); return {task:t.id,checked,priority,points};
+  });
+  const submit=node("button","查看七日预演","primary"); form.append(submit);
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const chosen=choices.filter(c=>c.checked.checked).sort((a,b)=>a.priority.valueAsNumber-b.priority.valueAsNumber||a.task-b.task);
+    const proposed=chosen.map(c=>({task:c.task,points:c.points.valueAsNumber}));
+    submit.disabled=true;
+    try {
+      const response=await api("/api/admin/family",{action:"previewBudget",owner,startDay:start.value,proposed});
+      const lines=[];
+      for(const d of response.days){
+        lines.push(node("h3",d.day),node("p","原约总额 "+d.legacyTotal+" 分 · 预演 "+d.points+" 分、"+d.xp+" XP · 日预算各 15"));
+        if(d.tasks.length)lines.push(table(["任务","年级","方案","积分","XP"],d.tasks.map(t=>[
+          t.title,t.grade,{legacy:"沿用原约",reserved:t.held?"已签试点协议":"已预留（模拟）",subject:"学科内结算",
+            record:"只记足迹",over:"超预算，未预留"}[t.outcome],t.points,t.xp])));
+      }
+      result.replaceChildren(...lines);
+    }catch(e){result.replaceChildren();errorAt(result,e);}
+    finally{submit.disabled=false;}
+  };
+  return box;
+}
+
+function familyOrderRow(li,r,owner,today){
+  const pending=r.status==="pending", agreed=pending&&r.approvedOn;
+  const state=r.correction?"兑现记录已更正":agreed?(r.cancelAskedOn?"学生申请取消":"已同意 · 待兑现"):familyRewardStates[r.status];
+  li.append(node("strong",r.title),node("p",[r.day,r.grade?r.grade+" 年级":"",r.cost+" 积分",state,
+    r.dueDay?"约定 "+r.dueDay:""].filter(Boolean).join(" · ")));
+  if(r.instructions)li.append(node("p",r.instructions,"muted"));
+  if(r.feedback)li.append(node("p",r.feedback,"muted"));
+  if(r.correction)li.append(node("p",r.correction+(r.refunded?" · 已退款":"")+(r.restocked?" · 已补回库存":"")));
+  if(r.status==="fulfilled" && !r.correction){
+    const details=node("details"), form=node("form",null,"family-form");
+    details.append(node("summary","更正兑现记录"),form);
+    familyField(form,"更正原因","reason",null,"",{required:true,maxLength:200,wide:true});
+    familyField(form,"原扣积分","refund",[["0","保留扣款"],["1","全额退回原年级"]],"0");
+    familyField(form,"库存","restock",[["0","维持现状"],["1","补回本单占用库存"]],"0");
+    familySubmit(form,"保存兑现更正",async(fields,send)=>{
+      if(!confirm("确认记录这次更正？同一订单只能更正一次。"))return;
+      await send({action:"correctDelivery",redemption:r.id,version:r.version,reason:fields.reason,
+        refund:fields.refund==="1",restock:fields.restock==="1"});
+      await renderRoute();
+    },owner);
+    li.append(details);
+  }
+  if(!pending)return;
+  if(agreed && r.dueDay && r.dueDay < today)li.append(node("small","已过约定兑现日。请与孩子确认安排。"));
+  if(!agreed && Date.parse(today)-Date.parse(r.day)>=3*86400000)li.append(node("small","这笔申请已等待至少 3 天。"));
+  if(!agreed){
+    const details=node("details"), form=node("form",null,"family-form");
+    details.append(node("summary","先同意，稍后兑现"),form);
+    familyField(form,"约定兑现日（选填）","dueDay",null,"",{type:"date"});
+    familyField(form,"给孩子的话（选填）","feedback",null,"",{maxLength:200,wide:true});
+    familySubmit(form,"同意申请",async(fields,send)=>{
+      await send({action:"approveReward",redemption:r.id,version:r.version,dueDay:fields.dueDay,feedback:fields.feedback});
+      await renderRoute();
+    },owner);
+    li.append(details);
+  }
+  const cmd={action:"reviewReward",redemption:r.id,version:r.version};
+  li.append(familyAction("确认已兑现",owner,{...cmd,decision:"fulfilled"},"确认已将这项奖励交给孩子？"),
+    familyAction(agreed?"取消并退还积分":"退还积分",owner,{...cmd,decision:agreed?"cancelled":"rejected"},"结束本次兑换并将原扣款退回原年级？"));
 }
 
 function familyTrends(data,p){
@@ -581,22 +712,17 @@ async function familyView(view,p){
              ["今日已完成",data.summary.completedToday+" / "+data.summary.plannedToday],["待审核打卡",data.reviewTotal]]));
   const columns=node("div",null,"family-columns"),plans=panel("当前计划");
   plans.append(familyList(data.plans,(li,t)=>{
-    li.append(node("strong",t.title),node("p",t.condition),node("p",[familyCategories[t.category],t.minutes+" 分钟",t.points+" 积分",t.startDay,t.repeat==="daily"?"每天":"一次",t.review?"家长审核":familyAutoReview].join(" · ")),
+    li.append(node("strong",t.title),node("p",t.condition),node("p",[familyCategories[t.category],t.minutes+" 分钟",t.points+" 积分",
+      t.growthPolicy==="B1"?t.xp+" XP · "+familySources[t.settlementSource]:"",t.startDay,t.repeat==="daily"?"每天":"一次",t.review?"家长审核":familyAutoReview].filter(Boolean).join(" · ")),
       familyAction("归档",owner,{action:"archiveTask",task:t.id},"归档这项计划？新的打卡将关闭，历史记录会保留。"));
   },"还没有计划，可先分配一件孩子原本就要做的事。"));
   const history=panel("奖励兑现");
-  history.append(familyList(data.redemptions,(li,r)=>{
-    li.append(node("strong",r.title),node("p",r.day+" · "+r.cost+" 积分 · "+familyRewardStates[r.status]));
-    if(r.status==="pending"){
-      const cmd={action:"reviewReward",redemption:r.id};
-      li.append(familyAction("确认已兑现",owner,{...cmd,decision:"fulfilled"},"确认已将这项奖励交给孩子？"),
-        familyAction("退还积分",owner,{...cmd,decision:"rejected"},"结束本次兑换并退还积分？"));
-    }
-  },"暂无兑换申请。"),familyPager("redemptionPage",data.redemptionPage,data.redemptionTotal,p));
+  history.append(familyList(data.redemptions,(li,r)=>familyOrderRow(li,r,owner,data.today),"暂无兑换申请。"),
+    familyPager("redemptionPage",data.redemptionPage,data.redemptionTotal,p));
   columns.append(familyTaskEditor(owner,data),familyApprovals(owner,data,p),plans,familyRewardEditor(owner,data),history);
-  view.append(columns,familyScaleEditor(owner,data.pointScale),familyTrends(data,p));
+  view.append(columns,familyScaleEditor(owner,data.pointScale),familyBudgetPreview(owner,data),familyTrends(data,p));
   const ledger=panel("家庭任务与兑换流水");
-  ledger.append(table(["日期","项目","原因","积分变化","经验变化"],data.ledger.map(e=>[e.day,e.title,e.reason,e.points,e.xp])),
+  ledger.append(table(["日期","年级","项目","原因","积分变化","经验变化"],data.ledger.map(e=>[e.day,e.grade,e.title,e.reason,e.points,e.xp])),
                 familyPager("ledgerPage",data.ledgerPage,data.ledgerTotal,p));
   view.append(ledger);
 }

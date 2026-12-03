@@ -26,8 +26,9 @@ const data=Object.fromEntries(new FormData(form));
 if(register)data.grade=Number(data.grade);
 const res=await fetch(admin?"/api/admin/login":register?"/api/register":"/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
 if(res.ok){
-  if(admin)location.reload();
-  else location.replace(location.hash?"/"+location.hash:oral?"/oral":location.pathname==="/english"?"/english":"/");
+  const next=admin?location.href:new URL(location.hash?"/"+location.hash:oral?"/oral":location.pathname==="/english"?"/english":"/",location.href).href;
+  if(next===location.href)location.reload();
+  else location.replace(next);
   return;
 }message.textContent=(await res.json()).error||"请求失败，请重试。";
 }catch{message.textContent="连接失败，请检查家庭网络。";}finally{button.disabled=toggle.disabled=false;}};

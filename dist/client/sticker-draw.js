@@ -1,10 +1,144 @@
 function boxControls(wallet,cards) {
+  if(document.documentElement.dataset.growthPreview==="1") {
+    return '<div id="family-box-controls" aria-live="polite">正在核对本年级星数…</div>'+
+      (latestStickerBatch(grade)?'<button type="button" class="outline" data-last-batch>查看上次获得</button>':"");
+  }
   const options=cards.map(c=>`<option value="${c.id}">${escapeHtml(c.name)} · ${c.tier}${c.count?" · 已收藏":""}</option>`).join("");
   const latest=latestStickerBatch(grade);
   return `<p>选择喜欢的角色，每张 10 星。可用 ${wallet.balance} 星。</p>
     <label>选择角色 <select id="sticker-choice">${options}</select></label>
     <button class="primary" data-draw="1" ${wallet.balance<10||drawingSticker||!cards.length?"disabled":""}>${wallet.balance<10?"星星不足":"兑换所选角色"}</button>
     ${latest?'<button class="outline" data-last-batch>查看上次获得</button>':""}<span id="draw-status" role="status"></span>`;
+}
+
+let loadedBoxes, loadingBoxes;
+function mountFamilyBoxes(cards, refresh=false) {
+  const host=$("family-box-controls");
+  if(!host||!cards.length)return;
+  const account=owner, level=grade, key=account+":"+level;
+  if(refresh)loadedBoxes=null;
+  async function load(){
+    const response=await fetch("/api/growth?view=boxes",{cache:"no-store"});
+    if(!response.ok)throw Error("暂时无法读取盲盒规则，请重试。");
+    return response.json();
+  }
+  if(loadedBoxes?.key===key && Date.now()-loadedBoxes.at<15000){
+    renderFamilyBoxes(host,loadedBoxes.info,cards);
+    return;
+  }
+  if(loadingBoxes?.key!==key){
+    const job={key, promise:load()};
+    loadingBoxes=job;
+    job.promise.finally(()=>{if(loadingBoxes===job)loadingBoxes=null;}).catch(()=>{});
+  }
+  loadingBoxes.promise.then(info=>{
+    if(account!==owner||level!==grade||!host.isConnected)return;
+    loadedBoxes={key,at:Date.now(),info};
+    renderFamilyBoxes(host,info,cards);
+  }).catch(error=>{
+    if(!host.isConnected)return;
+    host.textContent=error.message+" ";
+    const retry=document.createElement("button");
+    retry.type="button";retry.textContent="重试";retry.onclick=()=>mountFamilyBoxes(cards,true);
+    host.append(retry);
+  });
+}
+
+function renderFamilyBoxes(host,info,cards) {
+  const limits=info.controls;
+  const pendingKey=cacheKey+":pending-sticker-box";
+  const readPending=()=>JSON.parse(sessionStorage.getItem(pendingKey)||"null");
+  host.innerHTML='<label>盲盒 <select data-box-kind></select></label> '+
+    '<label>张数 <select data-box-count><option value="1">单抽 · 1 张</option><option value="10">十连 · 10 张</option></select></label>'+
+    '<p data-price></p><p data-weights class="meta"></p><details><summary>角色目录与抽取规则</summary><div data-pools></div></details>'+
+    '<p data-limit class="meta"></p><button type="button" class="primary" data-confirm-box></button><output data-box-status role="status"></output>';
+  const find=sel=>host.querySelector(sel);
+  const kind=find("[data-box-kind]"), quantity=find("[data-box-count]"), confirmBox=find("[data-confirm-box]");
+  for(const [key,box] of Object.entries(info.boxes))kind.add(new Option(box.name,key));
+  quantity.options[1].disabled=!limits.tenEnabled;
+  const pools=find("[data-pools]");
+  for(const tier of info.tiers){
+    const line=document.createElement("p");
+    line.textContent=tier+"（本年级未集齐 "+info.pools[tier].missing+" / "+info.pools[tier].size+"） · "+
+      cards.filter(c=>c.tier===tier).map(c=>c.name).join("、");
+    pools.append(line);
+  }
+  const rule=document.createElement("p");
+  rule.textContent="先抽品质，再从本年级该品质未拥有的角色中等概率选择。若还缺 k 个，每个缺失角色的概率为品质概率除以 k。该品质集齐后等概率抽取全部角色，重复只增加收藏份数。十连每张独立，无额外保底。";
+  pools.prepend(rule);
+  function probability(p,n){return ((1-(1-p/100)**n)*100).toFixed(2)+"%";}
+  function describe(){
+    const pending=readPending();
+    if(pending){
+      kind.value=pending.box;quantity.value=String(pending.count);
+    }
+    kind.disabled=quantity.disabled=Boolean(pending);
+    const box=info.boxes[kind.value], n=Number(quantity.value), cost=box.price*n;
+    const high=box.weights[3]+box.weights[4];
+    find("[data-weights]").textContent=info.tiers.map((t,i)=>t+" "+box.weights[i]+"%").join(" · ")+
+      "。单张 SSR 或 UR "+high+"%。十连至少一张 SSR 或 UR "+probability(high,10)+"，至少一张 UR "+probability(box.weights[4],10)+"。";
+    find("[data-price]").textContent="每张 "+box.price+" 星 · 本批 "+cost+" 星 · 本年级可用 "+info.balance+
+      (cost>info.balance?" 星，还差 "+(cost-info.balance)+" 星。":" 星，抽取后剩 "+(info.balance-cost)+" 星。");
+    const status=limits.enabled?"本周已用 "+limits.weekUsed+" / "+limits.weeklyLimit+" 张，剩余 "+limits.remaining+" 张。":"家长已关闭盲盒。";
+    find("[data-limit]").textContent=status+"按北京时间周一重置。";
+    confirmBox.textContent=pending?"核对上次抽取结果":"核对并确认";
+    confirmBox.disabled=drawingSticker||(!pending&&(!limits.enabled||n>limits.remaining||cost>info.balance));
+    return {box,n,cost};
+  }
+  kind.onchange=quantity.onchange=describe;
+  confirmBox.onclick=async()=>{
+    if(drawingSticker)return;
+    const {box,n,cost}=describe();
+    let payload=readPending();
+    if(!payload){
+      if(confirmBox.disabled || !confirm(box.name+" · "+n+" 张，共 "+cost+" 星。余额 "+info.balance+" → "+(info.balance-cost)+
+          " 星，本周剩余 "+limits.remaining+" → "+(limits.remaining-n)+" 张。确认抽取？"))return;
+      payload={owner,grade,box:kind.value,count:n,slot:info.nextSlot,requestId:uniqueId(),
+        ruleVersion:info.ruleVersion,catalogVersion:info.catalogVersion};
+      sessionStorage.setItem(pendingKey,JSON.stringify(payload));
+    }
+    drawingSticker=true;confirmBox.disabled=true;
+    const before={...ownedStickers()}, message=find("[data-box-status]");
+    try{
+      const response=await fetch("/api/draw",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+      const result=await response.json();
+      if(!response.ok){
+        if(response.status>=400 && response.status<500 && response.status!==401)sessionStorage.removeItem(pendingKey);
+        throw Error(result.error||"请求尚未确认，请核对上次抽取结果。");
+      }
+      if(typeof result.requestId!=="string"||result.requestId!==payload.requestId||
+          !Array.isArray(result.cards)||result.cards.length!==payload.count)throw Error("收据仍待核对。");
+      if(owner!==payload.owner)return;
+      const prefix="draw:"+result.grade+":";
+      result.cards.forEach((id,i)=>{
+        delete before[prefix+(result.slot+i)];
+        (state.draws||={})[prefix+(result.slot+i)]=id;
+        (state.drawTimes||={})[prefix+(result.slot+i)]=new Date().toISOString();
+      });
+      (state.drawBatches||={})["drawbatch:"+result.grade+":"+result.slot]=result;
+      save();
+      sessionStorage.removeItem(pendingKey);
+      loadedBoxes=null;
+      if(page==="rewards"&&grade===result.grade){
+        updateHeaderWallet();paintRewards();
+        showStickerBatch(cards,result.grade,result.slot,result,before);
+      }
+    }catch(error){
+      message.textContent=error.message||"连接中断，请核对上次抽取结果。";
+      loadedBoxes=null;
+      if(!readPending()){
+        confirmBox.textContent="刷新余额与设置";confirmBox.onclick=()=>mountFamilyBoxes(cards,true);
+      }
+    }finally{
+      drawingSticker=false;
+      if(host.isConnected){
+        if(!readPending()&&confirmBox.textContent==="刷新余额与设置")confirmBox.disabled=false;
+        else describe();
+      }
+    }
+  };
+  describe();
+  if($("available-stars"))$("available-stars").textContent=info.balance;
 }
 
 function requestSticker(cards,level,wallet) {

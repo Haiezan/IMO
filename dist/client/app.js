@@ -89,8 +89,9 @@ function save() {
 }
 function updateHeaderWallet() {
   const s = stats();
-  $("header-points").textContent = s.available;
-  $("header-stars").textContent = stickerWallet(ownedStickers(),grade,s).balance;
+  const confirmed = lan && state.confirmedWallet?.grade === grade ? state.confirmedWallet : null;
+  $("header-points").textContent = confirmed?.points ?? s.available;
+  $("header-stars").textContent = confirmed?.stars ?? stickerWallet(ownedStickers(),grade,s).balance;
   const extraDays = state.englishStudy?.days || [];
   $("header-days").textContent = extraDays.length ? new Set([...logs().map(a=>a.day),...extraDays]).size : s.days;
   if (lan) $("header-days").parentNode.title = "本年级题库与英语练习的学习天数（同日只算一次）";
@@ -305,7 +306,7 @@ function statCards() {
   return (
     '<div class="stats">' +
     [
-      ["star", "amber", "累计获星", s.stars, "星"],
+      ["star", "amber", "累计获星", (lan && state.confirmedWallet?.grade===grade) ? state.confirmedWallet.earnedStars : s.stars+(state.flightEarned?.[grade]||0), "星"],
       ["award", "mint", "累计积分", s.points, "分"],
       ["book", "mint", "完成练习", s.n, "题次"],
       ["target", "sky", "答题正确率", s.rate, "%"],
@@ -557,9 +558,10 @@ function practice() {
         (a.tryNo ? "　已作答 " + a.tryNo + " 次" : "") +
         "　参考答案：" +
         mathAnswer(q.answer) +
-        "　+" +
-        a.gain +
-        ' 积分 · +' + earnedStars(a) + ' 颗星</p><p>'+escapeHtml(q.explanation || a.inkAdvice || (q.basic?q.hint:"") || "")+'</p></div>' +
+        (a.growthPolicy==="pending" ? "　等待家庭主机核对" : a.growthPolicy==="B"
+          ? "　已记录"+(a.growthStars ? " · +"+a.growthStars+" 颗首对星" : "")+
+            (a.growthFirst && !q.basic && a.growthStars<q.difficulty ? " · 今日原题首对星已达 5 颗" : "")
+          : "　+"+a.gain+" 积分 · +"+earnedStars(a)+" 颗星")+'</p><p>'+escapeHtml(q.explanation || a.inkAdvice || (q.basic?q.hint:"") || "")+'</p></div>' +
         (math ? mathExplanation(q) : "")+'<button class="primary" id="next"' +
         (idx === n - 1 ? (math && progress < n ? ">继续未完成题目" : ">查看本组成果") : '>下一题 →') +
         "</button>"
@@ -663,7 +665,8 @@ function spellingFeedback(q,input) {
 }
 function buildAttempt(q, input, tryNo, durationMs, extra = {}) {
   const ok = q.kind==="ink"?extra.confirmed:subjectOf(q)==="math"?matches(input,q.answer):input.trim().toLowerCase()===q.answer.toLowerCase();
-  return {id:q.id, tryNo, grade, day:dayKey(), at:new Date().toISOString(), key:session.key, ok, input, durationMs, ...extra};
+  return {id:q.id, tryNo, grade, day:dayKey(), at:new Date().toISOString(), key:session.key, ok, input, durationMs,
+    ...(state.confirmedWallet?.policy==="B"?{growthPolicy:"pending"}:{}), ...extra};
 }
 async function submit(q, input, expectedTry, extra={}) {
   if (!input.trim()) return;
@@ -691,7 +694,8 @@ async function submit(q, input, expectedTry, extra={}) {
     save();
     if(!entry.inkPending)duelAudio.feedback(ok?"correct":"incorrect");
     practice();
-    if (ok) celebrate("answer","答对了！",gain ? "+"+gain+" 积分 · +"+q.difficulty+" 星" : "再次答对");
+    if (ok) celebrate("answer","答对了！",entry.growthPolicy==="pending" ? "等待家庭主机核对成长记录" :
+      gain ? "+"+gain+" 积分 · +"+q.difficulty+" 星" : "再次答对");
     const after = stats();
     for (const [group,rules] of Object.entries(growthRules)) {
       const earned=rules.filter(([,metric,target])=>before[metric]<target && after[metric]>=target);

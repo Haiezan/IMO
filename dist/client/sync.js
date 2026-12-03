@@ -38,8 +38,9 @@ function importHistory(old) {
   for (const [k,v] of Object.entries(old.plans || {})) queueRow("plan:"+k,v,"0");
   if (!lan && old.grade) queueRow("grade",old.grade,"0");
 }
-function applyRows(remote, accountGrade, homework, oralStars, familyPoints, englishStudy) {
+function applyRows(remote, accountGrade, homework, oralStars, familyPoints, englishStudy, wallet) {
   const rows = new Map(remote.map(r => [r.name,r]));
+  const confirmed = new Set(rows.keys());
   for (const r of pendingRows()) {
     const prev = rows.get(r.name);
     if (prev?.value?.session?.submitted) continue;
@@ -64,13 +65,14 @@ function applyRows(remote, accountGrade, homework, oralStars, familyPoints, engl
   const slotOwners = new Map();
   next.exchanges = {};
   if (lan && familyPoints) next.familyPoints = familyPoints;
+  if (lan && wallet) next.confirmedWallet = wallet;
   if (lan && englishStudy) next.englishStudy = englishStudy;
   if (lan && homework) next.homework = homework;
   if (lan && oralStars) next.oralStars = oralStars;
   next.gameSpent = {};
   next.revivalSpent = {};
   next.flightEarned = {};
-  next.drawBatches = {};
+  next.drawBatches = {...cached.drawBatches,...state.drawBatches};
   next.drawTimes = {...state.drawTimes};
   for (const {name,value:v,stamp:time} of [...rows.values()].sort((a,b) => a.stamp.localeCompare(b.stamp) || a.name.localeCompare(b.name))) {
     if (name.startsWith("math-")) {
@@ -82,7 +84,12 @@ function applyRows(remote, accountGrade, homework, oralStars, familyPoints, engl
         if(!Number.isInteger(v.basicSlot) || v.basicSlot<1 || v.basicSlot>20 || (slotOwners.has(key) && slotOwners.get(key)!==v.id)) continue;
         slotOwners.set(key,v.id);
       }
-      next.logs.push({...v});
+      const log={...v};
+      for (const key of Object.keys(log)) if (key.startsWith("growth")) delete log[key];
+      const receipt=lan && rows.get("growth-math:"+name)?.value;
+      if (receipt) Object.assign(log,receipt);
+      else if (lan && !confirmed.has(name) && wallet?.policy==="B") log.growthPolicy="pending";
+      next.logs.push(log);
     } else if (name.startsWith("flightstar:")) {
       const level = name.split(":")[1];
       next.flightEarned[level] = (next.flightEarned[level] || 0) + Number(v);
@@ -191,8 +198,10 @@ async function synchronize() {
       }
     }
     const pending = pendingRows();
+    let skippedExchanges=0;
     for (const rows of progressBatches(pending)) {
-      await progressRequest({method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({owner,rows})});
+      const result=await progressRequest({method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({owner,rows})});
+      skippedExchanges+=result?.skippedExchanges || 0;
     }
     // Once the account is known, POST already verifies the owner. Fetch a
     // single authoritative snapshot after writing, including for draft edits.
@@ -204,7 +213,7 @@ async function synchronize() {
         if (localStorage.getItem(key) === JSON.stringify(r)) localStorage.removeItem(key);
       }
     }
-    const changed = applyRows(snapshot.rows, snapshot.grade, snapshot.homework, snapshot.oralStars, snapshot.familyPoints,snapshot.englishStudy);
+    const changed = applyRows(snapshot.rows, snapshot.grade, snapshot.homework, snapshot.oralStars, snapshot.familyPoints,snapshot.englishStudy,snapshot.wallet);
     if (changed && lan) AtlasCenter.clearCache();
     if (mounted && lan && grade !== snapshot.grade) { location.reload(); return; }
     if (!mounted) {
@@ -226,7 +235,7 @@ async function synchronize() {
     // startApp/render can queue a plan and arm another timer during this sync.
     clearTimeout(syncTimer);
     if (pendingRows().length) syncTimer = setTimeout(synchronize, 200);
-    else statusText("已同步");
+    else statusText(skippedExchanges?"已同步 · 离线换星超过主机可用积分，未兑换":"已同步");
   } catch (err) {
     console.error("学习进度或首页加载失败", err);
     if (err.message === "account" && (mounted || lan)) { location.reload(); return; }

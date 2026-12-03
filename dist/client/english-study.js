@@ -40,6 +40,7 @@ function englishStudy(ui) {
         .map(([n,v])=>`<p><b>${n}</b>${v}</p>`).join("")}</div>
       ${a.mastered.length?`<p>新掌握　${esc(a.mastered.join(" · "))}</p>`:""}
       ${a.weak.length?`<p>再练练　${esc(a.weak.join(" · "))}</p>`:""}
+      ${s.growthTrial?`<p>本组目标与突破　${a.goalPoints} 积分 · ${a.goalXp} 经验</p>`:""}
       <p>本组下次复习　${date(a.due)}</p>
       ${badges(a.achievements)}
       <div class="eng-row eng-center">${btn("review","继续学习","","primary")}
@@ -58,6 +59,7 @@ function englishStudy(ui) {
     if(a.correct!=null) duelAudio.feedback(a.correct?"correct":"incorrect");
     screen(head(games[s.game]?.[0]||modes[q.mode])+`<section class="eng-focus atlas-panel">
       ${scene(s)}<h2 class="eng-feedback">${message}${a.points?"　+"+a.points+" 分":""}</h2>
+      ${a.growthTarget?`<p>${a.growthTarget.xp?`成长目标与突破　+${a.growthTarget.points} 积分 · +${a.growthTarget.xp} 经验`:"已记录，本次没有新的目标奖励。"}</p>`:""}
       ${q.mode==="dictation"&&!a.correct?`<p>我的答案　${esc(answer)}</p>`:""}
       ${matched?`${a.correct?"":`<p>刚才连到了 ${esc(answer)}。看一看正确配对。</p>`}
         <div class="eng-match ${a.correct?"eng-hit":""}" aria-label="正确配对">
@@ -120,6 +122,7 @@ function englishStudy(ui) {
     screen(`<section class="eng-session">
       <div class="eng-row eng-top">${btn("home","‹ 暂停")}<h1>${title}</h1><b>${s.index+1} / ${s.total}</b></div>
       ${track("本组已完成",s.index,s.total)}
+      ${s.growthTrial && s.index===0?'<details class="atlas-panel"><summary>把这组练习设为今日成长目标</summary><div data-goal-reservation></div></details>':""}
       <div class="eng-focus atlas-panel eng-${esc(s.game||"plain")}">
         ${scene(s)}${sourceLabel}
         ${!self?objective():x.kind==="text"?'<div data-reader></div>':card()}
@@ -127,6 +130,7 @@ function englishStudy(ui) {
           <small>自己评价，不计入正确率${x.kind!=="text"?" · 可按 1、2、3":""}</small>`:""}
         ${m==="dictation"?"":source(q)}${btn("answer","跳过这题","__skip__","textbtn")}</div></section>`);
     bindSound(x);
+    if ($("[data-goal-reservation]")) globalThis.GrowthLearning?.englishButtons($("[data-goal-reservation]"),s.id,owner);
     let elapsed;
     on.answer=async answer=>{
       if(m==="dictation")media.stop();

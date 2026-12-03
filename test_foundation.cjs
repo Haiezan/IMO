@@ -36,6 +36,19 @@ test("scheduled reviews pay on success, including retries, once per question and
   assert.deepEqual(Array.from(result,r=>Array.from(r)),[[0,0],[10,5],[0,0],[10,5],[0,0],[10,5],[0,0]]);
 });
 
+test("trial feedback keeps the host's capped stars and leaves offline replies pending",()=>{
+  const result=run(`(()=>{
+    const a="test-regular",b="test-capped",c="test-pending";
+    for (const id of [a,b,c]) byId.set(id,{id,grade:3,difficulty:4});
+    const rows=[{id:a,growthPolicy:"A"},{id:b,growthPolicy:"B",growthFirst:true,growthStars:1,
+      growthDay:"2026-11-26",growthVerified:true},{id:c,growthPolicy:"pending"}]
+      .map(row=>({day:"2026-11-26",ok:true,...row}));
+    scoreAttempts(rows);
+    return rows.map(row=>[row.gain,row.stars]);
+  })()`);
+  assert.deepEqual(Array.from(result,r=>Array.from(r)),[[10,4],[0,1],[0,0]]);
+});
+
 test("every grade has 600+ resolvable tasks per subject and unambiguous option keys",t=>{
   const resolve=run("questionById"), identity=run("basicIdentity");
   const bank={math:[],en:[],zh:[],life:[]}, legacy=[];

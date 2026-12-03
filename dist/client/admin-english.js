@@ -313,12 +313,12 @@ const englishView = (() => {
     const source={auto:"按年级分配",manual:"手动选书",locked:"家长限定"}[home.match.source];
     box.append(node("p",source+" · "+(home.book?label(home.book):home.match.source==="auto"?
       home.grade+" 年级暂无已发布教材":"指定的教材暂不可用")),
-      metrics([["今日学习",home.today.done],["待复习",home.today.due],["今日积分",home.today.points],
+      metrics([["今日学习",home.today.done],["待复习",home.today.due],["今日积分",home.today.points+home.today.goalPoints],
         ["已完成口语课",report.oral.done],["口语累计获星",report.oral.stars]]),
       link("查看题型、游戏与奖励",url({tab:"activity",owner,days:"7"})),
       "　",link("批改纸笔听写",url({tab:"papers",owner})));
     details(box,"近 30 天 · 全部教材").append(table(["日期","答题用时","单词","短语","句式","课文","听力","跟读自评","正确率","到期复习","新掌握","积分"],
-      [...report.days].reverse().map(r=>[r.day,time(r),r.word,r.phrase,r.sentence,r.text,r.listen,r.shadow,rate(r),r.reviewed,r.mastered,r.points])));
+      [...report.days].reverse().map(r=>[r.day,time(r),r.word,r.phrase,r.sentence,r.text,r.listen,r.shadow,rate(r),r.reviewed,r.mastered,r.points+r.goalPoints])));
     details(box,"本册各单元进度").append(table(["单元","已学","基本掌握","总数"],report.units.map(u=>[
       u.title,u.learned,u.mastered,Object.values(u.counts).reduce((a,b)=>a+b,0)])));
     const errors=details(box,"本册错题历史");

@@ -180,7 +180,7 @@ function mathHome() {
     <div class="math-entries">${cards.map(([key,sym,color,note])=>
       `<button class="atlas-panel" data-go="${key}">${tile(sym,color)}<b>${mathRoutes.get(key)}</b><small>${note}</small></button>`).join("")}</div>
     <section class="math-next">${actions.slice(1).map((a,i)=>`<button class="textbtn" data-math-task="${i+1}">${escapeHtml(a.label)} · ${a.note} →</button>`).join("")}
-    <div>${icon("star")} 原题首次答对可得 10 积分，星数与难度相同。
+    <div>${icon("star")} ${state.confirmedWallet?.policy==="B"?"每道原题首次答对可得难度星，每个账号每天最多 5 星。预约学习小目标可获得积分。":"原题首次答对可得 10 积分，星数与难度相同。"}
       ${navbutton("成长奖励","rewards")}</div></section>`;
   main.querySelectorAll("[data-math-task]").forEach(b => b.onclick = actions[b.dataset.mathTask].run);
 }

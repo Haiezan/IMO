@@ -14,7 +14,7 @@ function parkResource(file) {
       const css = file.endsWith(".css");
       const tag = document.createElement(css ? "link" : "script");
       if (css) { tag.rel = "stylesheet"; tag.href = file; }
-      else { tag.async = false; tag.src = file; }
+      else { tag.async = false; tag.src = file==="games.js" || file==="paper-flight.js" ? file+"?v=20261203-growth1" : file; }
       tag.onload = resolve;
       tag.onerror = () => { parkResources.delete(file); tag.remove(); reject(Error(file)); };
       document.head.append(tag);

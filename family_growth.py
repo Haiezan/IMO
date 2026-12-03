@@ -10,6 +10,7 @@ from admin_console import audit, rows
 from games import sticker_spent
 from homework import today
 from reward_wallet import available_points, grade_wallet
+import family_shop
 
 
 POINTS = (3, 5, 8, 12, 15)
@@ -71,10 +72,15 @@ def initialize(db):
         if "grade" not in {r[1] for r in db.execute("PRAGMA table_info(family_ledger)")}:
             db.execute("ALTER TABLE family_ledger ADD COLUMN grade INTEGER NOT NULL DEFAULT 3")
             db.execute("UPDATE family_ledger SET grade=(SELECT grade FROM users WHERE id=family_ledger.owner)")
+        if "earned_delta" not in {r[1] for r in db.execute("PRAGMA table_info(family_ledger)")}:
+            db.execute("ALTER TABLE family_ledger ADD COLUMN earned_delta INTEGER")
         columns = {r[1] for r in db.execute("PRAGMA table_info(family_checkins)")}
         for name in ("ai", "parent"):
             if name not in columns:
                 db.execute(f"ALTER TABLE family_checkins ADD COLUMN {name} TEXT")
+        family_shop.initialize(db)
+        from growth_budget import initialize as initialize_budget
+        initialize_budget(db)
 
 
 def current_grade(db, owner):
@@ -226,13 +232,16 @@ def insert_task(db, owner, fields, scale):
 
 
 def add_task(db, owner, actor, data, day):
+    from growth_budget import sign
     fields = task_fields(data, day)
     require(remaining_tasks(db, owner, day), "已有 30 项计划，请先归档已结束的任务。", 409)
     task_id = insert_task(db, owner, fields, point_scale(db, owner))
+    sign(db,owner,task_id,data,day)
     return f"任务 #{task_id} · {fields['startDay']}"
 
 
 def add_batch(db, actor, data, day):
+    from growth_budget import sign
     children = batch_children(db, data)
     tasks = data.get("tasks")
     require(isinstance(tasks, list) and 1 <= len(tasks) <= 10, "每次可分配 1 至 10 项任务。")
@@ -243,7 +252,11 @@ def add_batch(db, actor, data, day):
         require(len(tasks) <= remaining,
                 f"{child['name']} 还可添加 {remaining} 项计划。请减少任务数量或先归档已结束的任务。", 409)
         scale = point_scale(db, owner)
-        task_ids = [insert_task(db, owner, task, scale) for task in tasks]
+        task_ids = []
+        for fields,terms in zip(tasks,data["tasks"]):
+            task_id = insert_task(db,owner,fields,scale)
+            sign(db,owner,task_id,dict(terms,growthPolicies=data.get("growthPolicies",{})),day,batch=True)
+            task_ids.append(task_id)
         audit(db, actor, "批量分配家庭任务", owner, "任务 " + "、".join(f"#{i}" for i in task_ids))
 
 
@@ -255,8 +268,9 @@ def archive_task(db, owner, actor, data, day):
 
 
 def ledger(db, owner, actor, day, title, reason, points, grade, xp=0, task=None, task_day=None, redemption=None):
-    db.execute("""INSERT INTO family_ledger(owner,actor,day,title,reason,points,grade,xp,task,taskDay,redemption)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?)""", (owner,actor,day,title,reason,points,grade,xp,task,task_day,redemption))
+    earned = points if redemption is None else 0
+    db.execute("""INSERT INTO family_ledger(owner,actor,day,title,reason,points,grade,xp,task,taskDay,redemption,earned_delta)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""", (owner,actor,day,title,reason,points,grade,xp,task,task_day,redemption,earned))
 
 
 def checkin_note(data, media):
@@ -286,6 +300,7 @@ def replace_media(db, task, day, media):
 
 def checkin_record(db, owner, data, day):
     task = task_row(db, owner, integer(data, "task"))
+    require(not task["linkedGoal"],"关联任务由学科目标同步，请在原目标查看进度。",409)
     target = date_value(data, "day")
     found = rows(db, "SELECT * FROM family_checkins WHERE task=? AND day=?", (task["id"], target))
     record = found[0] if found else dict(status="open", note="", version=0, approvedOn=None, ai=None, parent=None)
@@ -344,7 +359,16 @@ def change_task(db, owner, actor, data, day, *, submission=None, media=None):
         require(not ai or json.loads(ai)["verdict"] in ("uncertain", verdict),
                 "审核决定与 AI 评分不一致，请先修正评分。", 409)
         state = "approved" if decision == "approve" else "rejected"
-    delta = task["points"] * ((state == "approved") - (before == "approved"))
+    if task["growthPolicy"] == "B1":
+        from growth_budget import settlement
+        if task["separateWork"] and state=="approved" and before!="approved":
+            require(action in ("reviewTask","correctAssessment") and data.get("confirmSeparateWork") is True,
+                    "请家长核对约定的独立家庭作品后，再确认发奖。",409)
+        award = settlement(db,task,target,before,state)
+        delta,xp,grade = award["points"],award["xp"],award["grade"]
+    else:
+        delta = task["points"] * ((state == "approved") - (before == "approved"))
+        xp,grade = delta,current_grade(db,owner)
     approved_on = (record["approvedOn"] or day) if state == "approved" else None
     db.execute("""INSERT INTO family_checkins(task,day,status,note,version,approvedOn,ai,parent) VALUES(?,?,?,?,?,?,?,?)
         ON CONFLICT(task,day) DO UPDATE SET status=excluded.status,note=excluded.note,
@@ -352,14 +376,13 @@ def change_task(db, owner, actor, data, day, *, submission=None, media=None):
         (task["id"], target, state, note, version+1, approved_on, ai, parent))
     if action in ("checkin", "undo"):
         replace_media(db, task["id"], target, media)
-    if delta:
-        grade = current_grade(db, owner)
+    if delta or xp:
         if delta < 0:
             grade, = db.execute("""SELECT grade FROM family_ledger WHERE task=? AND taskDay=? AND points>0
                 ORDER BY id DESC LIMIT 1""", (task["id"],target)).fetchone()
             require(available_points(db, owner, grade) >= -delta, "积分已用于兑换，请先取消待审核的兑换或补足积分。", 409)
         reason = "家长修正评分" if action == "correctAssessment" else ("任务完成" if delta > 0 else "撤销打卡")
-        ledger(db, owner, actor, day, task["title"], reason, delta, grade, delta, task=task["id"], task_day=target)
+        ledger(db, owner, actor, day, task["title"], reason, delta, grade, xp, task=task["id"], task_day=target)
         if delta < 0:
             # Withdrawing earned points can also reverse a growth milestone's bonus stars.
             balance = grade_wallet(db, owner, grade)
@@ -368,56 +391,23 @@ def change_task(db, owner, actor, data, day, *, submission=None, media=None):
     return f"任务 #{task['id']} · {target} · {state}{details}"
 
 
-def add_reward(db, owner, actor, data, day):
-    title = text_value(data,"title",60)
-    cost = integer(data,"cost",1,9999)
-    total, = db.execute("SELECT count(*) FROM family_rewards WHERE owner=? AND archived=0",(owner,)).fetchone()
-    require(total < 30, "奖励已满 30 项，请先下架暂时不用的奖励。", 409)
-    record = db.execute("INSERT INTO family_rewards(owner,title,cost) VALUES(?,?,?)",(owner,title,cost))
-    return f"奖励 #{record.lastrowid} · {cost} 积分"
-
-
-def change_reward(db, owner, actor, data, day):
-    action = data["action"]
-    reward = integer(data,"reward")
-    found = db.execute("SELECT title,cost FROM family_rewards WHERE id=? AND owner=? AND archived=0",
-                       (reward,owner)).fetchone()
-    require(found, "这项奖励暂不可用。", 404)
-    title, cost = found
-    if action == "archiveReward":
-        db.execute("UPDATE family_rewards SET archived=1 WHERE id=?", (reward,))
-        return f"奖励 #{reward}"
-    pending = db.execute("SELECT 1 FROM family_redemptions WHERE reward=? AND status='pending'", (reward,)).fetchone()
-    require(not pending, "已申请这项奖励，正在等家长确认。", 409)
-    grade = current_grade(db,owner)
-    require(available_points(db,owner,grade) >= cost, "本年级可用积分不足。", 409)
-    record = db.execute("INSERT INTO family_redemptions(reward,day,status) VALUES(?,?,'pending')",(reward,day))
-    ledger(db,owner,actor,day,title,"申请兑换",-cost,grade,redemption=record.lastrowid)
-
-
-def resolve_reward(db, owner, actor, data, day):
-    redemption = integer(data,"redemption")
-    found = db.execute("""SELECT r.title,r.cost,c.status FROM family_rewards r
-        JOIN family_redemptions c ON c.reward=r.id WHERE r.owner=? AND c.id=?""", (owner,redemption)).fetchone()
-    require(found, "找不到兑换记录。", 404)
-    title, cost, status = found
-    require(status == "pending", "兑换已处理，请刷新记录。", 409)
-    status = ("cancelled" if data["action"] == "cancelReward"
-              else choice(data,"decision",("fulfilled","rejected")))
-    db.execute("UPDATE family_redemptions SET status=? WHERE id=?", (status,redemption))
-    if status != "fulfilled":
-        grade, = db.execute("SELECT grade FROM family_ledger WHERE redemption=? AND points<0", (redemption,)).fetchone()
-        ledger(db,owner,actor,day,title,"取消兑换" if status == "cancelled" else "兑换退回",cost,grade,redemption=redemption)
-    return f"兑换 #{redemption} · {status}"
-
-
-STUDENT_ACTIONS = {"checkin":change_task,"undo":change_task,"redeem":change_reward,"cancelReward":resolve_reward}
-PARENT_ACTIONS = {"setPointScale":set_point_scale,"createTask":add_task,"archiveTask":archive_task,"reviewTask":change_task,
-                  "correctAssessment":change_task,
-                  "createReward":add_reward,"archiveReward":change_reward,"reviewReward":resolve_reward}
-AUDIT_LABELS = {"setPointScale":"调整家庭任务积分","createTask":"分配家庭任务", "archiveTask":"归档家庭任务", "reviewTask":"审核家庭打卡",
-                "correctAssessment":"修正家庭打卡评分",
-                "createReward":"新增家庭奖励", "archiveReward":"下架家庭奖励", "reviewReward":"处理家庭兑换"}
+STUDENT_ACTIONS = {
+    "checkin":change_task, "undo":change_task, "redeem":family_shop.request_order,
+    "selectWish":family_shop.change_wish, "clearWish":family_shop.change_wish,
+    "cancelReward":family_shop.resolve_order, "requestCancellation":family_shop.resolve_order,
+}
+PARENT_ACTIONS = {
+    "setPointScale":set_point_scale, "createTask":add_task, "archiveTask":archive_task, "reviewTask":change_task,
+    "correctAssessment":change_task, "createReward":family_shop.save_reward, "updateReward":family_shop.save_reward,
+    "archiveReward":family_shop.request_order, "reviewReward":family_shop.resolve_order, "approveReward":family_shop.resolve_order,
+    "correctDelivery":family_shop.resolve_order,
+}
+AUDIT_LABELS = {
+    "setPointScale":"调整家庭任务积分", "createTask":"分配家庭任务", "archiveTask":"归档家庭任务",
+    "reviewTask":"审核家庭打卡", "correctAssessment":"修正家庭打卡评分", "createReward":"新增家庭奖励",
+    "updateReward":"调整家庭奖励", "archiveReward":"下架家庭奖励", "reviewReward":"处理家庭兑换",
+    "approveReward":"同意家庭兑换", "correctDelivery":"更正奖励兑现",
+}
 
 
 def already_saved(db, actor, token, digest):
@@ -426,13 +416,19 @@ def already_saved(db, actor, token, digest):
     return receipt is not None
 
 
-def write(db, account, data, *, media=None):
+def write(db, account, data, *, media=None, allow_trial=True):
     try:
         require(account, "请先登录。", 401)
         actor = account[0]
         action = text_value(data, "action", 32)
         require(action == data["action"], "操作名称无效。")
         require(media is None or action == "checkin", "只有打卡时可以上传凭证。")
+        if action == "previewBudget":
+            require(account[2], "只允许家长预演家庭任务预算。", 403)
+            from growth_budget import preview
+            with db:
+                db.execute("BEGIN")
+                return 200, preview(db,student_owner(db,account,data),data,today())
         if action == "suggestBatch":
             require(account[2], "只允许家长生成任务建议。", 403)
             from family_planner import suggest_batch
@@ -467,6 +463,12 @@ def write(db, account, data, *, media=None):
             db.execute("BEGIN IMMEDIATE")
             if already_saved(db, actor, token, digest):
                 return 200, {"ok":True}
+            if not allow_trial and action in ("createTask","createBatch"):
+                from growth_budget import trial_active
+                owners=([r["id"] for r in batch_children(db,data)] if action=="createBatch"
+                        else [student_owner(db,account,data)])
+                require(not any(trial_active(db,uid,today()) for uid in owners),
+                        "这位孩子已参加试点，请在原试点预览中签订新约。已有任务保留。",409)
             if action == "createBatch":
                 add_batch(db, actor, data, today())
             else:
@@ -474,7 +476,7 @@ def write(db, account, data, *, media=None):
                 detail = commands[action](db,owner,actor,data,today(),**options)
                 if account[2]:
                     audit(db,actor,AUDIT_LABELS[action],owner,detail)
-            db.execute("INSERT INTO family_receipts VALUES(?,?,?)",(actor,token,digest))
+            db.execute("INSERT INTO family_receipts(actor,token,fingerprint) VALUES(?,?,?)",(actor,token,digest))
         return 200, {"ok":True}
     except Invalid as error:
         return error.status, {"error":str(error)}
@@ -482,7 +484,7 @@ def write(db, account, data, *, media=None):
         return busy_response(error)
 
 
-def read(db, account, params):
+def read(db, account, params, *, allow_trial=True):
     from family_overview import overview
     try:
         with db:
@@ -493,12 +495,21 @@ def read(db, account, params):
                 require(account[2], "只允许家长查看孩子名单。", 403)
                 day = today()
                 children = batch_children(db)
+                from growth_budget import trial_active
                 for child in children:
                     child["remaining"] = remaining_tasks(db, child["id"], day)
                     child["pointScale"] = point_scale(db, child["id"])
+                    if trial_active(db,child["id"],day):
+                        child["growthPolicy"] = "B1"
+                        if not allow_trial:
+                            child["contractsPaused"] = True
                 return 200, {"today": day, "children": children}
             owner = student_owner(db, account, params)
-            return 200, overview(db,owner,params,today(),bool(account[2]))
+            info=overview(db,owner,params,today(),bool(account[2]))
+            if not allow_trial and info.get("growthPolicy")=="B1":
+                info["contractsPaused"]=True
+                info.pop("subjectGoals",None)
+            return 200, info
     except Invalid as error:
         return error.status, {"error":str(error)}
     except sqlite3.OperationalError as error:

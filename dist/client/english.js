@@ -26,7 +26,7 @@ const englishPractice = (() => {
   const duration = ms => `${Math.floor(ms/60000)}分${Math.floor(ms/1000)%60}秒`;
   const accuracy = s => s.graded ? Math.round(100*s.correct/s.graded)+"%" : "—";
   const badges = list => list.map(a=>`<span class="eng-badge">${icon("award")}${esc(a.title)}</span>`).join("");
-  let active;
+  let active, goalSession;
 
   function leave() {
     if(!active) return;
@@ -197,7 +197,7 @@ const englishPractice = (() => {
         </div></section>
         <section class="atlas-panel eng-goal"><div class="atlas-section"><h2>今日足迹</h2>${btn("report","学习报告 ›","","textbtn")}</div>
           <p><strong>${t.done}</strong> / ${s.goal} 题</p>${track("今日目标",t.done,s.goal)}
-          <p>今日 +${t.points} 练习分 · 掌握 ${t.masteredWords} 个单词</p>
+          <p>今日 +${t.points} 练习分${t.goalPoints||t.goalXp?` · 学习目标 +${t.goalPoints} 积分、+${t.goalXp} 经验`:""} · 掌握 ${t.masteredWords} 个单词</p>
           ${home.achievements.length?badges(home.achievements.slice(0,1)):""}</section></div>
         ${session?.outside?`<div class="eng-row">${btn("resume","继续之前范围的练习 ›",session.id,"textbtn")}
           <small>${progress}</small></div>`:""}
@@ -517,7 +517,7 @@ const englishPractice = (() => {
       screen(head("学习报告",home.book?btn("list","查看知识点","all"):"")+
         `<section class="atlas-panel eng-stack"><div class="eng-row"><h2>全部教材</h2>
           <label>期间 <select data-period><option value="7">近七天</option><option value="30">近三十天</option></select></label>
-          <label>趋势 <select data-stat>${options({done:"完成题数",reviewed:"到期参与次数",mastered:"新掌握单词",points:"练习分"})}</select></label></div>
+          <label>趋势 <select data-stat>${options({done:"完成题数",reviewed:"到期参与次数",mastered:"新掌握单词",points:"练习分",goalPoints:"学习目标积分",goalXp:"目标与突破经验"})}</select></label></div>
           <div data-days></div><p class="meta">口语课堂累计完成 ${r.oral.done} 次 · ${r.oral.stars} 星</p></section>
         ${home.book?`<h2>当前教材 · ${esc(home.book.title)}</h2>
         <div class="eng-columns"><section class="atlas-panel"><h2>未来七天复习量</h2>${chart(r.future,"count")}
@@ -528,8 +528,8 @@ const englishPractice = (() => {
           `<p>${esc(u.title)} · ${u.mastered} / ${count(u)} 项</p>${track("掌握",u.mastered,count(u))}`).join("")}</details>`:""}
         <section class="atlas-panel"><h2>成长徽章</h2>${badges(r.achievements)||"完成首次练习，开启徽章之旅。"}</section>
         <details class="atlas-panel"><summary>怎么获得练习分？</summary>
-          <p>独立答对才有机会得分。首次答对 ${home.settings.firstPoints} 分，到期复习答对 ${home.settings.reviewPoints} 分，同一项每天最多领取一次。
-          首次达到基本掌握可得 ${home.settings.masterPoints} 分。教材练习每天最多 ${home.settings.cap} 分。</p>
+          ${home.growthTrial?"<p>新开的试点练习可以在答题前预约新学或到期巩固目标，每组达成可获得 5 积分与 4 经验。全天首次符合条件的掌握突破可获得 3 经验。试点开始前已开的练习仍按原约定结算。</p>":
+            `<p>独立答对才有机会得分。首次答对 ${home.settings.firstPoints} 分，到期复习答对 ${home.settings.reviewPoints} 分，同一项每天最多领取一次。首次达到基本掌握可得 ${home.settings.masterPoints} 分。教材练习每天最多 ${home.settings.cap} 分。</p>`}
           <p>多练几种题型，在不同时间独立答对，掌握度就会提高。</p></details>
         ${home.book?`<section class="atlas-panel"><div class="eng-row">${btn("coach","给我学习建议")}<small>仅在学习主机生成</small></div>
           <p data-advice role="status"></p></section>`:""}`);
@@ -541,14 +541,17 @@ const englishPractice = (() => {
       function update(){
         const days=r.days.slice(-Number($("[data-period]").value)),sum=k=>days.reduce((a,b)=>a+b[k],0);
         $("[data-days]").innerHTML=chart(days,$("[data-stat]").value)+
-          `<p>${sum("done")} 题 · 客观题正确率 ${accuracy({graded:sum("graded"),correct:sum("correct")})} · ${duration(sum("ms"))} · +${sum("points")} 练习分</p>
+          `<p>${sum("done")} 题 · 客观题正确率 ${accuracy({graded:sum("graded"),correct:sum("correct")})} · ${duration(sum("ms"))} · +${sum("points")} 练习分${sum("goalPoints") || sum("goalXp") ? " · 学习目标与突破 +"+sum("goalPoints")+" 积分、+"+sum("goalXp")+" 经验":""}</p>
           <p class="meta">${Object.entries({...kinds,listen:"听力",shadow:"跟读",game:"游戏"}).map(([k,v])=>v+" "+sum(k)).join(" · ")}</p>`;
       }
       $("[data-period]").onchange=$("[data-stat]").onchange=update;
       update();
     };
     screen(head("英语练习","",false)+btn("home","刷新教材"));
-    task(on.home);
+    const reserved=goalSession;
+    goalSession=null;
+    task(async()=>{await on.home();if(reserved && live()) await on.resume(reserved);});
   }
-  return {open,leave};
+  function openGoal(id) {goalSession=id;go("english");}
+  return {open,leave,openGoal};
 })();

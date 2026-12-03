@@ -371,7 +371,7 @@ async function gamePage() {
       const dateLabel=stamp=>new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",month:"short",day:"numeric"}).format(new Date(stamp*1000));
       const items=library.filter(([,item])=>category==="全部"||category===item.group||item.tags?.includes(category));
       box.innerHTML='<section class="park-library" aria-labelledby="park-library-title"><div class="park-library-head"><div><h2 id="park-library-title">游戏收藏室</h2><p>'+
-        (data.entertainmentMode?"娱乐模式已开启，今天免费游玩。":data.unlocked?"今日练习已完成，可以进入乐园。":"完成本年级的每日练习后，即可开局。")+
+        (data.entertainmentMode?"娱乐模式已开启，今天免费游玩。":data.unlocked?"已满足今天的入园条件，可以进入乐园。":state.confirmedWallet?.policy==="B"?"完成今日约定的学习或家务目标，或完成本年级每日练习，即可开局。":"完成本年级的每日练习后，即可开局。")+
         '</p></div>'+balance+'</div><div class="park-filters" role="group" aria-label="按玩法筛选">'+groups.map(group=>
           '<button type="button" data-group="'+group+'" aria-pressed="'+(category===group)+'">'+group+'</button>').join("")+'</div>'+
         '<div class="park-shelf">'+items.map(([key,item])=>'<button type="button" class="park-app park-entry" data-park="open-'+key+'">'+
@@ -425,6 +425,8 @@ async function gamePage() {
       return;
     }
     const owned=new Set(Object.entries(ownedStickers()).filter(([k])=>k.startsWith("draw:"+level+":")).map(([,v])=>v));
+    const borrowing=data.starterLoan&&!owned.has("pokemon-25");
+    if(data.starterLoan)owned.add("pokemon-25");
     const aiOptions=screen==="expedition"?cards.filter(c=>owned.has(c.id)):[];
     if(data.entertainmentMode)owned.add("pokemon-25");
     const options=cards.filter(c=>owned.has(c.id));
@@ -451,6 +453,7 @@ async function gamePage() {
       select.onchange=update;update();
       return;
     }
+    if(borrowing)html+='<p>可借用皮卡丘作为基础伙伴，借用不花星星。</p>';
     html+='<h3 id="park-picker-title">选择出场伙伴</h3>'+(chosen?
       '<div id="park-picker" class="park-picker" role="radiogroup" aria-labelledby="park-picker-title">'+options.map(c=>
         '<label class="park-option"><input type="radio" name="park-partner" value="'+escapeHtml(c.id)+'" '+(c===chosen?'checked':'')+'>'+
@@ -500,7 +503,7 @@ async function gamePage() {
       (!data.lessonUsed?btn("免费教学 · 借用皮卡丘","start-lesson",rest||!data.unlocked):"")+'</section>'+
       (data.challenge?'<section><h3>'+data.challenge.title+'</h3><p>'+portrait(data.challenge.card)+escapeHtml(byCard.get(data.challenge.card)?.name)+'</p><p>'+
       data.challenge.hint+' 能量不足时改为守护。</p>'+(data.challenge.cleared?'<p>今日已通关 ✓</p>':'')+ticket("challenge",true)+'</section>':'')+
-      '<section><h3>好友对战</h3><label><input type="checkbox" id="duel-equal-ranks"> 同阶友谊场</label>'+
+      '<section><h3>好友对战</h3><label><input type="checkbox" id="duel-equal-ranks" '+(data.starterLoan?'checked':'')+'> 同阶友谊场</label>'+
       '<p>建房时勾选，双方关闭品质额外招式与被动，保留各自的专属技能、战术与接力。</p>'+roomControls+'</section></div>'+
       (data.duelBadges?'<details><summary>对决徽记 · '+data.duelBadges.length+' / '+Object.keys(duelBadges).length+'</summary><ul>'+Object.entries(duelBadges).map(([key,[name,rule]])=>'<li>'+name+'（'+(data.duelBadges.includes(key)?'已获得':'待解锁')+'） · '+rule+'</li>').join('')+'</ul><p>完整打完一局后保存，可在胜、平、负局中取得。</p></details>':'')+
       '<details><summary>对决规则</summary><p>标准局每方 '+(data.duelRules?.maxHp??12)+' 点生命，最多 '+(data.duelRules?.maxRounds??6)+' 回合。到达上限时，剩余生命较多的一方获胜，同值平局。进攻造成 3 点伤害，守护抵挡 2 点并回复 1 能量，专属技能消耗 2 能量。双方同时选招。R 解锁副技能，每队两次。SR 解锁半血回能，SSR 解锁消耗 2 能量的奥义，UR 可在能量不足时免费释放专属技能。这三项每队各一次。</p></details>';

@@ -7,6 +7,7 @@ from math import isqrt
 
 from admin_console import rows
 from family_growth import CATEGORIES, PAGE_SIZE, point_scale, require, scheduled, wallet
+import family_shop
 
 
 BADGES = (
@@ -39,7 +40,9 @@ def checkin_rows(db, sql, args):
 
 
 def planned_tasks(db, owner, days):
-    templates = rows(db,"""SELECT id,title,condition,category,difficulty,minutes,points,review,startDay,repeat,archivedOn
+    templates = rows(db,"""SELECT id,title,condition,category,difficulty,minutes,
+        CASE WHEN settlementSource IN ('household','contribution') THEN points ELSE 0 END AS points,review,startDay,repeat,archivedOn,
+        growthPolicy,settlementSource,priority,separateWork,linkedGoal,coalesce(contractXp,points) AS xp
         FROM family_tasks WHERE owner=? AND startDay<=? AND
         ((archivedOn IS NULL OR archivedOn>=?) AND (repeat='daily' OR startDay>=?)
          OR EXISTS(SELECT 1 FROM family_checkins WHERE task=family_tasks.id AND day BETWEEN ? AND ?))
@@ -49,13 +52,15 @@ def planned_tasks(db, owner, days):
         LEFT JOIN family_media m ON m.task=c.task AND m.day=c.day
         WHERE t.owner=? AND c.day BETWEEN ? AND ?""",(owner,days[0],days[-1]))
     by_key = {(r["task"],r["day"]):r for r in records}
+    slots = {(r["task"],r["day"]):r for r in rows(db,"""SELECT task,day,grade,points,xp,outcome
+        FROM growth_family_slots WHERE owner=? AND day BETWEEN ? AND ?""",(owner,days[0],days[-1]))}
     result = []
     for day in days:
         for task in templates:
             record = by_key.get((task["id"],day))
             if record or scheduled(task,day):
                 result.append({**task,"day":day,"status":"open","note":"","mediaType":None,"version":0,
-                               "ai":None,"parent":None,**(record or {})})
+                               "ai":None,"parent":None,**(record or {}),**slots.get((task["id"],day),{})})
     return result
 
 
@@ -137,26 +142,30 @@ def overview(db, owner, params, day, parent):
     level, level_start, next_level = level_progress(xp)
     ledger_page = page_number(params,"ledgerPage")
     ledger_total, = db.execute("SELECT count(*) FROM family_ledger WHERE owner=?",(owner,)).fetchone()
-    entries = rows(db,"""SELECT id,day,title,reason,points,xp FROM family_ledger WHERE owner=?
+    entries = rows(db,"""SELECT id,day,grade,title,reason,points,xp FROM family_ledger WHERE owner=?
         ORDER BY id DESC LIMIT ? OFFSET ?""",(owner,PAGE_SIZE,(ledger_page-1)*PAGE_SIZE))
-    rewards = rows(db,"SELECT id,title,cost FROM family_rewards WHERE owner=? AND archived=0 ORDER BY id",(owner,))
-    redemption_page = page_number(params,"redemptionPage")
-    redemption_from = " FROM family_redemptions c JOIN family_rewards r ON c.reward=r.id WHERE r.owner=?"
-    history = rows(db, "SELECT c.id,c.day,c.status,r.id reward,r.title,r.cost"+redemption_from+
-                   " ORDER BY c.id DESC LIMIT ? OFFSET ?",(owner,PAGE_SIZE,(redemption_page-1)*PAGE_SIZE))
-    redemption_total, = db.execute("SELECT count(*)"+redemption_from,(owner,)).fetchone()
     summary = dict(points=points,xp=xp,level=level,levelStart=level_start,nextLevel=next_level,
                    streak=streak,completedToday=sum(t["status"]=="approved" for t in today_tasks),plannedToday=len(today_tasks))
     result = dict(today=day,period=period,summary=summary,tasks=tasks,trend=trend,achievements=badges,
-                  distribution=distribution,rewards=rewards,redemptions=history,redemptionPage=redemption_page,
-                  redemptionTotal=redemption_total,ledger=entries,ledgerPage=ledger_page,ledgerTotal=ledger_total)
+                  distribution=distribution,ledger=entries,ledgerPage=ledger_page,ledgerTotal=ledger_total)
+    result.update(family_shop.snapshot(db,owner,params,day,points))
     if parent:
+        from growth_budget import trial_active
+        result["growthPolicy"] = "B1" if trial_active(db,owner,day) else "A"
+        if result["growthPolicy"]=="B1":
+            result["subjectGoals"]=rows(db,"""SELECT id,domain,purpose,day FROM growth_learning_goals
+                WHERE owner=? AND day=? AND state!='cancelled' AND NOT EXISTS
+                (SELECT 1 FROM family_tasks WHERE owner=? AND linkedGoal=growth_learning_goals.id)
+                ORDER BY id""",(owner,day,owner))
         result["pointScale"] = point_scale(db, owner)
-        result["plans"] = rows(db,"""SELECT id,title,condition,difficulty,points,minutes,review,category,startDay,repeat
+        result["plans"] = rows(db,"""SELECT id,title,condition,difficulty,
+            CASE WHEN settlementSource IN ('household','contribution') THEN points ELSE 0 END AS points,
+            minutes,review,category,startDay,repeat,growthPolicy,settlementSource,priority,separateWork,linkedGoal,coalesce(contractXp,points) AS xp
             FROM family_tasks WHERE owner=? AND archivedOn IS NULL AND (repeat='daily' OR startDay>=?)
             ORDER BY startDay,id""",(owner,day))
         review_page = page_number(params,"reviewPage")
-        checkin_select = "SELECT t.id task,t.title,t.condition,t.points,c.day,c.status,c.note,c.version,c.ai,c.parent,m.mime AS mediaType"
+        checkin_select = """SELECT t.id task,t.title,t.condition,CASE WHEN t.settlementSource IN ('household','contribution')
+            THEN t.points ELSE 0 END AS points,t.separateWork,t.linkedGoal,c.day,c.status,c.note,c.version,c.ai,c.parent,m.mime AS mediaType"""
         checkin_from = """ FROM family_tasks t JOIN family_checkins c ON c.task=t.id
             LEFT JOIN family_media m ON m.task=c.task AND m.day=c.day WHERE t.owner=?"""
         pending_from = checkin_from + " AND c.status='pending'"

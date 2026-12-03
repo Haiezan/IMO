@@ -32,12 +32,21 @@ def level(state, kind, now):
     return LEVELS[5 if state and now >= state["due"] else rank(state, kind)]
 
 
+def highest_stage(state,intervals):
+    # Historical resets predate this marker. passedDue is a conservative ceiling for old data.
+    return max(state.get("stage",0),state.get("highestStage",min(len(intervals)-1,state.get("passedDue",0))))
+
+
 def update(state, *, now, kind, mode, correct, answer, ms, hint, intervals=INTERVALS, practiced=None):
     """Update one learner/concept in place. Return eligibility facts for the ledger."""
     first = not state
     # Delayed parent review cannot turn an early submission into due practice.
     practiced = now if practiced is None else min(practiced, now)
     reviewed = bool(state and practiced >= state["due"])
+    high=highest_stage(state,intervals)
+    next_stage=state.get("stage",0)+1
+    review_node=(next_stage if reviewed and date_at(practiced)>date_at(state.get("at",now)) and
+                 high<next_stage<len(intervals) else None)
     independent = correct is True and not hint
     failed = correct is False or (correct is None and answer == "again")
     if first:
@@ -94,5 +103,6 @@ def update(state, *, now, kind, mode, correct, answer, ms, hint, intervals=INTER
         state["due"] = min(state["due"], now + interval)
     mastered = rank(state, kind) in (3, 4) and not state["ever"]
     state["ever"] |= mastered
-    return dict(first=first, reviewed=reviewed, independent=independent,
+    state["highestStage"]=max(high,state["stage"])
+    return dict(first=first, reviewed=reviewed, independent=independent,reviewNode=review_node,
                 new_success=new_success, mastered=mastered)

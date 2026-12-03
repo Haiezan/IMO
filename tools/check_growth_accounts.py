@@ -1,0 +1,39 @@
+"""Read-only comparison of shadow postings and legacy family wallet balances."""
+import argparse
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+import sys
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import growth_accounting
+
+
+def check(path):
+    with closing(sqlite3.connect(path.resolve(strict=True).as_uri()+"?mode=ro",uri=True)) as db:
+        db.execute("BEGIN")
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='growth_postings'").fetchone():
+            raise ValueError("此库尚未建立影子账本。")
+        dirty, = db.execute("SELECT count(*) FROM growth_dirty").fetchone()
+        differences = []
+        accounts = 0
+        for owner, in db.execute("SELECT id FROM users WHERE id NOT IN (SELECT owner FROM administrators)"):
+            accounts += 1
+            for grade in range(1,9):
+                diff = growth_accounting.compare(db,owner,grade)
+                if diff:
+                    differences.append((grade,diff))
+        return accounts,dirty,differences
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--database",type=Path,required=True)
+    try:
+        accounts,dirty,differences = check(parser.parse_args().database)
+    except (ValueError,OSError,sqlite3.Error) as error:
+        parser.exit(2,str(error)+"\n")
+    print(f"核对 {accounts} 个账号、{accounts*8} 个年级钱包，待结算 {dirty} 项，差异 {len(differences)} 项。")
+    for grade,diff in differences:
+        print(f"{grade} 年级",diff)
+    sys.exit(bool(differences or dirty))

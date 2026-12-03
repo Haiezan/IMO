@@ -155,7 +155,83 @@ def check_homework(adult, child, base, image):
         expect(card.locator("details")).to_contain_text(result)
 
 
-def check(browser, base, password):
+def check_trial_budget(browser,adult,base,path):
+    """Exercise the negotiated A/B transition against its own SQLite host and real parent and child sessions."""
+    from contextlib import closing
+    from playwright.sync_api import expect
+    import homework
+    name="试点预约学生"
+    password=secrets.token_urlsafe(18)
+    headers={"Origin":base}
+    created=adult.request.post(base+"/api/admin/accounts",headers=headers,data={"name":name,"grade":4,"password":password})
+    assert created.status==201,created.text()
+    owner=created.json()["id"]
+    editor=adult.locator("form").filter(has=adult.get_by_role("button",name="分配给这个孩子"))
+    def family_page():
+        adult.get_by_role("link",name="家庭任务",exact=True).click()
+        adult.get_by_role("link",name=name+" · 4 年级").click()
+    def draft(title,category):
+        adult.get_by_label("任务名称",exact=True).fill(title)
+        adult.get_by_label("怎样算完成").fill("做完后向家长说明过程。")
+        editor.locator("select[name=category]").select_option(category)
+    old,new="试点前约好的收纳","自己测量并绘制餐桌图"
+    family_page()
+    draft(old,"chore")
+    adult.get_by_role("button",name="分配给这个孩子").click()
+    expect(adult.get_by_text(old,exact=True)).to_be_visible()
+    adult.get_by_role("link",name="账号管理",exact=True).click()
+    adult.get_by_role("link",name=name,exact=True).click()
+    adult.get_by_role("link",name="成长与奖励",exact=True).click()
+    adult.get_by_text("学习和家庭计奖试点",exact=True).click()
+    enroll=adult.get_by_role("button",name="启用 B 档",exact=False)
+    expect(enroll).to_be_disabled()
+    adult.get_by_label("我已核对近期收入和旧约",exact=False).check()
+    enroll.click()
+    expect(adult.get_by_role("button",name="撤销试点预约")).to_be_visible()
+    # Only this disposable fixture is aged. No mocks alter the actual eligibility/contract/settlement logic.
+    assert path.name=="fixture.sqlite3"
+    with closing(lan.connect(path)) as db,db:
+        assert db.execute("SELECT start_day FROM growth_enrolments WHERE owner=?",(owner,)).fetchone()[0]>homework.today()
+        db.execute("UPDATE growth_enrolments SET start_day=? WHERE owner=?",(homework.today(),owner))
+    family_page()
+    draft(new,"math")
+    adult.get_by_label("试点任务奖励来源").select_option("household")
+    editor.locator("select[name=evidenceOrigin]").select_option("paper")
+    adult.get_by_role("button",name="分配给这个孩子").click()
+    expect(adult.get_by_role("alert")).to_contain_text("只能记录")
+    editor.locator("select[name=evidenceOrigin]").select_option("separate")
+    adult.get_by_label("独立作品要交付什么",exact=False).fill("自己量桌边，绘制一张带标尺的桌面图。")
+    adult.get_by_label("难度与积分").select_option("2")
+    adult.get_by_role("button",name="分配给这个孩子").click()
+    expect(adult.get_by_text(new,exact=True)).to_be_visible()
+    # Both the existing agreement and the new independently reviewed work retain their amounts.
+    snap=adult.request.get(base+"/api/admin/family?owner="+owner).json()
+    assert [(p["growthPolicy"],p["points"]) for p in snap["plans"]]==[("A",3),("B1",5)]
+    if not adult.request.post(base+"/api/admin/grade",headers=headers,data={"id":owner,"previousGrade":4,"grade":5}).ok:
+        raise AssertionError("fixture grade change failed")
+    with browser.new_context(viewport={"width":390,"height":844}) as student:
+        child=student.new_page()
+        assert student.request.post(base+"/api/login",headers=headers,data={"name":name,"password":password}).ok
+        child.goto(base+"/#tasks")
+        for title in (old,new):
+            card=child.locator("article[data-task]").filter(has=child.get_by_role("heading",name=title,exact=True))
+            card.get_by_role("button",name="打卡",exact=True).click()
+            child.get_by_label("做了什么").fill("我已经完成，并给家长看了成果。")
+            child.get_by_role("button",name="保存并打卡").click()
+            expect(card.locator("[data-status=pending]")).to_be_visible()
+        adult.reload()
+        for title in (old,new):
+            approve=adult.locator("li").filter(has_text=title).get_by_role("button",name="确认完成",exact=True)
+            approve.click()
+            expect(approve).to_have_count(0)
+        child.reload()
+        expect(child.locator("article[data-task] [data-status=approved]")).to_have_count(2)
+        assert child.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        data=student.request.get(base+"/api/family").json()
+        assert sorted((r["title"],r["grade"],r["points"],r["xp"]) for r in data["ledger"])==sorted([(old,5,3,3),(new,4,5,5)])
+
+
+def check(browser, base, password, path):
     from playwright.sync_api import expect
     parent = browser.new_context(viewport={"width":1366,"height":900})
     student = browser.new_context(viewport={"width":390,"height":844},has_touch=True)
@@ -205,6 +281,14 @@ def check(browser, base, password):
         adult.get_by_label("单步",exact=True).fill("4")
         adult.get_by_role("button",name="保存积分规则").click()
         expect(adult.get_by_label("难度与积分")).to_contain_text("单步 · 4 分")
+        adult.get_by_text("预演家庭任务预算",exact=True).click()
+        preview = adult.locator("details").filter(has=adult.get_by_role("button",name="查看七日预演"))
+        preview.get_by_role("checkbox").check()
+        preview.get_by_label("拟定积分").fill("2")
+        preview.get_by_role("button",name="查看七日预演").click()
+        expect(preview.get_by_text("已预留（模拟）",exact=True).first).to_be_visible()
+        assert preview.evaluate("el => el.scrollWidth <= el.clientWidth")
+        adult.get_by_text("预演家庭任务预算",exact=True).click()
         # A temporary read failure must leave a working retry action in the normal student UI.
         child.route("**/api/family?**",lambda route:route.abort(),times=1)
         child.goto(base+"/#tasks")
@@ -251,13 +335,28 @@ def check(browser, base, password):
 
         child.goto(base+"/#shop")
         child.reload()
+        child.get_by_role("button",name="设为心愿",exact=True).click()
+        expect(child.get_by_role("button",name="当前心愿",exact=True)).to_be_disabled()
+        expect(child.get_by_role("progressbar",name="心愿积分进度")).to_have_attribute("value","3")
+        shop_grade = child.get_by_label("消费年级")
+        shop_grade.select_option("2")
+        expect(child.get_by_role("button",name="积分不足",exact=True)).to_be_disabled()
+        shop_grade.select_option("3")
         child.get_by_role("button",name="申请兑换",exact=True).click()
         expect(child.get_by_role("button",name="取消申请")).to_be_visible()
         adult.reload()
+        adult.get_by_text("先同意，稍后兑现",exact=True).click()
+        adult.get_by_label("给孩子的话（选填）").fill("周末一起去。")
+        adult.get_by_role("button",name="同意申请",exact=True).click()
+        expect(adult.get_by_text("周末一起去。",exact=True)).to_be_visible()
+        child.reload()
+        expect(child.get_by_role("button",name="申请取消",exact=True)).to_be_visible()
+        expect(child.get_by_text("家长留言 · 周末一起去。",exact=True)).to_be_visible()
         adult.get_by_role("button",name="确认已兑现").click()
         expect(adult.get_by_text("已兑现",exact=False)).to_be_visible()
         child.reload()
         expect(child.get_by_text("已兑现",exact=False)).to_be_visible()
+        expect(child.get_by_role("heading",name="已实现的心愿",exact=True)).to_be_visible()
         child.get_by_role("button",name="成长徽章",exact=True).click()
         expect(child.get_by_role("heading",name="迈出第一步")).to_be_visible()
         child.get_by_role("button",name="里程碑",exact=True).click()
@@ -276,6 +375,7 @@ def check(browser, base, password):
         check_batch(adult,student,base)
         check_video(adult,child,base)
         check_homework(adult,child,base,image.getvalue())
+        check_trial_budget(browser,adult,base,path)
         assert not errors, errors
     except Exception:
         print("Browser errors:", errors, "Failed requests:", failed_requests)
@@ -296,16 +396,21 @@ def main():
         path = Path(directory)/"fixture.sqlite3"
         password = secrets.token_urlsafe(18)
         lan.provision_admin(path,password)
+        from contextlib import closing
+        with closing(lan.connect(path)) as db:
+            lan.sticker_boxes.initialize(db)
+            lan.growth_accounting.enable(db,path)
         with FamilyServer(("127.0.0.1",0),QuietHandler) as server:
             host = f"127.0.0.1:{server.server_port}"
             server.hosts, server.database = {host}, path
+            server.growth_preview=True
             thread = Thread(target=server.serve_forever,daemon=True)
             thread.start()
             try:
                 with patch("family_assessment.assess", side_effect=fixture_assessment), sync_playwright() as engine:
                     browser = (engine.webkit.launch(headless=True) if args.channel=="webkit" else engine.chromium.launch(channel=args.channel,headless=True))
                     try:
-                        check(browser,"http://"+host,password)
+                        check(browser,"http://"+host,password,path)
                         print("家庭端到端流程通过。",browser.browser_type.name,browser.version)
                     finally:
                         browser.close()

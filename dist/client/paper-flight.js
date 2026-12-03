@@ -155,7 +155,7 @@ function mountPaperFlight(box, recordKey, request) {
   let saved=null, storageFailed=false;
   const models=paperFleet;
   let boards, boardType="grade", expanded=false, run, segment, seed, limit, ticks, flaps, collected;
-  let model=0, offset=0, alertUntil=0, spark=null, rankAtStart=null;
+  let model=0, offset=0, alertUntil=0, spark=null, rankAtStart=null, recordOnly=false;
   const verifiedBest=()=>boards?.grade.mine?.score || 0;
   const midpoint=i=>240+(i>=3 ? wave(i) : Math.trunc(wave(i)*i/6));
   const wave=i=>Math.abs((i*39+seed)%260-130)-65;
@@ -189,7 +189,7 @@ function mountPaperFlight(box, recordKey, request) {
       const [server,rank]=await Promise.all([request({op:"flightResume",run:item.run}),request({op:"flightBoards"})]);
       if(!stage.isConnected)return;
       if(server.seed!==item.seed || (server.segment!==item.segment && server.segment!==item.segment+1))throw Error("存档已更新，可放弃本机存档后重新起飞。");
-      boards=rank;rankAtStart=rank;renderDock();seed=server.seed;run=item.run;segment=server.segment;limit=server.limit;
+      boards=rank;rankAtStart=rank;renderDock();seed=server.seed;run=item.run;segment=server.segment;limit=server.limit;recordOnly=server.recordOnly;
       rules=server.rules;starVersion=server.starVersion;
       model=models[item.model]?item.model:0;previousBest=item.previousBest;
       const revived=segment!==item.segment;
@@ -247,7 +247,7 @@ function mountPaperFlight(box, recordKey, request) {
     else return;
     renderDock();
   };
-  function updateLoot(){loot.textContent="★ "+collected.size+" / "+limit+(precisionStreak?" · 连续穿心 "+precisionStreak+" 门":"");}
+  function updateLoot(){loot.textContent=(recordOnly?"飞行拾星 ":"★ ")+collected.size+" / "+limit+(precisionStreak?" · 连续穿心 "+precisionStreak+" 门":"");}
   async function loadBoards(){
     try {const initial=await request({op:"flightBoards"});if(mode==="ready"){boards=initial;renderDock();model=Number(picker.value);}}
     catch {if(mode==="ready")dock.querySelector(".flight-standing").textContent="榜单暂未载入，起飞时重试";}
@@ -302,7 +302,7 @@ function mountPaperFlight(box, recordKey, request) {
         if(!stage.isConnected)return;
         if(start.starVersion!==2)throw Error("请从最新版乐园入口起飞。");
         reset();boards=start.boards;rankAtStart=boards;renderDock();model=Number(picker.value);
-        previousBest=verifiedBest();seed=start.seed;limit=start.limit;rules=start.rules;starVersion=start.starVersion;segment=ticks=0;flaps=[];
+        previousBest=verifiedBest();seed=start.seed;limit=start.limit;recordOnly=start.recordOnly;rules=start.rules;starVersion=start.starVersion;segment=ticks=0;flaps=[];
         collected=new Set(); offset=250;notice.textContent="";spark=null;
         mode="play";dock.hidden=panel.hidden=true;pause.hidden=counter.hidden=loot.hidden=false;
         counter.textContent="0";updateLoot(); velocity=rules.flapVelocity;checkpoint();
@@ -339,7 +339,7 @@ function mountPaperFlight(box, recordKey, request) {
   async function settle(){
     mode="settling";action.disabled=true;home.disabled=true;
     checkpoint();
-    show("飞行结束","正在结算成绩和星星…","结算中");
+    show("飞行结束","正在核对本局成绩…","结算中");
     try{
       const result=await request({op:"flightSettle",run,segment,ticks,flaps});
       if(!stage.isConnected)return;
@@ -352,7 +352,8 @@ function mountPaperFlight(box, recordKey, request) {
       const stats=result.precision;
       const tips={ceiling:"触到上边界，稍晚一点再抬升。",ground:"落到地面，下次提前轻点。",upperGate:"碰到门洞上沿，过门前留一点下滑空间。",lowerGate:"碰到门洞下沿，过门前稍早抬升。"};
       const review=stats?"　本段穿心 "+stats.precise+" 门，最长连穿 "+stats.best+" 门。"+tips[stats.crash]:"";
-      show(title,"本局 "+score+" 分 · 个人最佳 "+verifiedBest()+" 分 · 入账 "+result.award+" 颗星星"+(unlocked.length?" · 下局换装"+unlocked.at(-1).name:"")+review,"再飞一次");
+      const reward=result.recordOnly?" · 本段拾星 "+result.collected+" 颗（飞行纪录）":" · 入账 "+result.award+" 颗星星";
+      show(title,"本局 "+score+" 分 · 个人最佳 "+verifiedBest()+" 分"+reward+(unlocked.length?" · 下局换装"+unlocked.at(-1).name:"")+review,"再飞一次");
       renderDock();offer(result.stars);action.focus({preventScroll:true});
     }catch(error){mode="settleError";show("成绩待结算",error.message,"重试结算");}
     finally{action.disabled=home.disabled=false;}
