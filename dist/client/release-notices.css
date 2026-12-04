@@ -5,8 +5,8 @@
 .release-window {display:block;flex:1;overflow:hidden;height:1.6rem;color:var(--ink)}
 .release-track,.release-track span {display:block}
 .release-track span {line-height:1.6rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.release-track {animation:release-scroll 12s infinite}
-@keyframes release-scroll {0%,44% {transform:translateY(0)} 50%,94% {transform:translateY(-1.6rem)} 100% {transform:translateY(-3.2rem)}}
+.release-track {animation:release-scroll 18s infinite}
+@keyframes release-scroll {0%,29% {transform:translateY(0)} 33.333%,62% {transform:translateY(-1.6rem)} 66.667%,96% {transform:translateY(-3.2rem)} 100% {transform:translateY(-4.8rem)}}
 .release-strip:hover .release-track,.release-strip:focus-within .release-track,.release-strip[data-paused] .release-track {animation-play-state:paused}
 .release-pause {padding:.4rem;min-width:2rem}
 #release-details {box-sizing:border-box;width:min(32rem,calc(100% - 2rem));max-height:80vh;overflow:auto;padding:1.4rem;color:var(--ink);background:var(--surface)}
