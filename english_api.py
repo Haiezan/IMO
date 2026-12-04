@@ -208,8 +208,13 @@ def online_text(db, uid, grade, text, lang="en-US"):
                    for _,item in ctx.items.values())
     for _, item in ctx.items.values():
         lines = item.get("lines", [])
-        if lines and text == " ".join(line["en"] for line in lines):
-            return True
+        if lines:
+            passage = " ".join(line["en"] for line in lines)
+            if text == passage:
+                return True
+            if text in passage and any(text == line["en"] for line in
+                                       engine.speakers.annotate(item)["lines"]):
+                return True
         for line in (item, *lines):
             en = line.get("en")
             if en and text in (en, f"Can you use “{en}”?"):

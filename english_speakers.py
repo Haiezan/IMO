@@ -17,6 +17,43 @@ TITLED = re.compile(r"(Mr|Mrs|Ms|Miss)\.? [A-Z][A-Za-z'-]+")
 def image_roles():
     return json.loads(Path(__file__).with_name("english_speaker_map.json").read_text("utf8"))
 
+@lru_cache(maxsize=1)
+def line_wraps():
+    return json.loads(Path(__file__).with_name("english_line_wraps.json").read_text("utf8"))
+
+def join_wrapped_lines(lines, continuations):
+    result = []
+    for index, line in enumerate(lines):
+        prev = result[-1] if result else {}
+        if (index in continuations and prev and prev.get("page") == line.get("page")
+                and not any(key in part for part in (prev, line) for key in ("audio", "zh"))
+                and not line.get("reply") and not LABEL.fullmatch(line["en"])
+                and (not line.get("speaker") or prev.get("speaker") == line["speaker"])
+                and len(prev["en"]) + len(line["en"]) < 1000):
+            # A middle printed line can finish one sentence and begin the next.
+            # Preserve that sentence break instead of turning a paragraph into one row.
+            left = line["en"]
+            remainder = ""
+            if index + 1 in continuations:
+                for boundary in re.finditer(r'(?<=[.!?])\s+(?=["“]?[A-Z])', left):
+                    prefix = left[:boundary.start()]
+                    if not re.search(r"(?:\b(?:Mr|Mrs|Ms|Dr|St)|\b[A-Z])\.$", prefix):
+                        remainder = left[boundary.end():]
+                        left = prefix
+                        break
+            merged = dict(prev, en=prev["en"] + " " + left)
+            if "spoken" in prev:
+                merged["spoken"] = prev["spoken"] + " " + left
+            result[-1] = merged
+            if remainder:
+                tail = dict(line, en=remainder)
+                if prev.get("speaker"):
+                    tail.update(speaker=prev["speaker"], voiceGroup=prev["voiceGroup"])
+                result.append(tail)
+        else:
+            result.append(line)
+    return result
+
 def voice_group(name):
     if name in FEMALE or name.startswith(("Mrs ", "Mrs. ", "Miss ", "Ms ", "Ms. ")):
         return "female"
@@ -47,7 +84,7 @@ def annotate(item):
         if speaker:
             line = dict(line, speaker=speaker, voiceGroup=voice_group(speaker))
         annotated.append(line)
-    return dict(item, lines=annotated)
+    return dict(item, lines=join_wrapped_lines(annotated, line_wraps().get(digest, ())))
 
 def spoken_text(text, dialogue):
     # The caller checks the *full*, unmodified line against the student's permitted book first.
