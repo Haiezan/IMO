@@ -227,6 +227,7 @@ def speech(handler, db, uid, grade, data):
         return handler.reply(403, {"error":"此片段没有在线朗读授权。"})
     if data.get("action") == "check":
         return handler.reply(200, {"allowed":online})
+    text = engine.speakers.spoken_text(text, lang=="en-US" and data.get("dialogue") is True)
     chunks = [dict(lang=lang,voice=data.get("voice",""),text=text[i:i+200])
               for i in range(0,len(text),200) if text[i:i+200].strip()]
     if not host_speech.WORKERS.acquire(timeout=2):

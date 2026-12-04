@@ -5,6 +5,24 @@ const {readFileSync} = require("node:fs");
 const vm = require("node:vm");
 const source = readFileSync(require("node:path").join(__dirname,"dist/client/english-media.js"),"utf8");
 
+test("dialogue voices stay consistent across turns and respect offline mode",()=>{
+  const script=readFileSync(require("node:path").join(__dirname,"dist/client/narration.js"),"utf8");
+  let names=["Jenny","Guy","Sonia"];
+  const hostNarration={voices:()=>names.map(name=>({name,lang:"en-US",provider:"home"}))};
+  const narration=vm.runInNewContext(script+";narration",{
+    window:{hostNarration},cacheKey:"demo",localStorage:{getItem:()=>null}
+  });
+  const cast={Janet:"female",Jiamin:"male",Xiaoling:"female"};
+  const choose=(name,online=true)=>narration.dialogueVoice(name,cast,online)?.voice.name;
+  assert.equal(choose("Jiamin"),"Guy");
+  assert.equal(choose("Janet"),"Jenny");
+  assert.equal(choose("Xiaoling"),"Sonia");
+  assert.equal(choose("Janet",false),undefined);
+  names=["Guy"];
+  assert.equal(choose("Janet"),"Guy");
+  assert.equal(choose("Narrator"),undefined);
+});
+
 function setup({voices=[], audioFails=false, hostFails=false, getUserMedia, recorder}={}) {
   const calls=[], document=new EventTarget(), window=new EventTarget();
   const windowSpeech=window.speechSynthesis={

@@ -131,7 +131,9 @@ def _check_item(item, pages, ids):
         return
     previous = ""
     for line in _array(item.get("lines"), "lines", 1, 120):
-        _fields(line, "en", "zh audio page reply")
+        _fields(line, "en", "zh audio page reply speaker")
+        if "speaker" in line:
+            _text(line["speaker"], "speaker", 32)
         _text(line["en"], "line")
         _require(type(line.get("reply",False)) is bool and
                  (not line.get("reply") or previous.endswith("?")), "reply")

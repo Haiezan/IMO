@@ -106,7 +106,7 @@ const englishMedia = (() => {
       if(capture) throw Error("请先停止录音。");
       const job=current=new AbortController(), signal=job.signal;
       unlock();
-      const zh=lang==="zh-CN", text=zh?item.zh:item.en;
+      const zh=lang==="zh-CN", text=zh?item.zh:item.spoken||item.en;
       if(!text)throw Error(zh?"这题没有中文释义，请换一题。":"这题没有可朗读的英文。");
       if(!zh&&url(item.audio)) {
         label("教材音频");
@@ -116,7 +116,8 @@ const englishMedia = (() => {
       const loading=voices?.loadEnglishVoices();
       if(loading)await Promise.race([loading,new Promise(resolve=>setTimeout(resolve,1800))]);
       if(signal.aborted)return false;
-      const selected=voices?.englishVoice(lang);
+      const selected=(!zh && item.speaker && voices?.dialogueVoice?.(item.speaker,item.cast,online)) || voices?.englishVoice(lang);
+      const requestText=!zh && item.spoken && item.spoken!==item.en?{text:item.en,dialogue:true}:{text};
       const blocked=selected?.online&&!online;
       const locale=zh?/^(zh|cmn)\b/i:/^en\b/i;
       const device=synth?.getVoices().find(v=>v.localService===true && locale.test(v.lang.replace("_","-")));
@@ -127,11 +128,11 @@ const englishMedia = (() => {
       for(const choice of attempts)try {
         const {voice}=choice;
         const source=(choice.host?"家庭主机":"设备")+(choice.online?"在线":"离线")+"合成";
-        const description=fallback+source+(choice.label?" · "+choice.label:"");
+        const description=(item.speaker?item.speaker+" · ":"")+fallback+source+(choice.label?" · "+choice.label:"");
         label(description);
         if(!choice.host) {
           if(choice.online){
-            const rule=await host("speech",{action:"check",online:true,text,lang},signal);
+            const rule=await host("speech",{action:"check",online:true,...requestText,lang},signal);
             if(!rule.allowed)throw Error();
           }
           if(signal.aborted)return false;
@@ -140,7 +141,7 @@ const englishMedia = (() => {
           speech.voice=voice;
           return await speak(speech,rate,signal);
         }
-        const request=zh?{text,lang}:{text};
+        const request=zh?{text,lang}:requestText;
         if(voice)request.voice=voice.name;
         if(choice.online)request.online=true;
         const id=JSON.stringify(request);

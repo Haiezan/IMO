@@ -130,6 +130,37 @@ const narration = (() => {
     return {voice,host:viaHost,online:viaHost?Boolean(voice.provider):voice.localService!==true,
       label:isXiaoxiao(voice)?"晓晓":englishLabels.get(voice.name)||voice.name};
   }
+  function dialogueVoice(speaker, cast, online) {
+    if(!cast || !Object.hasOwn(cast,speaker)) return;
+    const lang="en-US", preferred=englishVoice(lang);
+    const inventory=[];
+    for(const voice of host?.voices(lang)||[]) {
+      if(voice.provider && !(online && voice.provider==="home" && englishLabels.has(voice.name))) continue;
+      inventory.push({voice,host:true,online:Boolean(voice.provider),label:voice.name});
+    }
+    if(!hostOnly) for(const voice of voices(lang)) {
+      if(voice.localService || online) inventory.push({voice,host:false,online:!voice.localService,label:voice.name});
+    }
+    if(!inventory.length) return;
+    // Keep voice assignment independent of the sentence where the learner starts.
+    const usage=new Map();
+    const characters=Object.keys(cast).sort((a,b)=>Number(Boolean(cast[b]))-Number(Boolean(cast[a]))||a.localeCompare(b,"en"));
+    for(const name of characters) {
+      function score(choice) {
+        const voiceName=choice.voice.name;
+        const group=/\b(Jenny|Sonia|Zira|Susan|Samantha|Aria|Hazel)\b/i.test(voiceName)?"female":
+          /\b(Guy|David|Mark|George|Daniel|Alex|Ryan)\b/i.test(voiceName)?"male":"";
+        const mismatch=cast[name] && cast[name]!==group?(group?2:1):0;
+        return [mismatch,usage.get(choice)||0,choice.voice.name===preferred?.voice.name?0:1];
+      }
+      const ranked=inventory.map(choice=>({choice,score:score(choice)})).sort((a,b)=>
+        a.score[0]-b.score[0]||a.score[1]-b.score[1]||a.score[2]-b.score[2]||
+        a.choice.label.localeCompare(b.choice.label,"en"));
+      const chosen=ranked[0].choice;
+      if(name===speaker) return chosen;
+      usage.set(chosen,(usage.get(chosen)||0)+1);
+    }
+  }
   const loadEnglishVoices=()=>host?.loadVoices(refresh);
 
   function fill(group) {
@@ -382,5 +413,5 @@ const narration = (() => {
     else if (value) synth?.pause?.();
     else synth?.resume?.();
   }
-  return {supported,settings,play,stop,pause,englishVoice,loadEnglishVoices,preferOnlineEnglish};
+  return {supported,settings,play,stop,pause,englishVoice,dialogueVoice,loadEnglishVoices,preferOnlineEnglish};
 })();

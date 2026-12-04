@@ -18,6 +18,7 @@ import english_memory as memory
 import english_paper as paper
 import english_progress as progress
 import english_questions as questions
+import english_speakers as speakers
 import activity_rewards as awards
 
 SCHEMA = """
@@ -230,6 +231,20 @@ class Context:
     @cached_property
     def pool(self):
         return questions.OptionPool([i for _,i in self.items.values()])
+
+    @cached_property
+    def reading_units(self):
+        return {}
+
+    def reading_item(self, unit, item):
+        if item["kind"] != "text":
+            return item
+        if unit["id"] not in self.reading_units:
+            passages = [speakers.annotate(x) for x in unit["items"] if x["kind"] == "text"]
+            cast = {line["speaker"]:line["voiceGroup"] for passage in passages
+                    for line in passage["lines"] if line.get("speaker")}
+            self.reading_units[unit["id"]] = {p["id"]:dict(p, cast=cast) for p in passages}
+        return self.reading_units[unit["id"]][item["id"]]
 
     def available(self, item):
         key = item["id"]
@@ -621,7 +636,7 @@ def view(ctx,s,feedback=None):
         q = s["plan"][idx]
         unit,item = ctx.items[q["item"]]
         level = memory.level(ctx.states.get(q["item"]),item["kind"],ctx.now)
-        public = questions.visible(q,item,unit,level)
+        public = questions.visible(q,ctx.reading_item(unit,item),unit,level)
     result = dict(id=s["id"],index=idx,book=s["book"],total=s["total"],game=s["game"],growthTrial=use_b_english(ctx,s),
                   question=public,summary=summary(ctx,s["id"]))
     if s["paper"]:
@@ -813,7 +828,7 @@ def listing(ctx,data):
             continue
         if filter_by=="weak" and memory.level(state,item["kind"],ctx.now) in memory.LEVELS[3:5]:
             continue
-        result.append(dict(item,unit=unit["title"],unitId=unit["id"],level=memory.level(state,item["kind"],ctx.now),
+        result.append(dict(ctx.reading_item(unit,item),unit=unit["title"],unitId=unit["id"],level=memory.level(state,item["kind"],ctx.now),
                            due=state.get("due"),saved=key in ctx.saved,wrong=state.get("wrong",0),
                            weak=state.get("weak",False),weakMode=weak_mode,attempts=state.get("attempts",0),
                            correct=state.get("correct",0),graded=state.get("graded",0),

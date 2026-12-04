@@ -20,7 +20,7 @@ function englishStudy(ui) {
     on.play=rate=>{play(item,Number(rate));};
     on.silence=()=>media.stop();
     on.record=(_,b)=>{
-      media.record($("[data-record]"),b,item.en).catch(error=>{if(b.isConnected)status(error.message);});
+      media.record($("[data-record]"),b,item.spoken||item.en).catch(error=>{if(b.isConnected)status(error.message);});
     };
   }
   function scene(s) {
@@ -276,7 +276,7 @@ function englishStudy(ui) {
     const {items}=await api("list",{unit,kind:"text"});
     if(!items.length) throw Error("本单元还没有已收录的课文。");
     items.sort((a,b)=>a.page-b.page);
-    const lines=items.flatMap(item=>item.lines.map((line,i)=>({...line,page:line.page||item.page,
+    const lines=items.flatMap(item=>item.lines.map((line,i)=>({...line,cast:item.cast,page:line.page||item.page,
       section:i===0?item.en:"",zhSource:item.zhSource})));
     screen(head("单元连续朗读")+`<section class="atlas-panel eng-focus" data-reader></section>`);
     reader({en:items[0].unit,lines},"read");
@@ -291,6 +291,7 @@ function englishStudy(ui) {
           ${enabled("shadow")?`<option value="shadow" ${mode==="shadow"?"selected":""}>逐句跟读</option>`:""}
           <option value="half">半隐藏背诵</option><option value="full">完整背诵</option></select></label>
         <label><input type="checkbox" data-zh>中文</label>
+        ${lines.some(line=>line.speaker)?'<label><input type="checkbox" data-roles checked>分角色朗读</label>':""}
       </div>
       <div class="eng-row">${btn("readAll","▶ 连续播放")}${btn("pause","暂停")}
         ${englishMedia.url(x.audio)?btn("original","整篇原音"):""}<small data-voice></small></div>
@@ -333,7 +334,7 @@ function englishStudy(ui) {
       $("[data-mic]").innerHTML="";
       $(".eng-definition").textContent="";
       rows.innerHTML=lines.map((v,i)=>`<div>${btn("readOne","▶ "+(i+1),i,"textbtn",`aria-label="播放第${i+1}句"`)}
-        <div lang="en">${v.section?`<b>${esc(v.section)}</b><br>`:""}${tokens(v.en)}${v.page&&v.page!==x.page?` <small>第 ${v.page} 页</small>`:""}
+        <div lang="en">${v.section?`<b>${esc(v.section)}</b><br>`:""}${v.speaker?`<small>${esc(v.speaker)} · </small>`:""}${tokens(v.spoken||v.en)}${v.page&&v.page!==x.page?` <small>第 ${v.page} 页</small>`:""}
         ${$("[data-zh]").checked&&v.zh?`<p lang="zh" class="meta">${esc(v.zh)} ${(v.zhSource||x.zhSource)==="教材"?"":"· "+esc(v.zhSource||x.zhSource)}</p>`:""}</div></div>`).join("");
       focus(index);
     }
@@ -346,7 +347,9 @@ function englishStudy(ui) {
       if(i<first||i>last)i=first;
       do {
         focus(i);
-        if(!await play(lines[i],Number($("[data-rate]").value))||!el.isConnected||id!==token||document.hidden)return;
+        const line=lines[i];
+        const speaker=$("[data-roles]")?.checked?line.speaker:null;
+        if(!await play({...line,speaker,cast:line.cast||x.cast},Number($("[data-rate]").value))||!el.isConnected||id!==token||document.hidden)return;
         if(loop.value==="one")continue;
         if(!all&&!part)break;
         if(i===last&&!part)break;
@@ -375,6 +378,8 @@ function englishStudy(ui) {
       $(".eng-definition").scrollIntoView({block:"nearest"});
     };
     on.add=async(id,b)=>{await api("save",{item:id,saved:true});b.textContent="已加入";b.disabled=true;};
+    const roles=$("[data-roles]");
+    if(roles)roles.onchange=on.pause;
     loop.onchange=()=>{on.pause();$("[data-span]").hidden=loop.value!=="part";};
     $("[data-span]").onchange=on.pause;
     style.onchange=$("[data-zh]").onchange=draw;
