@@ -175,6 +175,21 @@ function questionPage(media,options={},question={id:"one",grade:1,text:"读题�
     settings,chinese:group("zh-CN"),english:group("en-US"),previewEnglish:()=>preview("en-US")};
 }
 
+test("duplicate sources keep separate radios and unidentified device voices get a neutral icon",t=>{
+  const host=familyHost(t);
+  host.voices=lang=>lang==="zh-CN"?[{name:"慧慧",lang,provider:"home"}]:[];
+  const voices=[
+    {name:"Microsoft Huihui - Chinese (Simplified, PRC)",lang:"zh-CN",localService:true},
+    {name:"Guy",lang:"en-US",localService:true}
+  ];
+  const page=questionPage(null,{hostNarration:host,voices},{id:"one",subject:"en",grade:1,text:"Hello."});
+  const icons=page.chinese.children.map(row=>row.children[0].children[1].className);
+  assert.deepEqual(icons,["voice-portrait","voice-wave"]);
+  assert.equal(page.chinese.querySelectorAll("input").length,2);
+  assert.equal(page.english.children[0].children[0].children[1].className,"voice-wave");
+  assert.doesNotMatch(page.english.querySelectorAll("input")[0]["aria-label"],/男声|女声/);
+});
+
 test("a standalone browser reports a failed question read with a visible recovery action",()=>{
   const {read,spoken,status}=questionPage();
   read();

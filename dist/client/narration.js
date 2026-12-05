@@ -96,13 +96,14 @@ const narration = (() => {
     const short = raw.replace(/^Microsoft\s+/i,"").replace(/ Online \(Natural\).*$/i,"")
       .replace(/^([a-z]{2}-[A-Z]{2}-)/,"").replace(/Neural$/i,"").replace(/ Desktop$/i,"");
     const identity = short.split(" - ")[0];
-    const face = faces.findIndex(v=>v && (identity.toLowerCase()===v[0] || identity===v[1]));
+    const microsoft = viaHost || /^Microsoft\s/i.test(raw) || /^[a-z]{2}-[A-Z]{2}-.+Neural$/i.test(raw);
+    const face = !microsoft ? -1 : faces.findIndex(v=>v && (identity.toLowerCase()===v[0] || identity===v[1]));
     const dialect = / Online \(Natural\)/i.test(raw) && /晓晓|Xiaoxiao/i.test(raw) && !isXiaoxiao(voice);
     const name = dialect ? raw.replace(/^Microsoft\s+/i,"") : faces[face]?.[1] || short;
     const locale = (voice.lang || lang).replace(/_/g,"-");
     const region = {"en-US":"美式英语","en-GB":"英式英语","en-AU":"澳大利亚英语","zh-CN":"中文普通话",
       "zh-TW":"台湾华语","zh-HK":"香港中文"}[locale] || locale;
-    const english = englishLabels.has(name);
+    const english = microsoft && englishLabels.has(name);
     const traits = [viaHost && english && name==="Sonia" ? "英式英语" : region,
       english ? (name==="Guy"?"男声":"女声") : faces[face]?.[2]].filter(Boolean).join(" · ");
     let source;
@@ -225,6 +226,7 @@ const narration = (() => {
     const textbook = ()=>Boolean(root.closest?.(".sound-preference") && document.querySelector(".eng"));
     function draw() {
       const summary = ["音色设置"];
+      const shownFaces = new Set();
       if (dialog.open && cacheKey!==dialogAccount) { dialog.close(); return; }
       for (const [lang,{group,title}] of groups) {
         const items = inventory(lang), applied = current(lang,items,textbook());
@@ -243,7 +245,9 @@ const narration = (() => {
           input.onchange=()=>draft.set(lang,choice);
           const copy=make("span","voice-copy");
           copy.append(make("strong","",choice.name),make("small","",choice.traits),make("small","voice-source",choice.source));
-          label.append(input,portrait(choice.face),copy);
+          const face = shownFaces.has(choice.face) ? -1 : choice.face;
+          if (face >= 0) shownFaces.add(face);
+          label.append(input,portrait(face),copy);
           const listen=make("button","voice-listen","试听");
           listen.setAttribute("aria-label","试听 "+description);
           listen.onclick=async ()=>{
