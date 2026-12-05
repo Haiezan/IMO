@@ -24,10 +24,7 @@ const narration = (() => {
     if (voice.provider === "home") return "home:" + homeName(voice.name);
     if (isXiaoxiao(voice)) return "edge";
     if (voice.provider === "edge") return "edge:" + voice.name;
-    // Keep an offline host voice explicitly saved by the previous English UI.
-    if (voice.lang === "en-US" && localStorage.getItem(providerKey(voice.lang)) === "local:"+voice.name)
-      return "local:"+voice.name;
-    return "";
+    return "local:" + voice.name;
   }
   function usesHost(lang) {
     if (!host || hostOnly) return Boolean(host);
@@ -63,7 +60,7 @@ const narration = (() => {
     }
     return lang === "zh-CN" ? available.find(isXiaoxiao) : undefined;
   }
-  const id = voice => voice.voiceURI || voice.name;
+  const id = voice => voice.voiceURI === "" ? "" : voice.voiceURI || voice.name;
   let active = null;
   let groupNumber = 0;
 
@@ -85,33 +82,48 @@ const narration = (() => {
       .sort((a,b) => score(b) - score(a));
   }
 
-  const portraits = ["xiaoxiao","huihui","yaoyao","zira","david","mark"];
-  const chinesePortraits = ["xiaoyi","yunjian","yunxi","yunxia","yunyang","xiaobei","xiaoni","kangkang",
-    "hiugaai","hiumaan","wanlung","hsiaochen","hsiaoyu",null,"yunjhe"];
-
-  function portrait(name,lang) {
-    const token = name.toLowerCase().replace("zh-cn-","").replace("neural","");
-    const matches = n => token.split(/[^a-z]+/).includes(n);
-    let index = portraits.findIndex(matches), columns = 3, rows = 2;
-    if (lang === "en-US") {
-      if (matches("jenny")) index = 3;
-      if (matches("guy")) index = 4;
-      if (matches("sonia")) index = 2;
+  const faces = [
+    ["xiaoxiao","晓晓","女声"],["huihui","慧慧","女声"],["yaoyao","瑶瑶","女声"],
+    ["zira","Zira","女声"],["david","David","男声"],["mark","Mark","男声"],
+    ["xiaoyi","晓伊","女声"],["yunjian","云健","男声"],["yunxi","云希","男声"],
+    ["yunxia","云夏","男声"],["yunyang","云扬","男声"],["xiaobei","晓北","女声"],
+    ["xiaoni","晓妮","女声"],["kangkang","康康","男声"],["hiugaai","曉佳","女声"],
+    ["hiumaan","曉曼","女声"],["wanlung","雲龍","男声"],["hsiaochen","曉臻","女声"],
+    ["hsiaoyu","曉雨","女声"],null,["yunjhe","雲哲","男声"]
+  ];
+  function describe(voice,viaHost,lang) {
+    const raw = homeName(voice.name);
+    const short = raw.replace(/^Microsoft\s+/i,"").replace(/ Online \(Natural\).*$/i,"")
+      .replace(/^([a-z]{2}-[A-Z]{2}-)/,"").replace(/Neural$/i,"").replace(/ Desktop$/i,"");
+    const identity = short.split(" - ")[0];
+    const face = faces.findIndex(v=>v && (identity.toLowerCase()===v[0] || identity===v[1]));
+    const dialect = / Online \(Natural\)/i.test(raw) && /晓晓|Xiaoxiao/i.test(raw) && !isXiaoxiao(voice);
+    const name = dialect ? raw.replace(/^Microsoft\s+/i,"") : faces[face]?.[1] || short;
+    const locale = (voice.lang || lang).replace(/_/g,"-");
+    const region = {"en-US":"美式英语","en-GB":"英式英语","en-AU":"澳大利亚英语","zh-CN":"中文普通话",
+      "zh-TW":"台湾华语","zh-HK":"香港中文"}[locale] || locale;
+    const english = englishLabels.has(name);
+    const traits = [viaHost && english && name==="Sonia" ? "英式英语" : region,
+      english ? (name==="Guy"?"男声":"女声") : faces[face]?.[2]].filter(Boolean).join(" · ");
+    let source;
+    if (!viaHost) source = voice.localService===true ? "本机 · 离线" : voice.localService===false ? "浏览器 · 在线" : "浏览器提供";
+    else if (voice.provider==="azure") source = "家庭主机 · 微软 Azure 在线";
+    else if (voice.provider==="edge" || isXiaoxiao(voice) || (voice.provider==="home" && english)) source = "家庭主机 · 微软在线";
+    else source = voice.provider==="home" ? "家庭电脑 · 系统语音" : "家庭主机 · 离线";
+    return {name,traits,source,face:dialect?-1:face};
+  }
+  function portrait(face) {
+    const el = document.createElement("span");
+    el.setAttribute("aria-hidden","true");
+    if (face<0) {
+      el.className = "voice-wave";
+      el.textContent = "▂▅▇▃▆";
+    } else {
+      const second = face>=6, index = second ? face-6 : face, cols = second?4:3;
+      el.className = "voice-portrait"+(second?" voice-portrait-zh":"");
+      el.style.backgroundPosition = (100*(index%cols)/(cols-1))+"% "+(100*Math.floor(index/cols)/(second?3:1))+"%";
     }
-    if (index < 0) {
-      index = chinesePortraits.findIndex(matches);
-      if (index >= 0) { columns = rows = 4; }
-      else {
-        // Give other device-provided voices a stable thumbnail across page refreshes.
-        const hash = Array.from(name).reduce((n,c)=>(31*n+c.charCodeAt(0))>>>0,0);
-        index = (lang === "en-US" ? 3 : 0) + hash % 3;
-      }
-    }
-    const image = document.createElement("span");
-    image.className = "voice-portrait" + (columns===4 ? " voice-portrait-zh" : "");
-    image.style.backgroundPosition = (100*(index%columns)/(columns-1))+"% "+(100*Math.floor(index/columns)/(rows-1))+"%";
-    image.setAttribute("aria-hidden","true");
-    return image;
+    return el;
   }
 
   function deviceVoice(lang, available) {
@@ -163,133 +175,137 @@ const narration = (() => {
   }
   const loadEnglishVoices=()=>host?.loadVoices(refresh);
 
-  function fill(group) {
-    const lang = group.dataset.voiceLang;
-    const available = voices(lang);
-    const hostChoices = !hostOnly && host ? host.voices(lang).filter(hostChoice) : [];
-    const hostStandards = (hostOnly ? available : hostChoices).filter(isXiaoxiao);
+  function inventory(lang) {
+    const native = voices(lang);
+    const hosted = hostOnly ? [] : host?.voices(lang) || [];
     const saved = localStorage.getItem(key(lang));
-    let displayed = available;
-    if (!hostOnly && hostStandards.length) {
-      const preferred = available.find(v=>id(v) === saved && isXiaoxiao(v)) || available.find(isXiaoxiao);
-      displayed = available.filter(v=>v === preferred || !isXiaoxiao(v));
-    }
-    const items = displayed.length ? [...displayed] : [{name:hostOnly ? "主机推荐" : "系统默认",voiceURI:""}];
-    items.push(...hostChoices);
-    const names = items.map(v=>{
-      if (isXiaoxiao(v)) {
-        if (v.provider === "azure") return "晓晓（微软 Azure）";
-        if (!hostOnly && available.includes(v) && hostStandards.length) return "晓晓（设备）";
-        if (hostStandards.length > 1 && hostChoice(v) === "edge") return "晓晓（微软在线）";
-        return "晓晓";
-      }
-      if (v.provider === "home") return lang === "en-US" ? englishLabels.get(v.name) || v.name : homeName(v.name);
-      if (/晓晓|Xiaoxiao/i.test(v.name)) return v.name.replace(/^Microsoft\s+/i,"");
-      const nickname = homeName(v.name).replace(/^Microsoft\s+/i,"").replace(/\s+Online \(Natural\).*/i,"")
-        .replace(/\s+-\s+.*/,"").replace(/^zh-CN-XiaoxiaoNeural$/i,"Xiaoxiao");
-      if (lang === "en-US" && hostChoices.some(other=>other.name === nickname)) return nickname + "（设备）";
-      return nickname;
+    const standard = native.find(v=>id(v)===saved && isXiaoxiao(v)) || native.find(isXiaoxiao);
+    const items = native.filter(v=>!hosted.some(isXiaoxiao) || !isXiaoxiao(v) || v===standard);
+    if (!items.length && !hostOnly && nativeSupported()) items.push({name:"系统默认",voiceURI:"",lang});
+    return [...items,...hosted].map(voice=>{
+      const viaHost = hostOnly || hosted.includes(voice);
+      return {voice,viaHost,token:viaHost&&!hostOnly ? hostChoice(voice) : id(voice),
+        ...describe(voice,viaHost,lang)};
     });
-    const signature = JSON.stringify(items.map(v=>[id(v),v.name,v.provider]));
-    if (group.dataset.inventory !== signature) {
-      group.dataset.inventory = signature;
-      group.replaceChildren();
-      items.forEach((voice,i)=>{
-        const label = document.createElement("label"), input = document.createElement("input");
-        const card = document.createElement("span"), caption = document.createElement("span");
-        input.type = "radio";
-        input.name = group.id;
-        if (hostChoices.includes(voice)) input.dataset.hostChoice = hostChoice(voice);
-        input.value = available.length || input.dataset.hostChoice ? id(voice) : "";
-        const labelText = voice.provider || isXiaoxiao(voice) ? names[i] : homeName(voice.name);
-        input.setAttribute("aria-label",labelText);
-        card.className = "voice-card";
-        label.title = labelText;
-        caption.textContent = names.indexOf(names[i])===names.lastIndexOf(names[i]) ? names[i] : homeName(voice.name);
-        card.append(portrait(voice.name,lang),caption);
-        label.append(input,card);
-        group.append(label);
-      });
-    }
-    const hostVoice = selectedHostVoice(lang,Boolean(group.closest?.(".sound-preference")));
-    const selected = hostOnly && hostVoice ? id(hostVoice) :
-      available.some(v => id(v) === saved) ? saved : available.length ? id(available[0]) : "";
-    const useHost = !hostOnly && hostVoice && hostChoice(hostVoice);
-    for (const input of group.querySelectorAll("input")) {
-      input.checked = useHost ? input.dataset.hostChoice === useHost : !input.dataset.hostChoice && input.value === selected;
-    }
+  }
+  function current(lang,items,textbook) {
+    const server = selectedHostVoice(lang,textbook);
+    return (server && items.find(c=>c.viaHost && c.voice.name===server.name && c.voice.provider===server.provider)) ||
+      items.find(c=>c.viaHost===hostOnly && id(c.voice)===localStorage.getItem(key(lang))) || items[0];
   }
   function refresh() {
-    document.querySelectorAll(".voice-grid[data-voice-lang]").forEach(fill);
+    document.querySelectorAll(".voice-settings").forEach(el=>el.refreshVoices?.());
   }
-  if (nativeSupported()) {
-    synth.addEventListener?.("voiceschanged", refresh);
-  }
+  if (nativeSupported()) synth.addEventListener?.("voiceschanged",refresh);
 
-  function settings(languages, preview) {
-    const details = document.createElement("details");
-    details.className = "voice-settings";
-    const summary = document.createElement("summary");
-    summary.textContent = "音色";
-    details.append(summary);
-    if (!supported()) {
-      const message = document.createElement("p");
-      message.textContent = "当前浏览器未提供网页朗读功能。请用支持朗读的浏览器打开同一练习网址。";
-      details.append(message);
-      return details;
+  function settings(languages) {
+    const make = (tag,cls,text) => {
+      const el = document.createElement(tag);
+      if (cls) el.className = cls;
+      if (text) el.textContent = text;
+      if (tag==="button") el.type = "button";
+      return el;
+    };
+    const root = make("div","voice-settings"), trigger = make("button","voice-trigger","音色设置");
+    const dialog = make("dialog","voice-dialog"), title = make("h2","","音色设置");
+    const heading = make("div","voice-heading"), close = make("button","","×");
+    close.setAttribute("aria-label","关闭音色设置");
+    heading.append(title,close);
+    dialog.setAttribute("aria-label","音色设置");
+    trigger.setAttribute("aria-haspopup","dialog");
+    const tabs = make("div","voice-tabs"), list = make("div","voice-list");
+    const status = make("small","voice-status"), actions = make("div","voice-actions");
+    status.setAttribute("aria-live","polite");
+    const cancel = make("button","","取消"), save = make("button","voice-save","保存");
+    actions.append(cancel,save);
+    dialog.append(heading,tabs,list,status,actions);
+    root.append(trigger,dialog);
+    const draft = new Map(), groups = new Map();
+    let selectedLang = languages[0], dialogAccount, revision = 0;
+    const textbook = ()=>Boolean(root.closest?.(".sound-preference") && document.querySelector(".eng"));
+    const initialLanguage = ()=>textbook() && languages.includes("en-US") ? "en-US" : languages[0];
+    function draw() {
+      if (!dialog.open) selectedLang=initialLanguage();
+      if (dialog.open && cacheKey!==dialogAccount) { dialog.close(); return; }
+      for (const [lang,{group,tab}] of groups) {
+        const items = inventory(lang), applied = current(lang,items,textbook());
+        const pending = draft.get(lang);
+        const selected = pending && items.find(c=>c.token===pending.token && c.viaHost===pending.viaHost);
+        if (pending && !selected) { draft.delete(lang); status.textContent="待选音色已离线，请重新选择。"; }
+        if (lang===selectedLang) trigger.textContent = "音色设置"+(applied?" · "+applied.name:"");
+        group.hidden = lang!==selectedLang;
+        tab.setAttribute("aria-pressed",String(!group.hidden));
+        if (!dialog.open) continue;
+        group.replaceChildren();
+        for (const choice of items) {
+          const row = make("div","voice-row"), label = make("label"), input = make("input");
+          input.type="radio"; input.name=group.id; input.value=id(choice.voice);
+          input.checked=choice===(selected || applied);
+          const description = [choice.name,choice.traits,choice.source].join(" · ");
+          input.setAttribute("aria-label",description);
+          input.onchange=()=>draft.set(lang,choice);
+          const copy=make("span","voice-copy");
+          copy.append(make("strong","",choice.name),make("small","",choice.traits),make("small","voice-source",choice.source));
+          label.append(input,portrait(choice.face),copy);
+          const listen=make("button","voice-listen","试听");
+          listen.setAttribute("aria-label","试听 "+description);
+          listen.onclick=async ()=>{
+            const attempt=++revision;
+            stop("voice-preview");
+            if(choice.viaHost) host.prime?.();
+            const online=choice.viaHost ? Boolean(choice.voice.provider) : choice.voice.localService!==true;
+            if (online && textbook()) {
+              try {
+                // The server recognizes this fixed sample for checking textbook consent.
+                const r=await fetch("/api/english/speech",{method:"POST",headers:{"Content-Type":"application/json"},
+                  body:JSON.stringify({owner,action:"check",online:true,lang:"en-US",text:samples["en-US"]})});
+                if (!r.ok && r.status!==403) throw Error();
+                const allowed=r.ok && (await r.json()).allowed===true;
+                if(attempt!==revision || !dialog.open || cacheKey!==dialogAccount)return;
+                if(!allowed || textbookAccount!==cacheKey){status.textContent="家庭设置仅允许离线试听，请选择离线音色。";return;}
+              } catch {if(attempt===revision)status.textContent="无法核对教材语音权限，请稍后重试。";return;}
+            }
+            status.textContent="正在试听 · "+choice.name;
+            play("voice-preview",[{lang,text:samples[lang]}],{rate:()=>1,choice,
+              done:()=>{if(attempt===revision)status.textContent="";},
+              error:message=>{if(attempt===revision)status.textContent=message;}});
+          };
+          row.append(label,listen); group.append(row);
+        }
+        if(!items.length) group.append(make("p","","暂无可用音色。"));
+      }
     }
-    if (hostOnly) {
-      const source = document.createElement("small");
-      source.textContent = "由家庭主机朗读";
-      details.append(source);
-      host.loadVoices(refresh);
-    }
-    const status = document.createElement("small");
-    status.setAttribute("role","status");
-    const listen = preview || (chunks => {
-      status.textContent = "";
-      play("voice-preview",chunks,{rate:()=>1,error:message=>{
-        status.textContent = message || "试听未能播放，请检查设备的文字转语音设置。";
-      }});
-    });
     for (const lang of languages) {
-      const row = document.createElement("section"), heading = document.createElement("div");
-      const group = document.createElement("div"), button = document.createElement("button");
-      const name = lang === "en-US" ? "英文音色" : "中文音色";
-      heading.className = "voice-language";
-      group.className = "voice-grid";
-      group.dataset.voiceLang = lang;
-      group.id = "voice-group-" + (++groupNumber);
-      group.setAttribute("role","radiogroup");
-      group.setAttribute("aria-label",name);
-      fill(group);
-      group.onchange = event => {
-        const input = event.target;
-        if (input.dataset.hostChoice) localStorage.setItem(providerKey(lang),input.dataset.hostChoice);
-        else {
-          if (!hostOnly && host) localStorage.setItem(providerKey(lang),"device");
-          if (input.value) localStorage.setItem(key(lang),input.value);
+      const tab=make("button","",lang==="en-US"?"英语":"中文"), group=make("div","voice-options");
+      group.id="voice-group-"+(++groupNumber); group.dataset.voiceLang=lang;
+      group.setAttribute("role","radiogroup"); group.setAttribute("aria-label",tab.textContent+"音色");
+      tab.onclick=()=>{selectedLang=lang;draw();};
+      groups.set(lang,{group,tab}); tabs.append(tab); list.append(group);
+    }
+    tabs.hidden=languages.length<2;
+    root.refreshVoices=draw;
+    trigger.onclick=()=>{
+      dialogAccount=cacheKey; draft.clear(); status.textContent="";
+      selectedLang=initialLanguage();
+      dialog.showModal(); draw();
+      if(!supported()) status.textContent="此浏览器暂不支持朗读。";
+      host?.loadVoices(refresh);
+    };
+    close.onclick=cancel.onclick=()=>dialog.close();
+    save.onclick=()=>{
+      if(cacheKey===dialogAccount) for(const [lang,choice] of draft) {
+        if(!hostOnly && host) localStorage.setItem(providerKey(lang),choice.viaHost?choice.token:"device");
+        if(hostOnly || !choice.viaHost) {
+          if(id(choice.voice)) localStorage.setItem(key(lang),id(choice.voice));
           else localStorage.removeItem(key(lang));
         }
-        refresh();
-      };
-      button.type = "button";
-      button.textContent = "试听";
-      button.setAttribute("aria-label","试听" + name);
-      button.onclick = () => listen([{lang,text:samples[lang]}]);
-      heading.append(name,button);
-      row.append(heading,group);
-      details.append(row);
-    }
-    if (!preview) details.append(status);
-    details.ontoggle = () => {
-      if (details.open) {
-        if (host) host.loadVoices(refresh);
-        details.querySelectorAll(".voice-grid").forEach(fill);
       }
-      else if (!preview) stop("voice-preview");
+      dialog.close(); refresh();
     };
-    return details;
+    dialog.onclose=()=>{revision++;stop("voice-preview");draft.clear();trigger.focus();};
+    draw();
+    if (hostOnly) host.loadVoices(refresh);
+    return root;
   }
 
   // Keep ordinary clauses together so the voice can intonate the whole sentence.
@@ -322,7 +338,7 @@ const narration = (() => {
     }
     previous.done?.();
   }
-  function play(owner, chunks, {rate, before, done, error}) {
+  function play(owner, chunks, {rate, before, done, error, choice}) {
     stop();
     if (!supported()) { done?.(); error(); return; }
     const state = {owner,done,voice:null};
@@ -332,7 +348,7 @@ const narration = (() => {
     const account = cacheKey;
     const selectedVoices = new Map();
     function playOnHost(remaining, resume) {
-      const player = host.play(remaining,{rate,before:group=>cacheKey===account && (!before || before(group)),
+      const player = host.play(remaining,{rate,preview:Boolean(choice),before:group=>cacheKey===account && (!before || before(group)),
         voiceFor:lang=>selectedVoices.get(lang)?.name || localStorage.getItem(key(lang,true,account)) || "",
         done:()=>{
           if (active !== state || state.player !== player) return;
@@ -367,7 +383,7 @@ const narration = (() => {
       }
       const available = voices(chunk.lang);
       const voice = localFallback.has(chunk.lang) ? available.find(v => v.localService) :
-        deviceVoice(chunk.lang,available);
+        (choice ? (id(choice.voice) ? choice.voice : undefined) : deviceVoice(chunk.lang,available));
       const utterance = new window.SpeechSynthesisUtterance(chunk.text);
       state.voice = utterance;
       utterance.lang = voice?.lang || chunk.lang;
@@ -376,6 +392,7 @@ const narration = (() => {
       utterance.onend = () => { if (state.voice === utterance) next(i+1); };
       utterance.onerror = event => {
         if (active !== state || state.voice !== utterance) return;
+        if (choice) { stop(owner); error("该音色暂时无法试听，请重试或换一个声音。"); return; }
         if (voice && !voice.localService && !localFallback.has(chunk.lang) &&
             ["network","voice-unavailable","synthesis-failed"].includes(event?.error)) {
           localFallback.add(chunk.lang);
@@ -395,7 +412,7 @@ const narration = (() => {
     function start() {
       if (active !== state) return;
       if (cacheKey !== account) { stop(owner); return; }
-      for (const lang of Object.keys(samples)) selectedVoices.set(lang,selectedHostVoice(lang,owner==="voice-preview"));
+      for (const lang of Object.keys(samples)) selectedVoices.set(lang,choice ? (choice.viaHost ? choice.voice : undefined) : selectedHostVoice(lang));
       if (hostOnly) playOnHost(queue);
       else next(0);
     }

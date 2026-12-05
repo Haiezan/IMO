@@ -169,7 +169,7 @@ const questionReader = (() => {
     toggle.setAttribute("aria-label","自动朗读");
     label.append(toggle,"自动");
     panel.prepend(label);
-    panel.append(button("replay","重听整题",replay),button("stop","停止朗读",()=>{stop();note.textContent="";}),narration.settings(q.subject==="en"?[zh,en]:[zh],speak),note);
+    panel.append(button("replay","重听整题",replay),button("stop","停止朗读",()=>{stop();note.textContent="";}),narration.settings(q.subject==="en"?[en,zh]:[zh]),note);
     if(entering && !answered && toggle.checked)replay();
   }
   return {eligible,mount,parts,prompt,optionText,listeningWord,play,stop,leave,supported};
