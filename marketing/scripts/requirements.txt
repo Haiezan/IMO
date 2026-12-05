@@ -1,0 +1,6 @@
+playwright>=1.53,<2
+Pillow>=11,<14
+python-pptx>=1.0,<2
+pymupdf>=1.25,<2
+numpy>=2,<3
+imageio-ffmpeg>=0.6,<1
