@@ -53,7 +53,7 @@ window.hostNarration = (() => {
     return groups;
   }
 
-  function play(queue, {rate, voiceFor, before, done, error}) {
+  function play(queue, {rate, voiceFor, before, done, error, preview}) {
     const groups = batches(queue);
     const controller = new AbortController();
     let paused = false, objectURL = "", stopped = false;
@@ -82,7 +82,7 @@ window.hostNarration = (() => {
       try {
         const chunks = group.chunks.map(c=>c.pauseMs ? {pauseMs:c.pauseMs} :
           {lang:c.lang, text:c.text, voice:voiceFor(c.lang), rate:rate(c.lang)});
-        const response = await request({action:"speak",chunks},controller.signal);
+        const response = await request({action:"speak",chunks,...(preview?{preview:true}:{})},controller.signal);
         const audio = await response.blob();
         if (stopped) return;
         if (before && !before(group)) { done(); return; }

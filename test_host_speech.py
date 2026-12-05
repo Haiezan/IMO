@@ -93,6 +93,17 @@ class HostNarrationTests(unittest.TestCase):
         host_speech.respond(handler, {"action":"speak", "chunks":[{"lang":"zh-CN", "text":"独立测试"}]})
         handler.reply.assert_called_once_with(503, {"error":"家庭主机暂时无法合成语音。"})
 
+    def test_preview_reports_unavailable_instead_of_playing_another_voice(self):
+        handler = Mock()
+        tokens = {("zh-CN", host_speech.XIAOXIAO):host_speech.XIAOXIAO_MODEL}
+        with patch.object(host_speech, "voice_tokens", return_value=tokens), \
+             patch.object(host_speech, "render_wav", side_effect=host_speech.AzureSpeechUnavailable), \
+             patch.object(host_speech, "render_local") as fallback:
+            host_speech.respond(handler, {"action":"speak", "preview":True, "chunks":[
+                {"lang":"zh-CN", "voice":host_speech.XIAOXIAO, "text":"你好。"}]})
+            self.assertEqual(handler.reply.call_args.args[0], 503)
+            fallback.assert_not_called()
+
     @patch.dict(os.environ, {"SPEECH_KEY":"from-env", "SPEECH_REGION":"eastus"})
     @patch("host_speech.installed_voices", return_value={})
     def test_systemd_credential_is_used_for_inventory_and_request(self, _installed):

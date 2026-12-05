@@ -480,7 +480,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/admin":
             return self.reply(403, {})
         html = (ROOT / "index.html").read_bytes().replace(b'<html lang=', b'<html data-lan="1"'+preview+b' lang=', 1)
-        html = html.replace(b'<script defer src="narration.js', b'<script defer src="host-narration.js?v=20261202-en3"></script><script defer src="narration.js', 1)
+        html = html.replace(b'<script defer src="narration.js', b'<script defer src="host-narration.js?v=20261205-voices"></script><script defer src="narration.js', 1)
         self.send(200, html, "text/html; charset=utf-8")
 
     def begin_media(self, mime, size):

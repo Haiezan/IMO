@@ -192,7 +192,7 @@ const solutionCards = (() => {
         })
       ));
       content.querySelector(".lesson-tools").append(
-        narration.settings(english ? ["zh-CN","en-US"] : ["zh-CN"],speak)
+        narration.settings(english ? ["en-US","zh-CN"] : ["zh-CN"])
       );
       content.querySelector("[data-all]").onclick=()=>listen([...content.querySelectorAll(".lesson-block")]);
       content.querySelectorAll("[data-listen]").forEach(b=>b.onclick=()=>listen([b.closest(".lesson-block")]));

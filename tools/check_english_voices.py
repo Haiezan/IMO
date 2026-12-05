@@ -20,7 +20,7 @@ const devices = ["Device A","Device B"].map((name,i)=>({
 }));
 const synth = {
   getVoices:()=>devices,
-  speak:clip=>{spoken.push([clip.voice.name,clip.text]);clip.onstart();clip.onend();},
+  speak:clip=>{spoken.push([clip.voice.name,clip.text]);clip.onstart?.();clip.onend();},
   cancel:()=>{}
 };
 Object.defineProperty(window,"speechSynthesis",{value:synth});
@@ -88,17 +88,24 @@ def check_voices(browser, database, base, password, snapshots):
             expect(page.locator(".eng")).to_be_visible()
             expect(page.locator(".eng .voice-settings")).to_have_count(0)
             expect(picker).to_have_count(1)
-            if picker.get_attribute("open") is None:
-                picker.locator("summary").click()
+            if not picker.locator("dialog").is_visible():
+                picker.locator(".voice-trigger").click()
+
+        def dismiss():
+            if picker.locator("dialog").is_visible():
+                picker.get_by_role("button",name="取消").click()
 
         def radio(name):
             return picker.locator(f'[data-voice-lang="en-US"] input[value="{name}"]')
 
         def choose(name):
+            open_picker()
             radio(name).locator("..").click()
             expect(radio(name)).to_be_checked()
+            picker.get_by_role("button",name="保存").click()
 
         def listen(control, initial=False):
+            dismiss()
             count = page.evaluate("played.length")
             control.click()
             page.wait_for_function("count=>played.length>count || playErrors.length",arg=count)
@@ -130,6 +137,24 @@ def check_voices(browser, database, base, password, snapshots):
         expect(radio("Jenny")).to_have_count(1)
         expect(radio("Jenny")).to_be_checked()
         sizes("home")
+        guy = radio("Guy").locator("../..")
+        expect(guy).to_contain_text("美式英语 · 男声")
+        expect(guy).to_contain_text("家庭主机 · 微软在线")
+        expect(guy.locator(".voice-wave")).to_have_count(1)
+        radio("Guy").check()
+        picker.get_by_role("button",name="中文",exact=True).click()
+        mandarin = picker.locator('[data-voice-lang="zh-CN"] .voice-row').filter(has_text="晓晓")
+        expect(mandarin.locator(".voice-portrait")).to_have_count(1)
+        picker.get_by_role("button",name="英语",exact=True).click()
+        expect(radio("Guy")).to_be_checked()
+        page.keyboard.press("Escape")
+        expect(picker.locator(".voice-trigger")).to_be_focused()
+        open_picker()
+        expect(radio("Jenny")).to_be_checked()
+        radio("Device A").locator("../..").get_by_role("button").click()
+        page.wait_for_function("spoken.at(-1)?.[0]==='Device A'")
+        expect(radio("Jenny")).to_be_checked()
+        dismiss()
         page.locator('[data-en=config][data-val=word]').click()
         page.locator('[data-en=mode][data-val=card]').click()
         page.locator('[data-en=begin]').click()
@@ -143,6 +168,7 @@ def check_voices(browser, database, base, password, snapshots):
         choose("Device A")
         resume()
         expect(radio("Device A")).to_be_checked()
+        dismiss()
         play.click()
         page.wait_for_function("spoken.at(-1)?.[0]==='Device A'")
         assert not events
@@ -150,6 +176,9 @@ def check_voices(browser, database, base, password, snapshots):
         allow(False)
         resume()
         expect(radio("Jenny")).to_be_checked()
+        radio("Jenny").locator("../..").get_by_role("button").click()
+        expect(picker.locator(".voice-status")).to_contain_text("仅允许离线")
+        dismiss()
         play.click()
         expect(source).to_contain_text("当前仅允许离线朗读")
         page.wait_for_function("spoken.at(-1)?.[0]==='Device A'")
@@ -173,15 +202,19 @@ def check_voices(browser, database, base, password, snapshots):
         assert len(events) == n+2
 
         choose("Sonia")
+        dismiss()
         play.click()
         expect(source).to_contain_text("所选音色暂不可用")
+        open_picker()
         expect(radio("Sonia")).to_be_checked()
         assert page.evaluate("spoken.at(-1)") == ["Device A",word]
         choose("Device B")
+        dismiss()
         play.click()
         page.wait_for_function("spoken.at(-1)[0]==='Device B'")
         allow(False)
         # A stale open tab cannot send the word to a remote browser provider.
+        dismiss()
         play.click()
         page.wait_for_function("spoken.at(-1)[0]==='Device A'")
         assert page.evaluate("spoken.filter(v=>v[0]==='Device B').length") == 1
@@ -190,12 +223,14 @@ def check_voices(browser, database, base, password, snapshots):
         before = len(events)
         count = page.evaluate("spoken.length")
         choose("Sonia")
+        dismiss()
         play.click()
         page.wait_for_function("n=>spoken.length>n",arg=count)
         assert page.evaluate("spoken.at(-1)") == ["Device A",word]
         assert len(events) == before
         resume()
         expect(radio("Sonia")).to_be_checked()
+        dismiss()
         play.click()
         expect(source).to_contain_text("当前仅允许离线朗读")
         assert len(events) == before

@@ -141,12 +141,13 @@ function questionPage(media,options={},question={id:"one",grade:1,text:"读题�
   const elements=[];
   function element(tag){
     const item={tag,children:[],dataset:{},style:{},classList:{add(){}},
+      showModal(){this.open=true;},close(){this.open=false;this.onclose?.();},focus(){},
       append(...nodes){this.children.push(...nodes);},prepend(...nodes){this.children.unshift(...nodes);},
       replaceChildren(...nodes){this.children=nodes;},setAttribute(name,value){this[name]=value;},
       querySelectorAll(selector){
         return this.children.filter(node=>node?.tag).flatMap(node=>{
           const matches=selector==="input" ? node.tag==="input" :
-            selector===".voice-grid[data-voice-lang]" && node.dataset.voiceLang;
+            selector===".voice-settings" && node.className==="voice-settings";
           return [...(matches?[node]:[]),...node.querySelectorAll(selector)];
         });
       }};
@@ -159,10 +160,19 @@ function questionPage(media,options={},question={id:"one",grade:1,text:"读题�
   const {run,spoken}=reader({document,media,...options});
   run("questionReader").mount(question,"practice",false);
   const status=elements.find(el=>el.role==="status");
+  const trigger=elements.find(el=>el.className==="voice-trigger"),save=elements.find(el=>el.className==="voice-save");
+  const settings=elements.find(el=>el.tag==="dialog");
+  if(options.openPicker!==false)trigger.onclick();
+  const group=lang=>elements.find(el=>el.dataset.voiceLang===lang);
+  const preview=lang=>group(lang).children.find(row=>row.children[0].children[0].checked).children[1].onclick();
+  function choose(input){
+    input.onchange();
+    save.onclick();
+    trigger.onclick();
+  }
   return {read:elements.find(el=>el.title==="朗读题目").onclick,
-    preview:elements.find(el=>el["aria-label"]==="试听中文音色").onclick,spoken,status,run,
-    settings:elements.find(el=>el.tag==="details"),chinese:elements.find(el=>el.dataset.voiceLang==="zh-CN"),
-    english:elements.find(el=>el.dataset.voiceLang==="en-US"),previewEnglish:elements.find(el=>el["aria-label"]==="试听英文音色")?.onclick};
+    preview:()=>preview("zh-CN"),spoken,status,run,choose,open:trigger.onclick,
+    settings,chinese:group("zh-CN"),english:group("en-US"),previewEnglish:()=>preview("en-US")};
 }
 
 test("a standalone browser reports a failed question read with a visible recovery action",()=>{
@@ -183,7 +193,7 @@ test("the read button primes real host narration during the tap and displays the
   const message="家庭主机暂时无法合成语音。";
   const fetch=t.mock.fn(async()=>({ok:false,status:503,json:async()=>({error:message})}));
   const preferences=new Map([["student:voice:zh-CN","Device"]]);
-  const {read,spoken,status}=questionPage({Audio,fetch},{preferences});
+  const {read,spoken,status}=questionPage({Audio,fetch},{preferences,openPicker:false});
   read();
   assert.equal(played.length,1);
   assert.match(played[0],/^data:audio\//);
@@ -222,17 +232,16 @@ test("Azure and distinct home voices preview and read by name, keeping English a
     return {ok:true,blob:async()=>new Blob(["audio"],{type:"audio/wav"})};
   };
   const preferences=new Map([["student:voice:zh-CN",xiaoxiao],["student:host-voice:zh-CN","普通话（离线）"]]);
-  const {run,read,preview,settings,chinese,spoken}=questionPage({Audio,fetch},{voices:[systemChinese,systemEnglish],preferences});
-  settings.open=true;
-  settings.ontoggle();
+  const {run,read,preview,open,choose,chinese,spoken}=questionPage({Audio,fetch},{voices:[systemChinese,systemEnglish],preferences});
+  open();
   await nextTurn();
   const [native,azure,huihui,yaoyao]=chinese.querySelectorAll("input");
-  assert.equal(native.checked,true);
-  assert.equal(azure.checked,false);
+  assert.equal(chinese.querySelectorAll("input").find(input=>input["aria-label"]===native["aria-label"]).checked,true);
+  assert.equal(chinese.querySelectorAll("input").find(input=>input["aria-label"]===azure["aria-label"]).checked,false);
   assert.match(azure["aria-label"],/晓晓.*Azure/);
-  chinese.onchange({target:azure});
-  assert.equal(azure.checked,true);
-  assert.equal(native.checked,false);
+  choose(azure);
+  assert.equal(chinese.querySelectorAll("input").find(input=>input["aria-label"]===azure["aria-label"]).checked,true);
+  assert.equal(chinese.querySelectorAll("input").find(input=>input["aria-label"]===native["aria-label"]).checked,false);
   assert.equal(preferences.get("student:voice:zh-CN"),xiaoxiao);
   assert.equal(preferences.get("student:host-voice:zh-CN"),"普通话（离线）");
   read();
@@ -243,17 +252,17 @@ test("Azure and distinct home voices preview and read by name, keeping English a
   assert.equal(spoken.length,0);
   audio.onended();
 
-  chinese.onchange({target:huihui});
-  assert.equal(huihui.checked,true);
-  assert.equal(azure.checked,false);
+  choose(huihui);
+  assert.equal(chinese.querySelectorAll("input").find(input=>input["aria-label"]===huihui["aria-label"]).checked,true);
+  assert.equal(chinese.querySelectorAll("input").find(input=>input["aria-label"]===azure["aria-label"]).checked,false);
   preview();
   await nextTurn();
   assert.equal(requests.at(-1).chunks[0].voice,homeMandarin[0].name);
   assert.match(requests.at(-1).chunks[0].text,/我们一起/);
   audio.onended();
-  chinese.onchange({target:yaoyao});
-  assert.equal(yaoyao.checked,true);
-  assert.equal(huihui.checked,false);
+  choose(yaoyao);
+  assert.equal(chinese.querySelectorAll("input").find(input=>input["aria-label"]===yaoyao["aria-label"]).checked,true);
+  assert.equal(chinese.querySelectorAll("input").find(input=>input["aria-label"]===huihui["aria-label"]).checked,false);
   read();
   await nextTurn();
   assert.deepEqual(requests.at(-1).chunks,[{lang:"zh-CN",text:"读题。",voice:homeMandarin[1].name,rate:1}]);
@@ -270,8 +279,8 @@ test("Azure and distinct home voices preview and read by name, keeping English a
   assert.equal(spoken.length,1);
   assert.equal(spoken[0].voice.name,"English");
   spoken[0].onend();
-  chinese.onchange({target:native});
-  assert.equal(native.checked,true);
+  choose(native);
+  assert.equal(chinese.querySelectorAll("input").find(input=>input["aria-label"]===native["aria-label"]).checked,true);
   read();
   assert.equal(spoken.at(-1).voice.name,xiaoxiao);
   assert.equal(requests.filter(r=>r.action==="speak").length,4);
@@ -307,9 +316,8 @@ test("a saved Azure choice does not silently switch to the Edge voice of the sam
   const host=familyHost(t);
   host.voices=()=>[{lang:"zh-CN",name:xiaoxiao}];
   const preferences=new Map([["student:host-voice:zh-CN:provider","azure"]]);
-  const {settings,chinese,read,spoken}=questionPage(null,{hostNarration:host,voices:[systemChinese],preferences});
-  settings.open=true;
-  settings.ontoggle();
+  const {open,choose,chinese,read,spoken}=questionPage(null,{hostNarration:host,voices:[systemChinese],preferences});
+  open();
   const inputs=chinese.querySelectorAll("input");
   assert.equal(inputs.length,2);
   assert.equal(inputs[0].checked,true);
@@ -325,19 +333,19 @@ test("host-only browsers retain offline choices and can pick Azure or an individ
   const offline="普通话（离线）";
   host.voices=()=>[{lang:"zh-CN",name:xiaoxiao,provider:"azure"},{lang:"zh-CN",name:offline},...homeMandarin];
   const preferences=new Map([["student:host-voice:zh-CN",offline],["student:host-voice:en-US","My English voice"]]);
-  const {chinese,read,preview,spoken}=questionPage(null,{hostNarration:host,native:false,preferences});
+  const {choose,chinese,read,preview,spoken}=questionPage(null,{hostNarration:host,native:false,preferences});
   const [azure,old,huihui,yaoyao]=chinese.querySelectorAll("input");
   assert.equal(old.checked,true);
   read();
   assert.equal(host.play.mock.calls[0].arguments[1].voiceFor("zh-CN"),offline);
-  chinese.onchange({target:azure});
+  choose(azure);
   read();
   assert.equal(host.play.mock.calls[1].arguments[1].voiceFor("zh-CN"),xiaoxiao);
   assert.equal(preferences.get("student:host-voice:zh-CN"),xiaoxiao);
-  chinese.onchange({target:huihui});
+  choose(huihui);
   preview();
   assert.equal(host.play.mock.calls[2].arguments[1].voiceFor("zh-CN"),homeMandarin[0].name);
-  chinese.onchange({target:yaoyao});
+  choose(yaoyao);
   read();
   const playback=host.play.mock.calls[3].arguments[1];
   assert.equal(playback.voiceFor("zh-CN"),homeMandarin[1].name);
@@ -353,7 +361,7 @@ test("a saved home voice survives a missing home endpoint without selecting a di
   const options={hostNarration:host,voices:[systemChinese],preferences};
   const first=questionPage(null,options);
   const selected=first.chinese.querySelectorAll("input").find(input=>input.value===homeMandarin[1].name);
-  first.chinese.onchange({target:selected});
+  first.choose(selected);
   inventory=[homeMandarin[0]];
   const second=questionPage(null,options);
   second.read();
@@ -378,13 +386,12 @@ test("the first Mandarin read and the picker default to the advertised Xiaoxiao 
       let inventory=[];
       host.voices=()=>inventory;
       host.loadVoices=refresh=>Promise.resolve().then(()=>{inventory=[offline,...homeMandarin,voice];refresh();});
-      const {settings,chinese,read,preview,spoken}=questionPage(null,{hostNarration:host,voices:[systemChinese],preferences,native});
+      const {open,choose,chinese,read,preview,spoken}=questionPage(null,{hostNarration:host,voices:[systemChinese],preferences,native});
       read();
       assert.equal(host.play.mock.callCount(),0);
       await nextTurn();
       assert.equal(host.play.mock.calls[0].arguments[1].voiceFor("zh-CN"),voice.name);
-      settings.open=true;
-      settings.ontoggle();
+      open();
       await nextTurn();
       const checked=chinese.querySelectorAll("input").filter(input=>input.checked);
       assert.equal(checked.length,1);
@@ -406,13 +413,14 @@ test("previously chosen Huihui and Yaoyao keep their voice after the display nam
       host.voices=()=>[{lang:"zh-CN",name:"晓晓",provider:"home"},...homeMandarin];
       const {chinese,read}=questionPage(null,{hostNarration:host,voices:[systemChinese],preferences,native});
       const selected=chinese.querySelectorAll("input").filter(input=>input.checked);
-      assert.deepEqual(selected.map(input=>input["aria-label"]),[voice.name]);
+      assert.equal(selected.length,1);
+      assert.ok(selected[0]["aria-label"].startsWith(voice.name+" · "));
       read();
       assert.equal(host.play.mock.calls[0].arguments[1].voiceFor("zh-CN"),voice.name);
       // During a rolling upgrade the same short captions still send the old server's exact ID.
       host.voices=()=>[{...voice,name:oldName}];
       const oldServer=questionPage(null,{hostNarration:host,preferences,native});
-      assert.equal(oldServer.chinese.querySelectorAll("input").find(input=>input.checked)["aria-label"],voice.name);
+      assert.ok(oldServer.chinese.querySelectorAll("input").find(input=>input.checked)["aria-label"].startsWith(voice.name+" · "));
       oldServer.preview();
       assert.equal(host.play.mock.calls[1].arguments[1].voiceFor("zh-CN"),oldName);
     }
@@ -428,23 +436,22 @@ test("Edge's localized Xiaoxiao stays distinct from the host, without relabeling
   host.voices=()=>[{lang:"zh-CN",name:"晓晓（多语言）",provider:"home"},{lang:"zh-CN",name:"晓晓",provider:"home"}];
   const preferences=new Map([["student:voice:zh-CN",standard.voiceURI]]);
   const {chinese,read,spoken}=questionPage(null,{hostNarration:host,voices,preferences});
-  const captions=chinese.children.map(label=>label.children[1].children[1].textContent);
+  const captions=chinese.querySelectorAll("input").map(input=>input["aria-label"]);
   assert.equal(captions.length,5);
   assert.equal(new Set(captions).size,5);
-  for(const name of ["晓晓","晓晓（设备）","晓晓（多语言）","XiaoxiaoMultilingualNeural"]) assert.ok(captions.includes(name));
+  for(const name of ["晓晓","晓晓（多语言）","XiaoxiaoMultilingual"]) assert.ok(captions.some(c=>c.startsWith(name+" · ")));
   assert.ok(captions.some(name=>name.includes("Shaanxi")));
-  assert.equal(chinese.querySelectorAll("input").find(input=>input.checked)["aria-label"],"晓晓（设备）");
+  assert.match(chinese.querySelectorAll("input").find(input=>input.checked)["aria-label"],/晓晓.*浏览器/);
   read();
   assert.equal(spoken[0].voice,standard);
   const fresh=questionPage(null,{hostNarration:host,voices});
-  assert.equal(fresh.chinese.querySelectorAll("input").find(input=>input.checked)["aria-label"],"晓晓");
+  assert.match(fresh.chinese.querySelectorAll("input").find(input=>input.checked)["aria-label"],/晓晓.*家庭主机/);
   fresh.read();
   assert.equal(host.play.mock.calls[0].arguments[1].voiceFor("zh-CN"),"晓晓");
 });
 
 test("English previews, mixed fill-in questions and dictation use the chosen voice with or without Web Speech",async()=>{
   const names=["Jenny","Guy","Sonia"];
-  const labels=["Jenny（美式女声）","Guy（美式男声）","Sonia（英式女声）"];
   const deviceJenny={name:"Microsoft Jenny Online (Natural) - English (United States)",lang:"en-US",voiceURI:"native-jenny"};
   const inventory=[{lang:"zh-CN",name:"晓晓",provider:"home"},{lang:"en-US",name:"美式英语（离线）"},
     ...names.map(name=>({lang:"en-US",name,provider:"home"}))];
@@ -467,24 +474,23 @@ test("English previews, mixed fill-in questions and dictation use the chosen voi
     const preferences=new Map();
     const q={id:"gap",grade:3,subject:"en",text:"I read a ___ after dinner."};
     const page=questionPage({Audio,fetch},{native,voices:[systemChinese,deviceJenny],preferences},q);
-    page.settings.open=true;
-    page.settings.ontoggle();
+    page.open();
     await nextTurn();
     const buttons=page.english.querySelectorAll("input");
     assert.equal(buttons.find(input=>input.checked).value,native?"native-jenny":"美式英语（离线）");
-    assert.deepEqual(buttons.slice(1).map(input=>input["aria-label"]),labels);
+    for (const name of names) assert.match(buttons.find(input=>input.value===name)["aria-label"], /英语.*声.*微软在线/);
     page.previewEnglish();
     await nextTurn();
     if(native){
       assert.equal(page.spoken.at(-1).voice,deviceJenny);
       page.spoken.at(-1).onend();
     }else{
-      assert.equal(requests.at(-1).chunks[0].voice,"");
+      assert.equal(requests.at(-1).chunks[0].voice,"美式英语（离线）");
       audio.onended();
     }
     assert.equal(preferences.size,0);
     for(const name of names){
-      page.english.onchange({target:buttons.find(input=>input.value===name)});
+      page.choose(buttons.find(input=>input.value===name));
       page.previewEnglish();
       await nextTurn();
       const {chunks}=requests.at(-1);

@@ -232,7 +232,7 @@ async function synchronize() {
       mounted = true;
     } else {
       const editing = reportBusy || $("dialog").open || document.querySelector(
-        "#answerform :focus, #answerform input:checked, #ink-pad[data-started], main .voice-settings[open], " +
+        "#answerform :focus, #answerform input:checked, #ink-pad[data-started], .voice-dialog[open], " +
         "main .sky-game, main .flight-stage, main form :focus, main select:focus, main textarea:focus");
       if (refreshMathSession() || (changed && !editing)) {
         if (page === "daily" && session?.key === "daily-"+grade+"-"+dayKey()) session = mathDailySession(daily(),true);

@@ -442,11 +442,25 @@ def respond(handler, data):
             return handler.reply(200, {"voices":choices()})
         if data.get("action") != "speak":
             raise ValueError
-        job = prepare(data)
+        preview = data.get("preview") is True
+        job = prepare(data, require_voice=preview)
         if not WORKERS.acquire(timeout=4):
             return handler.reply(429, {"error":"主机正在朗读，请稍后重试。"})
         try:
-            audio = render(job)
+            if preview:
+                token = job[0][0]
+                if not token or any(item[0] != token for item in job):
+                    raise ValueError
+                if token.startswith("home:"):
+                    buf = BytesIO()
+                    with wave.open(buf, "wb") as wav:
+                        wav.setparams((1, 2, RATE, 0, "NONE", ""))
+                        wav.writeframes(home_pcm(job))
+                    audio = buf.getvalue()
+                else:
+                    audio = render_wav(job)
+            else:
+                audio = render(job)
         finally:
             WORKERS.release()
     except ValueError:

@@ -1086,18 +1086,31 @@ dialog.partner-compare{box-sizing:border-box;width:min(720px,96vw);max-height:90
 .practice .audio-icon-button:active{background:#d6e9df}
 .practice .audio-icon-button:disabled{opacity:.5}
 .question-audio small:empty{display:none}
-.voice-settings {max-width:100%;min-width:0;color:#245f55}
-.voice-settings summary {cursor:pointer;font-weight:600;padding:.55rem .65rem}
-.voice-settings[open] {flex-basis:100%}
-.voice-settings > section {margin:.5rem 0 1rem;max-width:46rem}
-.voice-language {display:flex;align-items:center;gap:1rem;margin-bottom:.45rem;font-weight:650}
-.voice-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,6.2rem),1fr));gap:.45rem;max-height:17rem;overflow:auto;padding:3px}
-.voice-grid label {position:relative;min-width:0;margin:0;cursor:pointer}
-.voice-grid input[type=radio] {position:absolute;width:1px;min-width:0;height:1px;min-height:0;padding:0;margin:0;overflow:hidden;clip-path:inset(50%)}
-.voice-card {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.35rem;padding:.5rem .2rem;border:1px solid #bfcec8;border-radius:.7rem;background:#fff;height:100%;box-sizing:border-box;text-align:center;font-size:.86rem;overflow-wrap:anywhere;color:#34574c}
-.voice-grid input:checked + .voice-card {border-color:#246b57;box-shadow:inset 0 0 0 1px #246b57;background:#e6f2ea;font-weight:700}
-.voice-grid input:checked + .voice-card::after {content:"✓";position:absolute;top:.2rem;right:.35rem;color:#21634f}
-.voice-grid input:focus-visible + .voice-card {outline:3px solid #a4651f;outline-offset:1px}
+.voice-settings {max-width:100%;min-width:0}
+.voice-trigger {max-width:100%;overflow-wrap:anywhere}
+.voice-dialog {width:min(32rem,calc(100% - 2rem));max-height:85vh;max-height:85dvh;box-sizing:border-box;padding:1rem;border:1px solid var(--line,#b8cec3);border-radius:1rem;color:var(--ink,#23463e);background:var(--surface,#fff)}
+.voice-dialog[open] {display:flex;flex-direction:column;gap:.65rem}
+.voice-dialog::backdrop {background:rgb(10 29 24 / .48)}
+.voice-heading {display:flex;align-items:center;justify-content:space-between}
+.voice-heading button {min-width:44px;font-size:1.3rem}
+.voice-dialog h2 {margin:0;font-size:1.25rem}
+.voice-dialog button {min-height:44px;width:auto}
+.voice-tabs,.voice-actions {display:flex;gap:.45rem;flex:none}
+.voice-tabs[hidden],.voice-options[hidden] {display:none}
+.voice-tabs [aria-pressed=true],.voice-actions .voice-save {background:#246b57;color:white}
+.voice-list {overflow:auto;min-height:0;overscroll-behavior:contain}
+.voice-row,.voice-row label {display:flex;align-items:center;gap:.65rem}
+.voice-row {padding:.5rem .15rem;border-bottom:1px solid var(--line,#cad8d1)}
+.voice-row label {flex:1;min-width:0;margin:0;cursor:pointer}
+.voice-row input[type=radio] {appearance:auto;width:1rem;height:1rem;min-width:1rem;min-height:1rem;margin:0;padding:0;accent-color:#246b57}
+.voice-copy {display:grid;gap:.12rem;overflow-wrap:anywhere;text-align:left}
+.voice-copy small {font-size:.8rem}
+.voice-row .voice-source {color:var(--muted,#516761)}
+.voice-row .voice-portrait,.voice-wave {flex:none;width:36px;height:36px}
+.voice-wave {display:grid;place-items:center;border-radius:50%;background:#d9ebe4;color:#346d5b;font-size:.75rem}
+.voice-listen {flex:none}
+.voice-actions {justify-content:flex-end}
+.voice-status:empty {display:none}
 .voice-portrait {width:48px;height:48px;border-radius:50%;background-image:url("voice-portraits.webp");background-size:300% 200%}
 .voice-portrait-zh {background-image:url("voice-portraits-zh.webp");background-size:400% 400%}
 .spoken-option{flex-wrap:nowrap}.spoken-option label{min-width:0;overflow-wrap:anywhere}
@@ -1173,8 +1186,5 @@ button:enabled:active {filter:brightness(.94)}
   .partner-compare .park-picker {max-height:none;overflow:visible}
 }
 .sound-preference {display:flex;align-items:flex-start;flex-wrap:wrap;justify-content:flex-end;gap:.5rem;padding:12px 24px 24px}
-.sound-preference .voice-settings {border:1px solid #b8cec3;background:#fff;border-radius:.75rem}
-.sound-preference .voice-settings[open] {padding:0 .75rem .65rem}
-.sound-preference .voice-settings summary {min-height:44px;box-sizing:border-box}
 .sound-preference .voice-settings small:empty {display:none}
 .sound-preference button {min-height:44px}
