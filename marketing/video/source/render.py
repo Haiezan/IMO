@@ -1,9 +1,11 @@
-"""Assemble browser recordings, local SAPI narration, original music and subtitles."""
+"""Assemble browser recordings, D-style Coral narration, original music and subtitles."""
 from pathlib import Path
 import json, math, os, shutil, subprocess, tempfile, wave
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 import imageio_ffmpeg
+import argparse
+import coral
 
 M=Path(__file__).resolve().parents[2]
 FF=shutil.which("ffmpeg") or imageio_ffmpeg.get_ffmpeg_exe()
@@ -45,15 +47,6 @@ def music(n,offset):
     freq=440*2**((notes[step%16]-69)/12)
     env=np.minimum(local/.035,1)*np.exp(-4.5*local)
     return .028*env*(np.sin(2*np.pi*freq*local)+.2*np.sin(4*np.pi*freq*local))
-def synthesize(tmp):
-    manifest=[]
-    for k,ss in enumerate(films.values()):
-        for i,s in enumerate(ss):
-            for j,phrase in enumerate(s[4].split("|")):
-                manifest.append(dict(text=phrase,path=str(tmp/f"v{k}-{i}-{j}.wav")))
-    path=tmp/"speech.json"
-    path.write_text(json.dumps(manifest,ensure_ascii=False),"utf8")
-    subprocess.run(["powershell","-NoProfile","-ExecutionPolicy","Bypass","-File",str(M/"scripts/voice.ps1"),str(path)],check=True)
 def compose_audio(tmp,k,i,s,offset):
     phrases=s[4].split("|")
     voices=[]
@@ -66,7 +59,7 @@ def compose_audio(tmp,k,i,s,offset):
         if len(active): pcm=pcm[max(0,active[0]-rate//30):min(len(pcm),active[-1]+rate//10)]
         voices.append(np.interp(np.arange(round(len(pcm)*24000/rate))*rate/24000,np.arange(len(pcm)),pcm))
     target=s[1]*24000
-    available=target-int(.72*24000)-int(.29*24000)*(len(voices)-1)
+    available=target-int(.38*24000)-int(.16*24000)*(len(voices)-1)
     speed=max(1,sum(map(len,voices))/available)
     if speed>1.0:
         adjusted=[]
@@ -176,11 +169,14 @@ def render(tmp,k,name,scenes):
     ff(["-f","concat","-safe","0","-i",listing,"-c","copy","-movflags","+faststart",target])
     (subs/("IMO-"+name+".srt")).write_text("\n".join(srt),"utf-8-sig")
 if __name__=="__main__":
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--generate-voice",action="store_true",help="Use the Speech API for new or changed lines.")
+    options=parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="imo-edit-") as work:
         tmp=Path(work)
         original=Path.cwd()
         os.chdir(tmp)
         try:
-            synthesize(tmp)
+            coral.prepare(tmp,films,audio/"Coral-D-takes.zip",FF,options.generate_voice)
             for k,(name,scenes) in enumerate(films.items()):render(tmp,k,name,scenes)
         finally:os.chdir(original)

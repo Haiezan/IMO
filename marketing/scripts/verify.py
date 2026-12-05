@@ -1,6 +1,7 @@
 """Decode every output, check timelines, PDF text, native slides, sizes and still-frame samples."""
 from pathlib import Path
 import json, os, re, shutil, subprocess, sys
+import wave
 from io import BytesIO
 import numpy as np
 import pymupdf
@@ -56,9 +57,19 @@ for name,ss in films.items():
     def seconds(st):
         hh,mm,sec=st.replace(",",".").split(":")
         return int(hh)*3600+int(mm)*60+float(sec)
+    with wave.open(str(M/"assets/audio"/(name+"-解说.wav")), "rb") as voice:
+        rate=voice.getframerate()
+        assert voice.getnchannels()==1 and voice.getsampwidth()==2
+        assert voice.getnframes()==length*rate
+        speech=np.frombuffer(voice.readframes(voice.getnframes()),dtype="<i2")
     last=0
     for idx,begin,end,_ in cues:
         assert last<=seconds(begin)<seconds(end)<=length
+        start_sample=round(seconds(begin)*rate)
+        end_sample=round(seconds(end)*rate)
+        assert np.std(speech[start_sample:end_sample])>35,(name,idx,"silent narration")
+        gap=speech[round(last*rate)+rate//500:max(0,start_sample-rate//500)]
+        assert not np.any(gap),(name,idx,"narration outside subtitle")
         last=seconds(end)
     sheet=Image.new("RGB",(960,((len(ss)+2)//3)*194),"#EDF2E9")
     draw=ImageDraw.Draw(sheet)
@@ -94,7 +105,7 @@ PowerPoint 桌面版实际打开 PPTX、导出 PDF 和 1600 × 900 逐页预览�
 
 ## 视频
 
-三部成片逐帧解码，核对 H.264 / AAC、恒定 30 fps、帧数和音视频时长。黑场检测阈值为连续 0.15 秒。字幕逐条核对解说原文、起止顺序与时长。每个分镜的中段抽帧在 quality/ 中。音量是成片全片平均值，抽帧属于抽查，无法代替真人对语气和逐字口型的评价。
+三部视频均采用 OpenAI Coral 合成的 D 版自然对话旁白。三部成片逐帧解码，核对 H.264 / AAC、恒定 30 fps、帧数和音视频时长。黑场检测阈值为连续 0.15 秒。字幕逐条核对解说原文、起止顺序与时长。每个分镜的中段抽帧在 quality/ 中。音量是成片全片平均值，抽帧属于抽查，无法代替真人对语气和逐字口型的评价。
 
 |成片|画面时长|尺寸|帧数|文件大小|字幕条数|平均音量|
 |---|---:|---|---:|---:|---:|---:|
@@ -113,7 +124,7 @@ PowerPoint 桌面版实际打开 PPTX、导出 PDF 和 1600 × 900 逐页预览�
 
 ## 素材和分发
 
-来源见 assets/sources.md。此版为本地介绍与评审材料。正式环境未部署宣传内容。公开投放前复核教材、项目图像和系统语音的适用授权，并在目标设备上实际试听。
+来源见 assets/sources.md。此版为本地介绍与评审材料。正式环境未部署宣传内容。公开投放前复核教材与项目图像的适用授权，并在目标设备上实际试听。
 """
 (M/"quality-report.md").write_text(report,"utf8")
 print("OK",len(slides),"slides,",len(posters),"posters,",len(records),"films")
