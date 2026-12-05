@@ -117,7 +117,7 @@ Windows 可将 `.cer` 导入「当前用户 → 受信任的根证书颁发机�
 4. 切换前等已打开的学习页面完成同步，备份正在使用的 Caddy 配置、站点环境文件和一致的 SQLite 快照。旧 IP 的 GET、HEAD 请求可以临时跳转到新域名，旧页面的写入请求应提示重新打开。新域名需要重新登录。新设备直接打开新域名，旧 IP 的 HTTPS 跳转仍须先通过旧证书验证。
 5. 从公网按域名检查证书链、登录页和未登录接口。用 Certbot 的 `renew --dry-run` 验证续期，配置定时任务，在续期后重新加载证书并验证入口。若切换核验失败，恢复原 Caddy 配置和站点环境文件，重启服务并核验原入口，保留当前学习数据。
 
-家庭站的 `mathatlas-domain-renew.timer` 每天检查两次。可用 `systemctl list-timers mathatlas-domain-renew.timer` 查看下次执行时间，用 `journalctl -u mathatlas-domain-renew.service` 查看执行结果。2026 年 12 月 3 日已通过模拟续期和独立测试库的登录验收。现场排查可用新域名的 `/__https-probe` 页面单独验证 DNS、端口和 TLS；看到“HTTPS 正常”后，再从同一网络验收正式登录入口。
+现有云端家庭版使用带端口的 HTTPS IP 入口。此前验证的域名不再作为登录入口。家庭成员请使用家长提供的完整 IP 地址，并按上文安装和信任家庭根证书。
 
 ## 4. 从家庭 Windows 接入 Ollama
 
