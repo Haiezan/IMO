@@ -206,35 +206,32 @@ const narration = (() => {
       if (tag==="button") el.type = "button";
       return el;
     };
-    const root = make("div","voice-settings"), trigger = make("button","voice-trigger","音色设置");
+    const root = make("div","voice-settings"), trigger = make("button","outline voice-trigger","音色设置");
     const dialog = make("dialog","voice-dialog"), title = make("h2","","音色设置");
     const heading = make("div","voice-heading"), close = make("button","","×");
     close.setAttribute("aria-label","关闭音色设置");
     heading.append(title,close);
     dialog.setAttribute("aria-label","音色设置");
     trigger.setAttribute("aria-haspopup","dialog");
-    const tabs = make("div","voice-tabs"), list = make("div","voice-list");
+    const list = make("div","voice-list");
     const status = make("small","voice-status"), actions = make("div","voice-actions");
     status.setAttribute("aria-live","polite");
     const cancel = make("button","","取消"), save = make("button","voice-save","保存");
     actions.append(cancel,save);
-    dialog.append(heading,tabs,list,status,actions);
+    dialog.append(heading,list,status,actions);
     root.append(trigger,dialog);
     const draft = new Map(), groups = new Map();
-    let selectedLang = languages[0], dialogAccount, revision = 0;
+    let dialogAccount, revision = 0;
     const textbook = ()=>Boolean(root.closest?.(".sound-preference") && document.querySelector(".eng"));
-    const initialLanguage = ()=>textbook() && languages.includes("en-US") ? "en-US" : languages[0];
     function draw() {
-      if (!dialog.open) selectedLang=initialLanguage();
+      const summary = ["音色设置"];
       if (dialog.open && cacheKey!==dialogAccount) { dialog.close(); return; }
-      for (const [lang,{group,tab}] of groups) {
+      for (const [lang,{group,title}] of groups) {
         const items = inventory(lang), applied = current(lang,items,textbook());
         const pending = draft.get(lang);
         const selected = pending && items.find(c=>c.token===pending.token && c.viaHost===pending.viaHost);
         if (pending && !selected) { draft.delete(lang); status.textContent="待选音色已离线，请重新选择。"; }
-        if (lang===selectedLang) trigger.textContent = "音色设置"+(applied?" · "+applied.name:"");
-        group.hidden = lang!==selectedLang;
-        tab.setAttribute("aria-pressed",String(!group.hidden));
+        summary.push(title+" "+(applied?.name || "暂无可用音色"));
         if (!dialog.open) continue;
         group.replaceChildren();
         for (const choice of items) {
@@ -274,19 +271,23 @@ const narration = (() => {
         }
         if(!items.length) group.append(make("p","","暂无可用音色。"));
       }
+      trigger.textContent=summary.join(" · ");
     }
     for (const lang of languages) {
-      const tab=make("button","",lang==="en-US"?"英语":"中文"), group=make("div","voice-options");
-      group.id="voice-group-"+(++groupNumber); group.dataset.voiceLang=lang;
-      group.setAttribute("role","radiogroup"); group.setAttribute("aria-label",tab.textContent+"音色");
-      tab.onclick=()=>{selectedLang=lang;draw();};
-      groups.set(lang,{group,tab}); tabs.append(tab); list.append(group);
+      const title=lang==="en-US"?"英文":"中文", section=make("section","voice-section");
+      const group=make("div","voice-options");
+      group.id="voice-group-"+(++groupNumber);
+      group.dataset.voiceLang=lang;
+      group.setAttribute("role","radiogroup");
+      group.setAttribute("aria-label",title+"音色");
+      section.append(make("h3","",title+"音色"),group);
+      list.append(section);
+      groups.set(lang,{group,title});
     }
-    tabs.hidden=languages.length<2;
+    if(languages.length>1) dialog.classList.add("voice-bilingual");
     root.refreshVoices=draw;
     trigger.onclick=()=>{
       dialogAccount=cacheKey; draft.clear(); status.textContent="";
-      selectedLang=initialLanguage();
       dialog.showModal(); draw();
       if(!supported()) status.textContent="此浏览器暂不支持朗读。";
       host?.loadVoices(refresh);
