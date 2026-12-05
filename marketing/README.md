@@ -1,6 +1,8 @@
 # 数学习径产品介绍制作工程
 
-[产品介绍 PPTX](presentation/IMO-产品介绍.pptx) · [PDF](presentation/IMO-产品介绍.pdf) · [逐页预览](presentation/preview) · [三部成片](video/output) · [宣传图](posters) · [质量报告](quality-report.md)
+[产品介绍 PPTX](presentation/IMO-产品介绍.pptx) · [PDF](presentation/IMO-产品介绍.pdf) · [逐页预览](presentation/preview) · [Coral D 版成片](video/output) · [宣传图](posters) · [质量报告](quality-report.md)
+
+本次评审采用本地 Qwen 配音。Vivian 配横、竖两部宣传片，Serena 配功能演示。成片位置、试听结果、显卡实测及本机重做命令见[配音与交付记录](video/voice-production.md)。下方一键生成命令对应仓库内的 Coral D 版。
 
 ## 阅读顺序
 
