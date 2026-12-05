@@ -1095,10 +1095,17 @@ dialog.partner-compare{box-sizing:border-box;width:min(720px,96vw);max-height:90
 .voice-heading button {min-width:44px;font-size:1.3rem}
 .voice-dialog h2 {margin:0;font-size:1.25rem}
 .voice-dialog button {min-height:44px;width:auto}
-.voice-tabs,.voice-actions {display:flex;gap:.45rem;flex:none}
-.voice-tabs[hidden],.voice-options[hidden] {display:none}
-.voice-tabs [aria-pressed=true],.voice-actions .voice-save {background:#246b57;color:white}
+.voice-actions {display:flex;gap:.45rem;flex:none}
+.voice-actions .voice-save {background:#246b57;color:white}
 .voice-list {overflow:auto;min-height:0;overscroll-behavior:contain}
+.voice-section {min-width:0}
+.voice-section h3 {margin:.25rem 0;font-size:1rem}
+.voice-section + .voice-section {margin-top:1rem}
+@media (min-width:760px) {
+  .voice-dialog.voice-bilingual {width:min(58rem,calc(100% - 2rem))}
+  .voice-bilingual .voice-list {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.25rem}
+  .voice-section + .voice-section {margin-top:0}
+}
 .voice-row,.voice-row label {display:flex;align-items:center;gap:.65rem}
 .voice-row {padding:.5rem .15rem;border-bottom:1px solid var(--line,#cad8d1)}
 .voice-row label {flex:1;min-width:0;margin:0;cursor:pointer}

@@ -160,7 +160,7 @@ function questionPage(media,options={},question={id:"one",grade:1,text:"读题�
   const {run,spoken}=reader({document,media,...options});
   run("questionReader").mount(question,"practice",false);
   const status=elements.find(el=>el.role==="status");
-  const trigger=elements.find(el=>el.className==="voice-trigger"),save=elements.find(el=>el.className==="voice-save");
+  const trigger=elements.find(el=>el.className?.split(" ").includes("voice-trigger")),save=elements.find(el=>el.className==="voice-save");
   const settings=elements.find(el=>el.tag==="dialog");
   if(options.openPicker!==false)trigger.onclick();
   const group=lang=>elements.find(el=>el.dataset.voiceLang===lang);
