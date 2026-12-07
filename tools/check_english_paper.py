@@ -210,7 +210,9 @@ def check_paper(browser, database, base, password, snapshots):
     parent("paperReturn",version=detail["paper"]["version"],note="请补拍第一页")
     button("resume",key).click()
     expect(panel).to_contain_text("请补拍第一页")
-    panel.locator(".photo-options summary").tap()
+    expect(panel.locator(".photo-options")).to_be_hidden()
+    page.evaluate("() => { window.showOpenFilePicker = async () => { throw Error('unavailable') }; }")
+    panel.get_by_role("button",name="从相册选择",exact=True).tap()
     with page.expect_file_chooser() as chooser:
         panel.get_by_label("从文件上传").tap()
     assert chooser.value.is_multiple()

@@ -84,6 +84,10 @@ def check(browser, base, database, snapshots):
         page.locator("#start-review").click()
         paper = page.locator(".draft-paper")
         paper.locator(":scope > summary").click()
+        expect(paper.locator(".photo-options")).to_be_hidden()
+        page.evaluate("""() => { navigator.mediaDevices.getUserMedia = async () => {
+            throw new DOMException("denied", "NotAllowedError");
+        }; }""")
         paper.get_by_role("button", name="拍照上传草稿").click()
         expect(paper.locator(".photo-options fieldset")).to_be_visible()
         with page.expect_file_chooser() as chooser:

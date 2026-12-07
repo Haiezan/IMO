@@ -102,12 +102,20 @@ def check_video(adult, child, base):
         movie = Path(directory)/"clip.mp4"
         subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=blue:s=160x100:d=2",
                         "-c:v","libx264","-pix_fmt","yuv420p",str(movie)],check=True)
-        child.locator("#atlas-note-form").get_by_label("使用系统录像").set_input_files(movie)
+        form = child.locator("#atlas-note-form")
+        child.evaluate("() => { window.savedRecorder = window.MediaRecorder; window.MediaRecorder = undefined; }")
+        form.get_by_role("button",name="录像",exact=True).tap()
+        with child.expect_file_chooser() as chooser:
+            form.get_by_label("使用系统录像").tap()
+        assert chooser.value.element.get_attribute("accept") == "video/*"
+        assert chooser.value.element.get_attribute("capture") == "environment"
+        chooser.value.set_files(movie)
+        child.evaluate("() => { window.MediaRecorder = window.savedRecorder; }")
         expect(child.get_by_label("待提交的打卡视频")).to_be_visible()
         if child.context.browser.browser_type.name == "chromium":
-            form = child.locator("#atlas-note-form")
             form.get_by_role("button",name="录像",exact=True).tap()
             form.get_by_label("同时录音").check()
+            expect(form.locator("input[type=file]:visible")).to_have_count(0)
             form.get_by_role("button",name="开始录像").tap()
             expect(form.get_by_role("status")).to_have_text("正在录像和录音。")
             # Record enough frames for a playable clip, then submit the browser's actual file.
@@ -141,30 +149,30 @@ def check_homework(adult, child, base, image):
     card = child.locator("#homework-card")
     child.evaluate("() => { window.showOpenFilePicker = undefined; }")
     with patch("homework.assess", return_value=(False, 0, "无法辨认作答。", [])):
-        for name, capture in (("使用系统相机", "environment"), ("从相册选择", None)):
-            if capture:
-                card.locator(".photo-options summary").tap()
-            with child.expect_file_chooser() as chooser:
-                if capture:
-                    card.get_by_label(name, exact=True).tap()
-                else:
-                    card.get_by_role("button",name=name,exact=True).tap()
-            assert chooser.value.element.get_attribute("capture") == capture
-            assert chooser.value.element.get_attribute("accept") == "image/*"
-            chooser.value.set_files(dict(name="work.png", mimeType="image/png", buffer=image))
-            expect(card.get_by_alt_text("待评分的作业照片")).to_be_visible()
         options = card.locator(".photo-options")
-        options.locator("summary").tap()
+        expect(card.locator(".media-picker:visible")).to_have_text(["拍照","录像","从相册选择"])
+        expect(options).to_be_hidden()
+        with child.expect_file_chooser() as chooser:
+            card.get_by_role("button",name="从相册选择",exact=True).tap()
+        assert chooser.value.element.get_attribute("capture") is None
+        assert chooser.value.element.get_attribute("accept") == "image/*,video/*"
+        chooser.value.set_files(dict(name="work.png", mimeType="image/png", buffer=image))
+        expect(card.get_by_alt_text("待评分的作业照片")).to_be_visible()
+        expect(options).to_be_hidden()
+        child.evaluate("() => { window.showOpenFilePicker = async () => { throw Error('unavailable') }; }")
+        card.get_by_role("button",name="从相册选择",exact=True).tap()
+        expect(card.locator("input[type=file]:visible")).to_have_count(1)
         with child.expect_file_chooser() as chooser:
             options.get_by_label("从文件上传").tap()
         assert chooser.value.element.get_attribute("accept") is None
         chooser.value.set_files(dict(name="photo.jpg", mimeType="", buffer=image))
         expect(card.get_by_alt_text("待评分的作业照片")).to_be_visible()
         if child.context.browser.browser_type.name == "chromium":
-            assert not options.evaluate("el => el.open")
+            expect(options).to_be_hidden()
             card.get_by_role("button", name="拍照", exact=True).tap()
             expect(options.get_by_role("status")).to_be_visible()
             child.wait_for_function("document.querySelector('.photo-options video').videoWidth > 0")
+            expect(card.locator("input[type=file]:visible")).to_have_count(0)
             tracks = options.locator("video").evaluate_handle("v => v.srcObject.getTracks()")
             assert tracks.evaluate("tracks => tracks.length === 1 && tracks[0].kind === 'video'")
             options.get_by_role("button", name="拍下这张").tap()
@@ -371,6 +379,8 @@ def check(browser, base, password, path):
         image = BytesIO()
         Image.new("RGB",(120,80),"green").save(image,format="PNG")
         form = child.locator("#atlas-note-form")
+        expect(form.locator(".media-picker:visible")).to_have_text(["拍照","录像","从相册选择"])
+        expect(form.locator(".photo-options")).to_be_hidden()
         form.get_by_role("button", name="拍照", exact=True).tap()
         expect(form.locator(".photo-options").get_by_role("status")).to_be_visible()
         child.evaluate("""bytes => { window.showOpenFilePicker = async options => {
