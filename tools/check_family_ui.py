@@ -102,8 +102,19 @@ def check_video(adult, child, base):
         movie = Path(directory)/"clip.mp4"
         subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=blue:s=160x100:d=2",
                         "-c:v","libx264","-pix_fmt","yuv420p",str(movie)],check=True)
-        child.locator("#atlas-note-form input[accept='video/*']").set_input_files(movie)
+        child.locator("#atlas-note-form").get_by_label("使用系统录像").set_input_files(movie)
         expect(child.get_by_label("待提交的打卡视频")).to_be_visible()
+        if child.context.browser.browser_type.name == "chromium":
+            form = child.locator("#atlas-note-form")
+            form.get_by_role("button",name="录像",exact=True).tap()
+            form.get_by_label("同时录音").check()
+            form.get_by_role("button",name="开始录像").tap()
+            expect(form.get_by_role("status")).to_have_text("正在录像和录音。")
+            # Record enough frames for a playable clip, then submit the browser's actual file.
+            child.wait_for_timeout(1500)
+            original = child.get_by_label("待提交的打卡视频").get_attribute("src")
+            form.get_by_role("button",name="结束并使用录像").tap()
+            expect(child.get_by_label("待提交的打卡视频")).not_to_have_attribute("src",original)
         child.get_by_role("button",name="保存并打卡").click()
         expect(task.locator("[data-status=pending]")).to_be_visible()
         expect(task).to_contain_text("AI 评分 · 45 分 · 未达标")
@@ -128,13 +139,18 @@ def check_homework(adult, child, base, image):
     from playwright.sync_api import expect
     child.goto(base+"/#basic")
     card = child.locator("#homework-card")
+    child.evaluate("() => { window.showOpenFilePicker = undefined; }")
     with patch("homework.assess", return_value=(False, 0, "无法辨认作答。", [])):
         for name, capture in (("使用系统相机", "environment"), ("从相册选择", None)):
             if capture:
                 card.locator(".photo-options summary").tap()
             with child.expect_file_chooser() as chooser:
-                card.get_by_label(name, exact=True).tap()
+                if capture:
+                    card.get_by_label(name, exact=True).tap()
+                else:
+                    card.get_by_role("button",name=name,exact=True).tap()
             assert chooser.value.element.get_attribute("capture") == capture
+            assert chooser.value.element.get_attribute("accept") == "image/*"
             chooser.value.set_files(dict(name="work.png", mimeType="image/png", buffer=image))
             expect(card.get_by_alt_text("待评分的作业照片")).to_be_visible()
         options = card.locator(".photo-options")
@@ -357,9 +373,12 @@ def check(browser, base, password, path):
         form = child.locator("#atlas-note-form")
         form.get_by_role("button", name="拍照", exact=True).tap()
         expect(form.locator(".photo-options").get_by_role("status")).to_be_visible()
-        with child.expect_file_chooser() as chooser:
-            form.get_by_label("从相册选择", exact=True).tap()
-        chooser.value.set_files(dict(name="book.png",mimeType="image/png",buffer=image.getvalue()))
+        child.evaluate("""bytes => { window.showOpenFilePicker = async options => {
+            window.pickerStart = options.startIn;
+            return [{getFile: async () => new File([Uint8Array.from(bytes)], "book.png", {type:"image/png"})}];
+        }; }""", list(image.getvalue()))
+        form.get_by_role("button",name="从相册选择",exact=True).tap()
+        assert child.evaluate("window.pickerStart") == "pictures"
         expect(child.get_by_alt_text("待提交的打卡照片")).to_be_visible()
         assert child.locator("#dialog").evaluate("el => el.scrollWidth <= el.clientWidth")
         child.route("**/api/family/media",lambda route:route.abort(),times=1)

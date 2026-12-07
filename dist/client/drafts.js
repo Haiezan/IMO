@@ -55,29 +55,35 @@ async function compressDraft(file) {
 
 function attachmentPickers() {
   return `<button type="button" class="media-picker outline" data-camera>拍照</button>
-    <span class="media-picker outline">录像<input type="file" aria-label="录像" accept="video/*" capture="environment"></span>
-    <span class="media-picker outline">从相册选择<input type="file" aria-label="从相册选择" accept="image/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"></span>`;
+    <button type="button" class="media-picker outline" data-video>录像</button>
+    <button type="button" class="media-picker outline" data-gallery>从相册选择</button>`;
 }
 
 function bindPhotoPickers(group, receive) {
-  const inputs = [...group.querySelectorAll('input[type=file]')];
   const camera = group.querySelector("[data-camera]");
+  const movie = group.querySelector("[data-video]"), gallery = group.querySelector("[data-gallery]");
   const options = document.createElement("details");
   options.className = "photo-options";
-  options.innerHTML = `<summary>网页拍照 / 从文件上传</summary><fieldset>
+  options.innerHTML = `<summary>${movie ? "拍照、录像或从文件上传" : "网页拍照 / 从文件上传"}</summary><fieldset>
     <p role="status"></p>
     <button type="button" class="outline" data-open>打开网页相机</button>
     <video autoplay muted playsinline aria-label="相机取景" hidden></video>
     <button type="button" class="primary" data-shot hidden>拍下这张</button>
+    ${movie ? '<label data-sound hidden><input type="checkbox"> 同时录音</label><button type="button" class="primary" data-record hidden>开始录像</button>' : ''}
     <button type="button" class="outline" data-stop hidden>关闭相机</button>
     <label>使用系统相机<input type="file" accept="image/*" capture="environment"></label>
+    ${movie ? '<label>使用系统录像<input type="file" accept="video/*" capture="environment"></label>' : ''}
+    <label>选择已有照片<input type="file" accept="image/*" data-photos></label>
+    ${movie ? '<label>选择已有视频<input type="file" accept="video/*"></label>' : ''}
     <label>从文件上传<input type="file" data-browse></label>
     <textarea rows="1" aria-label="粘贴或拖入照片" placeholder="也可以在这里粘贴或拖入照片"></textarea></fieldset>`;
   group.after(options);
   const field = options.querySelector("fieldset"), file = field.querySelector("[data-browse]");
   const video = field.querySelector("video"), note = field.querySelector('[role="status"]');
   const open = field.querySelector("[data-open]"), shot = field.querySelector("[data-shot]"), stop = field.querySelector("[data-stop]");
-  file.multiple = inputs.some(input => input.multiple);
+  const photos = field.querySelector("[data-photos]");
+  photos.multiple = file.multiple = gallery.hasAttribute("data-multiple");
+  const record = field.querySelector("[data-record]"), sound = field.querySelector("[data-sound]");
   const paste = field.querySelector("textarea");
   paste.onbeforeinput = event => event.preventDefault();
   paste.ondragover = event => event.preventDefault();
@@ -94,7 +100,7 @@ function bindPhotoPickers(group, receive) {
     closeCamera();
     return receive(pictures);
   };
-  let generation = 0, stream, timeout;
+  let generation = 0, stream, timeout, recorder, microphone;
   const dialog = group.closest("dialog"), parentDetails = group.closest("details");
   const onFold = () => { if (!parentDetails.open) closeCamera(); };
   const observer = new MutationObserver(() => { if (!options.isConnected) closeCamera(); });
@@ -107,6 +113,16 @@ function bindPhotoPickers(group, receive) {
     document.removeEventListener("visibilitychange", onVisibility);
     dialog?.removeEventListener("close", closeCamera);
     parentDetails?.removeEventListener("toggle", onFold);
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+    recorder = null;
+    if (microphone) microphone.getTracks().forEach(track => track.stop());
+    microphone = null;
+    if (record) {
+      record.hidden = sound.hidden = true;
+      record.disabled = sound.firstElementChild.disabled = false;
+      record.textContent = "开始录像";
+      stop.textContent = "关闭相机";
+    }
     if (stream) stream.getTracks().forEach(track => track.stop());
     stream = null;
     video.srcObject = null;
@@ -114,9 +130,17 @@ function bindPhotoPickers(group, receive) {
     video.hidden = shot.hidden = stop.hidden = true;
     note.textContent = "";
   }
-  async function openCamera() {
+  async function openCamera(forVideo = false) {
     options.open = true;
-    if (!stop.hidden) return;
+    if (!stop.hidden) {
+      if (recorder || forVideo === (options.dataset.mode === "video")) return;
+      closeCamera();
+    }
+    options.dataset.mode = forVideo ? "video" : "photo";
+    if (forVideo && !window.MediaRecorder) {
+      note.textContent = "此浏览器不支持网页录像。可使用下方的系统录像，或从文件上传已录好的视频。";
+      return;
+    }
     if (!navigator.mediaDevices?.getUserMedia) {
       note.textContent = window.isSecureContext ? "当前浏览器没有提供网页相机，请从文件上传。" : "网页相机需要受信任的 HTTPS 连接。请打开正式站，或从文件上传。";
       return;
@@ -135,7 +159,9 @@ function bindPhotoPickers(group, receive) {
       note.textContent = "浏览器未返回相机画面。可点「打开网页相机」重试，或选「使用系统相机」。";
     }, 20000);
     try {
-      const acquired = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
+      const constraints = {facingMode:{ideal:"environment"}};
+      if (forVideo) Object.assign(constraints,{width:{ideal:1280,max:1920},height:{ideal:720,max:1920}});
+      const acquired = await navigator.mediaDevices.getUserMedia({video:constraints,audio:false});
       if (current !== generation) { acquired.getTracks().forEach(track => track.stop()); return; }
       stream = acquired;
       video.srcObject = stream;
@@ -143,8 +169,13 @@ function bindPhotoPickers(group, receive) {
       await video.play();
       if (current !== generation) return;
       clearTimeout(timeout);
-      shot.hidden = false;
-      note.textContent = "对准纸面后，点「拍下这张」。";
+      if (forVideo) {
+        record.hidden = sound.hidden = false;
+        note.textContent = "对准画面后点「开始录像」。需要声音时，可勾选「同时录音」。";
+      } else {
+        shot.hidden = false;
+        note.textContent = "对准纸面后，点「拍下这张」。";
+      }
     } catch (error) {
       if (current !== generation) return;
       closeCamera();
@@ -155,9 +186,102 @@ function bindPhotoPickers(group, receive) {
     openCamera();
     options.scrollIntoView({block:"start"});
   };
-  open.onclick = openCamera;
+  open.onclick = () => openCamera();
+  if (movie) movie.onclick = () => {
+    openCamera(true);
+    options.scrollIntoView({block:"start"});
+  };
+  gallery.onclick = async () => {
+    if (recorder || record?.disabled) {
+      note.textContent = "请先结束或取消录像，再选择附件。";
+      return;
+    }
+    closeCamera();
+    const current = generation;
+    options.open = true;
+    note.textContent = "若图库没有打开，可将图库与浏览器分屏，把图片拖到下方的粘贴框。";
+    options.scrollIntoView({block:"start"});
+    try {
+      if (typeof window.showOpenFilePicker !== "function") {
+        photos.click();
+        return;
+      }
+      const types = [{description:"照片", accept:{"image/*":[".jpg",".jpeg",".png",".webp",".heic",".heif"]}}];
+      if (movie) types.push({description:"视频",accept:{"video/*":[".mp4",".mov",".webm"]}});
+      const handles = await window.showOpenFilePicker({startIn:"pictures",multiple:file.multiple,types});
+      const files = await Promise.all(handles.map(handle => handle.getFile()));
+      if (files.length && current === generation && options.isConnected && options.open && (!dialog || dialog.open)) await receive(files);
+    } catch (error) {
+      if (current === generation && error.name !== "AbortError") note.textContent = "浏览器未能打开文件列表。可点「选择已有照片」，或将图片拖入下方的粘贴框。";
+    }
+  };
   stop.onclick = closeCamera;
   options.ontoggle = () => { if (!options.open) closeCamera(); };
+  if (record) record.onclick = async () => {
+    if (recorder) {
+      if (recorder.state === "recording") {
+        record.disabled = true;
+        recorder.stop();
+      }
+      return;
+    }
+    const current = generation;
+    record.disabled = sound.firstElementChild.disabled = true;
+    try {
+      if (sound.firstElementChild.checked) {
+        note.textContent = "等待麦克风授权。可点「关闭相机」取消。";
+        timeout = setTimeout(() => {
+          closeCamera();
+          note.textContent = "浏览器未返回麦克风。请重新点「录像」，取消「同时录音」后重试。";
+        }, 20000);
+        const audio = await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+        if (current !== generation) { audio.getTracks().forEach(track => track.stop()); return; }
+        clearTimeout(timeout);
+        microphone = audio;
+      }
+      const tracks = [...stream.getVideoTracks(), ...(microphone?.getAudioTracks() || [])];
+      const mimeType = ["video/mp4","video/webm"].find(type => MediaRecorder.isTypeSupported(type));
+      if (!mimeType) throw Error("当前浏览器无法录制 MP4 或 WebM。可使用系统录像。");
+      const writer = new MediaRecorder(new MediaStream(tracks), {mimeType});
+      const chunks = [];
+      let bytes = 0;
+      writer.ondataavailable = ({data}) => {
+        if (current !== generation || !data.size) return;
+        chunks.push(data);
+        bytes += data.size;
+        if (bytes >= 48 * 1024 * 1024 && writer.state === "recording") {
+          record.disabled = true;
+          writer.stop();
+        }
+      };
+      writer.onerror = () => {
+        if (current !== generation) return;
+        closeCamera();
+        note.textContent = "录像中断，请重试或使用系统录像。";
+      };
+      writer.onstop = async () => {
+        if (current !== generation) return;
+        closeCamera();
+        if (!bytes || bytes > 50 * 1024 * 1024) {
+          note.textContent = bytes ? "视频超过 50 MB，请缩短后重录。" : "没有录到画面，请重试。";
+          return;
+        }
+        const name = mimeType === "video/mp4" ? "camera.mp4" : "camera.webm";
+        await receive([new File(chunks, name, {type:mimeType})]);
+      };
+      recorder = writer;
+      writer.start(1000);
+      record.disabled = false;
+      record.textContent = "结束并使用录像";
+      stop.textContent = "取消录像";
+      note.textContent = microphone ? "正在录像和录音。" : "正在录制无声视频。";
+    } catch (error) {
+      if (current !== generation) return;
+      closeCamera();
+      note.textContent = error.name === "NotAllowedError" ? "麦克风未获授权。可重新点「录像」，取消「同时录音」后录制。" :
+        "录像未能启动。请重新点「录像」或使用系统录像。";
+    }
+  };
   shot.onclick = async () => {
     if (!video.videoWidth || !video.videoHeight) { note.textContent = "还未收到相机画面，请稍后再拍。"; return; }
     const current = generation;
@@ -176,7 +300,7 @@ function bindPhotoPickers(group, receive) {
     } catch { if (options.isConnected) note.textContent = "未能读取拍摄画面，请重试或从文件上传。"; }
     finally { shot.disabled = false; }
   };
-  for (const input of [...inputs, ...field.querySelectorAll("input[type=file]")]) {
+  for (const input of field.querySelectorAll("input[type=file]")) {
     input.onchange = () => {
       const files = Array.from(input.files);
       input.value = "";
@@ -188,7 +312,8 @@ function bindPhotoPickers(group, receive) {
   return disabled => {
     field.disabled = disabled;
     camera.disabled = disabled;
-    inputs.forEach(input => input.disabled = disabled);
+    gallery.disabled = disabled;
+    if (movie) movie.disabled = disabled;
     if (disabled) closeCamera();
   };
 }
@@ -197,7 +322,7 @@ function mountDraft(container, question) {
   container.innerHTML = `<details class="draft-paper"><summary>草稿纸</summary>
     <p class="meta">每题保存一张，重新上传会替换原图。</p>
     <div class="draft-actions"><button type="button" class="media-picker outline" data-camera data-touch-label="拍照" title="拍照上传草稿" aria-label="拍照上传草稿"><svg class="action-glyph" aria-hidden="true" viewBox="0 0 24 24"><use href="/action-icons.svg#camera"/></svg></button>
-    <span class="media-picker outline" data-touch-label="相册" title="从相册选择草稿照片"><svg class="action-glyph" aria-hidden="true" viewBox="0 0 24 24"><use href="/action-icons.svg#photo"/></svg><input type="file" aria-label="从相册选择草稿照片" accept="image/*"></span></div>
+    <button type="button" class="media-picker outline" data-gallery data-touch-label="相册" title="从相册选择草稿照片" aria-label="从相册选择草稿照片"><svg class="action-glyph" aria-hidden="true" viewBox="0 0 24 24"><use href="/action-icons.svg#photo"/></svg></button></div>
     <p class="meta" role="status"></p><img alt="本题草稿纸" hidden></details>`;
   const details = container.firstElementChild;
   const status = details.querySelector('[role="status"]');

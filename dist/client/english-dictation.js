@@ -157,7 +157,7 @@ function englishDictation(ui) {
       <p>只拍答案和题号，避开姓名、人脸。按页码顺序添加，最多 3 张。</p>
       <div class="eng-row">
         <button type="button" class="media-picker outline" data-camera>拍照</button>
-        <span class="media-picker outline">从相册选择<input name="gallery" type="file" aria-label="从相册选择" accept="image/*" multiple></span></div>
+        <button type="button" class="media-picker outline" data-gallery data-multiple>从相册选择</button></div>
       <div class="eng-photos"></div>
       <small>也可以在手机登录同一账号，从听写记录继续交卷。刷新页面后，未上传的照片需重新选择。</small>
       <p class="meta">${privacy}家长确认后才记分。</p>
