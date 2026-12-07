@@ -188,6 +188,11 @@ def check_paper(browser, database, base, password, snapshots):
     button("resume",key).click()
     expect(button("submitPaper","ai")).to_be_disabled()
     pictures = [picture("first.png","1. test"),picture("second.png","2. test")]
+    page.evaluate("""() => { navigator.mediaDevices.getUserMedia = async () => {
+        throw new DOMException("denied", "NotAllowedError");
+    }; }""")
+    panel.get_by_role("button", name="拍照", exact=True).tap()
+    expect(panel.locator(".photo-options").get_by_role("status")).to_contain_text("相机访问被拒绝")
     with page.expect_file_chooser() as chooser:
         panel.get_by_label("从相册选择", exact=True).tap()
     assert chooser.value.is_multiple()

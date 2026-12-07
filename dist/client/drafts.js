@@ -54,25 +54,27 @@ async function compressDraft(file) {
 }
 
 function attachmentPickers() {
-  return `<span class="media-picker outline">拍照<input type="file" aria-label="拍照" accept="image/*" capture="environment"></span>
+  return `<button type="button" class="media-picker outline" data-camera>拍照</button>
     <span class="media-picker outline">录像<input type="file" aria-label="录像" accept="video/*" capture="environment"></span>
     <span class="media-picker outline">从相册选择<input type="file" aria-label="从相册选择" accept="image/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"></span>`;
 }
 
 function bindPhotoPickers(group, receive) {
   const inputs = [...group.querySelectorAll('input[type=file]')];
+  const camera = group.querySelector("[data-camera]");
   const options = document.createElement("details");
   options.className = "photo-options";
   options.innerHTML = `<summary>网页拍照 / 从文件上传</summary><fieldset>
+    <p role="status"></p>
     <button type="button" class="outline" data-open>打开网页相机</button>
     <video autoplay muted playsinline aria-label="相机取景" hidden></video>
     <button type="button" class="primary" data-shot hidden>拍下这张</button>
     <button type="button" class="outline" data-stop hidden>关闭相机</button>
-    <label>从文件上传<input type="file"></label>
-    <textarea rows="1" aria-label="粘贴或拖入照片" placeholder="也可以在这里粘贴或拖入照片"></textarea>
-    <p role="status"></p></fieldset>`;
+    <label>使用系统相机<input type="file" accept="image/*" capture="environment"></label>
+    <label>从文件上传<input type="file" data-browse></label>
+    <textarea rows="1" aria-label="粘贴或拖入照片" placeholder="也可以在这里粘贴或拖入照片"></textarea></fieldset>`;
   group.after(options);
-  const field = options.querySelector("fieldset"), file = field.querySelector("input");
+  const field = options.querySelector("fieldset"), file = field.querySelector("[data-browse]");
   const video = field.querySelector("video"), note = field.querySelector('[role="status"]');
   const open = field.querySelector("[data-open]"), shot = field.querySelector("[data-shot]"), stop = field.querySelector("[data-stop]");
   file.multiple = inputs.some(input => input.multiple);
@@ -92,13 +94,14 @@ function bindPhotoPickers(group, receive) {
     closeCamera();
     return receive(pictures);
   };
-  let generation = 0, stream;
+  let generation = 0, stream, timeout;
   const dialog = group.closest("dialog"), parentDetails = group.closest("details");
   const onFold = () => { if (!parentDetails.open) closeCamera(); };
   const observer = new MutationObserver(() => { if (!options.isConnected) closeCamera(); });
   const onVisibility = () => { if (document.hidden) closeCamera(); };
   function closeCamera() {
     ++generation;
+    clearTimeout(timeout);
     observer.disconnect();
     window.removeEventListener("pagehide", closeCamera);
     document.removeEventListener("visibilitychange", onVisibility);
@@ -111,7 +114,9 @@ function bindPhotoPickers(group, receive) {
     video.hidden = shot.hidden = stop.hidden = true;
     note.textContent = "";
   }
-  open.onclick = async () => {
+  async function openCamera() {
+    options.open = true;
+    if (!stop.hidden) return;
     if (!navigator.mediaDevices?.getUserMedia) {
       note.textContent = window.isSecureContext ? "当前浏览器没有提供网页相机，请从文件上传。" : "网页相机需要受信任的 HTTPS 连接。请打开正式站，或从文件上传。";
       return;
@@ -125,6 +130,10 @@ function bindPhotoPickers(group, receive) {
     open.hidden = true;
     stop.hidden = false;
     note.textContent = "等待浏览器打开相机，请按提示允许使用摄像头。";
+    timeout = setTimeout(() => {
+      closeCamera();
+      note.textContent = "浏览器未返回相机画面。可点「打开网页相机」重试，或选「使用系统相机」。";
+    }, 20000);
     try {
       const acquired = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
       if (current !== generation) { acquired.getTracks().forEach(track => track.stop()); return; }
@@ -133,6 +142,7 @@ function bindPhotoPickers(group, receive) {
       video.hidden = false;
       await video.play();
       if (current !== generation) return;
+      clearTimeout(timeout);
       shot.hidden = false;
       note.textContent = "对准纸面后，点「拍下这张」。";
     } catch (error) {
@@ -140,7 +150,12 @@ function bindPhotoPickers(group, receive) {
       closeCamera();
       note.textContent = error.name === "NotAllowedError" ? "相机访问被拒绝。请检查浏览器的相机权限及本站的网站设置，或从文件上传。" : "相机未能启动，请关闭其他正在使用相机的应用后重试，或从文件上传。";
     }
+  }
+  camera.onclick = () => {
+    openCamera();
+    options.scrollIntoView({block:"start"});
   };
+  open.onclick = openCamera;
   stop.onclick = closeCamera;
   options.ontoggle = () => { if (!options.open) closeCamera(); };
   shot.onclick = async () => {
@@ -161,7 +176,7 @@ function bindPhotoPickers(group, receive) {
     } catch { if (options.isConnected) note.textContent = "未能读取拍摄画面，请重试或从文件上传。"; }
     finally { shot.disabled = false; }
   };
-  for (const input of [...inputs, file]) {
+  for (const input of [...inputs, ...field.querySelectorAll("input[type=file]")]) {
     input.onchange = () => {
       const files = Array.from(input.files);
       input.value = "";
@@ -172,6 +187,7 @@ function bindPhotoPickers(group, receive) {
   }
   return disabled => {
     field.disabled = disabled;
+    camera.disabled = disabled;
     inputs.forEach(input => input.disabled = disabled);
     if (disabled) closeCamera();
   };
@@ -180,7 +196,7 @@ function bindPhotoPickers(group, receive) {
 function mountDraft(container, question) {
   container.innerHTML = `<details class="draft-paper"><summary>草稿纸</summary>
     <p class="meta">每题保存一张，重新上传会替换原图。</p>
-    <div class="draft-actions"><span class="media-picker outline" data-touch-label="拍照" title="拍照上传草稿"><svg class="action-glyph" aria-hidden="true" viewBox="0 0 24 24"><use href="/action-icons.svg#camera"/></svg><input type="file" aria-label="拍照上传草稿" accept="image/*" capture="environment"></span>
+    <div class="draft-actions"><button type="button" class="media-picker outline" data-camera data-touch-label="拍照" title="拍照上传草稿" aria-label="拍照上传草稿"><svg class="action-glyph" aria-hidden="true" viewBox="0 0 24 24"><use href="/action-icons.svg#camera"/></svg></button>
     <span class="media-picker outline" data-touch-label="相册" title="从相册选择草稿照片"><svg class="action-glyph" aria-hidden="true" viewBox="0 0 24 24"><use href="/action-icons.svg#photo"/></svg><input type="file" aria-label="从相册选择草稿照片" accept="image/*"></span></div>
     <p class="meta" role="status"></p><img alt="本题草稿纸" hidden></details>`;
   const details = container.firstElementChild;

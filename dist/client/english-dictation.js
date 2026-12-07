@@ -156,7 +156,7 @@ function englishDictation(ui) {
       <div class="eng-row"><b>共 ${s.total} 题</b>${btn("move","回去重听",s.total-1,"textbtn")}</div>
       <p>只拍答案和题号，避开姓名、人脸。按页码顺序添加，最多 3 张。</p>
       <div class="eng-row">
-        <span class="media-picker outline">拍照<input name="camera" type="file" aria-label="拍照" accept="image/*" capture="environment"></span>
+        <button type="button" class="media-picker outline" data-camera>拍照</button>
         <span class="media-picker outline">从相册选择<input name="gallery" type="file" aria-label="从相册选择" accept="image/*" multiple></span></div>
       <div class="eng-photos"></div>
       <small>也可以在手机登录同一账号，从听写记录继续交卷。刷新页面后，未上传的照片需重新选择。</small>
@@ -171,7 +171,7 @@ function englishDictation(ui) {
       disablePickers(photos.length===3);
     };
     on.removePhoto=i=>{photos.splice(Number(i),1);draw();};
-    const disablePickers=bindPhotoPickers($("input[name=camera]").closest(".eng-row"),files=>task(async()=>{
+    const disablePickers=bindPhotoPickers($("[data-camera]").closest(".eng-row"),files=>task(async()=>{
       if(files.length+photos.length>3)throw Error("最多添加 3 张照片。");
       for(const file of files){
         if(file.size>24*1024*1024)throw Error("照片太大了。请裁剪到纸面范围后重试。");

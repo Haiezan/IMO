@@ -129,7 +129,9 @@ def check_homework(adult, child, base, image):
     child.goto(base+"/#basic")
     card = child.locator("#homework-card")
     with patch("homework.assess", return_value=(False, 0, "无法辨认作答。", [])):
-        for name, capture in (("拍照", "environment"), ("从相册选择", None)):
+        for name, capture in (("使用系统相机", "environment"), ("从相册选择", None)):
+            if capture:
+                card.locator(".photo-options summary").tap()
             with child.expect_file_chooser() as chooser:
                 card.get_by_label(name, exact=True).tap()
             assert chooser.value.element.get_attribute("capture") == capture
@@ -143,8 +145,9 @@ def check_homework(adult, child, base, image):
         chooser.value.set_files(dict(name="photo.jpg", mimeType="", buffer=image))
         expect(card.get_by_alt_text("待评分的作业照片")).to_be_visible()
         if child.context.browser.browser_type.name == "chromium":
-            options.locator("summary").tap()
-            options.get_by_role("button", name="打开网页相机").tap()
+            assert not options.evaluate("el => el.open")
+            card.get_by_role("button", name="拍照", exact=True).tap()
+            expect(options.get_by_role("status")).to_be_visible()
             child.wait_for_function("document.querySelector('.photo-options video').videoWidth > 0")
             tracks = options.locator("video").evaluate_handle("v => v.srcObject.getTracks()")
             assert tracks.evaluate("tracks => tracks.length === 1 && tracks[0].kind === 'video'")
@@ -351,8 +354,11 @@ def check(browser, base, password, path):
         from PIL import Image
         image = BytesIO()
         Image.new("RGB",(120,80),"green").save(image,format="PNG")
+        form = child.locator("#atlas-note-form")
+        form.get_by_role("button", name="拍照", exact=True).tap()
+        expect(form.locator(".photo-options").get_by_role("status")).to_be_visible()
         with child.expect_file_chooser() as chooser:
-            child.locator("#atlas-note-form").get_by_label("从相册选择", exact=True).tap()
+            form.get_by_label("从相册选择", exact=True).tap()
         chooser.value.set_files(dict(name="book.png",mimeType="image/png",buffer=image.getvalue()))
         expect(child.get_by_alt_text("待提交的打卡照片")).to_be_visible()
         assert child.locator("#dialog").evaluate("el => el.scrollWidth <= el.clientWidth")
@@ -383,6 +389,7 @@ def check(browser, base, password, path):
             expect(child.get_by_text(result,exact=True)).to_be_visible()
 
         child.goto(base+"/#shop")
+        expect(child.get_by_role("button",name="设为心愿",exact=True)).to_be_visible()
         child.reload()
         child.get_by_role("button",name="设为心愿",exact=True).click()
         expect(child.get_by_role("button",name="当前心愿",exact=True)).to_be_disabled()

@@ -84,8 +84,10 @@ def check(browser, base, database, snapshots):
         page.locator("#start-review").click()
         paper = page.locator(".draft-paper")
         paper.locator(":scope > summary").click()
+        paper.get_by_role("button", name="拍照上传草稿").click()
+        expect(paper.locator(".photo-options fieldset")).to_be_visible()
         with page.expect_file_chooser() as chooser:
-            paper.get_by_label("拍照上传草稿").click()
+            paper.get_by_label("使用系统相机").click()
         assert chooser.value.element.get_attribute("capture") == "environment"
         photo = BytesIO()
         Image.new("RGB",(80,60),"white").save(photo,format="JPEG")
