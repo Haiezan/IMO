@@ -179,7 +179,7 @@ def check_paper(browser, database, base, password, snapshots):
     expect(button("submitPaper","ai")).to_be_disabled()
     # Log in on a second device with no shared cookies, timer or client storage.
     page.close()
-    phone = browser.new_context(viewport={"width":390,"height":900},service_workers="block")
+    phone = browser.new_context(viewport={"width":390,"height":900},has_touch=True,service_workers="block")
     phone.set_default_timeout(8000)
     page = phone.new_page()
     panel = page.locator(".eng")
@@ -188,7 +188,10 @@ def check_paper(browser, database, base, password, snapshots):
     button("resume",key).click()
     expect(button("submitPaper","ai")).to_be_disabled()
     pictures = [picture("first.png","1. test"),picture("second.png","2. test")]
-    panel.locator("[name=gallery]").set_input_files(pictures)
+    with page.expect_file_chooser() as chooser:
+        panel.get_by_label("从相册选择", exact=True).tap()
+    assert chooser.value.is_multiple()
+    chooser.value.set_files(pictures)
     expect(panel.locator(".eng-photos img")).to_have_count(2)
     button("removePhoto",0).click()
     expect(panel.locator(".eng-photos img")).to_have_count(1)

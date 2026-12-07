@@ -2,6 +2,7 @@
 import argparse
 from contextlib import closing
 from datetime import date, timedelta
+from io import BytesIO
 import json
 from pathlib import Path
 import secrets
@@ -11,6 +12,7 @@ from threading import Thread
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import lan
+from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -80,6 +82,18 @@ def check(browser, base, database, snapshots):
         route(page,"mistakes")
         page.locator("[data-reason]").select_option("审题错误")
         page.locator("#start-review").click()
+        paper = page.locator(".draft-paper")
+        paper.locator("summary").click()
+        with page.expect_file_chooser() as chooser:
+            paper.get_by_label("拍照上传草稿").click()
+        assert chooser.value.element.get_attribute("capture") == "environment"
+        photo = BytesIO()
+        Image.new("RGB",(80,60),"white").save(photo,format="JPEG")
+        chooser.value.set_files(dict(name="draft.jpg",mimeType="image/jpeg",buffer=photo.getvalue()))
+        expect(paper.get_by_role("status")).to_have_text("已保存草稿纸")
+        page.reload()
+        paper.locator("summary").click()
+        expect(paper.get_by_alt_text("本题草稿纸")).to_be_visible()
         fill(page)
         page.locator("#answerform button.primary").click()
         expect(page.locator(".feedback")).to_contain_text("答对了")

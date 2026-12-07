@@ -155,9 +155,9 @@ function englishDictation(ui) {
       ${p.status==="returned"?"<h2>请重新提交</h2>"+note(p):""}
       <div class="eng-row"><b>共 ${s.total} 题</b>${btn("move","回去重听",s.total-1,"textbtn")}</div>
       <p>只拍答案和题号，避开姓名、人脸。按页码顺序添加，最多 3 张。</p>
-      <div class="eng-row">${btn("choose","拍照","camera")}${btn("choose","从相册选择","gallery")}
-        <input name="camera" type="file" accept="image/*" capture="environment" hidden>
-        <input name="gallery" type="file" accept="image/*" multiple hidden></div>
+      <div class="eng-row">
+        <span class="media-picker outline">拍照<input name="camera" type="file" aria-label="拍照" accept="image/*" capture="environment"></span>
+        <span class="media-picker outline">从相册选择<input name="gallery" type="file" aria-label="从相册选择" accept="image/*" multiple></span></div>
       <div class="eng-photos"></div>
       <small>也可以在手机登录同一账号，从听写记录继续交卷。刷新页面后，未上传的照片需重新选择。</small>
       <p class="meta">${privacy}家长确认后才记分。</p>
@@ -168,10 +168,9 @@ function englishDictation(ui) {
       previews.innerHTML=photos.map((url,i)=>`<figure><img src="${url}" alt="答案第 ${i+1} 张">
         <figcaption>第 ${i+1} 张 ${btn("removePhoto","移除",i,"textbtn")}</figcaption></figure>`).join("");
       root.querySelectorAll('[data-en="submitPaper"]').forEach(b=>b.disabled=!photos.length);
-      root.querySelectorAll('[data-en="choose"]').forEach(b=>b.disabled=photos.length===3);
+      root.querySelectorAll('input[type=file]').forEach(input=>input.disabled=photos.length===3);
     };
     draw();
-    on.choose=name=>$("input[name="+name+"]").click();
     on.removePhoto=i=>{photos.splice(Number(i),1);draw();};
     root.querySelectorAll("input[type=file]").forEach(input=>{
       input.onchange=()=>task(async()=>{

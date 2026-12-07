@@ -88,9 +88,7 @@ function paintHomework() {
   }
   const rates=state.homework.rates||{pass:{stars:1},excellent:{stars:2}};
   card.insertAdjacentHTML("beforeend", `<p>每天最多提交 ${limit} 份不同的作业。60–89 分：${activityRewardText(rates.pass)}，90–100 分：${activityRewardText(rates.excellent)}。AI 无法判定时，由家长评分后发奖，仍计入今天的提交次数。</p>
-    <div class="draft-actions"><button type="button">拍照</button><input type="file" accept="image/*" capture="environment" hidden>
-    <button type="button">录像</button><input type="file" accept="video/*" capture="environment" hidden>
-    <button type="button">从相册选择</button><input type="file" accept="image/*,video/mp4,video/quicktime,video/webm,.mov,.mp4,.webm" hidden></div>
+    <div class="draft-actions">${attachmentPickers()}</div>
     <p class="meta">支持 MP4、MOV 和 WebM 视频。AI 根据视频中段画面评分，请在镜头中清楚展示题目和作答。</p>
     <video class="homework-preview" aria-label="待提交的作业视频" controls playsinline hidden></video>
     <img class="homework-preview" alt="待评分的作业照片" hidden>
@@ -103,10 +101,8 @@ function paintHomework() {
   }
   if (homeworkPhoto) { preview.src = homeworkPhoto; preview.hidden = false; }
   card.querySelector('[role="status"]').textContent = homeworkMessage;
-  for (const button of card.querySelectorAll(".draft-actions button")) {
-    const input = button.nextElementSibling;
-    button.disabled = homeworkBusy;
-    button.onclick = () => input.click();
+  for (const input of card.querySelectorAll(".draft-actions input")) {
+    input.disabled = homeworkBusy;
     input.onchange = async () => {
       const file = input.files[0];
       if (!file || homeworkBusy) return;

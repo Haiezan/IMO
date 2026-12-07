@@ -269,11 +269,7 @@ const AtlasCenter = (function () {
       <p>${esc(task.condition)}</p>
       <fieldset>
         <label>做了什么？<textarea name="note" rows="3" maxlength="300" placeholder="写下完成情况，也可以只传照片或视频。"></textarea></label>
-        <div class="atlas-media-tools">
-          <button type="button" class="outline">拍照</button><input type="file" accept="image/*" capture="environment" hidden>
-          <button type="button" class="outline">录像</button><input type="file" accept="video/*" capture="environment" hidden>
-          <button type="button" class="outline">从相册选择</button><input type="file" accept="image/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" hidden>
-        </div>
+        <div class="atlas-media-tools">${attachmentPickers()}</div>
         <p class="meta">文字、照片、视频至少选一种。每次可传一张照片或一段视频。视频支持 MP4、MOV、WebM，最大 50 MB。</p>
         <p class="meta">本地 AI 会根据文字、照片或视频截图评分。请拍清楚完成的内容和字迹。${task.review ? "打卡后由家长确认。" : "任务达标（60 分及以上）自动确认，其余交给家长审核。"}</p>
         <div class="atlas-preview" hidden></div>
@@ -294,7 +290,6 @@ const AtlasCenter = (function () {
     }
     dialog.addEventListener("close",clearAttachment,{once:true});
     for (const input of form.querySelectorAll("[type=file]")) {
-      input.previousElementSibling.onclick = () => input.click();
       input.onchange = async () => {
         const file = input.files[0];
         if (!file || controls.disabled) return;

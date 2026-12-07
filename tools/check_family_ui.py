@@ -129,8 +129,12 @@ def check_homework(adult, child, base, image):
     child.goto(base+"/#basic")
     card = child.locator("#homework-card")
     with patch("homework.assess", return_value=(False, 0, "无法辨认作答。", [])):
-        card.locator("input[type=file]:not([capture])").set_input_files(
-            dict(name="work.png", mimeType="image/png", buffer=image))
+        for name, capture in (("拍照", "environment"), ("从相册选择", None)):
+            with child.expect_file_chooser() as chooser:
+                card.get_by_label(name, exact=True).tap()
+            assert chooser.value.element.get_attribute("capture") == capture
+            chooser.value.set_files(dict(name="work.png", mimeType="image/png", buffer=image))
+            expect(card.get_by_alt_text("待评分的作业照片")).to_be_visible()
         card.get_by_role("button",name="提交评分").click()
         expect(card.locator(".chip")).to_contain_text("今日 1 /")
         expect(card).to_contain_text("待家长评分 · 暂未发星")
@@ -256,8 +260,8 @@ def check_trial_budget(browser,adult,base,path):
 
 def check(browser, base, password, path):
     from playwright.sync_api import expect
-    parent = browser.new_context(viewport={"width":1366,"height":900})
-    student = browser.new_context(viewport={"width":390,"height":844},has_touch=True)
+    parent = browser.new_context(viewport={"width":1366,"height":900},service_workers="block")
+    student = browser.new_context(viewport={"width":390,"height":844},has_touch=True,service_workers="block")
     adult, child = parent.new_page(), student.new_page()
     errors = []
     failed_requests = []
@@ -330,8 +334,9 @@ def check(browser, base, password, path):
         from PIL import Image
         image = BytesIO()
         Image.new("RGB",(120,80),"green").save(image,format="PNG")
-        album = child.locator("#atlas-note-form input[type=file]:not([capture])")
-        album.set_input_files(dict(name="book.png",mimeType="image/png",buffer=image.getvalue()))
+        with child.expect_file_chooser() as chooser:
+            child.locator("#atlas-note-form").get_by_label("从相册选择", exact=True).tap()
+        chooser.value.set_files(dict(name="book.png",mimeType="image/png",buffer=image.getvalue()))
         expect(child.get_by_alt_text("待提交的打卡照片")).to_be_visible()
         assert child.locator("#dialog").evaluate("el => el.scrollWidth <= el.clientWidth")
         child.route("**/api/family/media",lambda route:route.abort(),times=1)

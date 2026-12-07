@@ -50,17 +50,23 @@ async function compressDraft(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 
+function attachmentPickers() {
+  return `<span class="media-picker outline">拍照<input type="file" aria-label="拍照" accept="image/*" capture="environment"></span>
+    <span class="media-picker outline">录像<input type="file" aria-label="录像" accept="video/*" capture="environment"></span>
+    <span class="media-picker outline">从相册选择<input type="file" aria-label="从相册选择" accept="image/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"></span>`;
+}
+
 function mountDraft(container, question) {
   container.innerHTML = `<details class="draft-paper"><summary>草稿纸</summary>
     <p class="meta">每题保存一张，重新上传会替换原图。</p>
-    <div class="draft-actions"><button type="button" data-action-icon data-touch-label="拍照" title="拍照上传草稿" aria-label="拍照上传草稿"><svg class="action-glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="/action-icons.svg#camera"/></svg></button><input type="file" accept="image/*" capture="environment" hidden>
-    <button type="button" data-action-icon data-touch-label="相册" title="从相册选择草稿照片" aria-label="从相册选择草稿照片"><svg class="action-glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="/action-icons.svg#photo"/></svg></button><input type="file" accept="image/*" hidden></div>
+    <div class="draft-actions"><span class="media-picker outline" data-touch-label="拍照" title="拍照上传草稿"><svg class="action-glyph" aria-hidden="true" viewBox="0 0 24 24"><use href="/action-icons.svg#camera"/></svg><input type="file" aria-label="拍照上传草稿" accept="image/*" capture="environment"></span>
+    <span class="media-picker outline" data-touch-label="相册" title="从相册选择草稿照片"><svg class="action-glyph" aria-hidden="true" viewBox="0 0 24 24"><use href="/action-icons.svg#photo"/></svg><input type="file" aria-label="从相册选择草稿照片" accept="image/*"></span></div>
     <p class="meta" role="status"></p><img alt="本题草稿纸" hidden></details>`;
   const details = container.firstElementChild;
   const status = details.querySelector('[role="status"]');
   const preview = details.querySelector("img");
-  const buttons = [...details.querySelectorAll("button")];
-  const busy = value => buttons.forEach(button => button.disabled = value);
+  const inputs = details.querySelectorAll("input[type=file]");
+  const busy = value => inputs.forEach(input => input.disabled = value);
   const show = photo => {
     if (photo) { preview.src = photo; preview.hidden = false; }
     status.textContent = photo ? "已保存草稿纸" : "本题还没有草稿照片";
@@ -76,9 +82,7 @@ function mountDraft(container, question) {
       if (current === revision) show(photo);
     } catch { if (current === revision) status.textContent = "读取失败，重新展开可重试。"; }
   };
-  for (const button of buttons) {
-    const input = button.nextElementSibling;
-    button.onclick = () => input.click();
+  for (const input of inputs) {
     input.onchange = async () => {
       const file = input.files[0];
       if (!file) return;
