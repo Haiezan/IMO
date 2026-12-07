@@ -289,34 +289,30 @@ const AtlasCenter = (function () {
       error.textContent = "";
     }
     dialog.addEventListener("close",clearAttachment,{once:true});
-    for (const input of form.querySelectorAll("[type=file]")) {
-      input.onchange = async () => {
-        const file = input.files[0];
-        if (!file || controls.disabled) return;
-        input.value = "";
-        clearAttachment();
-        controls.disabled = true;
-        save.textContent = "正在读取…";
-        try {
-          const selected = await prepareAttachment(file);
-          if (!dialog.open || !form.isConnected) return;
-          selected.url = URL.createObjectURL(selected.blob);
-          attachment = selected;
-          preview.innerHTML = (selected.kind==="photo"
-            ? '<img class="atlas-evidence" alt="待提交的打卡照片">'
-            : '<video class="atlas-evidence" aria-label="待提交的打卡视频" controls playsinline preload="metadata"></video>') +
-            '<button type="button" class="textbtn">移除附件</button>';
-          preview.firstElementChild.src = selected.url;
-          preview.querySelector("button").onclick = clearAttachment;
-          preview.hidden = false;
-        } catch (err) {
-          error.textContent = err.message;
-        } finally {
-          controls.disabled = false;
-          save.textContent = "保存并打卡";
-        }
-      };
-    }
+    bindPhotoPickers(form.querySelector(".atlas-media-tools"), async ([file]) => {
+      if (controls.disabled) return;
+      clearAttachment();
+      controls.disabled = true;
+      save.textContent = "正在读取…";
+      try {
+        const selected = await prepareAttachment(file);
+        if (!dialog.open || !form.isConnected) return;
+        selected.url = URL.createObjectURL(selected.blob);
+        attachment = selected;
+        preview.innerHTML = (selected.kind==="photo"
+          ? '<img class="atlas-evidence" alt="待提交的打卡照片">'
+          : '<video class="atlas-evidence" aria-label="待提交的打卡视频" controls playsinline preload="metadata"></video>') +
+          '<button type="button" class="textbtn">移除附件</button>';
+        preview.firstElementChild.src = selected.url;
+        preview.querySelector("button").onclick = clearAttachment;
+        preview.hidden = false;
+      } catch (err) {
+        error.textContent = err.message;
+      } finally {
+        controls.disabled = false;
+        save.textContent = "保存并打卡";
+      }
+    });
     form.elements.note.oninput = () => { error.textContent = ""; };
     form.onsubmit = async event => {
       event.preventDefault();

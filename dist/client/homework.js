@@ -18,7 +18,7 @@ function uploadHomeworkVideo(file) {
       if (!event.lengthComputable) return;
       const percent = Math.floor(100 * event.loaded / event.total);
       homeworkMessage = percent < 100 ? "正在上传视频 · "+percent+"%" : "视频已上传，正在处理和评分…";
-      const status = $("homework-card")?.querySelector('[role="status"]');
+      const status = $("homework-card")?.querySelector('[data-homework-status]');
       if (status) status.textContent = homeworkMessage;
     };
     request.onerror = () => reject(new TypeError("网络连接中断"));
@@ -92,7 +92,7 @@ function paintHomework() {
     <p class="meta">支持 MP4、MOV 和 WebM 视频。AI 根据视频中段画面评分，请在镜头中清楚展示题目和作答。</p>
     <video class="homework-preview" aria-label="待提交的作业视频" controls playsinline hidden></video>
     <img class="homework-preview" alt="待评分的作业照片" hidden>
-    <button type="button" class="primary sectiongap" data-submit>提交评分</button><p class="meta" role="status"></p>`);
+    <button type="button" class="primary sectiongap" data-submit>提交评分</button><p class="meta" role="status" data-homework-status></p>`);
   const preview = card.querySelector("img");
   if (homeworkVideoUrl) {
     const video = card.querySelector("video");
@@ -100,29 +100,26 @@ function paintHomework() {
     video.hidden = false;
   }
   if (homeworkPhoto) { preview.src = homeworkPhoto; preview.hidden = false; }
-  card.querySelector('[role="status"]').textContent = homeworkMessage;
-  for (const input of card.querySelectorAll(".draft-actions input")) {
-    input.disabled = homeworkBusy;
-    input.onchange = async () => {
-      const file = input.files[0];
-      if (!file || homeworkBusy) return;
-      homeworkBusy = true;
-      clearHomeworkDraft();
-      homeworkMessage = "正在读取作业…";
-      paintHomework();
-      try {
-        if (input.accept === "video/*" || file.type.startsWith("video/") || /\.(mov|mp4|webm)$/i.test(file.name)) {
-          homeworkVideoUrl = URL.createObjectURL(file);
-          homeworkVideo = file;
-        } else {
-          homeworkPhoto = await compressDraft(file);
-        }
-        homeworkMessage = "";
+  card.querySelector('[data-homework-status]').textContent = homeworkMessage;
+  const disablePickers = bindPhotoPickers(card.querySelector(".draft-actions"), async ([file], input) => {
+    if (homeworkBusy) return;
+    homeworkBusy = true;
+    clearHomeworkDraft();
+    homeworkMessage = "正在读取作业…";
+    paintHomework();
+    try {
+      if (input?.accept === "video/*" || file.type.startsWith("video/") || /\.(mov|mp4|webm)$/i.test(file.name)) {
+        homeworkVideoUrl = URL.createObjectURL(file);
+        homeworkVideo = file;
+      } else {
+        homeworkPhoto = await compressDraft(file);
       }
-      catch (err) { homeworkPhoto = ""; homeworkMessage = err.message; }
-      finally { homeworkBusy = false; paintHomework(); }
-    };
-  }
+      homeworkMessage = "";
+    }
+    catch (err) { homeworkPhoto = ""; homeworkMessage = err.message; }
+    finally { homeworkBusy = false; paintHomework(); }
+  });
+  disablePickers(homeworkBusy);
   const submit = card.querySelector("[data-submit]");
   submit.disabled = homeworkBusy || (!homeworkPhoto && !homeworkVideo);
   submit.onclick = async () => {

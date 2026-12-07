@@ -83,7 +83,7 @@ def check(browser, base, database, snapshots):
         page.locator("[data-reason]").select_option("审题错误")
         page.locator("#start-review").click()
         paper = page.locator(".draft-paper")
-        paper.locator("summary").click()
+        paper.locator(":scope > summary").click()
         with page.expect_file_chooser() as chooser:
             paper.get_by_label("拍照上传草稿").click()
         assert chooser.value.element.get_attribute("capture") == "environment"
@@ -92,7 +92,7 @@ def check(browser, base, database, snapshots):
         chooser.value.set_files(dict(name="draft.jpg",mimeType="image/jpeg",buffer=photo.getvalue()))
         expect(paper.get_by_role("status")).to_have_text("已保存草稿纸")
         page.reload()
-        paper.locator("summary").click()
+        paper.locator(":scope > summary").click()
         expect(paper.get_by_alt_text("本题草稿纸")).to_be_visible()
         fill(page)
         page.locator("#answerform button.primary").click()

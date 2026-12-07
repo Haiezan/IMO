@@ -103,7 +103,7 @@ def check_video(adult, child, base):
         subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=blue:s=160x100:d=2",
                         "-c:v","libx264","-pix_fmt","yuv420p",str(movie)],check=True)
         child.locator("#atlas-note-form input[accept='video/*']").set_input_files(movie)
-        expect(child.locator("#atlas-note-form video")).to_be_visible()
+        expect(child.get_by_label("待提交的打卡视频")).to_be_visible()
         child.get_by_role("button",name="保存并打卡").click()
         expect(task.locator("[data-status=pending]")).to_be_visible()
         expect(task).to_contain_text("AI 评分 · 45 分 · 未达标")
@@ -135,6 +135,22 @@ def check_homework(adult, child, base, image):
             assert chooser.value.element.get_attribute("capture") == capture
             chooser.value.set_files(dict(name="work.png", mimeType="image/png", buffer=image))
             expect(card.get_by_alt_text("待评分的作业照片")).to_be_visible()
+        options = card.locator(".photo-options")
+        options.locator("summary").tap()
+        with child.expect_file_chooser() as chooser:
+            options.get_by_label("从文件上传").tap()
+        assert chooser.value.element.get_attribute("accept") is None
+        chooser.value.set_files(dict(name="photo.jpg", mimeType="", buffer=image))
+        expect(card.get_by_alt_text("待评分的作业照片")).to_be_visible()
+        if child.context.browser.browser_type.name == "chromium":
+            options.locator("summary").tap()
+            options.get_by_role("button", name="打开网页相机").tap()
+            child.wait_for_function("document.querySelector('.photo-options video').videoWidth > 0")
+            tracks = options.locator("video").evaluate_handle("v => v.srcObject.getTracks()")
+            assert tracks.evaluate("tracks => tracks.length === 1 && tracks[0].kind === 'video'")
+            options.get_by_role("button", name="拍下这张").tap()
+            expect(card.get_by_alt_text("待评分的作业照片")).to_be_visible()
+            assert tracks.evaluate("tracks => tracks.every(t => t.readyState === 'ended')")
         card.get_by_role("button",name="提交评分").click()
         expect(card.locator(".chip")).to_contain_text("今日 1 /")
         expect(card).to_contain_text("待家长评分 · 暂未发星")
@@ -154,9 +170,10 @@ def check_homework(adult, child, base, image):
     expect(adult.get_by_text("家长 90 分 · 达标",exact=True)).to_be_visible()
     child.reload()
     expect(card.get_by_text("最近一次 · 90 分 · 达标 · 10 经验 · 2 颗星")).to_be_visible()
-    card.locator("summary").click()
+    history = card.locator("details").filter(has_text="今日打卡记录")
+    history.locator("summary").click()
     for result in ("AI 评分 · 无法判定","无法辨认作答。","家长修正 · 90 分 · 达标","答案正确。"):
-        expect(card.locator("details")).to_contain_text(result)
+        expect(history).to_contain_text(result)
 
 
 def check_trial_budget(browser,adult,base,path):
@@ -458,7 +475,8 @@ def main():
             thread.start()
             try:
                 with patch("family_assessment.assess", side_effect=fixture_assessment), sync_playwright() as engine:
-                    browser = (engine.webkit.launch(headless=True) if args.channel=="webkit" else engine.chromium.launch(channel=args.channel,headless=True))
+                    browser = (engine.webkit.launch(headless=True) if args.channel=="webkit" else engine.chromium.launch(
+                        channel=args.channel, headless=True, args=["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"]))
                     try:
                         check(browser,"http://"+host,password,path)
                         print("家庭端到端流程通过。",browser.browser_type.name,browser.version)

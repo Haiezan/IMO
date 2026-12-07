@@ -32,8 +32,11 @@ async function compressDraft(file) {
   const url = URL.createObjectURL(file);
   try {
     const image = new Image();
-    image.src = url;
-    await image.decode().catch(() => { throw Error("无法读取这张照片，请选择 JPEG、PNG 或其他浏览器支持的图片。"); });
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = () => reject(Error("无法读取这张照片，请选择 JPEG、PNG 或其他浏览器支持的图片。"));
+      image.src = url;
+    });
     const scale = Math.min(1, 2000 / Math.max(image.naturalWidth, image.naturalHeight));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
@@ -56,6 +59,124 @@ function attachmentPickers() {
     <span class="media-picker outline">从相册选择<input type="file" aria-label="从相册选择" accept="image/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"></span>`;
 }
 
+function bindPhotoPickers(group, receive) {
+  const inputs = [...group.querySelectorAll('input[type=file]')];
+  const options = document.createElement("details");
+  options.className = "photo-options";
+  options.innerHTML = `<summary>网页拍照 / 从文件上传</summary><fieldset>
+    <button type="button" class="outline" data-open>打开网页相机</button>
+    <video autoplay muted playsinline aria-label="相机取景" hidden></video>
+    <button type="button" class="primary" data-shot hidden>拍下这张</button>
+    <button type="button" class="outline" data-stop hidden>关闭相机</button>
+    <label>从文件上传<input type="file"></label>
+    <textarea rows="1" aria-label="粘贴或拖入照片" placeholder="也可以在这里粘贴或拖入照片"></textarea>
+    <p role="status"></p></fieldset>`;
+  group.after(options);
+  const field = options.querySelector("fieldset"), file = field.querySelector("input");
+  const video = field.querySelector("video"), note = field.querySelector('[role="status"]');
+  const open = field.querySelector("[data-open]"), shot = field.querySelector("[data-shot]"), stop = field.querySelector("[data-stop]");
+  file.multiple = inputs.some(input => input.multiple);
+  const paste = field.querySelector("textarea");
+  paste.onbeforeinput = event => event.preventDefault();
+  paste.ondragover = event => event.preventDefault();
+  paste.onpaste = paste.ondrop = event => {
+    event.preventDefault();
+    if (field.disabled) return;
+    const transfer = event.clipboardData || event.dataTransfer;
+    const pictures = Array.from(transfer?.files || []);
+    if (!pictures.length) {
+      note.textContent = "没有收到图片文件。请复制图片本身或从文件上传。";
+      return;
+    }
+    if (!file.multiple && pictures.length > 1) { note.textContent = "请一次添加一张照片。"; return; }
+    closeCamera();
+    return receive(pictures);
+  };
+  let generation = 0, stream;
+  const dialog = group.closest("dialog"), parentDetails = group.closest("details");
+  const onFold = () => { if (!parentDetails.open) closeCamera(); };
+  const observer = new MutationObserver(() => { if (!options.isConnected) closeCamera(); });
+  const onVisibility = () => { if (document.hidden) closeCamera(); };
+  function closeCamera() {
+    ++generation;
+    observer.disconnect();
+    window.removeEventListener("pagehide", closeCamera);
+    document.removeEventListener("visibilitychange", onVisibility);
+    dialog?.removeEventListener("close", closeCamera);
+    parentDetails?.removeEventListener("toggle", onFold);
+    if (stream) stream.getTracks().forEach(track => track.stop());
+    stream = null;
+    video.srcObject = null;
+    open.hidden = false;
+    video.hidden = shot.hidden = stop.hidden = true;
+    note.textContent = "";
+  }
+  open.onclick = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      note.textContent = window.isSecureContext ? "当前浏览器没有提供网页相机，请从文件上传。" : "网页相机需要受信任的 HTTPS 连接。请打开正式站，或从文件上传。";
+      return;
+    }
+    const current = ++generation;
+    observer.observe(document.body, {childList:true, subtree:true});
+    window.addEventListener("pagehide", closeCamera);
+    document.addEventListener("visibilitychange", onVisibility);
+    dialog?.addEventListener("close", closeCamera);
+    parentDetails?.addEventListener("toggle", onFold);
+    open.hidden = true;
+    stop.hidden = false;
+    note.textContent = "等待浏览器打开相机，请按提示允许使用摄像头。";
+    try {
+      const acquired = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
+      if (current !== generation) { acquired.getTracks().forEach(track => track.stop()); return; }
+      stream = acquired;
+      video.srcObject = stream;
+      video.hidden = false;
+      await video.play();
+      if (current !== generation) return;
+      shot.hidden = false;
+      note.textContent = "对准纸面后，点「拍下这张」。";
+    } catch (error) {
+      if (current !== generation) return;
+      closeCamera();
+      note.textContent = error.name === "NotAllowedError" ? "相机访问被拒绝。请检查浏览器的相机权限及本站的网站设置，或从文件上传。" : "相机未能启动，请关闭其他正在使用相机的应用后重试，或从文件上传。";
+    }
+  };
+  stop.onclick = closeCamera;
+  options.ontoggle = () => { if (!options.open) closeCamera(); };
+  shot.onclick = async () => {
+    if (!video.videoWidth || !video.videoHeight) { note.textContent = "还未收到相机画面，请稍后再拍。"; return; }
+    const current = generation;
+    shot.disabled = true;
+    try {
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, 2000 / Math.max(video.videoWidth, video.videoHeight));
+      canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+      canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+      canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", .9));
+      if (current !== generation || !options.isConnected) return;
+      if (!blob) throw Error();
+      closeCamera();
+      await receive([new File([blob], "camera.jpg", {type:"image/jpeg"})]);
+    } catch { if (options.isConnected) note.textContent = "未能读取拍摄画面，请重试或从文件上传。"; }
+    finally { shot.disabled = false; }
+  };
+  for (const input of [...inputs, file]) {
+    input.onchange = () => {
+      const files = Array.from(input.files);
+      input.value = "";
+      if (!files.length) return;
+      closeCamera();
+      return receive(files, input);
+    };
+  }
+  return disabled => {
+    field.disabled = disabled;
+    inputs.forEach(input => input.disabled = disabled);
+    if (disabled) closeCamera();
+  };
+}
+
 function mountDraft(container, question) {
   container.innerHTML = `<details class="draft-paper"><summary>草稿纸</summary>
     <p class="meta">每题保存一张，重新上传会替换原图。</p>
@@ -65,8 +186,6 @@ function mountDraft(container, question) {
   const details = container.firstElementChild;
   const status = details.querySelector('[role="status"]');
   const preview = details.querySelector("img");
-  const inputs = details.querySelectorAll("input[type=file]");
-  const busy = value => inputs.forEach(input => input.disabled = value);
   const show = photo => {
     if (photo) { preview.src = photo; preview.hidden = false; }
     status.textContent = photo ? "已保存草稿纸" : "本题还没有草稿照片";
@@ -82,26 +201,21 @@ function mountDraft(container, question) {
       if (current === revision) show(photo);
     } catch { if (current === revision) status.textContent = "读取失败，重新展开可重试。"; }
   };
-  for (const input of inputs) {
-    input.onchange = async () => {
-      const file = input.files[0];
-      if (!file) return;
-      input.value = "";
-      ++revision;
-      busy(true);
-      status.textContent = "正在保存草稿纸…";
-      const previous = draftWrites.get(question);
-      const writing = (async () => {
-        await previous?.catch(() => {});
-        return draftPhoto(question, await compressDraft(file));
-      })();
-      draftWrites.set(question, writing);
-      try { show(await writing); }
-      catch (error) { status.textContent = error.message || "保存失败，请重试。"; }
-      finally {
-        if (draftWrites.get(question) === writing) draftWrites.delete(question);
-        busy(false);
-      }
-    };
-  }
+  const busy = bindPhotoPickers(details.querySelector(".draft-actions"), async ([file]) => {
+    ++revision;
+    busy(true);
+    status.textContent = "正在保存草稿纸…";
+    const previous = draftWrites.get(question);
+    const writing = (async () => {
+      await previous?.catch(() => {});
+      return draftPhoto(question, await compressDraft(file));
+    })();
+    draftWrites.set(question, writing);
+    try { show(await writing); }
+    catch (error) { status.textContent = error.message || "保存失败，请重试。"; }
+    finally {
+      if (draftWrites.get(question) === writing) draftWrites.delete(question);
+      busy(false);
+    }
+  });
 }

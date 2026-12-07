@@ -168,26 +168,22 @@ function englishDictation(ui) {
       previews.innerHTML=photos.map((url,i)=>`<figure><img src="${url}" alt="答案第 ${i+1} 张">
         <figcaption>第 ${i+1} 张 ${btn("removePhoto","移除",i,"textbtn")}</figcaption></figure>`).join("");
       root.querySelectorAll('[data-en="submitPaper"]').forEach(b=>b.disabled=!photos.length);
-      root.querySelectorAll('input[type=file]').forEach(input=>input.disabled=photos.length===3);
+      disablePickers(photos.length===3);
     };
-    draw();
     on.removePhoto=i=>{photos.splice(Number(i),1);draw();};
-    root.querySelectorAll("input[type=file]").forEach(input=>{
-      input.onchange=()=>task(async()=>{
-        const files=Array.from(input.files);
-        input.value="";
-        if(files.length+photos.length>3)throw Error("最多添加 3 张照片。");
-        for(const file of files){
-          if(file.size>24*1024*1024)throw Error("照片太大了。请裁剪到纸面范围后重试。");
-          const url=await compressDraft(file);
-          if(!previews.isConnected)return;
-          if(photos.reduce((n,p)=>n+p.length,url.length)>2800000)
-            throw Error("合起来太大了。可以先裁剪照片，或重新拍照。");
-          photos.push(url);
-          draw();
-        }
-      });
-    });
+    const disablePickers=bindPhotoPickers($("input[name=camera]").closest(".eng-row"),files=>task(async()=>{
+      if(files.length+photos.length>3)throw Error("最多添加 3 张照片。");
+      for(const file of files){
+        if(file.size>24*1024*1024)throw Error("照片太大了。请裁剪到纸面范围后重试。");
+        const url=await compressDraft(file);
+        if(!previews.isConnected)return;
+        if(photos.reduce((n,p)=>n+p.length,url.length)>2800000)
+          throw Error("合起来太大了。可以先裁剪照片，或重新拍照。");
+        photos.push(url);
+        draw();
+      }
+    }));
+    draw();
     on.submitPaper=async method=>{
       if(!photos.length)return;
       const r=await api("paperSubmit",{id:s.id,version:p.version,photos,ms:draft.ms});

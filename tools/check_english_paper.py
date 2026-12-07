@@ -204,7 +204,11 @@ def check_paper(browser, database, base, password, snapshots):
     parent("paperReturn",version=detail["paper"]["version"],note="请补拍第一页")
     button("resume",key).click()
     expect(panel).to_contain_text("请补拍第一页")
-    panel.locator("[name=gallery]").set_input_files(pictures)
+    panel.locator(".photo-options summary").tap()
+    with page.expect_file_chooser() as chooser:
+        panel.get_by_label("从文件上传").tap()
+    assert chooser.value.is_multiple()
+    chooser.value.set_files(pictures)
     suggestions = [dict(index=i,heard=plan[i]["expected"] if mark else "test",correct=mark)
                    for i,mark in enumerate([True,None,False])]
     with patch.object(ai,"assess",side_effect=[OSError("offline"),suggestions]) as model:
