@@ -167,8 +167,8 @@ const AtlasCenter = (function () {
       const wish=data.wish?.reward===r.id;
       const funds=r.currency==="stars"?data.shopStars:data.shopPoints;
       const reason=r.pending?"等待确认":r.owned?"已收藏":r.stock===0?"暂时售罄":r.weeklyLimit!=null&&r.usedThisWeek>=r.weeklyLimit?"本周名额已用完":funds<r.cost?"余额不足":"";
-      const terms=[rewardKinds[r.kind],r.cost+(r.currency==="stars"?" 星":" 积分"),r.stock==null?"":"余 "+r.stock+" 件",r.weeklyLimit==null?"":"每周限兑 "+r.weeklyLimit+" 次"].filter(Boolean);
-      return `<div class="atlas-line"><div><b>${esc(r.title)}</b><small>${terms.join(" · ")}</small>${r.instructions?"<small>"+esc(r.instructions)+"</small>":""}</div>
+      const terms=[rewardKinds[r.kind],r.cost+(r.currency==="stars"?" 星":" 积分"),r.stock==null?"":"余 "+r.stock+" 件",r.weeklyLimit==null?"":"每人每周限兑 "+r.weeklyLimit+" 次"].filter(Boolean);
+      return `<div class="atlas-line"><div>${r.hasImage?`<img loading="lazy" width="100" style="max-height:100px;object-fit:contain;display:block" alt="" src="/api/family/reward-image?reward=${r.id}&amp;v=${r.version}">`:""}<b>${esc(r.title)}</b>${r.description?"<p>"+esc(r.description)+"</p>":""}<small>${terms.join(" · ")}</small>${r.instructions?"<small>"+esc(r.instructions)+"</small>":""}</div>
         <div><button class="textbtn" data-wish="${r.id}" ${wish||r.owned?"disabled":""}>${wish?"当前心愿":"设为心愿"}</button>
         <button class="outline" data-reward="${r.id}" ${reason?"disabled":""}>${reason||"申请兑换"}</button></div></div>`;
     }).join("");

@@ -592,34 +592,116 @@ function familyCheckinHistory(data,p){
 
 const familyRewardKinds={custom:"自定义",family:"家庭选择",physical:"实物",experience:"体验",decoration:"纪念装饰"};
 
-function familyRewardForm(owner, reward){
+function rewardImageUrl(reward){
+  return "/api/admin/family/reward-image?reward="+reward.id+"&v="+reward.version;
+}
+
+async function rewardUpload(file){
+  const url=URL.createObjectURL(file), img=new Image();
+  try{
+    img.src=url;
+    await img.decode();
+    const scale=Math.min(1,640/Math.max(img.naturalWidth,img.naturalHeight));
+    const canvas=document.createElement("canvas");
+    canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+    canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    const context=canvas.getContext("2d");
+    context.fillStyle="#fff";
+    context.fillRect(0,0,canvas.width,canvas.height);
+    context.drawImage(img,0,0,canvas.width,canvas.height);
+    return canvas.toDataURL("image/jpeg",0.86);
+  }catch{throw Error("无法读取图片，请选择 JPEG、PNG 或 WebP 文件。");}
+  finally{URL.revokeObjectURL(url);}
+}
+
+async function composeRewardIllustration(draft){
+  const backdrop=new Image();
+  backdrop.src=draft.image;
+  await backdrop.decode();
+  const canvas=document.createElement("canvas");
+  canvas.width=canvas.height=400;
+  const ctx=canvas.getContext("2d");
+  ctx.drawImage(backdrop,0,0,400,400);
+  ctx.fillStyle="rgba(255,255,255,0.92)";
+  ctx.beginPath();ctx.arc(200,200,116,0,Math.PI*2);ctx.fill();
+  ctx.font='146px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+  ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle="#233d38";
+  ctx.fillText(draft.symbol,200,202,195);
+  return canvas.toDataURL("image/jpeg",0.89);
+}
+
+function familyRewardForm(reward){
   const form=node("form",null,"family-form");
-  familyField(form,"奖励名称","title",null,reward?.title||"",{required:true,maxLength:60,wide:true});
+  const title=familyField(form,"奖励名称","title",null,reward?.title||"",{required:true,maxLength:60,wide:true});
   familyField(form,"标价币种","currency",[["points","积分"],["stars","星星"]],reward?.currency||"points");
   familyField(form,"价格","cost",null,reward?.cost??5,{type:"number",min:1,max:9999,required:true});
   const kind=familyField(form,"奖励类型","kind",Object.entries(familyRewardKinds),reward?.kind||"custom");
   if(reward)kind.disabled=true;
   familyField(form,"剩余库存（留空不限）","stock",null,reward?.stock??"",{type:"number",min:0,max:9999});
-  familyField(form,"每周限兑（留空不限）","weeklyLimit",null,reward?.weeklyLimit??"",{type:"number",min:1,max:9999});
-  familyField(form,"兑现说明（选填）","instructions",null,reward?.instructions||"",{maxLength:200,wide:true});
+  familyField(form,"每人每周限兑（留空不限）","weeklyLimit",null,reward?.weeklyLimit??"",{type:"number",min:1,max:9999});
+  const instructions=familyField(form,"兑现说明（选填）","instructions",null,reward?.instructions||"",{maxLength:200,wide:true});
+  const label=node("label","奖励介绍（选填）","wide"),description=node("textarea");
+  description.name="description";description.rows=3;description.maxLength=400;description.value=reward?.description||"";
+  label.append(description);form.append(label);
+  const photoLabel=node("label","上传奖励图片","wide"),file=node("input");
+  file.type="file";file.accept="image/jpeg,image/png,image/webp";photoLabel.append(file);
+  const preview=node("img"),status=node("p","","muted wide");
+  preview.alt="奖励图片预览";preview.width=128;status.setAttribute("role","status");
+  let image;
+  function showImage(value){
+    preview.hidden=!value;
+    if(value)preview.src=value;else preview.removeAttribute("src");
+    remove.hidden=!value;
+  }
+  async function busy(message,work){
+    const controls=[...form.elements].filter(el=>!el.disabled);
+    controls.forEach(el=>el.disabled=true);
+    status.textContent=message;
+    try{await work();status.textContent="草稿已更新，保存后全家可见。";}
+    catch(error){status.textContent=error.message;}
+    finally{controls.forEach(el=>el.disabled=false);}
+  }
+  function generate(part){
+    if(!title.value.trim()){title.focus();status.textContent="请先填写奖励名称。";return;}
+    return busy(part==="image"?"正在绘制奖励插画…":"正在撰写介绍…",async()=>{
+      const draft=await api("/api/admin/family",{action:"draftReward",part,title:title.value,
+        instructions:instructions.value,kind:kind.value,description:description.value});
+      if(part==="image"){image=await composeRewardIllustration(draft);file.value="";showImage(image);}
+      else description.value=draft.description;
+    });
+  }
+  file.onchange=()=>{const selected=file.files[0];if(selected)busy("正在读取图片…",async()=>{
+    image=await rewardUpload(selected);showImage(image);
+  });};
+  const remove=action("移除图片",()=>{image=null;file.value="";showImage(null);});
+  showImage(reward?.hasImage?rewardImageUrl(reward):null);
+  form.append(action("AI 生成介绍",()=>generate("description")),photoLabel,preview,
+    action("AI 生成图片",()=>generate("image")),remove,status);
   familySubmit(form,reward?"保存奖励":"添加奖励",async(item,send)=>{
     await send({...item,kind:kind.value,cost:Number(item.cost),stock:item.stock===""?null:Number(item.stock),
       weeklyLimit:item.weeklyLimit===""?null:Number(item.weeklyLimit),reward:reward?.id,rewardVersion:reward?.version,
-      action:reward?"updateReward":"createReward"});
+      image,action:reward?"updateReward":"createReward"});
     await renderRoute();
-  },owner);
+  });
   return form;
 }
-function familyRewardEditor(owner,data){
-  const box=panel("家庭奖励");
-  box.append(node("p","每项奖励只提供给当前孩子。调整价格后，已申请的订单仍按原约定兑现。","muted"),familyRewardForm(owner));
+async function familyShopView(view){
+  view.classList.add("family-admin");
+  view.append(node("h1","奖励商店"),node("p","在这里上架的奖励对所有学生可见，库存由全家共用。","muted"));
+  const data=await api("/api/admin/family?catalog=1");
+  const editor=panel("添加奖励"),box=panel("在售奖励");
+  editor.append(familyRewardForm());
   box.append(familyList(data.rewards,(li,r)=>{
+    if(r.hasImage){
+      const image=node("img");image.alt="";image.width=96;image.loading="lazy";image.src=rewardImageUrl(r);li.append(image);
+    }
     li.append(node("strong",r.title),node("p",[familyRewardKinds[r.kind],r.cost+(r.currency==="stars"?" 星":" 积分"),
-      r.stock!=null?"库存 "+r.stock:"",r.weeklyLimit?"每周限兑 "+r.weeklyLimit+" 次":""].filter(Boolean).join(" · ")),
-      action("调整奖励",()=>showDrawer("调整奖励",familyRewardForm(owner,r))),
-      familyAction("下架",owner,{action:"archiveReward",reward:r.id,rewardVersion:r.version},"下架这项奖励？已申请的兑换仍可处理。"));
+      r.stock!=null?"库存 "+r.stock:"",r.weeklyLimit?"每人每周限兑 "+r.weeklyLimit+" 次":""].filter(Boolean).join(" · ")));
+    if(r.description)li.append(node("p",r.description));
+    li.append(action("调整奖励",()=>showDrawer("调整奖励",familyRewardForm(r))),
+      familyAction("下架",undefined,{action:"archiveReward",reward:r.id,rewardVersion:r.version},"为全家下架这项奖励？已申请的兑换仍可处理。"));
   },"还没有可兑换的家庭奖励。"));
-  return box;
+  const columns=node("div",null,"family-columns");columns.append(editor,box);view.append(columns);
 }
 
 function familyBudgetPreview(owner,data){
@@ -755,7 +837,8 @@ async function familyView(view,p){
   const history=panel("奖励兑现");
   history.append(familyList(data.redemptions,(li,r)=>familyOrderRow(li,r,owner,data.today),"暂无兑换申请。"),
     familyPager("redemptionPage",data.redemptionPage,data.redemptionTotal,p));
-  columns.append(familyTaskEditor(owner,data),familyApprovals(owner,data,p),plans,familyRewardEditor(owner,data),history);
+  history.append(link("管理全家奖励商店",routeUrl("shop")));
+  columns.append(familyTaskEditor(owner,data),familyApprovals(owner,data,p),plans,history);
   view.append(columns,familyScaleEditor(owner,data.pointScale),familyBudgetPreview(owner,data),familyTrends(data,p));
   const ledger=panel("家庭任务与兑换流水");
   ledger.append(table(["日期","记录时年级","项目","原因","积分变化","经验变化","星数变化"],data.ledger.map(e=>[e.day,e.grade,e.title,e.reason,e.points,e.xp,e.stars])),

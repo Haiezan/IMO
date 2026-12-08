@@ -1,4 +1,4 @@
-"""Per-child wishes, reward stock, and debit-on-request orders in the household transaction."""
+"""Household reward catalog with shared stock and per-account orders and wishes."""
 from datetime import date, timedelta
 from math import ceil
 from statistics import quantiles
@@ -12,12 +12,14 @@ from reward_wallet import available_points
 KINDS = {"physical", "experience", "family", "decoration", "custom"}
 CURRENCY = "TEXT NOT NULL DEFAULT 'points' CHECK(currency IN ('points','stars'))"
 REWARD_COLUMNS = {
+    "description": "TEXT NOT NULL DEFAULT ''",
     "currency":CURRENCY,
     "kind": "TEXT NOT NULL DEFAULT 'custom'", "instructions": "TEXT NOT NULL DEFAULT ''",
     "stock": "INTEGER CHECK(stock>=0)", "weeklyLimit": "INTEGER CHECK(weeklyLimit>0)",
     "version": "INTEGER NOT NULL DEFAULT 1",
 }
 ORDER_COLUMNS = {
+    "buyer": "TEXT REFERENCES users(id)",
     "currency":CURRENCY,
     "grade": "INTEGER CHECK(grade BETWEEN 1 AND 8)", "cost": "INTEGER CHECK(cost>0)", "title": "TEXT",
     "rewardVersion": "INTEGER", "debit": "INTEGER REFERENCES family_ledger(id)",
@@ -46,6 +48,17 @@ def initialize(db):
     db.execute("""CREATE INDEX IF NOT EXISTS family_order_debits ON family_ledger(redemption,id)
                   WHERE redemption IS NOT NULL AND points<0""")
     db.execute("CREATE UNIQUE INDEX IF NOT EXISTS family_order_debit ON family_redemptions(debit)")
+    db.execute("""CREATE TABLE IF NOT EXISTS family_reward_images(
+        reward INTEGER PRIMARY KEY REFERENCES family_rewards(id), jpeg BLOB NOT NULL)""")
+    db.execute("""UPDATE family_redemptions SET buyer=(SELECT owner FROM family_rewards WHERE id=reward)
+        WHERE buyer IS NULL""")
+    db.execute("DROP INDEX IF EXISTS family_redemptions_pending")
+    db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS family_buyer_pending
+        ON family_redemptions(buyer,reward) WHERE status='pending'""")
+    db.execute("CREATE INDEX IF NOT EXISTS family_buyer_history ON family_redemptions(buyer,id)")
+    db.execute("""CREATE TRIGGER IF NOT EXISTS family_legacy_buyer AFTER INSERT ON family_redemptions
+        WHEN NEW.buyer IS NULL BEGIN UPDATE family_redemptions SET buyer=(
+        SELECT owner FROM family_rewards WHERE id=NEW.reward) WHERE id=NEW.id; END""")
     db.execute("CREATE INDEX IF NOT EXISTS family_order_period ON family_redemptions(reward,day,status)")
     # Also covers orders created by an older compatible host between restarts. Never infer a debit.
     db.execute("""UPDATE family_redemptions AS c SET (debit,title,cost,grade)=(
@@ -55,8 +68,16 @@ def initialize(db):
         WHERE l.redemption=c.id AND l.points<0 AND l.owner=r.owner)""")
 
 
-def product(db, owner, reward):
-    result = rows(db, "SELECT * FROM family_rewards WHERE id=? AND owner=? AND archived=0", (reward,owner))
+PRODUCT_FIELDS = """r.id,r.title,r.cost,r.kind,r.currency,r.stock,r.weeklyLimit,r.instructions,r.description,r.version,
+    EXISTS(SELECT 1 FROM family_reward_images i WHERE i.reward=r.id) AS hasImage"""
+
+
+def catalog(db):
+    return rows(db, "SELECT " + PRODUCT_FIELDS + " FROM family_rewards r WHERE r.archived=0 ORDER BY r.id")
+
+
+def product(db, reward):
+    result = rows(db, "SELECT * FROM family_rewards WHERE id=? AND archived=0", (reward,))
     family.require(result, "这项奖励已下架或不存在。", 404)
     return result[0]
 
@@ -76,19 +97,27 @@ def save_reward(db, owner, actor, data, day):
     currency=family.choice(data,"currency",{"points","stars"}) if "currency" in data else None
     kind = family.choice(data,"kind",KINDS) if "kind" in data else "custom"
     instructions = family.text_value(data,"instructions",200,optional=True)
+    description = family.text_value(data,"description",400,optional=True) if "description" in data else None
     stock, limit = optional_int(data,"stock",0), optional_int(data,"weeklyLimit",1)
     if new:
-        total, = db.execute("SELECT count(*) FROM family_rewards WHERE owner=? AND archived=0",(owner,)).fetchone()
+        total, = db.execute("SELECT count(*) FROM family_rewards WHERE archived=0").fetchone()
         family.require(total < 30, "奖励已满 30 项，请先下架暂时不用的奖励。", 409)
-        item = db.execute("""INSERT INTO family_rewards(owner,title,cost,kind,instructions,stock,weeklyLimit,currency)
-            VALUES(?,?,?,?,?,?,?,?)""", (owner,title,cost,kind,instructions,stock,limit,currency or "points")).lastrowid
+        item = db.execute("""INSERT INTO family_rewards(owner,title,cost,kind,instructions,stock,weeklyLimit,currency,description)
+            VALUES(?,?,?,?,?,?,?,?,?)""", (owner,title,cost,kind,instructions,stock,limit,currency or "points",description or "")).lastrowid
     else:
         item = family.integer(data,"reward")
-        old = product(db,owner,item)
+        old = product(db,item)
         check_version(data,"rewardVersion",old["version"],required=True)
         family.require(kind == old["kind"], "已上架的奖励不能更改类型。")
-        db.execute("""UPDATE family_rewards SET title=?,cost=?,stock=?,weeklyLimit=?,instructions=?,currency=?,version=version+1
-            WHERE id=?""", (title,cost,stock,limit,instructions,currency or old["currency"],item))
+        db.execute("""UPDATE family_rewards SET title=?,cost=?,stock=?,weeklyLimit=?,instructions=?,currency=?,
+            description=coalesce(?,description),version=version+1 WHERE id=?""",
+            (title,cost,stock,limit,instructions,currency or old["currency"],description,item))
+    if "image" in data:
+        if data["image"] is None:
+            db.execute("DELETE FROM family_reward_images WHERE reward=?", (item,))
+        else:
+            from reward_art import normalize_image
+            db.execute("INSERT OR REPLACE INTO family_reward_images VALUES(?,?)",(item,normalize_image(data["image"])))
     unit=currency or ("points" if new else old["currency"])
     return f"奖励 #{item} · {cost} " + ("星" if unit=="stars" else "积分")
 
@@ -106,7 +135,7 @@ def change_wish(db, owner, actor, data, day):
         family.require(wish, "当前没有心愿。",409)
         db.execute("UPDATE growth_wishes SET status='cleared',endedOn=? WHERE id=?", (day,wish[0]))
         return
-    r = product(db,owner,family.integer(data,"reward"))
+    r = product(db,family.integer(data,"reward"))
     check_version(data,"rewardVersion",r["version"],required=True)
     if wish and wish[1] == r["id"]:
         return
@@ -117,24 +146,24 @@ def change_wish(db, owner, actor, data, day):
 
 
 def request_order(db, owner, actor, data, day):
-    r = product(db,owner,family.integer(data,"reward"))
+    r = product(db,family.integer(data,"reward"))
     check_version(data,"rewardVersion",r["version"])
     if data["action"] == "archiveReward":
         db.execute("UPDATE family_rewards SET archived=1,version=version+1 WHERE id=?", (r["id"],))
         return f"奖励 #{r['id']}"
     # Old clients never confirmed a changed price or stock policy.
     family.require("rewardVersion" in data or r["version"] == 1, "奖励信息已更新，请刷新并确认价格。",409)
-    pending = db.execute("SELECT 1 FROM family_redemptions WHERE reward=? AND status='pending'",(r["id"],)).fetchone()
+    pending = db.execute("SELECT 1 FROM family_redemptions WHERE reward=? AND buyer=? AND status='pending'",(r["id"],owner)).fetchone()
     family.require(not pending, "已申请这项奖励，请查看兑换记录。",409)
     if r["kind"] == "decoration":
-        owned = db.execute("""SELECT 1 FROM family_redemptions c WHERE reward=? AND status='fulfilled'
-            AND NOT EXISTS (SELECT 1 FROM family_delivery_corrections x WHERE x.redemption=c.id)""",(r["id"],)).fetchone()
+        owned = db.execute("""SELECT 1 FROM family_redemptions c WHERE reward=? AND buyer=? AND status='fulfilled'
+            AND NOT EXISTS (SELECT 1 FROM family_delivery_corrections x WHERE x.redemption=c.id)""",(r["id"],owner)).fetchone()
         family.require(not owned, "已经收藏了这项装饰。",409)
     if r["weeklyLimit"] is not None:
-        used, = db.execute("""SELECT count(*) FROM family_redemptions c WHERE reward=? AND day>=? AND day<=?
+        used, = db.execute("""SELECT count(*) FROM family_redemptions c WHERE reward=? AND buyer=? AND day>=? AND day<=?
             AND status IN ('pending','fulfilled') AND NOT EXISTS
             (SELECT 1 FROM family_delivery_corrections x WHERE x.redemption=c.id)""",
-            (r["id"],week_start(day).isoformat(),day)).fetchone()
+            (r["id"],owner,week_start(day).isoformat(),day)).fetchone()
         family.require(used < r["weeklyLimit"], "本周这项奖励的兑换名额已用完。",409)
     family.require(r["stock"] is None or r["stock"] > 0,"这项奖励暂时没有库存。",409)
     grade = family.current_grade(db,owner)
@@ -151,9 +180,9 @@ def request_order(db, owner, actor, data, day):
         legacy_wish = wish and requested==0 and "grade" in data and wish[1]!=data["grade"]
         family.require(requested==(wish[0] if wish else 0) or legacy_wish, "相关心愿已更新，请刷新。",409)
     order = db.execute("""INSERT INTO family_redemptions(reward,day,status,grade,cost,title,rewardVersion,
-        instructions,wish,heldStock,currency) VALUES(?,?,'pending',?,?,?,?,?,?,?,?)""",
+        instructions,wish,heldStock,currency,buyer) VALUES(?,?,'pending',?,?,?,?,?,?,?,?,?)""",
         (r["id"],day,grade,r["cost"],r["title"],r["version"],r["instructions"],wish[0] if wish else None,
-         int(r["stock"] is not None),unit)).lastrowid
+         int(r["stock"] is not None),unit,owner)).lastrowid
     if r["stock"] is not None:
         db.execute("UPDATE family_rewards SET stock=stock-1,version=version+1 WHERE id=?", (r["id"],))
     family.ledger(db,owner,actor,day,r["title"],"申请兑换",-r["cost"] if unit=="points" else 0,grade,redemption=order,stars=-r["cost"] if unit=="stars" else 0)
@@ -181,8 +210,7 @@ def restore_stock(db, c):
 
 def resolve_order(db, owner, actor, data, day):
     order = family.integer(data,"redemption")
-    records = rows(db,"""SELECT c.* FROM family_redemptions c JOIN family_rewards r ON r.id=c.reward
-        WHERE c.id=? AND r.owner=?""",(order,owner))
+    records = rows(db,"SELECT * FROM family_redemptions WHERE id=? AND buyer=?",(order,owner))
     family.require(records,"找不到兑换记录。",404)
     c = records[0]
     check_version(data,"version",c["version"])
@@ -253,7 +281,7 @@ def estimate(db, owner, day, remaining):
         return None
     end = week_start(day)
     start = end-timedelta(weeks=4)
-    changed = db.execute("""SELECT 1 FROM admin_audit WHERE target=? AND action IN
+    changed = db.execute("""SELECT 1 FROM admin_audit WHERE (target=? OR target IS NULL) AND action IN
         ('调整家庭任务积分','调整家庭奖励','设置英语学习计划','调整成长奖励规则') AND
         date(stamp,'unixepoch','+8 hours')>=? LIMIT 1""",(owner,start.isoformat())).fetchone()
     policy_change = db.execute("SELECT 1 FROM growth_enrolments WHERE owner=? AND start_day>=?",
@@ -289,16 +317,16 @@ def estimate(db, owner, day, remaining):
 
 def snapshot(db, owner, params, day, points, stars):
     grade = family.current_grade(db,owner)
-    rewards = rows(db,"""SELECT r.*,EXISTS(SELECT 1 FROM family_redemptions c
-            WHERE c.reward=r.id AND c.status='pending') AS pending,
-        (SELECT count(*) FROM family_redemptions c WHERE c.reward=r.id AND c.status IN ('pending','fulfilled')
+    rewards = rows(db,"SELECT " + PRODUCT_FIELDS + """,EXISTS(SELECT 1 FROM family_redemptions c
+            WHERE c.reward=r.id AND c.buyer=? AND c.status='pending') AS pending,
+        (SELECT count(*) FROM family_redemptions c WHERE c.reward=r.id AND c.buyer=? AND c.status IN ('pending','fulfilled')
             AND c.day BETWEEN ? AND ? AND NOT EXISTS
             (SELECT 1 FROM family_delivery_corrections x WHERE x.redemption=c.id)) AS usedThisWeek,
-        EXISTS(SELECT 1 FROM family_redemptions c WHERE r.kind='decoration' AND c.reward=r.id
+        EXISTS(SELECT 1 FROM family_redemptions c WHERE r.kind='decoration' AND c.reward=r.id AND c.buyer=?
             AND c.status='fulfilled' AND NOT EXISTS
             (SELECT 1 FROM family_delivery_corrections x WHERE x.redemption=c.id)) AS owned
-        FROM family_rewards r WHERE r.owner=? AND r.archived=0 ORDER BY r.id""",
-        (week_start(day).isoformat(),day,owner))
+        FROM family_rewards r WHERE r.archived=0 ORDER BY r.id""",
+        (owner,owner,week_start(day).isoformat(),day,owner))
     current = rows(db,"""SELECT w.id,w.grade,w.reward,r.cost,r.currency,r.title,r.archived FROM growth_wishes w
         JOIN family_rewards r ON r.id=w.reward WHERE w.owner=? AND w.status='active'""",(owner,))
     wish = current[0] if current else None
@@ -310,7 +338,7 @@ def snapshot(db, owner, params, day, points, stars):
     from family_overview import page_number
     page = page_number(params,"redemptionPage")
     source = """ FROM family_redemptions c JOIN family_rewards r ON c.reward=r.id
-        LEFT JOIN family_delivery_corrections x ON x.redemption=c.id WHERE r.owner=?"""
+        LEFT JOIN family_delivery_corrections x ON x.redemption=c.id WHERE c.buyer=?"""
     history = rows(db,"""SELECT c.id,c.day,c.status,c.reward,c.currency,coalesce(c.title,r.title) title,coalesce(c.cost,r.cost) cost,
         c.grade,c.version,c.approvedOn,c.dueDay,c.closedOn,c.cancelAskedOn,c.wish,c.instructions,c.feedback,
         x.reason AS correction,x.refunded,x.restocked""" + source

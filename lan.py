@@ -383,6 +383,15 @@ class Handler(SimpleHTTPRequestHandler):
         if path.startswith(("/api/english/media/", "/api/admin/english/media/")):
             with closing(connect(self.server.database)) as db:
                 return english_api.media(self, db, self.account(db), path)
+        if path in ("/api/family/reward-image","/api/admin/family/reward-image"):
+            with closing(connect(self.server.database)) as db:
+                account = self.account(db)
+                if not account or bool(account[2]) != self.admin_entry():
+                    return self.reply(403 if account else 401, {})
+                reward = parse_qs(urlsplit(self.path).query).get("reward",[""])[0]
+                image = db.execute("""SELECT i.jpeg FROM family_reward_images i
+                    JOIN family_rewards r ON r.id=i.reward WHERE r.archived=0 AND i.reward=?""",(reward,)).fetchone()
+                return self.send(200,image[0],"image/jpeg") if image else self.reply(404,{})
         if path in ("/api/family/media", "/api/admin/family/media"):
             with closing(connect(self.server.database)) as db:
                 account = self.account(db)

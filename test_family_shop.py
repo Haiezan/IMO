@@ -51,6 +51,55 @@ class FamilyShopTests(unittest.TestCase):
         self.cmd(self.adult,"createReward",title=title,cost=cost,**extra)
         return self.view()["rewards"][-1]
 
+    def test_shared_stock_and_personal_orders_limits_and_refunds(self):
+        with self.db:
+            family.ledger(self.db,"other","adult",self.day,"家务","完成",15,3)
+        def other_view():
+            return family.read(self.db,self.other,{})[1]
+        # The catalog can be managed without selecting a child.
+        item=dict(action="createReward",requestId=uuid4().hex,title="新书",description="选一本喜欢的书。",
+                  kind="decoration",weeklyLimit=1,stock=2,cost=5)
+        self.assertEqual(family.write(self.db,self.adult,item)[0],200)
+        r=self.view()["rewards"][0]
+        self.assertEqual(r,other_view()["rewards"][0])
+        self.assertNotIn("owner",r)
+        self.assertEqual(family.read(self.db,self.adult,{"catalog":"1"})[1]["rewards"][0]["description"],item["description"])
+        self.cmd(self.child,"redeem",reward=r["id"],rewardVersion=1)
+        second=other_view()
+        self.assertEqual((second["rewards"][0]["stock"],second["rewards"][0]["pending"],second["redemptions"]),(1,0,[]))
+        self.cmd(self.other,"redeem",reward=r["id"],rewardVersion=2)
+        family.initialize(self.db)
+        first=self.view()["redemptions"][0]
+        self.cmd(self.other,"cancelReward",404,redemption=first["id"])
+        self.cmd(self.adult,"reviewReward",redemption=first["id"],decision="fulfilled")
+        self.assertEqual((self.view()["rewards"][0]["owned"],other_view()["rewards"][0]["owned"]),(1,0))
+        self.cmd(self.other,"cancelReward",redemption=other_view()["redemptions"][0]["id"])
+        self.assertEqual((self.view()["rewards"][0]["usedThisWeek"],other_view()["rewards"][0]["usedThisWeek"]),(1,0))
+        self.assertEqual((other_view()["shopPoints"],self.view()["shopPoints"],self.view()["rewards"][0]["stock"]),(15,25,1))
+
+    def test_image_edits_and_drafts_are_parent_only_and_atomic(self):
+        from base64 import b64encode
+        from PIL import Image
+        import reward_art
+        draft=dict(part="image",title="新书",kind="physical")
+        self.cmd(self.child,"draftReward",403,**draft)
+        self.assertEqual(family.read(self.db,self.other,{"catalog":"1"})[0],403)
+        with patch.object(reward_art.LOCAL,"open",side_effect=TimeoutError):
+            self.cmd(self.adult,"draftReward",503,**draft)
+        self.assertEqual(self.view()["rewards"],[])
+        jpeg=reward_art.jpeg_bytes(Image.new("RGB",(40,30),"navy"))
+        r=self.reward(image=reward_art.JPEG_PREFIX+b64encode(jpeg).decode(),description="挑一本新书。")
+        self.assertTrue(r["hasImage"])
+        edit=dict(reward=r["id"],title="书",cost=5,rewardVersion=1)
+        self.cmd(self.adult,"updateReward",400,**edit,image="broken")
+        self.cmd(self.adult,"updateReward",**edit)
+        saved=self.view()["rewards"][0]
+        self.assertEqual((saved["version"],saved["hasImage"],saved["description"]),(2,1,"挑一本新书。"))
+        edit["rewardVersion"]=2
+        self.cmd(self.adult,"updateReward",**edit,image=None,description="")
+        saved=self.view()["rewards"][0]
+        self.assertEqual((saved["hasImage"],saved["description"]),(0,""))
+
     def test_existing_wish_and_points_follow_account_across_grade_changes(self):
         r = self.reward(kind="experience",stock=1,weeklyLimit=1,instructions="周末一起出发")
         with self.db:

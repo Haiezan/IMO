@@ -32,7 +32,7 @@ def parent_summary(db,owner,day):
     balance = account_snapshot(db,owner)["points"]
     pending,late = db.execute("""SELECT count(CASE WHEN c.approvedOn IS NULL AND c.day<=? THEN 1 END),
         count(CASE WHEN c.approvedOn IS NOT NULL AND c.dueDay<? THEN 1 END) FROM family_redemptions c
-        JOIN family_rewards r ON r.id=c.reward WHERE r.owner=? AND c.status='pending'""",
+        WHERE c.buyer=? AND c.status='pending'""",
         ((current-timedelta(days=7)).isoformat(),day,owner)).fetchone()
     saving = bool(wish and not undated and balance>3*wish[1]
                   and all(w["income"]>0 and 2*w["spent"]<w["income"] for w in periods))

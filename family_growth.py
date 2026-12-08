@@ -51,7 +51,6 @@ CREATE TABLE IF NOT EXISTS family_redemptions(
  id INTEGER PRIMARY KEY, reward INTEGER NOT NULL REFERENCES family_rewards(id), day TEXT NOT NULL,
  status TEXT NOT NULL CHECK(status IN ('pending','fulfilled','rejected','cancelled'))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS family_redemptions_pending ON family_redemptions(reward) WHERE status='pending';
 CREATE INDEX IF NOT EXISTS family_redemptions_reward ON family_redemptions(reward,id);
 CREATE TABLE IF NOT EXISTS family_ledger(
  id INTEGER PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id), actor TEXT NOT NULL REFERENCES users(id),
@@ -430,6 +429,10 @@ def write(db, account, data, *, media=None, allow_trial=True):
         action = text_value(data, "action", 32)
         require(action == data["action"], "操作名称无效。")
         require(media is None or action == "checkin", "只有打卡时可以上传凭证。")
+        if action == "draftReward":
+            require(account[2], "只有家长可以生成奖励草稿。", 403)
+            from reward_art import generate
+            return 200, generate(db, actor, data)
         if action == "previewBudget":
             require(account[2], "只允许家长预演家庭任务预算。", 403)
             from growth_budget import preview
@@ -479,10 +482,11 @@ def write(db, account, data, *, media=None, allow_trial=True):
             if action == "createBatch":
                 add_batch(db, actor, data, today())
             else:
-                owner = student_owner(db, account, data)
+                catalog = action in ("createReward","updateReward","archiveReward")
+                owner = actor if catalog and "owner" not in data else student_owner(db, account, data)
                 detail = commands[action](db,owner,actor,data,today(),**options)
                 if account[2]:
-                    audit(db,actor,AUDIT_LABELS[action],owner,detail)
+                    audit(db,actor,AUDIT_LABELS[action],None if catalog else owner,detail)
             db.execute("INSERT INTO family_receipts(actor,token,fingerprint) VALUES(?,?,?)",(actor,token,digest))
         return 200, {"ok":True}
     except Invalid as error:
@@ -497,6 +501,10 @@ def read(db, account, params, *, allow_trial=True):
         with db:
             if not db.in_transaction:
                 db.execute("BEGIN")
+            if params.get("catalog") == "1":
+                require(account, "请先登录。", 401)
+                require(account[2], "只有家长可以管理奖励商店。", 403)
+                return 200, {"rewards":family_shop.catalog(db)}
             if params.get("batch") == "1":
                 require(account, "请先登录。", 401)
                 require(account[2], "只允许家长查看孩子名单。", 403)

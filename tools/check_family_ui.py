@@ -278,15 +278,17 @@ def check_trial_budget(browser,adult,base,path):
         data=student.request.get(base+"/api/family").json()
         assert sorted((r["title"],r["grade"],r["points"],r["xp"]) for r in data["ledger"] if r["title"]!="每日登录签到")==sorted([(old,5,4,4),(new,4,5,5)])
         assert data["summary"]["points"]==9
+        adult.get_by_role("link",name="奖励商店",exact=True).click()
         adult.get_by_label("奖励名称").fill("周末看展")
         adult.get_by_label("价格",exact=True).fill("9")
         adult.get_by_role("button",name="添加奖励").click()
         expect(adult.get_by_text("周末看展",exact=True)).to_be_visible()
         child.on("dialog",lambda dialog:dialog.accept())
         child.goto(base+"/#shop")
-        child.get_by_role("button",name="设为心愿",exact=True).click()
+        item=child.locator(".atlas-line").filter(has_text="周末看展")
+        item.get_by_role("button",name="设为心愿",exact=True).click()
         expect(child.get_by_role("progressbar",name="心愿积分进度")).to_have_attribute("value","9")
-        child.get_by_role("button",name="申请兑换",exact=True).click()
+        item.get_by_role("button",name="申请兑换",exact=True).click()
         expect(child.get_by_role("button",name="取消申请",exact=True)).to_be_visible()
         assert student.request.get(base+"/api/family").json()["summary"]["points"]==0
         assert adult.request.post(base+"/api/admin/grade",headers=headers,data={"id":owner,"previousGrade":5,"grade":6}).ok
@@ -342,10 +344,20 @@ def check(browser, base, password, path):
         adult.get_by_label("怎样算完成").fill("读一页，说出最喜欢的一句。")
         adult.get_by_role("button",name="分配给这个孩子").click()
         expect(adult.get_by_text("复习手边的书",exact=True)).to_be_visible()
+        family_url=adult.url
+        adult.get_by_role("link",name="奖励商店",exact=True).click()
         adult.get_by_label("奖励名称").fill("选择周末家庭活动")
+        adult.get_by_label("奖励介绍").fill("全家一起商量周末怎么玩。")
+        from PIL import Image
+        cover=BytesIO()
+        Image.new("RGB",(64,48),"#318963").save(cover,"PNG")
+        adult.get_by_label("上传奖励图片").set_input_files(
+            {"name":"cover.png","mimeType":"image/png","buffer":cover.getvalue()})
+        expect(adult.get_by_alt_text("奖励图片预览")).to_be_visible()
         adult.get_by_label("价格",exact=True).fill("3")
         adult.get_by_role("button",name="添加奖励").click()
         expect(adult.get_by_text("选择周末家庭活动",exact=True)).to_be_visible()
+        adult.goto(family_url)
 
         # Newly assigned tasks adopt new rates. Existing assignments keep their agreed value.
         adult.get_by_text("调整任务积分规则",exact=True).click()
@@ -375,7 +387,6 @@ def check(browser, base, password, path):
         expect(child.locator("#atlas-note-form [role=alert]")).to_contain_text("请填写")
         assert student.request.get(base+"/api/family").json()["tasks"][0]["status"] == "open"
         child.get_by_label("做了什么").fill("我喜欢末尾的句子 <书>。")
-        from PIL import Image
         image = BytesIO()
         Image.new("RGB",(120,80),"green").save(image,format="PNG")
         form = child.locator("#atlas-note-form")
@@ -419,6 +430,8 @@ def check(browser, base, password, path):
 
         child.goto(base+"/#shop")
         expect(child.get_by_role("button",name="设为心愿",exact=True)).to_be_visible()
+        expect(child.get_by_text("全家一起商量周末怎么玩。")).to_be_visible()
+        child.wait_for_function("document.querySelector('img[src*=reward-image]')?.naturalWidth > 0")
         child.reload()
         child.get_by_role("button",name="设为心愿",exact=True).click()
         expect(child.get_by_role("button",name="当前心愿",exact=True)).to_be_disabled()
@@ -458,7 +471,7 @@ def check(browser, base, password, path):
         check_video(adult,child,base)
         check_homework(adult,child,base,image.getvalue())
         owner=student.request.get(base+"/api/progress").json()["owner"]
-        adult.goto(base+"/admin#family?owner="+owner)
+        adult.goto(base+"/admin#shop")
         adult.get_by_label("奖励名称").fill("用两颗星选晚餐")
         adult.get_by_label("标价币种").select_option("stars")
         adult.get_by_label("价格",exact=True).fill("2")
