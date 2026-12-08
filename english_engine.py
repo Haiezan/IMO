@@ -66,6 +66,8 @@ def initialize(db):
 def english_rates(db,owner,cfg,*,legacy=False):
     from reward_rules import overrides,priced
     result={"cap":cfg["cap"],"formula":not legacy}
+    if cfg.get("unlimitedPoints") and not legacy:
+        result["unlimitedPoints"] = True
     for key,name in (("first","firstPoints"),("review","reviewPoints"),("master","masterPoints")):
         default=cfg[name] if legacy else (3 if key=="master" else 1)
         custom={} if legacy else overrides(db,owner,"english."+key)
@@ -92,8 +94,10 @@ def editable_prefs(db, owner, grade, *, legacy=False):
     if record:
         config.update(json.loads(record[0]))
     if not legacy:
-        from reward_rules import overrides
-        config["cap"]=overrides(db,owner,"english.budget").get("points",10)
+        from reward_rules import DEFAULT_ENGLISH_BUDGET, ENGLISH_BUDGET, UNLIMITED, overrides
+        budget = overrides(db,owner,ENGLISH_BUDGET).get("points",DEFAULT_ENGLISH_BUDGET)
+        config["unlimitedPoints"] = budget == UNLIMITED
+        config["cap"] = DEFAULT_ENGLISH_BUDGET if config["unlimitedPoints"] else budget
         for key,default in (("first",1),("review",1),("master",3)):
             config[key+"Points"]=overrides(db,owner,"english."+key).get("points",default)
     if config["locked"]:
@@ -687,14 +691,17 @@ def reward(ctx,item,facts,s):
     else:
         return 0,None
     cap=cfg["cap"]
-    points=min(rate["points"],max(0,cap-paid))
+    unlimited = cfg.get("unlimitedPoints",False)
+    points = rate["points"] if unlimited else min(rate["points"],max(0,cap-paid))
     # Unchanged A rules grant XP in proportion to the points that fit the daily cap.
     xp=min(points,rate["xp"]) if rate["linkedXp"] and rate["points"]==rate["xp"] else rate["xp"]
     stars=rate["stars"]
     if cfg.get("formula"):
         xp=rate["xp"]
         if count>=cap:
-            points=stars=0
+            stars=0
+            if not unlimited:
+                points=0
     if (count>=cap and not cfg.get("formula")) or not (points or xp or stars):
         return 0,None
     ledger(ctx.db,ctx.owner,ctx.owner,ctx.day,"英语练习 · " + item["en"][:60],reason,points,ctx.grade,xp=xp,stars=stars)

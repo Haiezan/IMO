@@ -3,6 +3,7 @@
 const ParentRewardRules = (() => {
   const columns=[["points","积分"],["xp","经验"],["stars","星星"]];
   const path="/api/admin/reward-rules";
+  const unlimited="unlimited";
 
   function button(title,handler,cls) {
     const b=node("button",title,cls);
@@ -69,7 +70,8 @@ const ParentRewardRules = (() => {
         const values=node("dl",null,"rr-values");
         for(const [key,title] of columns) {
           const cell=node("div"),custom=item.overrides[key]!=null;
-          cell.append(node("dt",title),node("dd",custom?item.overrides[key]:item.defaults[key]));
+          const amount=custom?item.overrides[key]:item.defaults[key];
+          cell.append(node("dt",title),node("dd",amount===unlimited?"无上限":amount));
           if(custom)cell.append(node("small","已自定"));
           values.append(cell);
         }
@@ -114,13 +116,17 @@ const ParentRewardRules = (() => {
       for(const [key,title] of columns) {
         if(!items.every(item=>!item.units || item.units.includes(key)))continue;
         const section=node("div",null,"rr-field");
-        const mode=field(section,title+"设置","mode-"+key,[["keep","保持现状"],["fixed","设为固定值"],["default","恢复原规则"]],restore?"default":"keep");
+        const modes=[["keep","保持现状"],["fixed","设为固定值"]];
+        if(key==="points" && items.every(item=>item.unlimitedPoints))modes.push([unlimited,"无上限"]);
+        modes.push(["default","恢复原规则"]);
+        const mode=field(section,title+"设置","mode-"+key,modes,restore?"default":"keep");
         const v=items.length===1?items[0].overrides[key]:null;
-        const amount=field(section,title+"数值","amount-"+key,null,v??"","number");
+        const amount=field(section,title+"数值","amount-"+key,null,typeof v==="number"?v:"","number");
         amount.step="1";amount.min="0";amount.max=String(snapshot.maximum);amount.required=true;
         if(items.length===1) {
           const item=items[0],original=item.defaults[key];
-          section.append(node("small","原规则为 "+original+(v!=null?"　当前固定值为 "+v:"　当前沿用原规则")));
+          const current=v===unlimited?"当前无上限":v!=null?"当前固定值为 "+v:"当前沿用原规则";
+          section.append(node("small","原规则为 "+original+"　"+current));
         }
         function update() {
           amount.disabled=mode.value!=="fixed";
@@ -155,6 +161,7 @@ const ParentRewardRules = (() => {
         for(const [key,{mode,amount}] of edits) {
           if(mode.value==="fixed")changes[key]=amount.valueAsNumber;
           if(mode.value==="default")changes[key]=null;
+          if(mode.value===unlimited)changes[key]=unlimited;
         }
         const resetAll=restore || columns.every(([key])=>changes[key]===null);
         busy=true;fields.disabled=true;toggleSave();error.textContent="";

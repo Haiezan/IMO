@@ -294,7 +294,8 @@ def preview(db, owner, day):
         w["ledgerP"] += p
         w["actualXp"] += xp
     cfg = editable_prefs(db,owner,current_grade(db,owner))
-    standard_english = (cfg["firstPoints"],cfg["reviewPoints"],cfg["masterPoints"],cfg["cap"]) == (1,1,3,10)
+    standard_english = (not cfg["unlimitedPoints"] and
+                        (cfg["firstPoints"],cfg["reviewPoints"],cfg["masterPoints"],cfg["cap"]) == (1,1,3,10))
     if not standard_english:
         incomplete.append("教材英语的原有分值或每日上限")
     breakthroughs = set()

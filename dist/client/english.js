@@ -533,7 +533,7 @@ const englishPractice = (() => {
         <section class="atlas-panel"><h2>成长徽章</h2>${badges(r.achievements)||"完成首次练习，开启徽章之旅。"}</section>
         <details class="atlas-panel"><summary>怎么获得练习分？</summary>
           ${home.growthTrial?"<p>新开的试点练习可以在答题前预约新学或到期巩固目标，每组达成可获得 5 积分与 4 经验。全天首次符合条件的掌握突破可获得 3 经验。试点开始前已开的练习仍按原约定结算。</p>":
-            `<p>独立答对才有机会得分。首次答对 ${home.settings.firstPoints} 分，到期复习答对 ${home.settings.reviewPoints} 分，同一项每天最多领取一次。首次达到基本掌握可得 ${home.settings.masterPoints} 分。教材练习每天最多 ${home.settings.cap} 分。</p>`}
+            `<p>独立答对才有机会得分。首次答对 ${home.settings.firstPoints} 分，到期复习答对 ${home.settings.reviewPoints} 分，同一项每天最多领取一次。首次达到基本掌握可得 ${home.settings.masterPoints} 分。${home.settings.unlimitedPoints?"教材练习积分无每日上限。":`教材练习每天最多 ${home.settings.cap} 分。`}</p>`}
           <p>多练几种题型，在不同时间独立答对，掌握度就会提高。</p></details>
         ${home.book?`<section class="atlas-panel"><div class="eng-row">${btn("coach","给我学习建议")}<small>仅在学习主机生成</small></div>
           <p data-advice role="status"></p></section>`:""}`);

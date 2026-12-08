@@ -56,6 +56,22 @@ class ParentRules(TestCase):
             self.assertEqual(sorted(pool.map(edit,(7,9))),[200,409])
         self.assertEqual(reward_rules.overrides(self.db,"sample","basic.en"),reward_rules.overrides(self.db,"sample","basic.zh"))
 
+    def test_only_textbook_budget_can_use_unlimited_points(self):
+        budget = "english.budget"
+        change = dict(points="unlimited")
+        for keys in (["english.first"], [budget,"english.first"]):
+            self.assertEqual(self.publish(0,keys,changes=change)[0],400)
+        self.assertEqual(self.publish(0,[budget],changes=dict(stars="unlimited"))[0],400)
+        self.assertEqual(self.publish(0,[budget],changes=dict(points=0))[0],200)
+        self.assertEqual(self.publish(1,[budget],changes=change)[1]["version"],2)
+        self.assertEqual(self.publish(2,[budget],changes=change)[1]["version"],2)
+        self.assertEqual(reward_rules.overrides(self.db,"sibling",budget),change)
+        self.assertEqual(self.publish(2,[budget],changes=dict(points=18))[0],200)
+        self.assertEqual(reward_rules.overrides(self.db,"sample",budget),dict(points=18))
+        self.assertEqual(self.publish(3,[budget],changes=change)[0],200)
+        self.assertEqual(self.publish(4,[budget],reset=True)[0],200)
+        self.assertEqual(reward_rules.overrides(self.db,"sample",budget),{})
+
     def test_daily_checkin_uses_all_three_amounts_once_and_preserves_history(self):
         with closing(lan.connect(self.path)) as db:
             growth_accounting.enable(db,self.path)

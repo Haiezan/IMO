@@ -12,6 +12,7 @@ import english_catalog as catalog
 import english_engine as engine
 import english_paper as paper
 import lan
+import reward_rules
 import test_english_engine as fixtures
 
 
@@ -67,6 +68,54 @@ class PaperTests(unittest.TestCase):
         self.start(mode="spell",paper=True,status=400)
         self.start(mode="dictation",kinds=["text"],status=409)
         self.assertEqual(self.start(mode="dictation",paper=True,units=[],count=100)["total"],20)
+
+    def test_unlimited_budget_is_locked_for_keyboard_and_paper(self):
+        parent = ("parent","parent",True,3)
+
+        def change(version, points):
+            status, result = reward_rules.manage(self.db,parent,dict(scope="household",version=version,
+                keys=["english.budget"],changes=dict(points=points)),write=True)
+            self.assertEqual(status,200,result)
+
+        words = [word for unit in self.units for word in unit["items"]
+                 if word["kind"]=="word" and word["id"]!=self.w["id"]]
+        capped_word = words[12]
+        limited = self.start(mode="dictation",items=[capped_word["id"]])
+        change(0,"unlimited")
+        self.assertTrue(self.call("home")["settings"]["unlimitedPoints"])
+        fresh = self.start(mode="dictation",items=[self.w["id"]])
+        first = self.call("answer",id=fresh["id"],index=0,answer=self.w["en"])
+        self.assertEqual(first["feedback"]["points"],1)
+        repeated = self.start(mode="dictation",items=[self.w["id"]])
+        repeat = self.call("answer",id=repeated["id"],index=0,answer=self.w["en"])
+        self.assertEqual(repeat["feedback"]["points"],0)
+
+        keyboard = words[0]
+        for word in words[1:10]:
+            s = self.start(mode="dictation",items=[word["id"]])
+            self.call("answer",id=s["id"],index=0,answer=word["en"])
+        self.assertEqual(self.call("home")["today"]["points"],10)
+        outcome = self.call("answer",id=limited["id"],index=0,answer=capped_word["en"])
+        self.assertEqual(outcome["feedback"]["points"],0)
+
+        paper_words = words[10:12]
+        writing = self.start(mode="dictation",paper=True,items=[word["id"] for word in paper_words])
+        writing = self.move(writing,writing["total"])
+        self.now += 30
+        pending = self.call("paperSubmit",id=writing["id"],version=writing["paper"]["version"],photos=[photo()],ms=30000)
+        s = self.start(mode="dictation",items=[keyboard["id"]])
+
+        change(1,None)
+        self.assertFalse(self.call("home")["settings"]["unlimitedPoints"])
+        outcome = self.call("answer",id=s["id"],index=0,answer=keyboard["en"])
+        self.assertEqual(outcome["feedback"]["points"],1)
+        self.review("paperGrade",pending,marks=[dict(correct=True)]*2)
+        self.assertEqual(self.call("resume",id=writing["id"])["summary"]["points"],2)
+        self.assertEqual(self.call("home")["today"]["points"],13)
+        word = words[13]
+        s = self.start(mode="dictation",items=[word["id"]])
+        outcome = self.call("answer",id=s["id"],index=0,answer=word["en"])
+        self.assertEqual(outcome["feedback"]["points"],0)
 
     def test_legacy_scope_cannot_resume_or_grade_paper(self):
         ordinary = self.start(mode="dictation",count=1)
