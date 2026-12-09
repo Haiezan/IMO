@@ -309,6 +309,8 @@ def student_action(db, account, data):
         except ImportError:
             sounds={c["text"]:c["pinyin"] for c in lesson["cards"]}
             result["annotation"]=[[[c,sounds.get(c,"")] for c in p] for p in lesson["paragraphs"]]
+        result["interpretationCount"]=len(coach.interpretation_lines(lesson))
+        result["interpretationGroupSize"]=coach.INTERPRET_GROUP_SIZE
         result["dictationCharacters"]=portfolio.dictation_characters(lesson)
         result["skills"]=sorted({q["skill"] for q in lesson["questions"]})
         return result

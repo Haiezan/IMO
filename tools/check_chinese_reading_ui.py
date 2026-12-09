@@ -53,7 +53,20 @@ def check(p, base, password, ai):
         expect(panel).to_contain_text(label,timeout=75000)
         quote=panel.inner_text().split("原文「",1)[1].split("」",1)[0]
         assert quote and quote in p.locator(".zh-passage").inner_text()
-    if ai:explain("AI 释义","本机 AI 释义")
+    if ai:
+        explain("AI 释义","本机 AI 释义")
+        entries=p.locator("[data-explained]")
+        expect(entries).to_have_count(4)
+        expect(entries.last).to_contain_text("红掌拨清波")
+        button("返回必背目录").click();button("长歌行").click()
+        p.get_by_label("释义范围").select_option("2")
+        expect(entries).to_have_count(2,timeout=75000)
+        expect(entries.last).to_contain_text("第 10 句")
+        expect(entries.last).to_contain_text("老大徒伤悲")
+        p.get_by_label("释义范围").select_option("1")
+        expect(entries).to_have_count(4,timeout=75000)
+        button("下一组释义").click();expect(entries).to_have_count(2)
+        button("返回必背目录").click();button("咏鹅").click()
     button("逐句听读").click()
     with p.expect_response(lambda r:"/api/chinese/narrate" in r.url) as audio:
         button("连续播放").click()

@@ -78,7 +78,10 @@ const chinesePractice = (() => {
       const anthology=book.id==="primary-recitations",pageBook=book.layout==="pages",hasText=l.paragraphs.length>0;
       const pages=pageBook?book.units.flatMap(u=>u.lessons):[],pageIds=pages.map(p=>p.id),pos=pageIds.indexOf(id);
       const pageControls=pageBook?'<div class="zh-tools">'+(pos>0?button("上一页","read",pageIds[pos-1]):'')+'<label>跳到页码 <select data-source-page>'+pages.map(p=>'<option '+(p.id===id?'selected':'')+' value="'+esc(p.id)+'">'+p.page+'</option>').join("")+'</select></label>'+(pos+1<pageIds.length?button("下一页","read",pageIds[pos+1]):'')+'</div>':'';
-      const guide=hasText?'<div class="zh-tools">'+button("AI 释义","interpret")+button("AI 背景知识","background")+'</div><section data-guide hidden aria-live="polite"></section>':'';
+      const groupSize=l.interpretationGroupSize||4,count=l.interpretationCount||0;
+      const groups=Array.from({length:Math.ceil(count/groupSize)},(_,i)=>'<option value="'+i+'">第 '+(i*groupSize+1)+'–'+Math.min((i+1)*groupSize,count)+' 句</option>');
+      const range=groups.length>1?'<label>释义范围 <select data-interpret-range>'+groups.join("")+'</select></label>':'';
+      const guide=hasText?'<div class="zh-tools">'+range+button("AI 释义","interpret")+button("AI 背景知识","background")+'</div><section data-guide hidden aria-live="polite"></section>':'';
       draw((anthology?button("返回必背目录","recitations"):button("返回书架","home"))+title(l.title,[l.attribution,book.title].filter(Boolean).join(" · "))+pageControls+(hasText?'<div class="zh-tools">'+button("显示或隐藏拼音","pinyin")+button("调整字号","font")+button("逐句听读","sentences")+button("问语文老师","teacher")+button("示范朗读","speak")+'<label>语速 <select data-rate><option>0.8</option><option>1</option><option>0.72</option></select></label></div>':button("识别本页文字","extractPage"))+
         (l.pages?'<p class="meta">原页保留了教材的插图与注音。下方文字和拼音供辅助阅读。</p><details open><summary>教材原页 · '+(l.pages[0]===l.pages[1]?l.pages[0]:l.pages.join("–"))+'</summary>'+(pageBook?"":'<label>原书页码 <input data-page type="number" value="'+l.pages[0]+'" min="1" max="'+l.pageCount+'"></label>')+'<div data-original></div></details>':'')+
         '<article class="zh-text zh-passage">'+l.paragraphs.map((p,i)=>'<p><span>'+esc(p)+'</span> '+button("听这一段","para",i)+'</p>').join("")+'</article>'+
@@ -159,6 +162,7 @@ const chinesePractice = (() => {
     }
     root.onchange=e=>{
       const el=e.target;
+      if(el.matches("[data-interpret-range]"))root.querySelector('[data-zh="interpret"]').click();
       if(el.matches("[data-source-page]"))run(()=>readLesson(el.value));
       if(el.matches("[data-fill]")&&el.value.trim())pendingDraft=draft(el.value).catch(showError);
       if(el.matches("[data-page]")){const n=Number(el.value);originalPage(n);if(n>=lesson.pages[0]&&n<=lesson.pages[1])call("bookmark",{book:book.id,lesson:lesson.id,page:n}).catch(showError);}
@@ -180,10 +184,21 @@ const chinesePractice = (() => {
       if(!b)return;
       const {zh,key}=b.dataset;
       if(["para","speak","pronounce"].includes(zh))root.querySelectorAll(".zh-speaking").forEach(p=>p.classList.remove("zh-speaking"));
+      if(zh==="nextInterpret"){
+        const select=root.querySelector("[data-interpret-range]");
+        if(select&&select.selectedIndex+1<select.length){select.selectedIndex++;root.querySelector('[data-zh="interpret"]').click();}
+        return;
+      }
       if(zh==="interpret"||zh==="background"){
         const panel=root.querySelector("[data-guide]"),controls=b.parentElement;
         panel.hidden=false;panel.textContent="正在本机阅读原文…";controls.inert=true;
-        call(zh,{book:book.id,lesson:lesson.id,revision:book.revision}).then(r=>{panel.textContent=r.source+"\n"+r.text;}).catch(e=>{panel.textContent=e.message;}).finally(()=>{controls.inert=false;});
+        const select=controls.querySelector("[data-interpret-range]");
+        const group=Number(select?.value||0);
+        call(zh,{book:book.id,lesson:lesson.id,revision:book.revision,...(zh==="interpret"?{group}:{})}).then(r=>{
+          if(!r.entries){panel.textContent=r.source+"\n"+r.text;return;}
+          panel.innerHTML='<strong>'+esc(r.source)+'</strong>'+r.entries.map(e=>'<p data-explained><b>第 '+Number(e.number)+' 句</b>　原文「'+esc(e.quote)+'」<br>'+esc(e.explanation)+'</p>').join("")+
+            (select&&group+1<select.length?button("下一组释义","nextInterpret"):"");
+        }).catch(e=>{panel.textContent=e.message;}).finally(()=>{controls.inert=false;});
         return;
       }
       run(async()=>{
