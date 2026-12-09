@@ -65,20 +65,33 @@ const chineseMedia = (() => {
     box.append(btn,label);
     return ()=>{disposed=true;if(recorder?.state==="recording")recorder.stop();end();};
   }
-  let playing,controller,url;
+  let playing,controller,url,player;
   function stop(){
     controller?.abort();controller=null;
     if(playing){playing.onended=playing.onerror=null;playing.pause();playing=null;}
     if(url)URL.revokeObjectURL(url);url=null;window.speechSynthesis?.cancel();
   }
-  async function speak(text,rate=0.85,onend) {
+  function speak(text,rate=0.85,onend) {
+    const parts=String(text).match(/[\s\S]{1,180}/gu)||[];
+    if(!parts.length)return;
+    let i=0;
+    const next=err=>{
+      if(err||i===parts.length){onend?.(err);return;}
+      return speakPart(parts[i++],rate,next);
+    };
+    return parts.length===1?speakPart(parts[0],rate,onend):next();
+  }
+  async function speakPart(text,rate,onend) {
     stop();const ctl=controller=new AbortController();
+    if(!player&&window.hostNarration?.silentClip&&navigator.userActivation?.isActive!==false){
+      player=new Audio(window.hostNarration.silentClip);player.play().catch(()=>{});
+    }
     try{
       const r=await fetch("/api/chinese/narrate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text,rate:Math.max(0.72,rate)}),signal:ctl.signal});
       if(!r.ok)throw Error("主机暂时无法朗读。");
       const blob=await r.blob();if(ctl.signal.aborted)return;
-      url=URL.createObjectURL(blob);playing=new Audio(url);playing.onended=()=>{if(!ctl.signal.aborted)onend?.();};
-      playing.onerror=()=>onend?.(Error("未能播放朗读音频。"));await playing.play();
+      url=URL.createObjectURL(blob);playing=player||(player=new Audio());playing.src=url;playing.onended=()=>{if(!ctl.signal.aborted)onend?.();};
+      playing.onerror=()=>{if(!ctl.signal.aborted)onend?.(Error("未能播放朗读音频。"));};await playing.play();
     }catch(err){if(ctl.signal.aborted)return;
       const v=window.speechSynthesis?.getVoices().find(v=>v.localService&&/^zh/i.test(v.lang));
       if(!v){if(onend)onend(err);else throw err;return;}

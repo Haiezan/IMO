@@ -30,6 +30,14 @@
 .zh-passage .zh-speaking{outline:2px solid var(--brand,currentColor);outline-offset:3px;border-radius:4px}
 .zh-passage .zh-speaking>span{ text-decoration:underline;text-decoration-color:var(--brand,currentColor);text-underline-offset:.22em;text-decoration-thickness:2px }
 .zh-study [data-guide]{white-space:pre-line;background:var(--surface-2);color:var(--ink);padding:1rem;border-radius:.6rem;line-height:1.7}
+.zh-reader-lines{max-height:52vh;overflow-y:auto;overscroll-behavior:contain;padding:.7rem}
+.zh-reader-row{display:flex;gap:1rem;align-items:center;padding:.5rem;margin:.35rem 0;line-height:1.8}
+.zh-reader-row button{flex:none}
+.zh-reader-row[aria-current="true"]{border-inline-start:3px solid var(--brand)}
+.zh-tools[hidden]{display:none}
+.zh-tools input[type=number]{width:5rem}
+.zh-dictation-feedback p{overflow-wrap:anywhere}
+.zh-studio textarea{max-width:100%;box-sizing:border-box}
 .zh-large{font-size:1.6rem}.zh-passage ruby{line-height:2.6}.zh-passage rt{font: .55em sans-serif}.zh-passage button{font-size:.8rem}
 .zh-form textarea,.zh-form input{max-width:100%;box-sizing:border-box}.zh-form audio{max-width:100%}.zh-studio button{margin:.2rem}
 .zh-pictogram{font-size:4rem;text-align:center}.zh-heat{border-left:8px solid;padding:.4rem .6rem;margin:.25rem}.zh-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:1rem}.zh-status {min-height:1.5em;color:var(--brand)}

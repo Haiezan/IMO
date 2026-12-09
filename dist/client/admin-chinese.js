@@ -33,6 +33,11 @@ async function chineseAdminView(view, params) {
     for(const w of r.works)view.append(action(w.title+" · "+w.stage,async()=>{
       const doc=await call("workRead",{student,id:w.id}),detail=node("div"),feedback=node("textarea");
       for(const v of doc.versions){detail.append(node("h3","第 "+v.version+" 版 · "+v.stage),node("p",v.body),node("p",Object.values(v.detail.feedback||{}).join(" ")));
+        if(["生字默写","背诵默写"].includes(doc.kind)){
+          if(v.detail.char)detail.append(node("p","默写生字："+v.detail.char));
+          if(typeof v.detail.correct==="boolean")detail.append(node("p",v.detail.correct?"文字核对正确。":"还有需要订正的字。"));
+          for(const d of v.detail.alignment||[])detail.append(node("p","第 "+d.位置+" 字 · 原文「"+d.原文+"」 / 输入「"+d.输入+"」"));
+        }
         if(v.detail.strokes){const canvas=node("canvas");canvas.width=canvas.height=220;const context=canvas.getContext("2d");context.scale(2.2,2.2);context.lineWidth=2;for(const line of v.detail.strokes){context.beginPath();line.forEach(([x,y],i)=>i?context.lineTo(x,y):context.moveTo(x,y));context.stroke();}detail.append(canvas);}
         if(v.mime){const el=node(v.mime==="audio/wav"?"audio":"img");el.src="/api/admin/chinese/attachment?"+new URLSearchParams({student,id:w.id,version:v.version});el.controls=true;el.style.maxWidth="100%";detail.append(el);}}
       feedback.value=doc.review||"";feedback.setAttribute("aria-label","家长评语");detail.append(feedback,action("保存评语并确认完成",async()=>{await call("workReview",{student,id:w.id,version:w.version,review:feedback.value,approved:true});await renderRoute();}),action("删除作品及附件",async()=>{if(confirm("删除所有版本和附件？")){await call("workDelete",{student,id:w.id,version:w.version});await renderRoute();}}));showDrawer("查看学生作品",detail);

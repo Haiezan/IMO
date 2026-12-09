@@ -168,11 +168,41 @@ def erase(db,uid,data,attachment=False):
     return {"deleted":True}
 
 
+def dictation_characters(lesson):
+    from chinese_sources import characters
+    table=lesson.get("characters",{})
+    cards=[c["text"] for c in lesson["cards"]]
+    targets=table.get("write") or table.get("recognize") or [s for s in cards if re.fullmatch(r"[\u3400-\u9fff]",s)]
+    words=[s for s in cards if 1<len(s)<=6]
+    phrases=re.findall(r"[\u3400-\u9fff]+","，".join(lesson["paragraphs"]))
+    from_page=not targets and bool(lesson.get("pages"))
+    if from_page: targets="".join(phrases)
+    cues=[]
+    for char in dict.fromkeys(targets):
+        word=next((s for s in [characters().get(char,{}).get("word",""),*words] if char in s),None)
+        if not word:
+            phrase=next((p for p in phrases if len(p)>1 and char in p),"")
+            pos=phrase.find(char)
+            word=(phrase if len(phrase)<=12 else phrase[max(0,pos-3):pos+4]) or char
+        cue=f"请写「{word}」的第 {word.index(char)+1} 个字。" if len(word)>1 else f"请写本课生字：{char}。"
+        cues.append(dict(char=char,cue=cue,fromPage=from_page))
+    return cues
+
+
+def compare_dictation(expected,text):
+    clean=lambda s:re.sub(r"[\W_]+","",s)
+    source,answer=clean(expected),clean(text)
+    require(source and answer,"请先写下默写内容。")
+    edits=difflib.SequenceMatcher(None,source,answer,autojunk=False).get_opcodes()
+    return {"correct":source==answer,"alignment":[{"type":op,"原文":source[i:j],"输入":answer[k:m],
+            "位置":i+1} for op,i,j,k,m in edits if op!="equal"]}
+
+
 def save(db,account,d):
     uid,grade=account[0],account[3]
     key,rev,l=scope(db,uid,d)
     kind=d.get("kind")
-    require(kind in ("书写","拼音手写","朗读","背诵","写作","句子表达","阅读回应"),"作品类型无效。")
+    require(kind in ("书写","拼音手写","朗读","背诵","写作","句子表达","阅读回应","生字默写","背诵默写"),"作品类型无效。")
     title=cat.string(d.get("title"),100)
     text=d.get("body","")
     require(isinstance(text,str) and len(text)<=8000,"请将文字控制在 8000 字内。")
@@ -190,7 +220,24 @@ def save(db,account,d):
         return read_work(db,uid,old[0])
     detail={}
     raw,mime=media_bytes(d.get("media"),d.get("mime"))
-    if kind=="书写":
+    if kind=="生字默写":
+        char=d.get("char")
+        require(any(item["char"]==char for item in dictation_characters(l)),"请选择本课的生字。")
+        require(not raw,"生字默写支持文字和手写格。")
+        strokes=d.get("strokes",[])
+        detail={"char":char}
+        if strokes:
+            detail.update(strokes=strokes,feedback=ink_feedback(char,strokes))
+        if text.strip():
+            detail.update(compare_dictation(char,text))
+        require(strokes or text.strip(),"请先写字或输入答案。")
+    elif kind=="背诵默写":
+        part=d.get("part",-1)
+        require(type(part) is int and -1<=part<len(l["paragraphs"]) and not raw,"默写范围无效。")
+        expected="".join(l["paragraphs"]) if part==-1 else l["paragraphs"][part]
+        require(len(expected)<=8000,"篇幅较长，请选择一段默写。")
+        detail=dict(part=part,**compare_dictation(expected,text))
+    elif kind=="书写":
         char=d.get("char")
         require(d.get("mode") in ("描红","临写","默写"),"书写模式无效。")
         detail=dict(char=char,strokes=d.get("strokes"),mode=d["mode"],feedback=ink_feedback(char,d.get("strokes")))
@@ -233,6 +280,10 @@ def save(db,account,d):
         prior=stored(db,uid,work)
         require((kind,key,rev,l["id"])==(prior[0],*prior[3:6]),"作品来源已变更。",409)
         require(d.get("version")==prior[2],"作品已在其他设备更新，请重新打开。",409)
+        if kind in ("背诵默写","生字默写"):
+            key_field="part" if kind=="背诵默写" else "char"
+            old=json.loads(db.execute("SELECT detail FROM chinese_work_versions WHERE work=? AND version=?",(work,prior[2])).fetchone()[0])
+            require(detail[key_field]==old[key_field],"请为新的默写内容另开一份记录。",409)
         version=prior[2]+1
         db.execute("UPDATE chinese_works SET version=?,day=?,title=?,review=NULL WHERE id=?",(version,day,title,work))
     else:

@@ -23,7 +23,7 @@ function chineseStudio(host,{call,book,lesson,back,kind,work,game}) {
   const previous=record?.versions.at(-1);
   const title=field(fields,"作品标题",node("input"));title.value=record?.title||lesson.title+" · "+kind;
   const body=node("textarea");body.rows=5;body.maxLength=8000;body.value=previous?.body||"";
-  let stage,level,char,syllable;
+  let stage,level,char,syllable,reader;
   if(kind==="拼音手写"){
     const pinyins=Array.from(new Set(lesson.cards.map(c=>c.pinyin).filter(Boolean)));
     if(!pinyins.length&&/^[a-zü ]+$/.test(lesson.title))pinyins.push(...lesson.title.split(" "));
@@ -43,14 +43,18 @@ function chineseStudio(host,{call,book,lesson,back,kind,work,game}) {
     char.onchange=()=>draw().catch(e=>notice(e.message));draw().catch(e=>notice(e.message));
     button(fields,"听读音",()=>chineseMedia.speak(char.value));
   }else{
-    if(["朗读","背诵"].includes(kind)){
+    if(kind==="朗读"){
+      const box=node("div");fields.append(box);reader=chineseReader(box,[lesson],{allowRecord:false});
+    }
+    if(kind==="背诵"){
       level=field(fields,"背诵提示",select(["全文跟读","隐藏关键词","只看句首","段落提示","自主背诵"]));
       level.selectedIndex=previous?.detail.level||0;
       const passage=node("article");passage.className="zh-text";fields.append(passage);
       function prompts(){passage.replaceChildren();lesson.paragraphs.forEach((s,i)=>{const n=level.selectedIndex;
         passage.append(node("p",n===0?s:n===1?s.replace(/([\u3400-\u9fff]{2})([\u3400-\u9fff]{1,2})/g,"$1＿＿"):n===2?s.slice(0,2)+"……":n===3?"第 "+(i+1)+" 段":""));});}
       level.onchange=prompts;prompts();
-      button(fields,"听全文",()=>chineseMedia.speak(lesson.paragraphs.join("。")));
+      button(fields,"听全文",()=>chineseMedia.speak(lesson.paragraphs.join("\n"),0.85,err=>{if(err)notice("当前语音未能播放。");}));
+      button(fields,"停止朗读",()=>chineseMedia.stop());
     }
     if(kind==="写作"){
       const picture=node("details"),img=node("img");picture.append(node("summary","看图写话"));
@@ -69,6 +73,7 @@ function chineseStudio(host,{call,book,lesson,back,kind,work,game}) {
     const attachments=node("div"),play=node("div");fields.append(attachments,play);
     function receive(url){media=url;const el=node(url.startsWith("data:audio")?"audio":"img");el.src=url;
       if(el.tagName==="AUDIO")el.controls=true;else el.alt="所选作文照片";play.replaceChildren(el);notice("附件可预览，保存后可跨设备查看。");}
+    attachments.addEventListener("click",()=>{if(reader)reader.stop();else chineseMedia.stop();},true);
     cancelRecorder=chineseMedia.recorder(attachments,receive,notice);
     if(kind==="写作"){const f=node("input");f.type="file";f.accept="image/*";field(attachments,"选择手写作文照片",f);
       f.onchange=async()=>{try{if(f.files[0])receive(await chineseMedia.photo(f.files[0]));}catch(e){notice(e.message);}};}

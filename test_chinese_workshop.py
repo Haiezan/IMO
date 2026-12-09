@@ -35,6 +35,35 @@ class ChineseWorkshopTests(unittest.TestCase):
         self.assertEqual(code,status,body)
         return body
 
+    def test_dictation_versions_feedback_and_scope(self):
+        d=dict(self.scope,kind="生字默写",title="听写",stage="练习记录",char="鹿",body="路",request="dict1")
+        first=self.post("workSave",**d)
+        detail=first["versions"][0]["detail"]
+        self.assertFalse(detail["correct"]);self.assertEqual(detail["alignment"][0]["原文"],"鹿")
+        self.assertEqual(first,self.post("workSave",**d))
+        self.post("workSave",**dict(d,char="猫",request="invalid"),status=400)
+        edit=dict(d,request="dict2",id=first["id"],version=1,body="鹿")
+        self.assertTrue(self.post("workSave",**edit)["versions"][-1]["detail"]["correct"])
+        self.post("workSave",**dict(edit,request="dict3"),status=409)
+        self.post("workRead",account=self.peer,id=first["id"],status=404)
+        ink=self.post("workSave",**dict(d,body="",strokes=[[[1,1],[60,1]]],request="dict4"))
+        self.assertNotIn("correct",ink["versions"][0]["detail"])
+        self.assertIn("feedback",ink["versions"][0]["detail"])
+        self.post("workSave",**dict(d,body="",request="empty"),status=400)
+
+    def test_recitation_dictation_and_unit_reader(self):
+        lesson=self.post("lesson",**self.scope)
+        d=dict(self.scope,kind="背诵默写",title="默写",stage="练习记录",part=0,body=lesson["paragraphs"][0]+"！",request="para1")
+        saved=self.post("workSave",**d)
+        self.assertTrue(saved["versions"][0]["detail"]["correct"])
+        self.post("workSave",**dict(d,part=999,request="bad"),status=400)
+        self.post("workSave",**dict(d,part=-1,request="moved",id=saved["id"],version=1),status=409)
+        unit=self.book["units"][0]["id"]
+        got=self.post("unitReader",**self.scope,unit=unit)
+        self.assertEqual(got["lessons"][0]["paragraphs"],lesson["paragraphs"])
+        self.post("configure",admin=True,student=self.child[0],book=self.key,units=[unit],goal="综合",count=3,minutes=5)
+        self.post("unitReader",**self.scope,unit=self.book["units"][1]["id"],status=403)
+
     def test_revisions_and_student_scope(self):
         d=dict(self.scope,kind="写作",title="我的观察",body="我看到了一片叶子。",request="work-a",stage="初稿")
         draft=self.post("workSave",**d)

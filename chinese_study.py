@@ -277,6 +277,15 @@ def student_action(db, account, data):
         require(type(page) is int and (page==0 or l.get("pages",[0,0])[0]<=page<=l.get("pages",[0,0])[1]),"页码超出本课。")
         db.execute("INSERT OR REPLACE INTO chinese_bookmarks VALUES(?,?,?,?)",(owner,key,l["id"],page))
         return {"ok":True}
+    if action=="unitReader":
+        key=catalog.identifier(data.get("book"))
+        rev=catalog.published(db,key)
+        require(data.get("revision")==rev,"教材已更新，请重新选课。",409)
+        book=catalog.lookup(db,key,rev)
+        allowed={l["id"] for l in learning.allowed(db,owner,book)}
+        unit=next((u for u in book["units"] if u["id"]==data.get("unit")),None)
+        require(unit and book.get("layout")!="pages" and any(l["id"] in allowed for l in unit["lessons"]),"单元不在当前学习范围。",403)
+        return {"title":unit["title"],"lessons":[{"title":l["title"],"paragraphs":l["paragraphs"]} for l in unit["lessons"] if l["id"] in allowed]}
     if action == "lesson":
         key = catalog.identifier(data.get("book"))
         rev=catalog.published(db,key)
@@ -300,6 +309,7 @@ def student_action(db, account, data):
         except ImportError:
             sounds={c["text"]:c["pinyin"] for c in lesson["cards"]}
             result["annotation"]=[[[c,sounds.get(c,"")] for c in p] for p in lesson["paragraphs"]]
+        result["dictationCharacters"]=portfolio.dictation_characters(lesson)
         result["skills"]=sorted({q["skill"] for q in lesson["questions"]})
         return result
     if action=="studioGame":
@@ -366,7 +376,7 @@ def handle(db, account, data, admin=False):
             with db:
                 require(db.execute("UPDATE chinese_sources SET status='queued',error='' WHERE id=? AND status='failed'",(data.get("id"),)).rowcount,"仅失败任务可重试。")
             return 200,{"ok":True}
-        read = data.get("action") in ("home","report","library","draft","lesson","resume","sample","recitationSample")
+        read = data.get("action") in ("home","report","library","draft","lesson","resume","sample","recitationSample","unitReader")
         if not admin and data.get("action")=="draft":
             read = False
         with db:

@@ -54,6 +54,53 @@ def check(p, base, password, ai):
         quote=panel.inner_text().split("原文「",1)[1].split("」",1)[0]
         assert quote and quote in p.locator(".zh-passage").inner_text()
     if ai:explain("AI 释义","本机 AI 释义")
+    button("逐句听读").click()
+    with p.expect_response(lambda r:"/api/chinese/narrate" in r.url) as audio:
+        button("连续播放").click()
+    assert audio.value.ok
+    button("暂停").click()
+    expect(button("从这句继续")).to_be_visible()
+    # Hold sentence completions to exercise looping, stepping and stale callbacks.
+    p.evaluate("""() => {
+      window.savedSpeak=chineseMedia.speak;
+      window.spoken=[];chineseMedia.speak=(txt,rate,end)=>{spoken.push(txt);window.finishLine=end;};
+    }""")
+    p.get_by_label("循环方式").select_option("one");button("听第 2 句").click()
+    p.evaluate("finishLine()");assert p.evaluate("spoken.at(-1)===spoken.at(-2)")
+    p.get_by_label("循环方式").select_option("range")
+    p.get_by_label("从第几句").fill("1");p.get_by_label("到第几句").fill("2")
+    button("听第 1 句").click();p.evaluate("finishLine()");p.evaluate("finishLine()")
+    assert p.evaluate("spoken.at(-1)===spoken.at(-3)&&spoken.at(-2)!==spoken.at(-1)")
+    button("暂停").click();n=p.evaluate("spoken.length");p.evaluate("finishLine()");assert p.evaluate("spoken.length")==n
+    p.evaluate("chineseMedia.speak=savedSpeak")
+    chunks=[]
+    def short_audio(route):
+        chunks.append(route.request.post_data_json["text"])
+        route.fulfill(content_type="audio/wav",body=audio.value.body())
+    p.route("**/api/chinese/narrate",short_audio)
+    long_text="春风吹绿了柳树。"*52
+    try:
+        p.evaluate("t=>{window.longDone=false;chineseMedia.speak(t,1,e=>window.longDone=e?'failed':'ok');}",long_text)
+        p.wait_for_function("window.longDone",timeout=30000)
+        assert p.evaluate("longDone")=="ok" and "".join(chunks)==long_text and max(map(len,chunks))<=200
+    finally:p.unroute("**/api/chinese/narrate",short_audio)
+    button("返回课文").click();button("背诵默写").click()
+    source="鹅，鹅，鹅，曲项向天歌。"
+    expect(p.locator(".zh-studio")).not_to_contain_text(source)
+    p.get_by_label("默写范围").select_option("0")
+    if ai:
+        import io
+        from PIL import Image,ImageDraw,ImageFont
+        paper=Image.new("RGB",(550,110),"white")
+        ImageDraw.Draw(paper).text((12,10),"白毛浮绿水",fill="black",font=ImageFont.truetype("msyh.ttc",56))
+        data=io.BytesIO();paper.save(data,format="JPEG")
+        p.get_by_label("识别纸上默写照片").set_input_files({"name":"默写.jpg","mimeType":"image/jpeg","buffer":data.getvalue()})
+        expect(p.get_by_label("写下背诵内容")).to_have_value(re.compile("白毛浮绿水"),timeout=30000)
+    p.get_by_label("写下背诵内容").fill("鹅鹅鹅曲项向天哥")
+    button("核对并保存").click();expect(p.locator(".zh-dictation-feedback")).to_contain_text("原文是「歌」")
+    p.get_by_label("写下背诵内容").fill(source)
+    button("核对并保存").click();expect(p.locator(".zh-dictation-feedback")).to_contain_text("文字核对正确")
+    button("返回课文").click()
     button("返回必背目录").click()
     p.locator("summary").filter(has_text="文言文补充选读").click()
     button("司马光").click()
@@ -64,9 +111,33 @@ def check(p, base, password, ai):
     button("返回课文").click()
     button("返回必背目录").click()
     button("返回书架").click()
+    p.locator("[data-book]").select_option("primary-recitations")
+    p.locator(".zh-unit summary").first.click()
+    button("单元连读").first.click()
+    expect(p.locator(".zh-reader-lines h3")).to_have_count(15)
+    expect(p.locator(".zh-reader-lines h3").nth(1)).to_have_text("长歌行")
+    button("返回书架").click()
     p.locator("[data-book]").select_option("yuwen-workshop-g1")
     button("读课文").first.click()
     if ai:explain("AI 背景知识","本机 AI 背景补充")
+    button("生字默写").click()
+    expect(p.locator(".zh-studio")).not_to_contain_text("鹿")
+    with p.expect_response(lambda r:"/api/chinese/narrate" in r.url) as cue:button("播放生字提示").click()
+    assert cue.value.ok
+    p.get_by_label("输入听到的生字").fill("鹿")
+    button("核对并保存").click();expect(p.locator(".zh-dictation-feedback")).to_contain_text("文字核对正确")
+    button("下一个生字").click()
+    pad=p.locator(".zh-pad");pad.scroll_into_view_if_needed();r=pad.bounding_box()
+    x,y=r["x"]+15,r["y"]+15;p.mouse.move(x,y);p.mouse.down();p.mouse.move(x+50,y+15,steps=5);p.mouse.up()
+    button("核对并保存").click();expect(p.locator(".zh-dictation-feedback")).to_contain_text("请对照范字核对")
+    with closing(p.context.browser.new_context()) as second:
+        remote=second.new_page();login(remote,base+"/login#chinese","reader",password)
+        remote.get_by_role("button",name="我的作品集").click()
+        row=remote.locator(".zh-row").filter(has_text="咏鹅 · 背诵默写")
+        row.get_by_role("button",name="打开作品").click()
+        expect(remote.get_by_label("写下背诵内容")).to_have_value(source)
+        expect(remote.locator(".zh-studio summary")).to_contain_text("历史版本 · 2")
+    button("返回课文").click()
     button("返回书架").click()
     p.locator("[data-filter-grade]").select_option("3")
     p.locator("[data-book]").select_option(label="语文三年级下册 · 3年级下册")
@@ -80,6 +151,10 @@ def check(p, base, password, ai):
     expect(button("AI 背景知识")).to_have_count(0)
     p.locator("[data-source-page]").select_option("p1")
     expect(p.locator(".zh-passage")).to_contain_text("山")
+    p.get_by_text("自选本页生字默写",exact=True).click()
+    p.get_by_label("输入要练的本页汉字").fill("山")
+    button("开始生字默写").click();p.get_by_label("输入听到的生字").fill("山")
+    button("核对并保存").click();expect(p.locator(".zh-dictation-feedback")).to_contain_text("文字核对正确")
     login(p,base+"/admin#chinese","admin",password)
     button("载入小学必背诗文").click()
     expect(p.get_by_label("教材 JSON")).to_have_value(re.compile("小学必背诗文"))
