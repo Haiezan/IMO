@@ -69,6 +69,7 @@ function mistakePage() {
         '<div class="solution-body"></div></details>' : '');
     }).join("") || '<p class="empty">目前没有待巩固的错题。</p>') + '</section>';
   main.insertAdjacentHTML("beforeend", '<section class="card sectiongap" id="saved-lessons" hidden></section>');
+  if(lan && (!reviewSubject || reviewSubject==="zh")) chinesePractice.summary(true);
   if(lan || localServer) solutionCards.archive($("saved-lessons"),new Set(entries.map(e=>e.id)),reviewSubject);
   main.querySelectorAll("[data-explain]").forEach(solutionCards.bind);
   $("review-subject").value=reviewSubject; $("review-subject").onchange=e=>{reviewSubject=e.target.value;mistakePage();};

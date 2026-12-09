@@ -345,7 +345,7 @@ async function accountView(view,p){
     notice.setAttribute("role", "status");
     view.append(notice);
   }
-  if(a.role!=="admin")view.append(action("管理账号",()=>manageAccount(a)),link("家庭任务与兑换",routeUrl("family",{owner:a.id})), "　",link("英语目标与报告",routeUrl("english",{tab:"student",owner:a.id})));
+  if(a.role!=="admin")view.append(action("管理账号",()=>manageAccount(a)),link("家庭任务与兑换",routeUrl("family",{owner:a.id})), "　",link("语文学习报告",routeUrl("chinese",{student:a.id})), "　",link("英语目标与报告",routeUrl("english",{tab:"student",owner:a.id})));
   if(a.role!=="admin" && tab!=="rewards")view.append("　",link("奖励规则",ParentRewardRules.locationFor(base)));
   const items=[["summary","学习概况"],["history","作答记录"],["homework","作业打卡"],["rewards","成长与奖励"],["usage","模型用量"]];
   if(a.role!=="admin")items.push(["games","游戏时长"]);

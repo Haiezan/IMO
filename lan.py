@@ -24,6 +24,7 @@ import homework
 import ipaddress
 import oral
 import english_api
+import chinese_study
 import host_speech
 import review_cards
 import model_usage
@@ -123,6 +124,7 @@ def initialize(path):
         family_growth.initialize(db)
         reward_rules.initialize(db)
         english_api.initialize(db)
+        chinese_study.initialize(db)
         growth_journey.initialize(db)
         growth_trial.initialize(db)
         growth_learning.initialize(db)
@@ -470,6 +472,7 @@ class Handler(SimpleHTTPRequestHandler):
                     "wallet":{**account_snapshot(db,account[0]),
                               "policy":"B" if growth_trial.is_active(db,account[0]) else "A",
                               "customPractice":True},
+                    "chineseStudy":chinese_study.learning_days(db,account[0]),
                     "englishStudy":english_api.learning_days(db,account[0]),
                     "familyPoints":family_balances(db,account[0]), "oralStars":oral.totals(db,account[0]), "homework":homework.snapshot(db,account[0]), "rows":[
                     {"name":n, "stamp":s, "value":json.loads(v)} for n,s,v in rows if n != "grade"]})
@@ -676,6 +679,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply(*games.game_time.configure(db, account[0], data))
             if self.path == "/api/narration":
                 return host_speech.respond(self, data)
+            if self.path in ("/api/chinese", "/api/admin/chinese"):
+                return self.reply(*chinese_study.handle(db, account, data, admin=self.admin_entry()))
             if self.path in ("/api/english", "/api/admin/english", "/api/english/speech", "/api/english/hear"):
                 return english_api.respond(self, db, account, data)
             if self.path == "/api/oral":

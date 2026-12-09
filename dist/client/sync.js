@@ -43,7 +43,7 @@ function importHistory(old) {
   for (const [k,v] of Object.entries(old.plans || {})) queueRow("plan:"+k,v,"0");
   if (!lan && old.grade) queueRow("grade",old.grade,"0");
 }
-function applyRows(remote, accountGrade, homework, oralStars, familyPoints, englishStudy, wallet) {
+function applyRows(remote, accountGrade, homework, oralStars, familyPoints, englishStudy, wallet, chineseStudy) {
   const rows = new Map(remote.map(r => [r.name,r]));
   const confirmed = new Set(rows.keys());
   for (const r of pendingRows()) {
@@ -72,6 +72,7 @@ function applyRows(remote, accountGrade, homework, oralStars, familyPoints, engl
   if (lan && familyPoints) next.familyPoints = familyPoints;
   if (wallet) next.confirmedWallet = wallet;
   if (lan && englishStudy) next.englishStudy = englishStudy;
+  if (lan && chineseStudy) next.chineseStudy = chineseStudy;
   if (lan && homework) next.homework = homework;
   if (lan && oralStars) next.oralStars = oralStars;
   next.gameSpent = {};
@@ -221,7 +222,7 @@ async function synchronize() {
       }
     }
     if (lan) studentProfile.accept(snapshot.identity,snapshot.profilePresets);
-    const changed = applyRows(snapshot.rows, snapshot.grade, snapshot.homework, snapshot.oralStars, snapshot.familyPoints,snapshot.englishStudy,snapshot.wallet);
+    const changed = applyRows(snapshot.rows, snapshot.grade, snapshot.homework, snapshot.oralStars, snapshot.familyPoints,snapshot.englishStudy,snapshot.wallet,snapshot.chineseStudy);
     if (changed && lan) AtlasCenter.clearCache();
     if (mounted && lan && grade !== snapshot.grade) { location.reload(); return; }
     if (!mounted) {

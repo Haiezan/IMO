@@ -89,7 +89,7 @@ async function renderRoute(){
   const main=document.querySelector("main"),view=node("div");
   main.replaceChildren(view);document.querySelector("#drawer").close();
   for(const a of document.querySelectorAll("nav a")){if(a.hash==="#"+(section==="account"?"accounts":section))a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");}
-  const page={home:homeView,accounts:accountsView,account:accountView,family:familyView,shop:familyShopView,english:englishView,usage:usageView,"reward-rules":view=>ParentRewardRules.show(view),settings:settingsView}[section]||homeView;
+  const page={home:homeView,accounts:accountsView,account:accountView,family:familyView,shop:familyShopView,chinese:chineseAdminView,english:englishView,usage:usageView,"reward-rules":view=>ParentRewardRules.show(view),settings:settingsView}[section]||homeView;
   try{await page(view,p);}catch(e){errorAt(view,e);view.append(action("重试",renderRoute));}
   if(view.isConnected){document.title=(view.querySelector("h1")?.textContent||"管理后台")+" · 数学习径";window.scrollTo(0,scrollPositions.get(current)||0);}
 }

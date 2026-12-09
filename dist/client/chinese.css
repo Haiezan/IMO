@@ -1,0 +1,27 @@
+.zh-study {max-width:72rem;margin-inline:auto;display:grid;gap:1rem}
+.zh-study>button {justify-self:start}
+.zh-study .zh-title {display:block;position:static;background:none;border:0;padding:0;height:auto;box-shadow:none}
+.zh-title h1 {margin:.4rem 0;color:var(--ink);font-size:clamp(1.65rem,4vw,2.5rem)}
+.zh-title p,.zh-study .meta {color:var(--muted)}
+.zh-columns {display:grid;grid-template-columns:minmax(0,2fr) minmax(14rem,1fr);gap:1rem;align-items:start}
+.zh-study .card {min-width:0}
+.zh-unit,.zh-choices {border:1px solid var(--line);border-radius:12px;padding:.6rem 1rem;margin:1rem 0}
+.zh-unit legend {font-weight:700;padding:0 .35rem}
+.zh-row,.zh-options,.zh-continue {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.7rem}
+.zh-row {padding:.4rem 0}
+.zh-row label,.zh-choices label {display:flex;align-items:center;gap:.6rem;min-height:48px;cursor:pointer}
+.zh-study input[type=checkbox],.zh-study input[type=radio] {width:1.2rem;height:1.2rem;accent-color:var(--brand)}
+.zh-options {margin:1rem 0;justify-content:start}
+.zh-options input {width:5rem}
+.zh-study select {max-width:100%}
+.zh-study button {min-height:46px}
+.zh-continue,.zh-text {padding:1.35rem;border-radius:15px;background:var(--surface-2);border-inline-start:4px solid var(--brand)}
+.zh-text {font-family:"Songti SC","SimSun",serif;font-size:clamp(1.35rem,3vw,1.8rem);line-height:1.9}
+.zh-text p {margin:.55em 0}
+.zh-cards {display:flex;flex-wrap:wrap;gap:.7rem}
+.zh-cards details {background:var(--surface-2);padding:1rem;border-radius:.7rem}
+.zh-cards summary {font-size:1.6rem;cursor:pointer}
+.zh-choices {display:grid;gap:.4rem}
+.zh-choices label {border-radius:8px;padding:.25rem .65rem;background:var(--surface-2);font-size:1.15rem}
+.zh-status {min-height:1.5em;color:var(--brand)}
+@media(max-width:790px){.zh-columns{grid-template-columns:1fr}.zh-options label{display:grid}}

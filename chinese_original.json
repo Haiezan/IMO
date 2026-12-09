@@ -1,0 +1,271 @@
+{
+  "id": "family-g1a",
+  "title": "窗边的小发现",
+  "grade": 1,
+  "term": "上册",
+  "author": "IMO 家庭语文原创组",
+  "rights": "家庭原创",
+  "units": [
+    {
+      "id": "window",
+      "title": "第一单元　窗边看雨",
+      "lessons": [
+        {
+          "id": "rain",
+          "title": "小雨点",
+          "paragraphs": [
+            "小雨点，落窗前。",
+            "一滴挂在叶尖上，风一吹，滑进小水盆。"
+          ],
+          "cards": [
+            {
+              "text": "雨",
+              "pinyin": "yǔ",
+              "note": "从云里落下的水滴。"
+            },
+            {
+              "text": "叶尖",
+              "pinyin": "yè jiān",
+              "note": "叶子细细的那一头。"
+            },
+            {
+              "text": "水盆",
+              "pinyin": "shuǐ pén",
+              "note": "可以用来装水的盆。"
+            }
+          ],
+          "questions": [
+            {
+              "id": "rain-1",
+              "kind": "识字",
+              "skill": "辨认“雨”",
+              "prompt": "哪个字表示从天上落下的水滴？",
+              "options": [
+                "鱼",
+                "雨",
+                "羽"
+              ],
+              "correct": 1,
+              "explanation": "雨是从云里落下的水滴。"
+            },
+            {
+              "id": "rain-2",
+              "kind": "拼音",
+              "skill": "“雨”的声调",
+              "prompt": "“雨点”的“雨”读什么？",
+              "options": [
+                "yú",
+                "yù",
+                "yǔ"
+              ],
+              "correct": 2,
+              "explanation": "雨读 yǔ，是第三声。"
+            },
+            {
+              "id": "rain-3",
+              "kind": "词语",
+              "skill": "理解叶尖",
+              "prompt": "小水滴挂在“叶尖”，它在哪里？",
+              "options": [
+                "叶子细细的一头",
+                "树根下面",
+                "花盆底下"
+              ],
+              "correct": 0,
+              "explanation": "叶尖就是叶子细细的那一头。"
+            }
+          ]
+        },
+        {
+          "id": "boots",
+          "title": "两只雨鞋",
+          "paragraphs": [
+            "门边放着两只红雨鞋。",
+            "我把小脚伸进去，踩过水洼，身后留下两串脚印。"
+          ],
+          "cards": [
+            {
+              "text": "门",
+              "pinyin": "mén",
+              "note": "出入屋子的地方。"
+            },
+            {
+              "text": "脚印",
+              "pinyin": "jiǎo yìn",
+              "note": "脚踩过后留下的痕迹。"
+            }
+          ],
+          "questions": [
+            {
+              "id": "boots-1",
+              "kind": "识字",
+              "skill": "辨认“门”",
+              "prompt": "“出门”里哪个字指进出屋子的地方？",
+              "options": [
+                "月",
+                "目",
+                "门"
+              ],
+              "correct": 2,
+              "explanation": "门是人进出屋子的地方。"
+            },
+            {
+              "id": "boots-2",
+              "kind": "拼音",
+              "skill": "“门”的读音",
+              "prompt": "“门边”的“门”读什么？",
+              "options": [
+                "mén",
+                "mèn",
+                "mēn"
+              ],
+              "correct": 0,
+              "explanation": "门读 mén，是第二声。"
+            },
+            {
+              "id": "boots-3",
+              "kind": "词语",
+              "skill": "理解脚印",
+              "prompt": "雨鞋踩过湿地，地上留下了什么？",
+              "options": [
+                "水声",
+                "脚印",
+                "雨衣"
+              ],
+              "correct": 1,
+              "explanation": "脚印是脚或鞋底踩过后留下的痕迹。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pot",
+      "title": "第二单元　照料小苗",
+      "lessons": [
+        {
+          "id": "sprout",
+          "title": "豆子醒了",
+          "paragraphs": [
+            "早上，小豆子顶开了土。",
+            "我拿来一小杯水，沿着杯口慢慢倒。嫩芽旁边的土变湿了。"
+          ],
+          "cards": [
+            {
+              "text": "土",
+              "pinyin": "tǔ",
+              "note": "花盆里可以让小苗生长的泥土。"
+            },
+            {
+              "text": "嫩芽",
+              "pinyin": "nèn yá",
+              "note": "刚刚长出来的小芽。"
+            }
+          ],
+          "questions": [
+            {
+              "id": "sprout-1",
+              "kind": "识字",
+              "skill": "辨认“土”",
+              "prompt": "哪个字表示花盆里的泥土？",
+              "options": [
+                "土",
+                "士",
+                "干"
+              ],
+              "correct": 0,
+              "explanation": "土的下面一横较长。"
+            },
+            {
+              "id": "sprout-2",
+              "kind": "拼音",
+              "skill": "“芽”的读音",
+              "prompt": "“嫩芽”的“芽”读什么？",
+              "options": [
+                "yā",
+                "yà",
+                "yá"
+              ],
+              "correct": 2,
+              "explanation": "芽读 yá，是第二声。"
+            },
+            {
+              "id": "sprout-3",
+              "kind": "词语",
+              "skill": "理解嫩芽",
+              "prompt": "哪一个最适合叫“嫩芽”？",
+              "options": [
+                "一块干泥",
+                "刚长出的小芽",
+                "掉下的老叶"
+              ],
+              "correct": 1,
+              "explanation": "嫩芽指刚刚长出来的芽。"
+            }
+          ]
+        },
+        {
+          "id": "leaf",
+          "title": "一片新叶",
+          "paragraphs": [
+            "盆里多了一片新叶。",
+            "我把花盆轻轻转一转，让背着窗的小叶也晒晒太阳。"
+          ],
+          "cards": [
+            {
+              "text": "光",
+              "pinyin": "guāng",
+              "note": "让我们看见周围事物的光亮。"
+            },
+            {
+              "text": "轻轻",
+              "pinyin": "qīng qīng",
+              "note": "用的力气很小。"
+            }
+          ],
+          "questions": [
+            {
+              "id": "leaf-1",
+              "kind": "识字",
+              "skill": "辨认“光”",
+              "prompt": "哪个字可以和“阳”组成“阳光”？",
+              "options": [
+                "先",
+                "光",
+                "先前"
+              ],
+              "correct": 1,
+              "explanation": "阳光是太阳发出的光。"
+            },
+            {
+              "id": "leaf-2",
+              "kind": "拼音",
+              "skill": "“叶”的声调",
+              "prompt": "“新叶”的“叶”读什么？",
+              "options": [
+                "yè",
+                "yě",
+                "yé"
+              ],
+              "correct": 0,
+              "explanation": "叶读 yè，是第四声。"
+            },
+            {
+              "id": "leaf-3",
+              "kind": "词语",
+              "skill": "理解轻轻",
+              "prompt": "“轻轻转一转”应当怎样做？",
+              "options": [
+                "快速摇晃",
+                "使劲拍打",
+                "用很小的力气转"
+              ],
+              "correct": 2,
+              "explanation": "轻轻表示用力很小。"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

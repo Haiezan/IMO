@@ -69,6 +69,10 @@ python tools/measure_studio.py --help
 
 项目的诊断、优化清单、视觉规范和验证记录见 [项目分析](docs/PROJECT_ANALYSIS.md)、[优化计划](docs/OPTIMIZATION_PLAN.md)、[设计系统](docs/DESIGN_SYSTEM.md)、[性能报告](docs/PERFORMANCE_REPORT.md)、[测试报告](docs/TEST_REPORT.md)、[后续规划](docs/FEATURE_ROADMAP.md) 和 [变更记录](CHANGELOG.md)。
 
+## 语文练习
+
+家庭版在「基础练习」与「英语练习」之间提供语文入口。家长可导入并发布原创单元，学生选课后可以读课文、查看字卡、练习、跨设备续答和查看语文报告。[本地预览与教材管理说明](docs/CHINESE_FAMILY.md)
+
 ## 英语练习
 
 家庭版和自建站学生可打开「英语练习」或直接访问 `/english`。首次使用请家长在「管理后台 → 英语练习 → 教材审核」核对并发布需要的册次。内置 9 册广州小学教材的词句和课文节选均为待审稿。学生可以选择一个或多个单元，开始今日学习，练习听读、拼写、跟读、错题和小游戏。积分记入学生账号，可与其他学科和家庭任务所得一起使用。单机版保留口语，托管版维持原有题库。

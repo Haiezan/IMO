@@ -39,6 +39,7 @@ const navs = [
   ["overview", "home", "成长中心"],
   ...(lan ? [["tasks", "calendar", "家庭打卡"]] : []),
   ["basic", "calc", "基础练习"],
+  ...(lan ? [["chinese", "book", "语文练习"]] : []),
   ...(lan ? [["english", "chat", "英语练习"]] : !cloud ? [["oral", "chat", "英语口语"]] : []),
   ["math", "shape", "奥数练习"],
   ["report", "chart", "学习报告"],
@@ -92,7 +93,7 @@ function updateHeaderWallet() {
   const confirmed = state.confirmedWallet?.accountScope ? state.confirmedWallet : null;
   $("header-points").textContent = confirmed?.points ?? s.available;
   $("header-stars").textContent = confirmed?.stars ?? stickerWallet(ownedStickers(),grade,s).balance;
-  const extraDays = state.englishStudy?.days || [];
+  const extraDays = [...(state.englishStudy?.days || []), ...(state.chineseStudy?.days || [])];
   $("header-days").textContent = extraDays.length ? new Set([...state.logs.map(a=>a.day),...extraDays]).size : s.days;
   $("header-days").parentNode.title = "账号各年级练习天数（同日只算一次）";
   $("header-wallet").hidden = false;
@@ -292,6 +293,7 @@ function render() {
   if (page === "profile") AtlasCenter.profile();
   if (page === "basic") foundationPage();
   if (page === "oral") oralClass.open();
+  if (page === "chinese") chinesePractice.open();
   if (page === "english") englishPractice.open();
   if (page === "overview") overview();
   if (page === "math") mathHome();
@@ -813,6 +815,7 @@ function reportPage() {
       rows.length + ' 次作答）</summary><div class="time-history">' + rows.join("") + '</div></details>');
   }
   if (lan) {
+    chinesePractice.summary(false);
     main.insertAdjacentHTML("beforeend",'<section class="card sectiongap"><h2>英语教材 · 近七天</h2><p id="english-week" role="status">正在读取…</p>'+navbutton("进入英语练习","english")+"</section>");
     const summary = $("english-week");
     fetch("/api/english",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner,action:"report"})})

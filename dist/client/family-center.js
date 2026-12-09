@@ -60,7 +60,7 @@ const AtlasCenter = (function () {
     const points=Array.from({length:7},(_,i)=>{
       const t=new Date(today); t.setDate(t.getDate()-6+i);
       const day=dayKey(t);
-      return {day,count:logs().filter(a=>a.day===day).length+(state.englishStudy?.week?.[day]||0)};
+      return {day,count:logs().filter(a=>a.day===day).length+(state.englishStudy?.week?.[day]||0)+(state.chineseStudy?.week?.[day]||0)};
     });
     const student=$("account-name").textContent;
     const englishFirst=lan && studentProfile.preferences?.subject==="english";
@@ -68,11 +68,12 @@ const AtlasCenter = (function () {
       <section class="atlas-hero"><div><p>${icon("compass")} 今日探索</p><h2>${englishFirst?"教材英语":"每日奥数挑战"}</h2><p>${englishFirst?"进入教材学习与复习":"今天已完成 "+done+" / "+d.ids.length+" 道精选真题"}</p><button class="atlas-start" data-go="${englishFirst?"english":"daily"}">${englishFirst?"进入英语练习":done===d.ids.length?"查看今日成果":done?"继续练习":"开始今日练习"} <span aria-hidden="true">→</span></button></div></section>
       <div data-study-reminder class="atlas-panel" hidden></div><div class="atlas-homegrid"><section class="atlas-panel">${sectionHead("今天的安排",editTarget)}
       ${routeRow("shape","奥数练习",`每日任务已完成 ${done} / ${d.ids.length} 题`,"math")}
+      ${lan?routeRow("calc","基础练习","按科目选择练习","basic")+routeRow("book","语文练习","读课文、认生字、练词语","chinese","amber"):""}
       ${lan?routeRow("chat","英语练习","学教材、复习单词或练口语","english","sky"):""}
       ${due?routeRow("book","全科错题复习",`${due} 道题可以再试一次`,"all-mistakes","amber"):""}
       ${lan?'<div id="atlas-family-today" role="status">正在读取家庭任务…</div>':routeRow("calc","基础练习","按科目选择今天的内容","basic","sky")}
       </section><section class="atlas-panel">${sectionHead("近七天练习",navbutton("学习报告","report"))}
-      <p class="atlas-number">${points.reduce((n,p)=>n+p.count,0)} <small>次练习${lan?"（含英语教材）":""}</small></p>${chart(points,"次练习")}</section></div>
+      <p class="atlas-number">${points.reduce((n,p)=>n+p.count,0)} <small>次练习${lan?"（含语文、英语教材）":""}</small></p>${chart(points,"次练习")}</section></div>
       <div class="atlas-homegrid"><section class="atlas-panel">${sectionHead("我的成长",navbutton("查看档案","profile"))}
       ${lan?'<div id="atlas-summary">正在读取家庭成长记录…</div>':`<strong>${activeTitle(s)}</strong><p class="meta">累计学习 ${s.days} 天 · 已获得 ${s.points} 练习积分</p>`}
       </section><section class="atlas-panel">${sectionHead("自由探索")}${lan?routeRow("compass","游戏乐园","查看游戏和个人纪录","games","sky"):""}${routeRow("award","成长奖励",lan?"兑换奖励，查看徽章和角色收藏":"查看角色、里程碑与称号","rewards","amber")}</section></div>`;
