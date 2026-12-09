@@ -68,12 +68,12 @@ def check(database,channel):
                     p.get_by_role("button",name="返回单元目录").click()
                     action=lambda name:p.get_by_role("button",name=name,exact=True)
                     name=select_host_voice(p,other=True)
-                    def begin(method):
+                    def begin(method,count=2):
                         card.get_by_role("button",name="字词默写").click()
                         p.get_by_text("自选词目",exact=True).click()
                         action("清空选择").click()
                         options=p.locator(".zh-word-picks label").all_text_contents()
-                        group=[w.strip() for w in options[:2]]
+                        group=[w.strip() for w in options[:count]]
                         for word in group:p.get_by_label(word,exact=True).check()
                         p.get_by_label("乱序",exact=True).uncheck()
                         p.get_by_label(method,exact=True).check()
@@ -93,7 +93,25 @@ def check(database,channel):
                         action("下一题" if n==0 else "保存本轮").click()
                     expect(p.get_by_alt_text("已提交的默写答卷")).to_be_visible()
                     action("返回单元目录").click()
-                    begin("纸笔拍照");action("下一题").click();action("拍照交卷").click()
+                    spoken=[]
+                    p.on("request",lambda req:spoken.append(req.post_data_json["text"]) if req.url.endswith("/api/chinese/narrate") else None)
+                    begin("纸笔拍照")
+                    delay=p.get_by_label("读完 3 遍等")
+                    expect(delay).to_have_value("20")
+                    delay.select_option("10")
+                    action("连续听写").click()
+                    if channel=="chrome":
+                        status=p.locator(".zh-dict-focus > small").last
+                        expect(status).to_contain_text("已读完 3 遍",timeout=20000)
+                        assert spoken.count(group[0])==3
+                        expect(p.locator(".zh-dict-top strong")).to_have_text("2 / 2",timeout=14000)
+                        expect(action("连续听写")).to_have_count(0)
+                        assert spoken.count(group[0])==3
+                    else:
+                        action("暂停连续听写").click()
+                        expect(action("连续听写")).to_have_attribute("aria-pressed","false")
+                        action("下一题").click()
+                    action("拍照交卷").click()
                     image=Path(folder)/"page.jpg"
                     from PIL import Image,ImageDraw
                     paper=Image.new("RGB",(400,160),"white");ImageDraw.Draw(paper).text((10,10),"1. 123",fill="black");paper.save(image)
@@ -128,6 +146,36 @@ def check(database,channel):
                         q.get_by_role("button",name="打开作品").nth(1).click()
                         q.wait_for_function("document.querySelector('img.zh-answer-photo')?.naturalWidth>0")
                         assert q.evaluate("document.documentElement.scrollWidth<=innerWidth")
+                    # Use a controlled audio completion and clock to test cancellation races.
+                    action("返回单元目录").click()
+                    group=begin("键盘输入",3);action("停止").click()
+                    p.clock.install()
+                    p.evaluate("() => {chineseMedia.speak=(word,rate,done)=>setTimeout(done,1);}")
+                    delay=p.get_by_label("读完 3 遍等")
+                    delay.select_option("30")
+                    action("连续听写").click()
+                    p.clock.run_for(1400)
+                    expect(p.locator(".zh-dict-focus")).to_contain_text("30 秒后读下一个词")
+                    action("暂停连续听写").click();p.clock.fast_forward(31000)
+                    expect(p.locator(".zh-dict-top strong")).to_have_text("1 / 3")
+                    action("连续听写").click();p.clock.run_for(1400)
+                    p.evaluate("window.dispatchEvent(new Event('pagehide'))")
+                    expect(action("连续听写")).to_have_attribute("aria-pressed","false")
+                    p.clock.fast_forward(31000)
+                    expect(p.locator(".zh-dict-top strong")).to_have_text("1 / 3")
+                    p.get_by_label("写下听到的词语").fill(group[0][0])
+                    action("连续听写").click();p.clock.run_for(1400)
+                    delay.select_option("10");p.clock.fast_forward(10001)
+                    expect(p.locator(".zh-dict-focus")).to_contain_text("请写完这个词")
+                    p.get_by_label("写下听到的词语").fill(group[0])
+                    action("连续听写").click();p.clock.run_for(1400);p.clock.fast_forward(10001)
+                    expect(p.locator(".zh-dict-top strong")).to_have_text("2 / 3")
+                    expect(action("暂停连续听写")).to_have_attribute("aria-pressed","true")
+                    p.get_by_label("写下听到的词语").fill(group[1])
+                    p.clock.run_for(1400);p.clock.fast_forward(10001)
+                    expect(p.locator(".zh-dict-top strong")).to_have_text("3 / 3")
+                    p.clock.run_for(1400);p.clock.fast_forward(31000)
+                    expect(action("确认答案")).to_be_visible()
                     print("Passed audio, unit selection, dictation grading, saved work and mobile cross-device review.")
             finally:
                 srv.shutdown();thread.join()
