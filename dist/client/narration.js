@@ -194,6 +194,12 @@ const narration = (() => {
     return (server && items.find(c=>c.viaHost && c.voice.name===server.name && c.voice.provider===server.provider)) ||
       items.find(c=>c.viaHost===hostOnly && id(c.voice)===localStorage.getItem(key(lang))) || items[0];
   }
+  function chineseVoice(){
+    const items=inventory("zh-CN"), selected=current("zh-CN",items,false);
+    // A browser may expose speechSynthesis but have no device voices installed.
+    if(selected && (selected.viaHost || selected.voice.voiceURI!=="" || localStorage.getItem(providerKey("zh-CN"))==="device" || !host))return selected;
+    return items.find(item=>item.viaHost) || selected;
+  }
   function refresh() {
     document.querySelectorAll(".voice-settings").forEach(el=>el.refreshVoices?.());
   }
@@ -435,5 +441,5 @@ const narration = (() => {
     else if (value) synth?.pause?.();
     else synth?.resume?.();
   }
-  return {supported,settings,play,stop,pause,englishVoice,dialogueVoice,loadEnglishVoices,preferOnlineEnglish};
+  return {supported,settings,play,stop,pause,chineseVoice,loadVoices:loadEnglishVoices,englishVoice,dialogueVoice,loadEnglishVoices,preferOnlineEnglish};
 })();

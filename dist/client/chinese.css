@@ -65,3 +65,10 @@
 .zh-form textarea,.zh-form input{max-width:100%;box-sizing:border-box}.zh-form audio{max-width:100%}.zh-studio button{margin:.2rem}
 .zh-pictogram{font-size:4rem;text-align:center}.zh-heat{border-left:8px solid;padding:.4rem .6rem;margin:.25rem}.zh-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:1rem}.zh-status {min-height:1.5em;color:var(--brand)}
 @media(max-width:790px){.zh-columns{grid-template-columns:1fr}.zh-options label{display:grid}}
+
+.zh-word-picks,.zh-dict-grids{display:flex;flex-wrap:wrap;gap:.65rem}
+.zh-word-picks label{display:inline-flex;align-items:center;gap:.25rem;border:1px solid #cac7ba;border-radius:.5rem;padding:.4rem .65rem}
+.zh-dict-grids>div{flex:0 1 13rem;min-width:0}
+.zh-dict-grids .zh-pad{width:100%}
+.zh-answer-photo{display:block;max-width:100%;max-height:36rem;object-fit:contain}
+.zh-answer-photo[hidden]{display:none}

@@ -11,6 +11,7 @@ from threading import Thread
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import lan
 from playwright.sync_api import sync_playwright, expect
+from tools.check_chinese_ui import select_host_voice
 from tools.check_english_ui import login
 from tools.check_navigation import QuietHandler
 from tools.preview_chinese_library import add_reader, publish
@@ -25,6 +26,7 @@ def check(p, base, password, ai):
     login(p,base+"/login#chinese","reader",password)
     button=lambda name:p.get_by_role("button",name=name,exact=True)
     expect(button("小学必背诗文").locator("use")).to_have_attribute("href",re.compile("#scroll$"))
+    select_host_voice(p)
     button("小学必背诗文").click()
     expect(button("咏鹅").locator("svg")).to_have_count(0)
     button("咏鹅").click()
@@ -150,16 +152,15 @@ def check(p, base, password, ai):
     p.locator("[data-book]").select_option("yuwen-workshop-g1")
     button("读课文").first.click()
     if ai:explain("AI 背景知识","本机 AI 背景补充")
-    button("生字默写").click()
-    expect(p.locator(".zh-studio")).not_to_contain_text("鹿")
-    with p.expect_response(lambda r:"/api/chinese/narrate" in r.url) as cue:button("播放生字提示").click()
+    button("字词默写").click()
+    button("清空选择").click()
+    p.get_by_label("鹿",exact=True).check()
+    p.get_by_label("键盘输入").check()
+    with p.expect_response(lambda r:"/api/chinese/narrate" in r.url) as cue:button("开始默写").click()
     assert cue.value.ok
-    p.get_by_label("输入听到的生字").fill("鹿")
-    button("核对并保存").click();expect(p.locator(".zh-dictation-feedback")).to_contain_text("文字核对正确")
-    button("下一个生字").click()
-    pad=p.locator(".zh-pad");pad.scroll_into_view_if_needed();r=pad.bounding_box()
-    x,y=r["x"]+15,r["y"]+15;p.mouse.move(x,y);p.mouse.down();p.mouse.move(x+50,y+15,steps=5);p.mouse.up()
-    button("核对并保存").click();expect(p.locator(".zh-dictation-feedback")).to_contain_text("请对照范字核对")
+    expect(p.locator(".zh-studio")).not_to_contain_text("鹿")
+    p.get_by_label("写下听到的字词").fill("鹿")
+    button("核对并保存").click();expect(p.get_by_role("heading",name="写对 1 / 1")).to_be_visible()
     with closing(p.context.browser.new_context()) as second:
         remote=second.new_page();login(remote,base+"/login#chinese","reader",password)
         remote.get_by_role("button",name="我的作品集").click()
@@ -167,7 +168,6 @@ def check(p, base, password, ai):
         row.get_by_role("button",name="打开作品").click()
         expect(remote.get_by_label("写下背诵内容")).to_have_value(source)
         expect(remote.locator(".zh-studio summary")).to_contain_text("历史版本 · 2")
-    button("返回课文").click()
     button("返回书架").click()
     p.locator("[data-filter-grade]").select_option("3")
     p.locator("[data-book]").select_option(label="语文三年级下册 · 3年级下册")

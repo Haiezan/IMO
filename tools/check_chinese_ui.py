@@ -15,6 +15,18 @@ from tools.check_navigation import QuietHandler
 from student_setup import provision_student
 
 
+def select_host_voice(page, other=False):
+    picker=page.locator(".sound-preference .voice-settings")
+    picker.locator(".voice-trigger").click()
+    # Choose the actual host option so this acceptance test can inspect the WAV.
+    names=page.evaluate("async()=>{await narration.loadVoices();return hostNarration.voices('zh-CN').map(v=>v.name)}")
+    name=names[-1] if other else names[0]
+    option=picker.locator('[data-voice-lang="zh-CN"] input').filter(visible=True)
+    next(el for el in reversed(option.all()) if el.input_value()==name).check()
+    picker.locator(".voice-save").click()
+    return name
+
+
 def check(browser, dbpath, base, password, speech=False):
     with ExitStack() as stack:
         pages=[]
@@ -46,6 +58,7 @@ def check(browser, dbpath, base, password, speech=False):
         if speech:
             # Observe the real media element without substituting the voice service.
             a.bring_to_front()
+            select_host_voice(a)
             a.evaluate("""() => {const play=HTMLMediaElement.prototype.play;
               HTMLMediaElement.prototype.play=function(){if(this.src.startsWith("blob:"))window.quizPlayer=this;return play.call(this);};
             }""")

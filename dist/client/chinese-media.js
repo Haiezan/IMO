@@ -88,15 +88,23 @@ const chineseMedia = (() => {
       player=new Audio(window.hostNarration.silentClip);player.play().catch(()=>{});
     }
     try{
-      const r=await fetch("/api/chinese/narrate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text,rate:Math.max(0.72,rate)}),signal:ctl.signal});
+      await narration.loadVoices();
+      if(ctl.signal.aborted)return;
+      const selected=narration.chineseVoice();
+      if(selected && !selected.viaHost){
+        const u=new SpeechSynthesisUtterance(text);
+        if(selected.voice.voiceURI!=="")u.voice=selected.voice;u.lang=selected.voice.lang;u.rate=rate;
+        u.onend=()=>{if(!ctl.signal.aborted)onend?.();};
+        u.onerror=()=>{if(!ctl.signal.aborted)onend?.(Error("所选音色暂时无法播放。"));};
+        speechSynthesis.speak(u);return;
+      }
+      const r=await fetch("/api/chinese/narrate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text,voice:selected?.voice.name,rate:Math.max(0.72,rate)}),signal:ctl.signal});
       if(!r.ok)throw Error("主机暂时无法朗读。");
       const blob=await r.blob();if(ctl.signal.aborted)return;
       url=URL.createObjectURL(blob);playing=player||(player=new Audio());playing.src=url;playing.onended=()=>{if(!ctl.signal.aborted)onend?.();};
       playing.onerror=()=>{if(!ctl.signal.aborted)onend?.(Error("未能播放朗读音频。"));};await playing.play();
     }catch(err){if(ctl.signal.aborted)return;
-      const v=window.speechSynthesis?.getVoices().find(v=>v.localService&&/^zh/i.test(v.lang));
-      if(!v){if(onend)onend(err);else throw err;return;}
-      const u=new SpeechSynthesisUtterance(text);u.voice=v;u.lang=v.lang;u.rate=rate;u.onend=()=>{if(!ctl.signal.aborted)onend?.();};u.onerror=e=>{if(!ctl.signal.aborted)onend?.(e);};speechSynthesis.speak(u);
+      if(onend)onend(err);else throw err;
     }
   }
   return {photo,recorder,speak,stop};

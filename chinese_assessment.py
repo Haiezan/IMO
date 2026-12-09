@@ -185,6 +185,25 @@ def assess(db,row):
                 if max(ImageStat.Stat(photo).stddev)<2:
                     return dict(result="需复核",comment="照片中没有清楚可辨的作答。",suggestion="请对准写有答案的区域重新拍照。",basis="照片清晰度检查")
             basis="作答照片";image=base64.b64encode(raw).decode()
+        if kind=="课内字词默写":
+            rows=d["rows"]
+            if image:
+                fields={str(i+1):{"type":"string","maxLength":32} for i in range(len(rows))}
+                read=infer(db,owner,"按题号逐题抄录学生实际写下的汉字词语。每个字段只填该题汉字，不含题号。"
+                           "缺题、无法确定题号或看不清写「待复核」。禁止推测或补写。",
+                           {"题号":list(fields)},fields,image)
+                rows=[dict(target=r["target"],answer=a,correct=None if a=="待复核" else a==r["target"])
+                      for i,r in enumerate(rows) for a in [read[str(i+1)].strip()]]
+                correct=sum(r["correct"] is True for r in rows)
+                uncertain=sum(r["correct"] is None for r in rows)
+                missed=[r["target"] for r in rows if r["correct"] is False]
+                return dict(rows=rows,result="需复核" if uncertain else ("需订正" if missed else "达标"),
+                            basis=d["method"],model=ink_vision.MODEL,
+                            comment=f"共 {len(rows)} 题，写对 {correct} 题，待复核 {uncertain} 题。",
+                            suggestion="对照答卷核对标记的字词。" if uncertain else
+                            ("再听一次「"+missed[0]+"」，试着写一遍。" if missed else "试试下一组字词。"))
+            material={"任务":kind,"逐题核对":rows}
+            fixed="达标" if all(r["correct"] for r in rows) else "需订正"
         if d.get("strokes"):
             image=ink_vision.ink_image(d["strokes"]);basis="手写笔迹";material["书写目标"]=d.get("char") or d.get("syllable")
             material["笔迹核对"]=d.get("feedback",{})

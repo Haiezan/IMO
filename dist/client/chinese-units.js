@@ -1,6 +1,6 @@
 "use strict";
 
-function chineseUnitStudy(host, {book, call, openPage, home, work, page}) {
+function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct, lessonOnly}) {
   const scope={book:book.id,revision:book.revision};
   const node=(tag,text)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
   const note=node("p");note.setAttribute("role","status");
@@ -18,80 +18,45 @@ function chineseUnitStudy(host, {book, call, openPage, home, work, page}) {
     };
     parent.append(b);return b;
   }
-  function speak(text){
-    chineseMedia.speak(text,0.85,err=>{if(err&&host.isConnected)note.textContent="未能播放，请再听一次。";});
-  }
   let units,unit,lesson;
   const selection=()=>({...scope,unit:unit.id,first:lesson?.first??null});
   function review(record){
-    const rows=record.versions.at(-1).detail.rows;
+    const version=record.versions.at(-1),rows=version.detail.rows;
     screen(record.title);
-    host.append(node("h2","写对 "+rows.filter(r=>r.correct).length+" / "+rows.length));
-    const list=node("ol");
-    rows.forEach(r=>list.append(node("li",r.correct?r.target+"　✓":r.answer+"　→　"+r.target)));
-    host.append(list);
-    btn(host,"返回单元目录",directory,"book");
+    const graded=node("section");host.append(graded);
+    function results(list){
+      graded.replaceChildren();
+      const known=list.filter(r=>r.correct!==null);
+      if(known.length)graded.append(node("h2","写对 "+known.filter(r=>r.correct).length+" / "+known.length));
+      const details=node("ol");
+      list.forEach(r=>details.append(node("li",r.correct===null?r.target+"　待复核":r.correct?r.target+"　✓":r.answer+"　→　"+r.target)));
+      graded.append(details);
+    }
+    results(version.assessment?.rows||rows);
+    if(version.mime){
+      const photo=node("img");photo.className="zh-answer-photo";photo.alt="已提交的默写答卷";
+      photo.src="/api/chinese/attachment?"+new URLSearchParams({id:record.id,version:version.version});host.append(photo);
+      btn(host,"删除此版附件",async()=>{
+        if(confirm("删除答卷图片及对应 AI 评价？")){
+          await call("mediaDelete",{id:record.id,version:record.version,attachmentVersion:version.version});
+          review(await call("workRead",{id:record.id}));
+        }
+      });
+    }
+    chineseAssessment.mount(host,call,version.assessment,updated=>{if(updated.rows)results(updated.rows);});
+    if(book.unitIndex)btn(host,"返回单元目录",directory,"book");
     btn(host,"返回书架",home);
     if(work)btn(host,"删除这份作品",async()=>{
       if(confirm("删除这份默写记录？")){await call("workDelete",{id:record.id,version:record.version});await home();}
     });
   }
-  async function dictation(mode){
-    const query=selection();
-    const {items,anchor}=await call("unitTargets",{...query,mode});
-    screen(mode==="字"?"生字默写":"词语默写");
-    btn(host,"返回单元目录",directory,"book");
-    if(!items.length){note.textContent="这一范围还没有可默写的"+mode+"。";return;}
-    const group=node("select"),lab=node("label","默写范围 ");
-    for(let n=0;n<items.length;n+=8)group.add(new Option("第 "+(n+1)+"–"+Math.min(n+8,items.length)+" 个",n));
-    lab.append(group);host.append(lab);
-    const area=node("div");area.className="card zh-studio";host.append(area);
-    let pos,answers,pack,request;
-    function reset(){
-      chineseMedia.stop();pack=items.slice(+group.value,+group.value+8);
-      pos=0;answers=pack.map(()=>"");request=null;question(false);
-    }
-    function question(play){
-      area.replaceChildren(node("h2","第 "+(pos+1)+" / "+pack.length+" 个"));
-      const field=node("input");field.maxLength=32;field.autocomplete="off";field.value=answers[pos];
-      const label=node("label","写下听到的"+mode+" ");label.append(field);area.append(label);
-      const hand=node("details");hand.append(node("summary","在手写格输入"));area.append(hand);
-      hand.ontoggle=()=>{
-        if(!hand.open||hand.querySelector("canvas"))return;
-        const pad=node("div");hand.append(pad);const ink=chineseInk(pad,[]);
-        ink.mode.value="默写";ink.mode.hidden=true;ink.mode.onchange();
-        const choices=node("div");choices.className="zh-tools";hand.append(choices);
-        pad.addEventListener("pointerdown",()=>choices.replaceChildren());
-        btn(hand,"识别这个字",async()=>{
-          if(!ink.lines.length)throw Error("请先在格内写一个字。");
-          const r=await call("unitInkInput",{...query,strokes:ink.lines});
-          choices.replaceChildren();
-          if(!r.candidates.length)throw Error("这次没有相近的候选字，可以重写或直接输入。");
-          note.textContent="请选择你写的字。";
-          for(const ch of r.candidates)btn(choices,ch,()=>{
-            field.value=(field.value+ch).slice(0,32);answers[pos]=field.value;request=null;
-            ink.clear();choices.replaceChildren();field.focus();
-          });
-        },"edit");
-      };
-      const controls=node("div");controls.className="zh-tools";area.append(controls);
-      btn(controls,"听写读音",()=>speak(pack[pos].cue),"speaker");
-      if(pos)btn(controls,"上一个",()=>{pos--;question(true);},"previous");
-      const next=btn(controls,pos+1<pack.length?"下一个":"核对并保存",async()=>{
-        if(!answers[pos].trim())throw Error("请先写下答案。");
-        if(pos+1<pack.length){pos++;question(true);return;}
-        request??=Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
-        const record=await call("workSave",{...query,lesson:anchor,kind:"课内字词默写",title:"字词默写",
-          stage:"练习记录",mode,offset:+group.value,targets:pack.map(t=>t.text),answers,request});
-        const more=+group.value+8<items.length;review(record);
-        if(more)btn(host,"下一组",()=>{screen("字词默写");host.append(lab,area);btn(host,"返回单元目录",directory);
-          group.selectedIndex++;reset();speak(pack[0].cue);});
-      },pos+1<pack.length?"next":"check");
-      field.oninput=()=>{answers[pos]=field.value;request=null;};
-      field.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)next.click();};
-      if(play){field.focus();speak(pack[pos].cue);}
-    }
-    group.onchange=reset;reset();speak(pack[0].cue);
+  async function dictation(){
+    const query=lessonOnly?{...scope,lesson:lessonOnly.id,lessonOnly:true}:selection();
+    const {items,anchor}=await call("unitTargets",{...query,mode:"字词"});
+    if(!items.length){note.textContent="这一范围还没有可默写的字词。";return;}
+    chineseMixedDictation({host,items,node,btn,screen,review,title:lessonOnly?.title||lesson?.title||unit.title,
+      notice:message=>{note.textContent=message;},back:lessonOnly?()=>openPage(lessonOnly.id):directory,
+      save:data=>call("workSave",{...query,lesson:anchor,mode:"字词",kind:"课内字词默写",title:"字词默写",stage:"练习记录",...data})});
   }
   async function listen(){
     const data=await call("unitAudio",selection());
@@ -112,6 +77,10 @@ function chineseUnitStudy(host, {book, call, openPage, home, work, page}) {
     if(!unit&&page)unit=units.find(u=>u.lessons.some(l=>l.first<=page&&page<=l.last));
     if(!unit&&page)note.textContent="这一页在课文目录之外，可选择下面的单元。";
     unit??=units[0];
+    if(direct){
+      direct=false;lesson=unit.lessons.find(l=>l.first<=page&&page<=l.last);
+      if(lesson&&(lesson.chars.length||lesson.words.length))return dictation();
+    }
     const label=node("label","选择单元 "),select=node("select");
     for(const u of units)select.add(new Option(u.title,u.id));
     select.value=unit.id;label.append(select);host.append(label);
@@ -119,8 +88,7 @@ function chineseUnitStudy(host, {book, call, openPage, home, work, page}) {
     const actions=(parent,l)=>{
       const launch=fn=>async()=>{lesson=l;await fn();};
       if((l?[l]:unit.lessons).some(x=>x.canListen))btn(parent,l?"听课文":"单元连读",launch(listen),"speaker");
-      if((l?[l]:unit.lessons).some(x=>x.chars.length))btn(parent,"生字默写",launch(()=>dictation("字")),"edit");
-      if((l?[l]:unit.lessons).some(x=>x.words.length))btn(parent,"词语默写",launch(()=>dictation("词")),"edit");
+      if((l?[l]:unit.lessons).some(x=>x.chars.length||x.words.length))btn(parent,"字词默写",launch(dictation),"edit");
     };
     const bar=node("div");bar.className="zh-tools";host.append(bar);actions(bar,null);
     for(const l of unit.lessons){
@@ -132,5 +100,5 @@ function chineseUnitStudy(host, {book, call, openPage, home, work, page}) {
       btn(row,"教材原页",()=>openPage(l.anchor,l.first),"book");host.append(card);
     }
   }
-  return work?review(work):directory();
+  return work?review(work):lessonOnly?dictation():directory();
 }

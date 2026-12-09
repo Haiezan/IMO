@@ -703,7 +703,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.reply(403, {})
                 return self.reply(*games.game_time.configure(db, account[0], data))
             if self.path == "/api/chinese/narrate":
-                voice=next((name for lang,name in host_speech.installed_voices() if lang=="zh-CN"),None)
+                voice=data.get("voice") or next((name for lang,name in host_speech.installed_voices() if lang=="zh-CN"),None)
                 if not voice: return self.reply(503,{"error":"主机未安装普通话音色。"})
                 return host_speech.respond(self,{"action":"speak","preview":True,"chunks":[{"lang":"zh-CN","voice":voice,
                     "rate":data.get("rate",0.85),"text":data.get("text")}]})

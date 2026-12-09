@@ -5,7 +5,7 @@ const chineseAssessment=(()=>{
     if(value.state==="done")return value.result+" · "+value.comment+"\n下一步："+value.suggestion+"\n评价依据："+value.basis+(value.transcript?"\n识别到的回答："+value.transcript:"");
     return value.state==="failed"?"本机 AI 暂未完成评价，可以重试。":"作答已保存，等待本机 AI 评阅。";
   }
-  function mount(host,call,value){
+  function mount(host,call,value,onUpdate){
     if(!value)return;
     const box=node("section");box.className="zh-assessment";host.append(box);
     const result=node("p");result.setAttribute("aria-live","polite");
@@ -19,7 +19,7 @@ const chineseAssessment=(()=>{
     const again=node("button");chineseActions.set(again,"重新获取评价",{symbol:"refresh"});again.type="button";again.className="outline";
     again.onclick=()=>{again.hidden=true;refresh(value.state==="failed");};box.append(again);
     function show(updated){
-      clearTimeout(timer);value=updated;result.textContent=summary(value);
+      clearTimeout(timer);value=updated;result.textContent=summary(value);onUpdate?.(value);
       again.hidden=value.state!=="failed";
       if(["queued","running"].includes(value.state))timer=setTimeout(refresh,1800);
     }

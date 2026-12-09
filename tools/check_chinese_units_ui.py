@@ -4,6 +4,7 @@ from contextlib import closing
 from pathlib import Path
 from threading import Thread
 import os
+import json
 import secrets
 import sqlite3
 import sys
@@ -12,14 +13,14 @@ import tempfile
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from playwright.sync_api import expect, sync_playwright
 import chinese_catalog
-import chinese_portfolio
 import chinese_units
 import lan
+from tools.check_chinese_ui import select_host_voice
 from tools.check_english_ui import login
 from tools.check_navigation import QuietHandler
 
 
-def check(database):
+def check(database,channel):
     with tempfile.TemporaryDirectory() as folder:
         temp=Path(folder)/"fixture.sqlite3"
         with closing(sqlite3.connect(database.resolve().as_uri()+"?mode=ro",uri=True)) as src, closing(sqlite3.connect(temp)) as dst:
@@ -44,12 +45,13 @@ def check(database):
             host="127.0.0.1:"+str(srv.server_port);srv.hosts={host};url="http://"+host+"/login#chinese"
             thread=Thread(target=srv.serve_forever,daemon=True);thread.start()
             try:
-                with sync_playwright() as pw, closing(pw.chromium.launch(channel="chrome")) as browser:
+                with sync_playwright() as pw, closing(pw.webkit.launch() if channel=="webkit" else pw.chromium.launch(channel=channel)) as browser:
                     p=browser.new_page(viewport={"width":768,"height":1024})
                     login(p,url,"unit-check",password)
                     first=next(b for b in books if b["grade"]==1 and b["term"]=="上册")
                     if p.locator("[data-book]").input_value()!=first["id"]:
                         p.locator("[data-book]").select_option(first["id"])
+                    select_host_voice(p)
                     p.get_by_role("button",name="按单元学习",exact=True).click()
                     p.get_by_label("选择单元").select_option("u3")
                     card=p.locator("[data-guided] section").filter(has=p.get_by_role("heading",name="秋天",exact=True))
@@ -58,31 +60,57 @@ def check(database):
                     assert len(audio.value.body())>100
                     expect(p.get_by_label("逐句原文")).to_contain_text("天气凉了")
                     p.get_by_role("button",name="返回单元目录").click()
-                    card.get_by_role("button",name="词语默写").click()
-                    p.get_by_text("在手写格输入",exact=True).click()
-                    pad=p.get_by_label("汉字手写格");pad.scroll_into_view_if_needed()
-                    rect=pad.bounding_box()
-                    for stroke in chinese_portfolio.reference("木"):
-                        for i,(x,y) in enumerate(stroke):
-                            p.mouse.move(rect["x"]+x*rect["width"]/100,rect["y"]+y*rect["height"]/100)
-                            if not i:p.mouse.down()
-                        p.mouse.up()
-                    p.get_by_role("button",name="识别这个字").click()
-                    p.get_by_role("button",name="木",exact=True).click()
-                    expect(p.get_by_label("写下听到的词")).to_have_value("木")
-                    with closing(lan.connect(temp)) as db:
-                        lessons=chinese_units.sections(db,uid,dict(book=first["id"],revision=first["revision"]))
-                        lesson=next(l for u in lessons for l in u["lessons"] if l["title"]=="秋天")
-                    group=lesson["words"][:8]
+                    action=lambda name:p.get_by_role("button",name=name,exact=True)
+                    name=select_host_voice(p,other=True)
+                    def begin(method):
+                        card.get_by_role("button",name="字词默写").click()
+                        action("清空选择").click()
+                        picks=p.locator(".zh-word-picks label")
+                        options=picks.all_text_contents()
+                        group=[next(w.strip() for w in options if len(w.strip())==n) for n in (1,2)]
+                        for word in group:p.get_by_label(word,exact=True).check()
+                        p.get_by_label(method,exact=True).check()
+                        with p.expect_response(lambda r:r.url.endswith("/api/chinese/narrate") and r.status==200) as cue:
+                            action("开始默写").click()
+                        assert cue.value.request.post_data_json["voice"]==name and cue.value.body()[:4]==b"RIFF"
+                        return group
+                    group=begin("田字格手写")
                     for n,word in enumerate(group):
-                        p.get_by_label("写下听到的词").fill(word if n else "重试")
-                        p.get_by_role("button",name="下一个" if n+1<len(group) else "核对并保存",exact=True).click()
-                    expect(p.get_by_role("heading",name=f"写对 {len(group)-1} / {len(group)}")).to_be_visible()
+                        pads=p.get_by_label("汉字手写格")
+                        assert pads.count()==len(word)
+                        for j in range(len(word)):
+                            pad=pads.nth(j);pad.scroll_into_view_if_needed();r=pad.bounding_box()
+                            p.mouse.move(r["x"]+15,r["y"]+15);p.mouse.down()
+                            p.mouse.move(r["x"]+65,r["y"]+75,steps=5);p.mouse.up()
+                        action("下一个" if n==0 else "核对并保存").click()
+                    expect(p.get_by_alt_text("已提交的默写答卷")).to_be_visible()
+                    action("返回单元目录").click()
+                    begin("纸笔拍照");action("下一个").click();action("拍照交卷").click()
+                    image=Path(folder)/"page.jpg"
+                    from PIL import Image,ImageDraw
+                    paper=Image.new("RGB",(400,160),"white");ImageDraw.Draw(paper).text((10,10),"1. 123",fill="black");paper.save(image)
+                    p.locator("[data-photos]").set_input_files(str(image))
+                    expect(p.get_by_alt_text("本轮默写答卷")).to_be_visible()
+                    action("上传并请 AI 批改").click()
+                    expect(p.get_by_alt_text("已提交的默写答卷")).to_be_visible()
+                    with closing(lan.connect(temp)) as db:
+                        for detail,mime,size in db.execute("SELECT detail,mime,length(media) FROM chinese_work_versions v JOIN chinese_works w ON w.id=v.work WHERE w.owner=?",(uid,)):
+                            assert [r["target"] for r in json.loads(detail)["rows"]]==group and mime=="image/jpeg" and size>500
+                    action("返回单元目录").click()
+                    group=begin("键盘输入")
+                    for n,word in enumerate(group):
+                        p.get_by_label("写下听到的字词").fill(word if n else "重试")
+                        action("下一个" if n==0 else "核对并保存").click()
+                    expect(p.get_by_role("heading",name="写对 1 / 2")).to_be_visible()
                     with closing(browser.new_context(viewport={"width":390,"height":844})) as second:
                         q=second.new_page();login(q,url,"unit-check",password)
                         q.get_by_role("button",name="我的作品集").click()
                         q.get_by_role("button",name="打开作品").first.click()
                         expect(q.locator("[data-guided]")).to_contain_text("重试")
+                        q.get_by_role("button",name="返回书架").click()
+                        q.get_by_role("button",name="我的作品集").click()
+                        q.get_by_role("button",name="打开作品").nth(1).click()
+                        q.wait_for_function("document.querySelector('img.zh-answer-photo')?.naturalWidth>0")
                         assert q.evaluate("document.documentElement.scrollWidth<=innerWidth")
                     print("Passed audio, unit selection, dictation grading, saved work and mobile cross-device review.")
             finally:
@@ -92,4 +120,6 @@ def check(database):
 if __name__=="__main__":
     args=ArgumentParser(description=__doc__)
     args.add_argument("database",type=Path)
-    check(args.parse_args().database)
+    args.add_argument("--channel",default="chrome")
+    config=args.parse_args()
+    check(config.database,config.channel)

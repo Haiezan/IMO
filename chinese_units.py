@@ -42,6 +42,14 @@ def sections(db, owner, data):
 
 
 def selected(db, owner, data):
+    if data.get("lessonOnly") is True:
+        from chinese_portfolio import scope, dictation_characters
+        _, _, lesson = scope(db, owner, data)
+        cues = dictation_characters(lesson)
+        row = dict(title=lesson["title"], anchor=lesson["id"], chars=[c["char"] for c in cues],
+                   words=[c["text"] for c in lesson["cards"] if 1 < len(c["text"]) <= 12],
+                   cues={c["char"]: c["cue"] for c in cues})
+        return lesson["title"], [row]
     unit = next((u for u in sections(db, owner, data) if u["id"] == data.get("unit")), None)
     require(unit, "单元不在当前学习范围。", 403)
     first = data.get("first")
@@ -51,6 +59,10 @@ def selected(db, owner, data):
 
 
 def targets(lessons, mode):
+    if mode == "字词":
+        from itertools import zip_longest
+        groups = zip_longest(targets(lessons, "字"), targets(lessons, "词"))
+        return list({item["text"]: item for pair in groups for item in pair if item}.values())
     require(mode in ("字", "词"), "请选择生字或词语。")
     result = {}
     for lesson in lessons:
@@ -61,7 +73,7 @@ def targets(lessons, mode):
             if not context and mode == "字":
                 context = lesson.get("examples", {}).get(word)
             cue = "请写“"+context+"”的第"+str(context.index(word)+1)+"个字。" if mode=="字" and context and word in context else word
-            result[word] = dict(text=word, cue=cue)
+            result[word] = dict(text=word, cue=lesson.get("cues", {}).get(word, cue), kind=mode)
     return list(result.values())
 
 

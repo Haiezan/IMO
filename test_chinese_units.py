@@ -1,8 +1,12 @@
+import base64
 import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import chinese_assessment
 
 import chinese_catalog as catalog
 import chinese_sources as sources
@@ -67,6 +71,34 @@ class UnitStudyTests(unittest.TestCase):
         self.assertEqual(self.action("workSave",**payload)["id"],saved["id"])
         self.assertEqual(len(self.action("workList")["works"]),1)
         self.action("workRead",404,uid=self.other,id=saved["id"])
+
+    def test_mixed_photo_scope_grading_and_removal(self):
+        from PIL import Image, ImageDraw
+        targets=self.action("unitTargets",unit="u1",mode="字词")["items"]
+        self.assertEqual([(w["kind"],w["text"]) for w in targets[:2]],[("字","山"),("词","山路")])
+        photo=Image.new("RGB",(240,120),"white")
+        ImageDraw.Draw(photo).line((10,20,200,100),fill="black",width=4)
+        stream=io.BytesIO();photo.save(stream,format="JPEG")
+        payload=dict(unit="u1",first=1,mode="字词",kind="课内字词默写",lesson="p1",title="练习",stage="练习记录",
+                     request="mixed-1",method="纸笔拍照",targets=["山路","山"],mime="image/jpeg",
+                     media=base64.b64encode(stream.getvalue()).decode())
+        for changes in (dict(targets=["村口"]),dict(targets=["山","山"]),dict(media="")):
+            self.action("workSave",400,**dict(payload,**changes))
+        work=self.action("workSave",**payload)
+        self.assertEqual(self.action("workSave",**payload)["id"],work["id"])
+        version=work["versions"][0]
+        self.assertIsNone(version["detail"]["rows"][0]["correct"])
+        job=version["assessment"]["id"]
+        with patch.object(chinese_assessment,"infer",return_value={"1":"山路","2":"待复核"}) as reader:
+            self.assertTrue(chinese_assessment.run_one(self.db))
+            self.assertNotIn("山路",str(reader.call_args.args[3]))
+        feedback=self.action("assessmentStatus",id=job)
+        self.assertEqual([r["correct"] for r in feedback["rows"]],[True,None])
+        self.assertEqual(feedback["result"],"需复核")
+        self.action("assessmentStatus",404,uid=self.other,id=job)
+        self.action("mediaDelete",id=work["id"],version=1,attachmentVersion=1)
+        self.action("assessmentStatus",404,id=job)
+        self.assertIsNone(self.action("workRead",id=work["id"])["versions"][0]["mime"])
 
     def test_import_rejects_overlaps_before_replacement(self):
         index=json.loads(self.file.read_text("utf8"))
