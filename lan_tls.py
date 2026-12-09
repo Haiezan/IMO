@@ -6,7 +6,7 @@ import socket
 import ssl
 import sys
 
-FOLDER = Path(os.getenv("LOCALAPPDATA", Path.home())) / "MathAtlas" / "https"
+FOLDER = Path(os.getenv("MATHATLAS_TLS_FOLDER") or (Path(os.getenv("LOCALAPPDATA", Path.home())) / "MathAtlas" / "https"))
 PUBLIC = FOLDER / "family-root.cer"
 
 

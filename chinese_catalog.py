@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS chinese_books(
  FOREIGN KEY(book,draft) REFERENCES chinese_versions(book,revision),
  FOREIGN KEY(book,live) REFERENCES chinese_versions(book,revision));
 """
-KINDS = ("识字", "拼音", "词语")
+KINDS = ("识字", "拼音", "词语", "句子", "阅读", "古诗词", "拓展")
+LEVELS = ("基础巩固","能力提升","拓展挑战")
 
 
 def encode(value):
@@ -41,8 +42,9 @@ def items(obj, key, limit):
     return values
 
 
-def fields(item, keys):
-    require(isinstance(item, dict) and set(item) == set(keys.split()), "教材字段缺失或不在导入格式内。")
+def fields(item, keys, optional=""):
+    required = set(keys.split())
+    require(isinstance(item, dict) and required <= set(item) <= required | set(optional.split()), "教材字段缺失或不在导入格式内。")
 
 
 def unique(item, seen):
@@ -52,11 +54,16 @@ def unique(item, seen):
 
 
 def validate(book):
-    fields(book, "id title author rights grade term units")
+    fields(book, "id title author rights grade term units", "source edition publisher isbn")
+    private = book["rights"] == "家庭本地学习"
+    require((private and isinstance(book.get("source"),str) and re.fullmatch("[0-9a-f]{64}",book["source"])) or
+            (not private and "source" not in book), "请从私有来源库导入原书。")
     identifier(book["id"])
+    for k in ("edition","publisher","isbn"):
+        if k in book:string(book[k],100)
     for k in ("author", "title"):
         string(book[k], 80)
-    require(book["rights"] == "家庭原创" and type(book["grade"]) is int and 1 <= book["grade"] <= 6
+    require(book["rights"] in ("家庭原创","家庭本地学习") and type(book["grade"]) is int and 1 <= book["grade"] <= 6
             and book["term"] in ("上册", "下册"), "请填写原创来源、教材年级和册别。")
     units, lessons, questions = set(), set(), set()
     for unit in items(book, "units", 24):
@@ -64,19 +71,44 @@ def validate(book):
         unique(unit, units)
         string(unit["title"])
         for lesson in items(unit, "lessons", 32):
-            fields(lesson, "id title paragraphs cards questions")
+            fields(lesson, "id title paragraphs cards questions", "pages characters")
+            if "characters" in lesson:
+                table=lesson["characters"]
+                require(isinstance(table,dict) and set(table)<={"recognize","write"} and all(isinstance(v,list) and len(v)<=80 and
+                        all(isinstance(ch,str) and re.fullmatch(r"[\u3400-\u9fff]",ch) for ch in v) for v in table.values()),"字表无效。")
+            if "pages" in lesson:
+                p=lesson["pages"]
+                require(private and isinstance(p,list) and len(p)==2 and all(type(n) is int for n in p) and 1<=p[0]<=p[1]<=500,"原页范围无效。")
             unique(lesson, lessons)
             string(lesson["title"])
             for line in items(lesson, "paragraphs", 64):
                 string(line, 1000)
-            for card in items(lesson, "cards", 64):
+            for card in ([] if private and lesson["cards"]==[] else items(lesson, "cards", 64)):
                 fields(card, "text pinyin note")
                 for k in card:
                     string(card[k])
-            for q in items(lesson, "questions", 80):
-                fields(q, "id kind skill prompt options correct explanation")
+            for q in ([] if private and lesson["questions"]==[] else items(lesson, "questions", 80)):
+                fields(q, "id kind skill prompt options correct explanation", "format accepted order difficulty game evidence audio target picture pairs alternatives")
                 unique(q, questions)
-                require(q["kind"] in KINDS, "仅支持识字、拼音、词语三类练习。")
+                require(q["kind"] in KINDS and q.get("difficulty",LEVELS[0]) in LEVELS, "专项或难度无效。")
+                fmt=q.get("format","choice")
+                require(fmt in ("choice","fill","order","listen","match","picture","pairs"),"题型无效。")
+                if fmt=="picture": string(q.get("picture"),16)
+                if fmt=="fill":
+                    for a in items(q,"accepted",12): string(a,100)
+                if fmt in ("order","pairs"):
+                    order=items(q,"order",6)
+                    require(all(type(n) is int for n in order) and sorted(order)==list(range(len(q["options"]))),"排序答案无效。")
+                    if fmt=="pairs":
+                        pairs=items(q,"pairs",6)
+                        require(len(pairs)==len(order),"配对两侧条目数应相同。")
+                        for label in pairs:string(label,80)
+                    if "alternatives" in q:
+                        for seq in items(q,"alternatives",10):
+                            require(isinstance(seq,list) and all(type(i) is int for i in seq) and sorted(seq)==sorted(order),"备选顺序无效。")
+                for attr in ("audio","evidence","game","target"):
+                    if attr in q: string(q[attr],400)
+                if "evidence" in q: require(q["evidence"] in "\n".join(lesson["paragraphs"]),"证据须出自课文。")
                 for k in ("prompt", "skill", "explanation"):
                     string(q[k], 500)
                 opts = [string(opt) for opt in items(q, "options", 6)]
@@ -110,7 +142,10 @@ def library(db, admin=False):
         rev = draft if admin else live
         b = lookup(db, key, rev)
         info = {k: b[k] for k in ("id", "title", "author", "grade", "term")}
+        info.update({k:b[k] for k in ("edition","publisher","isbn") if k in b})
         info["revision"] = rev
+        info["rights"] = b["rights"]
+        info["skills"] = sorted({q["skill"] for l in lesson_list(b) for q in l["questions"]})
         if admin:
             info.update(version=version, live=live)
         info["units"] = [{"id": u["id"], "title": u["title"],
@@ -123,7 +158,7 @@ def library(db, admin=False):
 def admin_action(db, actor, data):
     action = data.get("action")
     if action == "library":
-        return {"books": library(db, True)}
+        return {"books": library(db, True),"workshop":True}
     if action == "sample":
         return {"book": json.loads(SAMPLE.read_text("utf-8"))}
     key = identifier(data.get("bookId"))
@@ -134,9 +169,12 @@ def admin_action(db, actor, data):
     expected = data.get("version")
     require(type(expected) is int and expected == (row[2] if row else 0), "教材已变更，请刷新后重试。", 409)
     if action == "import":
-        require(data.get("original") is True, "请确认有权在家庭版使用该原创材料。")
         b = data.get("book")
         validate(b)
+        if b["rights"] == "家庭本地学习":
+            require(key=="src-"+b["source"][:20] and db.execute("SELECT 1 FROM chinese_sources WHERE id=?",(b["source"],)).fetchone(),"原书来源不存在。")
+        else:
+            require(data.get("original") is True, "请确认原创教材来源。")
         require(b["id"] == key, "教材编号不一致。")
         body = encode(b)
         require(len(body.encode()) <= 1_000_000, "请将教材包拆分至 1 MB 内。")

@@ -1,6 +1,7 @@
 """Family Chinese study. Answers, first-correct claims and ledger entries commit together."""
 from datetime import date, timedelta
 import json
+import hashlib
 import secrets
 import sqlite3
 import time
@@ -8,6 +9,13 @@ import time
 import activity_rewards
 import chinese_catalog as catalog
 import growth_trial
+import chinese_sources as sources
+import chinese_learning as learning
+import chinese_portfolio as portfolio
+import chinese_coach as coach
+import chinese_generation as generation
+import game_time
+import unicodedata
 from family_growth import Invalid, busy_response, ledger, require
 from homework import today
 
@@ -34,7 +42,7 @@ CREATE TABLE IF NOT EXISTS chinese_claims(
 
 
 def initialize(db):
-    db.executescript("BEGIN IMMEDIATE;\n" + catalog.SCHEMA + SCHEMA + "\nCOMMIT;")
+    db.executescript("BEGIN IMMEDIATE;\n" + catalog.SCHEMA + sources.SCHEMA + SCHEMA + learning.SCHEMA + portfolio.SCHEMA + coach.SCHEMA + generation.SCHEMA + "\nCOMMIT;")
 
 
 def questions(book):
@@ -45,8 +53,10 @@ def learning_days(db, owner):
     rows = db.execute("""SELECT a.day,count(*) FROM chinese_sessions s
         JOIN chinese_answers a ON a.session=s.id WHERE s.owner=? GROUP BY a.day ORDER BY a.day""",(owner,))
     counts = dict(rows)
+    for day,n in db.execute("SELECT v.day,count(DISTINCT w.id) FROM chinese_work_versions v JOIN chinese_works w ON w.id=v.work WHERE w.owner=? GROUP BY v.day",(owner,)):
+        counts[day]=counts.get(day,0)+n
     since = (date.fromisoformat(today()) - timedelta(days=6)).isoformat()
-    return {"days":list(counts), "week":{day:n for day,n in counts.items() if day >= since}}
+    return {"days":sorted(counts), "week":{day:n for day,n in counts.items() if day >= since}}
 
 
 def report(db, owner):
@@ -60,9 +70,24 @@ def report(db, owner):
         SELECT 1 FROM chinese_answers newer JOIN chinese_sessions n ON n.id=newer.session
         WHERE n.owner=s.owner AND n.book=s.book AND newer.qid=a.qid AND newer.rowid>a.rowid)
         ORDER BY a.rowid DESC LIMIT 100""", (owner,)).fetchall()
-    return dict(days=[dict(day=d, done=n, correct=c, points=p) for d,n,c,p in rows],
+    bonus=dict(db.execute("""SELECT l.day,sum(l.points) FROM growth_learning_goals g JOIN family_ledger l ON l.id=g.ledger
+        WHERE g.owner=? AND g.domain='chinese' AND g.state='earned' AND l.day>=? GROUP BY l.day""",(owner,since)))
+    rows=[(d,n,c,p+bonus.pop(d,0)) for d,n,c,p in rows]
+    rows=sorted(rows+[(d,0,0,p) for d,p in bonus.items()])
+    mistakes=[]
+    books={}
+    for key,qid,skill,live in missed:
+        if live and key not in books:
+            book=catalog.lookup(db,key,live)
+            try: ids={l["id"] for l in learning.allowed(db,owner,book)}
+            except Invalid: ids=set()
+            books[key]={(q["id"]):(u["title"],l["title"],l["id"],q["kind"]) for u in book["units"]
+                        for l in u["lessons"] if l["id"] in ids for q in l["questions"]}
+        u,l,lid,k=books.get(key,{}).get(qid,("","","",""))
+        mistakes.append(dict(book=key,question=qid,skill=skill,unit=u,lesson=l,lessonId=lid,kind=k,available=bool(lid)))
+    return dict(learning=learning.snapshot(db,owner),works=portfolio.works(db,owner),days=[dict(day=d, done=n, correct=c, points=p) for d,n,c,p in rows],
                 done=sum(r[1] for r in rows), correct=sum(r[2] for r in rows), points=sum(r[3] for r in rows),
-                mistakes=[dict(book=b, question=q, skill=k, available=bool(live)) for b,q,k,live in missed])
+                mistakes=mistakes)
 
 
 def session_view(db, owner, sid):
@@ -74,10 +99,17 @@ def session_view(db, owner, sid):
     catalog.published(db, key)
     book = catalog.lookup(db, key, rev)
     ids = json.loads(plan)
+    permitted={q["id"] for l in learning.allowed(db,owner,book) for q in l["questions"]}
+    require(all(qid in permitted for qid in ids),"题单范围已由家长调整。",403)
     q = questions(book)[ids[cursor]] if cursor < total else None
+    mode=db.execute("SELECT mode,game FROM chinese_session_modes WHERE session=?",(sid,)).fetchone() or ("顺序","")
+    if q and q.get("format") in ("order","pairs") and isinstance(draft,str): draft=json.loads(draft)
+    if q and q.get("format")=="fill" and draft is not None: draft=str(draft).removeprefix("text:")
     view = dict(id=sid, book=key, title=book["title"], revision=rev, total=total, cursor=cursor,
                 draft=draft, version=version, grade=grade,
-                question={k:q[k] for k in ("id","kind","skill","prompt","options")} if q else None)
+                mode=mode[0],game=mode[1],question={k:q[k] for k in ("id","kind","skill","prompt","options","format","audio","difficulty","picture","pairs") if k in q and not(k=="options" and q.get("format")=="fill")} if q else None)
+    if q and q["kind"] in ("阅读","古诗词"):
+        view["passage"]=next(l["paragraphs"] for l in catalog.lesson_list(book) if any(i["id"]==q["id"] for i in l["questions"]))
     return view, book, ids
 
 
@@ -96,21 +128,39 @@ def start(db, account, data):
         catalog.identifier(review)
     count = data.get("count", 20)
     require(type(count) is int and 1 <= count <= 80, "题量应为 1 至 80。")
-    scope = catalog.encode([key, data.get("revision"), sorted(set(lesson_ids)), kind, count, review])
+    parts=[key,data.get("revision"),sorted(set(lesson_ids)),kind,count,review]
+    extras={k:data[k] for k in ("mode","game","difficulty","skill","reserve","variantOf") if k in data}
+    scope=catalog.encode(parts+([extras] if extras else []))
     old = db.execute("SELECT id,scope FROM chinese_sessions WHERE owner=? AND request=?", (owner,request)).fetchone()
     if old:
         require(old[1] == scope, "开题请求已用于另一范围。", 409)
         return session_view(db, owner, old[0])[0]
     require(rev == data.get("revision"), "教材已更新，请重新选课。", 409)
     book = catalog.lookup(db, key, rev)
-    lessons = catalog.lesson_list(book)
+    lessons = learning.allowed(db,owner,book)
     if review:
         allowed = report(db, owner)["mistakes"]
         require(any(m["book"]==key and m["question"]==review for m in allowed), "这道题已完成复习。", 409)
     else:
         require(lesson_ids and set(lesson_ids) <= {l["id"] for l in lessons}, "请选择本册课文。")
-    plan = [q["id"] for l in lessons if review or l["id"] in lesson_ids for q in l["questions"]
-            if (kind == "综合" or q["kind"] == kind) and (not review or review == q["id"])][:count]
+    daily_signature=None
+    if data.get("mode")=="每日":
+        daily_signature=hashlib.sha256((scope+catalog.encode(learning.settings(db,owner))).encode()).hexdigest()
+        existing=db.execute("SELECT session FROM chinese_daily_sets WHERE owner=? AND day=? AND signature=?",(owner,today(),daily_signature)).fetchone()
+        if existing: return session_view(db,owner,existing[0])[0]
+    candidates = [q for l in lessons if review or l["id"] in lesson_ids for q in l["questions"]
+                  if (kind=="综合" or q["kind"]==kind) and (not review or review==q["id"])]
+    source_question=data.get("variantOf")
+    if source_question:
+        require(any(m["book"]==key and m["question"]==source_question and m["available"] for m in report(db,owner)["mistakes"]),"请选择待巩固的原题。")
+        base=questions(book)[source_question]
+        same=[q for q in candidates if q["id"]!=source_question and q["prompt"]!=base["prompt"] and q["skill"]==base["skill"]]
+        if not same and base.get("target"):
+            same=[q for q in candidates if q["id"]!=source_question and q["prompt"]!=base["prompt"] and q.get("target")==base["target"]]
+        require(same,"目前没有已审核的同类题，可回课文换一种练法。")
+        candidates=same
+    chosen=learning.pick(db,owner,book,candidates,data)[:count]
+    plan=[q["id"] for q in chosen]
     require(plan, "所选范围没有可用题，请调整范围。")
     sid = secrets.token_hex(16)
     db.execute("""INSERT INTO chinese_sessions(id,owner,grade,book,revision,request,scope,plan,total,updated)
@@ -119,7 +169,32 @@ def start(db, account, data):
     terms = activity_rewards.price(db, owner, "basic.zh", points=1, xp=1)
     terms["policy"] = "B" if growth_trial.is_active(db,owner) else "A"
     activity_rewards.lock(db,owner,"chinese",sid,terms)
+    mode=data.get("mode","顺序")
+    game=data.get("game","") if mode=="游戏" else ""
+    db.execute("INSERT INTO chinese_session_modes VALUES(?,?,?,?)",(sid,mode,game,int(time.time())))
+    db.execute("INSERT INTO chinese_item_times VALUES(?,0,?,NULL)",(sid,time.time()))
+    if daily_signature:
+        db.execute("INSERT INTO chinese_daily_sets VALUES(?,?,?,?)",(owner,today(),daily_signature,sid))
+    if mode=="游戏":
+        game_time.visit(db,owner,grade,"chinese")
+        game_time.pulse(db,owner,sid,source=(grade,"chinese"))
+    if data.get("reserve") is True: learning.reserve(db,owner,grade,sid,key,chosen,"review" if mode=="到期" or review else "new")
     return session_view(db,owner,sid)[0]
+
+
+def evaluate(q, choice):
+    fmt=q.get("format","choice")
+    if fmt=="fill":
+        require(isinstance(choice,str) and 0<len(choice.strip())<=200,"请填写答案。")
+        clean=lambda a: unicodedata.normalize("NFC",a.strip()).casefold()
+        return "text:"+choice.strip(), clean(choice) in {clean(v) for v in q["accepted"]}, q["accepted"][0]
+    if fmt in ("order","pairs"):
+        require(isinstance(choice,list) and all(type(n) is int for n in choice) and
+                sorted(choice)==list(range(len(q["options"]))),"请将所有词块排好。")
+        expected="、".join(label+"—"+q["options"][i] for label,i in zip(q.get("pairs",[]),q["order"])) if fmt=="pairs" else "".join(q["options"][i] for i in q["order"])
+        return catalog.encode(choice),choice in [q["order"],*q.get("alternatives",[])],expected
+    require(type(choice) is int and 0<=choice<len(q["options"]),"请选择本题的一个答案。")
+    return choice,choice==q["correct"],q["options"][q["correct"]]
 
 
 def answer(db, owner, data):
@@ -128,7 +203,7 @@ def answer(db, owner, data):
     slot, choice = data.get("slot"), data.get("choice")
     require(type(slot) is int and 0 <= slot < len(ids), "题号无效。")
     q = questions(book)[ids[slot]]
-    require(type(choice) is int and 0 <= choice < len(q["options"]), "请选择本题的一个答案。")
+    choice, ok, expected = evaluate(q,choice)
     previous = db.execute("SELECT choice,correct,points FROM chinese_answers WHERE session=? AND slot=?", (sid,slot)).fetchone()
     if previous and data["action"]=="answer":
         require(choice == previous[0], "另一台设备已提交本题，请恢复题单。", 409)
@@ -140,25 +215,34 @@ def answer(db, owner, data):
             db.execute("UPDATE chinese_sessions SET draft=?,version=version+1,updated=? WHERE id=?",
                        (choice,time.time_ns(),sid))
             return {"session":session_view(db,owner,sid)[0]}
-        ok = choice == q["correct"]
+        if view["mode"]=="游戏":
+            game_time.allow_next(db,owner)
+            game_time.pulse(db,owner,sid,stop=slot+1==view["total"],source=(view["grade"],"chinese"))
         points = 0
         day = today()
         db.execute("INSERT INTO chinese_answers VALUES(?,?,?,?,?,?,?,0,NULL)", (sid,slot,q["id"],q["skill"],day,choice,ok))
         terms = activity_rewards.saved(db,owner,"chinese",sid)
-        if ok:
+        assisted=db.execute("SELECT 1 FROM chinese_hints WHERE session=? AND slot=?",(sid,slot)).fetchone()
+        if ok and not assisted:
             first = db.execute("INSERT OR IGNORE INTO chinese_claims VALUES(?,?,?,?,?)",
                                (owner,view["book"],q["id"],sid,slot)).rowcount
             eligible = first and terms["policy"] == "A" and not growth_trial.is_active(db,owner)
             if eligible and any(terms[k] for k in ("points","xp","stars")):
                 points = terms["points"]
-                ledger(db,owner,owner,day,"语文教材 · "+q["skill"],"原创练习首次答对",points,view["grade"],
+                ledger(db,owner,owner,day,"语文教材 · "+q["skill"],"教材练习首次答对",points,view["grade"],
                        xp=terms["xp"],stars=terms["stars"])
                 db.execute("UPDATE chinese_answers SET points=?,ledger=last_insert_rowid() WHERE session=? AND slot=?",
                            (points,sid,slot))
+        now=time.time()
+        db.execute("""UPDATE chinese_item_times SET elapsed=CASE WHEN ?-opened BETWEEN 1 AND 180
+                   THEN CAST(?-opened AS INTEGER) END WHERE session=? AND slot=?""",(now,now,sid,slot))
+        if slot+1<view["total"]:
+            db.execute("INSERT OR IGNORE INTO chinese_item_times VALUES(?,?,?,NULL)",(sid,slot+1,now))
+        learning.observe(db,owner,view["book"],q,ok,sid,slot)
         db.execute("UPDATE chinese_sessions SET cursor=cursor+1,draft=NULL,version=version+1,updated=? WHERE id=?",
                    (time.time_ns(),sid))
     return {"session":session_view(db,owner,sid)[0], "feedback":{"correct": bool(ok),"points":points,
-            "expected":q["options"][q["correct"]],"explanation":q["explanation"]}}
+            "expected":expected,"explanation":q["explanation"]}}
 
 
 def student_action(db, account, data):
@@ -168,16 +252,90 @@ def student_action(db, account, data):
     if action == "report":
         return report(db,owner)
     if action == "home":
+        cfg=learning.settings(db,owner)
         rows = db.execute("""SELECT s.id FROM chinese_sessions s JOIN chinese_books b ON s.book=b.book
                  WHERE s.owner=? AND s.cursor<s.total AND b.live IS NOT NULL ORDER BY s.updated DESC LIMIT 8""",(owner,))
-        return {"books":catalog.library(db),"active":[session_view(db,owner,r[0])[0] for r in rows],
+        active=[]
+        for r in rows:
+            try: active.append(session_view(db,owner,r[0])[0])
+            except Invalid as exc:
+                if exc.status!=403: raise
+        books=[b for b in catalog.library(db) if not cfg["book"] or cfg["book"]==b["id"]]
+        if cfg["units"]:
+            for b in books:
+                b["units"]=[u for u in b["units"] if u["id"] in cfg["units"]]
+                permitted=learning.allowed(db,owner,catalog.lookup(db,b["id"],b["revision"]))
+                b["skills"]=sorted({q["skill"] for l in permitted for q in l["questions"]})
+        bookmark=db.execute("SELECT book,lesson,page FROM chinese_bookmarks WHERE owner=?",(owner,)).fetchone()
+        visible=bookmark and any(b["id"]==bookmark[0] and any(l["id"]==bookmark[1] for u in b["units"] for l in u["lessons"]) for b in books)
+        return {"books":books,"active":active,"bookmark":dict(zip(("book","lesson","page"),bookmark)) if visible else None,
                 "report":report(db,owner)}
+    if action=="bookmark":
+        key,rev,l=portfolio.scope(db,owner,data)
+        page=data.get("page",0)
+        require(type(page) is int and (page==0 or l.get("pages",[0,0])[0]<=page<=l.get("pages",[0,0])[1]),"页码超出本课。")
+        db.execute("INSERT OR REPLACE INTO chinese_bookmarks VALUES(?,?,?,?)",(owner,key,l["id"],page))
+        return {"ok":True}
     if action == "lesson":
         key = catalog.identifier(data.get("book"))
-        book = catalog.lookup(db,key,catalog.published(db,key))
-        lesson = next((l for l in catalog.lesson_list(book) if l["id"] == data.get("lesson")),None)
+        rev=catalog.published(db,key)
+        if data.get("work"):
+            prior=portfolio.stored(db,owner,data["work"])
+            require((prior[3],prior[5])==(key,data.get("lesson")),"作品来源不匹配。",403)
+            rev=prior[4]
+        book = catalog.lookup(db,key,rev)
+        lesson = next((l for l in learning.allowed(db,owner,book) if l["id"] == data.get("lesson")),None)
         require(lesson, "课文不存在。", 404)
-        return {k:lesson[k] for k in ("id","title","paragraphs","cards")}
+        result={k:lesson[k] for k in ("id","title","paragraphs","cards","pages","characters") if k in lesson}
+        if book.get("source"):
+            result["extension"],result["pageCount"]=db.execute("SELECT extension,pages FROM chinese_sources WHERE id=?",(book["source"],)).fetchone()
+        try:
+            from pypinyin import lazy_pinyin, Style
+            def annotate(line):
+                sounds=lazy_pinyin(line,style=Style.TONE,errors=lambda s:list(s))
+                return [[c,v if c!=v else ""] for c,v in zip(line,sounds)]
+            result["annotation"]=[annotate(p) for p in lesson["paragraphs"]]
+        except ImportError:
+            sounds={c["text"]:c["pinyin"] for c in lesson["cards"]}
+            result["annotation"]=[[[c,sounds.get(c,"")] for c in p] for p in lesson["paragraphs"]]
+        result["skills"]=sorted({q["skill"] for q in lesson["questions"]})
+        return result
+    if action=="studioGame":
+        game=data.get("game")
+        require(game in ("笔顺小画家","听写挑战","故事创造家"),"游戏无效。")
+        game_time.allow_next(db,owner)
+        game_time.visit(db,owner,account[3],"chinese")
+        game_time.pulse(db,owner,"zh-studio-"+game,source=(account[3],"chinese"))
+        return {"ok":True}
+    if action=="glyph":
+        ch=data.get("char")
+        return dict(strokes=portfolio.reference(ch),info=sources.characters().get(ch,{}))
+    if action=="workSave": return portfolio.save(db,account,data)
+    if action=="workList": return {"works":portfolio.works(db,owner)}
+    if action=="workRead": return portfolio.read_work(db,owner,data.get("id"))
+    if action in ("workDelete","mediaDelete"): return portfolio.erase(db,owner,data,action=="mediaDelete")
+    if action=="saveWord":
+        key,rev,l=portfolio.scope(db,owner,data)
+        word=data.get("word")
+        require(any(c["text"]==word for c in l["cards"]),"请选择课内字词。")
+        if data.get("saved") is True:
+            db.execute("INSERT OR IGNORE INTO chinese_saved VALUES(?,?,?,?,?)",(owner,key,l["id"],word,today()))
+            if db.execute("SELECT count(DISTINCT word) FROM chinese_saved WHERE owner=?",(owner,)).fetchone()[0]>=5:
+                learning.badge(db,owner,"词语收藏家")
+        else: db.execute("DELETE FROM chinese_saved WHERE owner=? AND book=? AND lesson=? AND word=?",(owner,key,l["id"],word))
+        return {"saved":data.get("saved") is True}
+    if action in ("hint","gamePulse"):
+        view,b,ids=session_view(db,owner,data.get("session"))
+        require(view["cursor"]<len(ids),"本组已完成。")
+        if action=="gamePulse":
+            require(view["mode"]=="游戏","请选择游戏题单。")
+            game_time.allow_next(db,owner)
+            game_time.pulse(db,owner,view["id"],source=(view["grade"],"chinese"))
+            return {"ok":True}
+        db.execute("INSERT OR IGNORE INTO chinese_hints VALUES(?,?)",(view["id"],view["cursor"]))
+        q=questions(b)[ids[view["cursor"]]]
+        return {"hint":q.get("evidence") or "这道题练的是“"+q["skill"]+"”。再读一遍题目，先排除一个不合适的答案。"}
+
     if action == "start":
         return start(db,account,data)
     if action == "resume":
@@ -189,20 +347,45 @@ def student_action(db, account, data):
 def handle(db, account, data, admin=False):
     try:
         require(bool(account[2]) == admin, "请选择对应的家庭入口。", 403)
+        action=data.get("action")
+        if action in ("coach","generate","critique","photoText","transcribe"):
+            return 200,coach.reply(db,account,data,admin)
+        if admin and action=="batchGenerate": return 200,generation.submit(db,account,data)
+        if admin and action=="jobs":
+            rows=db.execute("SELECT id,title,status,done,pages,error FROM chinese_sources ORDER BY created DESC")
+            return 200,{"generation":generation.listing(db),"jobs":[dict(id=k,title=t,status=s,done=d,pages=p,error=e) for k,t,s,d,p,e in rows]}
+        if admin and action=="retryJob":
+            with db:
+                require(db.execute("UPDATE chinese_sources SET status='queued',error='' WHERE id=? AND status='failed'",(data.get("id"),)).rowcount,"仅失败任务可重试。")
+            return 200,{"ok":True}
         read = data.get("action") in ("home","report","library","draft","lesson","resume","sample")
         if not admin and data.get("action")=="draft":
             read = False
         with db:
             db.execute("BEGIN" if read else "BEGIN IMMEDIATE")
-            if admin and data.get("action") == "report":
+            if admin and data.get("action") in ("report","configure","workRead","workReview","workDelete","mediaDelete"):
                 uid = catalog.identifier(data.get("student"))
                 require(db.execute("SELECT 1 FROM users WHERE id=? AND id NOT IN (SELECT owner FROM administrators)",(uid,)).fetchone(),
                         "学生不存在。", 404)
+                action=data["action"]
+                if action=="configure": return 200,learning.configure(db,uid,data)
+                if action=="workRead": return 200,portfolio.read_work(db,uid,data.get("id"))
+                if action in ("workDelete","mediaDelete"): return 200,portfolio.erase(db,uid,data,action=="mediaDelete")
+                if action=="workReview":
+                    row=portfolio.stored(db,uid,data.get("id"))
+                    require(row[2]==data.get("version"),"作品已更新，请重新核对。",409)
+                    note=catalog.string(data.get("review"),500)
+                    db.execute("UPDATE chinese_works SET review=? WHERE id=?",(note,data["id"]))
+                    if data.get("approved") is True:
+                        if row[0]=="写作" and db.execute("SELECT count(*) FROM chinese_works WHERE owner=? AND kind='写作' AND review IS NOT NULL",(uid,)).fetchone()[0]>=5:
+                            learning.badge(db,uid,"小小文学家")
+                        learning.badge(db,uid,{"写作":"故事创作家","朗读":"朗读小明星","背诵":"背诵小能手","书写":"书写小能手"}.get(row[0],"认真表达"))
+                    return 200,{"ok":True}
                 return 200, report(db,uid)
             return 200, catalog.admin_action(db,account[0],data) if admin else student_action(db,account,data)
     except Invalid as error:
         return error.status, {"error":str(error)}
-    except (UnicodeError, RecursionError):
+    except (ValueError, RecursionError):
         return 400, {"error":"教材内容无法读取。"}
     except sqlite3.OperationalError as error:
         return busy_response(error)

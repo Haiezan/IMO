@@ -1,0 +1,296 @@
+{
+  "一": {
+    "pinyin": "yī",
+    "radical": "一",
+    "structure": "独体",
+    "word": "第一",
+    "note": "表示数量一。"
+  },
+  "二": {
+    "pinyin": "èr",
+    "radical": "二",
+    "structure": "独体",
+    "word": "二月",
+    "note": "表示数量二。"
+  },
+  "三": {
+    "pinyin": "sān",
+    "radical": "一",
+    "structure": "独体",
+    "word": "三天",
+    "note": "表示数量三。"
+  },
+  "十": {
+    "pinyin": "shí",
+    "radical": "十",
+    "structure": "独体",
+    "word": "十个",
+    "note": "表示数量十。"
+  },
+  "人": {
+    "pinyin": "rén",
+    "radical": "人",
+    "structure": "独体",
+    "word": "家人",
+    "note": "指人类的成员。"
+  },
+  "大": {
+    "pinyin": "dà",
+    "radical": "大",
+    "structure": "独体",
+    "word": "大山",
+    "note": "形容体积或范围较大。"
+  },
+  "木": {
+    "pinyin": "mù",
+    "radical": "木",
+    "structure": "独体",
+    "word": "木头",
+    "note": "树木的木质部分。"
+  },
+  "本": {
+    "pinyin": "běn",
+    "radical": "木",
+    "structure": "独体",
+    "word": "本子",
+    "note": "可以用来写字的册子。"
+  },
+  "天": {
+    "pinyin": "tiān",
+    "radical": "大",
+    "structure": "独体",
+    "word": "天空",
+    "note": "地面上方的空间。"
+  },
+  "地": {
+    "pinyin": "dì",
+    "radical": "土",
+    "structure": "左右",
+    "word": "大地",
+    "note": "地球的表面。"
+  },
+  "你": {
+    "pinyin": "nǐ",
+    "radical": "亻",
+    "structure": "左右",
+    "word": "你们",
+    "note": "称呼对方。"
+  },
+  "我": {
+    "pinyin": "wǒ",
+    "radical": "戈",
+    "structure": "独体",
+    "word": "我们",
+    "note": "说话的人称自己。"
+  },
+  "他": {
+    "pinyin": "tā",
+    "radical": "亻",
+    "structure": "左右",
+    "word": "他人",
+    "note": "指说话双方以外的人。"
+  },
+  "水": {
+    "pinyin": "shuǐ",
+    "radical": "水",
+    "structure": "独体",
+    "word": "水滴",
+    "note": "常见的液体。"
+  },
+  "火": {
+    "pinyin": "huǒ",
+    "radical": "火",
+    "structure": "独体",
+    "word": "火苗",
+    "note": "燃烧时发出的光和热。"
+  },
+  "土": {
+    "pinyin": "tǔ",
+    "radical": "土",
+    "structure": "独体",
+    "word": "泥土",
+    "note": "地面上松散的物质。"
+  },
+  "山": {
+    "pinyin": "shān",
+    "radical": "山",
+    "structure": "独体",
+    "word": "山峰",
+    "note": "地面上高高隆起的部分。"
+  },
+  "口": {
+    "pinyin": "kǒu",
+    "radical": "口",
+    "structure": "独体",
+    "word": "开口",
+    "note": "嘴。"
+  },
+  "耳": {
+    "pinyin": "ěr",
+    "radical": "耳",
+    "structure": "独体",
+    "word": "耳朵",
+    "note": "听声音的器官。"
+  },
+  "目": {
+    "pinyin": "mù",
+    "radical": "目",
+    "structure": "独体",
+    "word": "目光",
+    "note": "眼睛。"
+  },
+  "手": {
+    "pinyin": "shǒu",
+    "radical": "手",
+    "structure": "独体",
+    "word": "小手",
+    "note": "身体上拿东西的部分。"
+  },
+  "足": {
+    "pinyin": "zú",
+    "radical": "足",
+    "structure": "上下",
+    "word": "手足",
+    "note": "脚。"
+  },
+  "日": {
+    "pinyin": "rì",
+    "radical": "日",
+    "structure": "独体",
+    "word": "日出",
+    "note": "太阳。"
+  },
+  "月": {
+    "pinyin": "yuè",
+    "radical": "月",
+    "structure": "独体",
+    "word": "月亮",
+    "note": "夜空中常见的地球卫星。"
+  },
+  "云": {
+    "pinyin": "yún",
+    "radical": "二",
+    "structure": "上下",
+    "word": "白云",
+    "note": "空中由小水滴或冰晶聚成的可见物。"
+  },
+  "雨": {
+    "pinyin": "yǔ",
+    "radical": "雨",
+    "structure": "独体",
+    "word": "小雨",
+    "note": "从云中落下的水滴。"
+  },
+  "风": {
+    "pinyin": "fēng",
+    "radical": "风",
+    "structure": "半包围",
+    "word": "春风",
+    "note": "空气的流动。"
+  },
+  "上": {
+    "pinyin": "shàng",
+    "radical": "一",
+    "structure": "独体",
+    "word": "上方",
+    "note": "位置较高的一边。"
+  },
+  "下": {
+    "pinyin": "xià",
+    "radical": "一",
+    "structure": "独体",
+    "word": "下方",
+    "note": "位置较低的一边。"
+  },
+  "小": {
+    "pinyin": "xiǎo",
+    "radical": "小",
+    "structure": "独体",
+    "word": "小河",
+    "note": "形容体积或数量较小。"
+  },
+  "田": {
+    "pinyin": "tián",
+    "radical": "田",
+    "structure": "独体",
+    "word": "水田",
+    "note": "种庄稼的土地。"
+  },
+  "白": {
+    "pinyin": "bái",
+    "radical": "白",
+    "structure": "独体",
+    "word": "白色",
+    "note": "像雪一样的颜色。"
+  },
+  "林": {
+    "pinyin": "lín",
+    "radical": "木",
+    "structure": "左右",
+    "word": "树林",
+    "note": "成片生长的树木。"
+  },
+  "明": {
+    "pinyin": "míng",
+    "radical": "日",
+    "structure": "左右",
+    "word": "明亮",
+    "note": "光线充足。"
+  },
+  "叶": {
+    "pinyin": "yè",
+    "radical": "口",
+    "structure": "左右",
+    "word": "叶子",
+    "note": "植物生长在茎或枝上的器官。"
+  },
+  "花": {
+    "pinyin": "huā",
+    "radical": "艹",
+    "structure": "上下",
+    "word": "花朵",
+    "note": "植物开出的花。"
+  },
+  "门": {
+    "pinyin": "mén",
+    "radical": "门",
+    "structure": "独体",
+    "word": "大门",
+    "note": "进出房屋的地方。"
+  },
+  "鱼": {
+    "pinyin": "yú",
+    "radical": "鱼",
+    "structure": "上下",
+    "word": "小鱼",
+    "note": "生活在水中、用鳃呼吸的一类动物。"
+  },
+  "鸟": {
+    "pinyin": "niǎo",
+    "radical": "鸟",
+    "structure": "独体",
+    "word": "飞鸟",
+    "note": "身体有羽毛的一类动物。"
+  },
+  "书": {
+    "pinyin": "shū",
+    "radical": "乙",
+    "structure": "独体",
+    "word": "书本",
+    "note": "装订成册的作品。"
+  },
+  "石": {
+    "pinyin": "shí",
+    "radical": "石",
+    "structure": "半包围",
+    "word": "石头",
+    "note": "坚硬的矿物集合体。"
+  },
+  "马": {
+    "pinyin": "mǎ",
+    "radical": "马",
+    "structure": "独体",
+    "word": "小马",
+    "note": "一种有蹄的哺乳动物。"
+  }
+}

@@ -1,0 +1,1248 @@
+{
+  "id": "yuwen-workshop-g1",
+  "title": "小小语文工坊 · 专项与拓展",
+  "author": "IMO 家庭语文",
+  "rights": "家庭原创",
+  "grade": 1,
+  "term": "上册",
+  "units": [
+    {
+      "id": "unit1",
+      "title": "听一听，拼一拼",
+      "lessons": [
+        {
+          "id": "lesson1-1",
+          "title": "去河边找朋友",
+          "paragraphs": [
+            "布谷鸟停在树上。小鹿沿着河岸找到了伙伴。",
+            "练读音节时，先读声母，再连上带声调的韵母。"
+          ],
+          "cards": [
+            {
+              "text": "鹿",
+              "pinyin": "lù",
+              "note": "小鹿的鹿。"
+            },
+            {
+              "text": "河",
+              "pinyin": "hé",
+              "note": "河水从桥下流过。"
+            }
+          ],
+          "questions": [
+            {
+              "id": "lesson1-1q1",
+              "kind": "拼音",
+              "skill": "b 和 d",
+              "prompt": "“大”的读音是哪一个？",
+              "options": [
+                "dà",
+                "bà"
+              ],
+              "correct": 0,
+              "explanation": "读“大”时，读作 dà。",
+              "game": "拼音大冒险"
+            },
+            {
+              "id": "lesson1-1q2",
+              "kind": "拼音",
+              "skill": "p 和 q",
+              "prompt": "“跑”的读音是哪一个？",
+              "options": [
+                "qiǎo",
+                "pǎo"
+              ],
+              "correct": 1,
+              "explanation": "读“跑”时，读作 pǎo。",
+              "game": "拼音大冒险"
+            },
+            {
+              "id": "lesson1-1q3",
+              "kind": "拼音",
+              "skill": "n 和 l",
+              "prompt": "“鹿”的读音是哪一个？",
+              "options": [
+                "lù",
+                "nù"
+              ],
+              "correct": 0,
+              "explanation": "读“鹿”时，读作 lù。",
+              "game": "拼音大冒险"
+            },
+            {
+              "id": "lesson1-1q4",
+              "kind": "拼音",
+              "skill": "f 和 h",
+              "prompt": "“河”的读音是哪一个？",
+              "options": [
+                "fé",
+                "hé"
+              ],
+              "correct": 1,
+              "explanation": "读“河”时，读作 hé。",
+              "game": "拼音大冒险"
+            },
+            {
+              "id": "lesson1-1q5",
+              "kind": "拼音",
+              "skill": "平翘舌音",
+              "prompt": "“山”的读音是哪一个？",
+              "options": [
+                "shān",
+                "sān"
+              ],
+              "correct": 0,
+              "explanation": "读“山”时，读作 shān。",
+              "game": "拼音大冒险"
+            },
+            {
+              "id": "lesson1-1q6",
+              "kind": "拼音",
+              "skill": "前后鼻音",
+              "prompt": "“心”的读音是哪一个？",
+              "options": [
+                "xīng",
+                "xīn"
+              ],
+              "correct": 1,
+              "explanation": "读“心”时，读作 xīn。",
+              "game": "拼音大冒险"
+            },
+            {
+              "id": "lesson1-1q7",
+              "kind": "拼音",
+              "skill": "后鼻韵母",
+              "prompt": "“风”的读音是哪一个？",
+              "options": [
+                "fēng",
+                "fēn"
+              ],
+              "correct": 0,
+              "explanation": "读“风”时，读作 fēng。",
+              "game": "拼音大冒险"
+            },
+            {
+              "id": "lesson1-1q8",
+              "kind": "拼音",
+              "skill": "复韵母",
+              "prompt": "“水”的读音是哪一个？",
+              "options": [
+                "suǐ",
+                "shuǐ"
+              ],
+              "correct": 1,
+              "explanation": "读“水”时，读作 shuǐ。",
+              "game": "拼音大冒险"
+            },
+            {
+              "id": "lesson1-1q9",
+              "kind": "拼音",
+              "skill": "整体认读音节",
+              "prompt": "“月”的读音是哪一个？",
+              "options": [
+                "yuè",
+                "yù"
+              ],
+              "correct": 0,
+              "explanation": "读“月”时，读作 yuè。",
+              "game": "拼音大冒险"
+            },
+            {
+              "id": "lesson1-1q10",
+              "kind": "拼音",
+              "skill": "四声",
+              "prompt": "“米”的读音是哪一个？",
+              "options": [
+                "mì",
+                "mǐ"
+              ],
+              "correct": 1,
+              "explanation": "读“米”时，读作 mǐ。",
+              "game": "拼音大冒险"
+            },
+            {
+              "id": "lesson1-1q11",
+              "kind": "拼音",
+              "skill": "轻声",
+              "prompt": "听词语，第二个字怎样读？",
+              "options": [
+                "轻声",
+                "第四声"
+              ],
+              "correct": 0,
+              "explanation": "在“妈妈”这个词里，第二个“妈”通常读轻声。",
+              "game": "拼音大冒险",
+              "format": "listen",
+              "audio": "妈妈"
+            },
+            {
+              "id": "lesson1-1q12",
+              "kind": "拼音",
+              "skill": "拼读组合",
+              "prompt": "把“八”的音节拼完整。",
+              "options": [
+                "ā",
+                "b"
+              ],
+              "correct": 1,
+              "explanation": "声母 b 和带一声的单韵母 ā 拼成 bā。",
+              "format": "order",
+              "order": [
+                1,
+                0
+              ],
+              "game": "拼音大冒险"
+            },
+            {
+              "id": "lesson1-1q13",
+              "kind": "拼音",
+              "skill": "拼读组合",
+              "prompt": "把“桥”的音节拼完整。",
+              "options": [
+                "áo",
+                "q",
+                "i"
+              ],
+              "correct": 1,
+              "explanation": "q、i、áo 连起来读 qiáo。",
+              "format": "order",
+              "order": [
+                1,
+                2,
+                0
+              ],
+              "game": "拼音大冒险"
+            },
+            {
+              "id": "lesson1-1q14",
+              "kind": "拼音",
+              "skill": "拼读组合",
+              "prompt": "把“花”的音节拼完整。",
+              "options": [
+                "u",
+                "ā",
+                "h"
+              ],
+              "correct": 2,
+              "explanation": "h、u、ā 连起来读 huā。",
+              "format": "order",
+              "order": [
+                2,
+                0,
+                1
+              ],
+              "game": "拼音大冒险"
+            },
+            {
+              "id": "lesson1-1q15",
+              "kind": "拼音",
+              "skill": "单韵母",
+              "prompt": "哪一个是单韵母？",
+              "options": [
+                "ie",
+                "ü"
+              ],
+              "correct": 1,
+              "explanation": "ü 是单韵母，ie 是复韵母。",
+              "game": "拼音大冒险"
+            },
+            {
+              "id": "lesson1-1q16",
+              "kind": "拼音",
+              "skill": "鼻韵母",
+              "prompt": "哪一个是后鼻韵母？",
+              "options": [
+                "en",
+                "eng"
+              ],
+              "correct": 1,
+              "explanation": "eng 以 ng 收尾。",
+              "game": "拼音大冒险"
+            },
+            {
+              "id": "lesson1-1q17",
+              "kind": "拼音",
+              "skill": "拼写规则",
+              "prompt": "j 和 ü 相拼应写成？",
+              "options": [
+                "jü",
+                "ju"
+              ],
+              "correct": 1,
+              "explanation": "ü 和 j、q、x 相拼时，ü 上两点省去。",
+              "game": "拼音大冒险"
+            },
+            {
+              "id": "lesson1-1q18",
+              "kind": "拼音",
+              "skill": "声调",
+              "prompt": "哪一个字读第二声？",
+              "options": [
+                "马",
+                "麻"
+              ],
+              "correct": 1,
+              "explanation": "麻读 má，马读 mǎ。",
+              "game": "拼音大冒险"
+            },
+            {
+              "id": "lesson1-1q19",
+              "kind": "拼音",
+              "skill": "整体认读",
+              "prompt": "哪一个是整体认读音节？",
+              "options": [
+                "z",
+                "zhi"
+              ],
+              "correct": 1,
+              "explanation": "zhi 可以整体认读，z 是声母。",
+              "game": "拼音大冒险"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "unit2",
+      "title": "拆汉字，接词语",
+      "lessons": [
+        {
+          "id": "lesson2-1",
+          "title": "林子里的词语列车",
+          "paragraphs": [
+            "两棵树并排站，成了一片小小的林。林边的河水亮晶晶。我们把词语接成一列小火车。"
+          ],
+          "cards": [
+            {
+              "text": "林",
+              "pinyin": "lín",
+              "note": "成片的树木。"
+            },
+            {
+              "text": "亮晶晶",
+              "pinyin": "liàng jīng jīng",
+              "note": "形容闪亮的样子。"
+            }
+          ],
+          "questions": [
+            {
+              "id": "match-board-1",
+              "kind": "识字",
+              "skill": "字音配对",
+              "format": "pairs",
+              "pairs": [
+                "月",
+                "林",
+                "鸟"
+              ],
+              "options": [
+                "niǎo",
+                "yuè",
+                "lín"
+              ],
+              "order": [
+                1,
+                2,
+                0
+              ],
+              "correct": 1,
+              "prompt": "依次给三个汉字配上拼音。",
+              "explanation": "月读 yuè，林读 lín，鸟读 niǎo。",
+              "game": "汉字消消乐"
+            },
+            {
+              "id": "lesson2-1q1",
+              "kind": "识字",
+              "skill": "部件合字",
+              "prompt": "从左到右摆好“林”的两个部件。",
+              "options": [
+                "木",
+                "木字旁"
+              ],
+              "correct": 1,
+              "explanation": "把两个部件合起来，可以组成“林”。",
+              "game": "汉字积木",
+              "format": "order",
+              "order": [
+                1,
+                0
+              ],
+              "target": "林"
+            },
+            {
+              "id": "lesson2-1q2",
+              "kind": "识字",
+              "skill": "部件合字",
+              "prompt": "从左到右摆好“明”的两个部件。",
+              "options": [
+                "月",
+                "日字旁"
+              ],
+              "correct": 1,
+              "explanation": "把两个部件合起来，可以组成“明”。",
+              "game": "汉字积木",
+              "format": "order",
+              "order": [
+                1,
+                0
+              ],
+              "target": "明"
+            },
+            {
+              "id": "lesson2-1q3",
+              "kind": "识字",
+              "skill": "部件合字",
+              "prompt": "从左到右摆好“休”的两个部件。",
+              "options": [
+                "木",
+                "单人旁"
+              ],
+              "correct": 1,
+              "explanation": "把两个部件合起来，可以组成“休”。",
+              "game": "汉字积木",
+              "format": "order",
+              "order": [
+                1,
+                0
+              ],
+              "target": "休"
+            },
+            {
+              "id": "lesson2-1q4",
+              "kind": "识字",
+              "skill": "部件合字",
+              "prompt": "从左到右摆好“好”的两个部件。",
+              "options": [
+                "子",
+                "女字旁"
+              ],
+              "correct": 1,
+              "explanation": "把两个部件合起来，可以组成“好”。",
+              "game": "汉字积木",
+              "format": "order",
+              "order": [
+                1,
+                0
+              ],
+              "target": "好"
+            },
+            {
+              "id": "lesson2-1q5",
+              "kind": "识字",
+              "skill": "字义匹配",
+              "prompt": "给“明（míng）”找字义。",
+              "options": [
+                "亮",
+                "流动的水"
+              ],
+              "correct": 0,
+              "explanation": "“明”可以表示亮。",
+              "game": "汉字消消乐",
+              "format": "match"
+            },
+            {
+              "id": "lesson2-1q6",
+              "kind": "识字",
+              "skill": "字义匹配",
+              "prompt": "给“休（xiū）”找字义。",
+              "options": [
+                "停下来歇一歇",
+                "流动的水"
+              ],
+              "correct": 0,
+              "explanation": "“休”可以表示停下来歇一歇。",
+              "game": "汉字消消乐",
+              "format": "match"
+            },
+            {
+              "id": "lesson2-1q7",
+              "kind": "识字",
+              "skill": "字义匹配",
+              "prompt": "给“林（lín）”找字义。",
+              "options": [
+                "成片的树木",
+                "流动的水"
+              ],
+              "correct": 0,
+              "explanation": "“林”可以表示成片的树木。",
+              "game": "汉字消消乐",
+              "format": "match"
+            },
+            {
+              "id": "lesson2-1q8",
+              "kind": "词语",
+              "skill": "词语接续",
+              "prompt": "河水 → 水花 → ？",
+              "options": [
+                "花朵",
+                "小河"
+              ],
+              "correct": 0,
+              "explanation": "“水花”的末字是“花”。",
+              "game": "词语列车"
+            },
+            {
+              "id": "lesson2-1q9",
+              "kind": "词语",
+              "skill": "ABB 式",
+              "prompt": "哪一个词与“亮晶晶”结构相同？",
+              "options": [
+                "高高兴兴",
+                "红彤彤"
+              ],
+              "correct": 1,
+              "explanation": "两个词都是 ABB 式。",
+              "game": "词语列车"
+            },
+            {
+              "id": "lesson2-1q10",
+              "kind": "词语",
+              "skill": "AABB 式",
+              "prompt": "哪一个词是 AABB 式？",
+              "options": [
+                "平平安安",
+                "火红火红"
+              ],
+              "correct": 0,
+              "explanation": "“平”和“安”都各重复一次。",
+              "game": "词语列车"
+            },
+            {
+              "id": "lesson2-1q11",
+              "kind": "词语",
+              "skill": "ABAB 式",
+              "prompt": "哪一个词是 ABAB 式？",
+              "options": [
+                "雪白雪白",
+                "自由自在"
+              ],
+              "correct": 0,
+              "explanation": "“雪白”整体重复。",
+              "game": "词语列车"
+            },
+            {
+              "id": "lesson2-1q12",
+              "kind": "词语",
+              "skill": "ABAC 式",
+              "prompt": "哪一个词是 ABAC 式？",
+              "options": [
+                "来来往往",
+                "一心一意"
+              ],
+              "correct": 1,
+              "explanation": "第一、三个字相同，第二、四个字不同。",
+              "game": "词语列车"
+            },
+            {
+              "id": "lesson2-1q13",
+              "kind": "词语",
+              "skill": "量词",
+              "prompt": "一（　）小船",
+              "options": [
+                "艘",
+                "棵"
+              ],
+              "correct": 0,
+              "explanation": "船可以用量词“艘”。",
+              "game": "词语列车"
+            },
+            {
+              "id": "lesson2-1q14",
+              "kind": "词语",
+              "skill": "近反义词",
+              "prompt": "“安静”的反义词是？",
+              "options": [
+                "宁静",
+                "吵闹"
+              ],
+              "correct": 1,
+              "explanation": "吵闹的环境声音很大。",
+              "game": "词语列车"
+            },
+            {
+              "id": "lesson2-1q15",
+              "kind": "词语",
+              "skill": "成语接龙",
+              "prompt": "接“一心一意”的最后一个字。",
+              "options": [
+                "心平气和",
+                "意味深长"
+              ],
+              "correct": 1,
+              "explanation": "“一心一意”末字与“意味深长”首字相同。",
+              "game": "成语接龙",
+              "difficulty": "拓展挑战"
+            },
+            {
+              "id": "lesson2-1q16",
+              "kind": "词语",
+              "skill": "成语接龙",
+              "prompt": "接“山清水秀”的最后一个字。",
+              "options": [
+                "山高水长",
+                "秀外慧中"
+              ],
+              "correct": 1,
+              "explanation": "“山清水秀”末字与“秀外慧中”首字相同。",
+              "game": "成语接龙",
+              "difficulty": "拓展挑战"
+            },
+            {
+              "id": "lesson2-1q17",
+              "kind": "词语",
+              "skill": "成语接龙",
+              "prompt": "接“人山人海”的最后一个字。",
+              "options": [
+                "天高云淡",
+                "海阔天空"
+              ],
+              "correct": 1,
+              "explanation": "“人山人海”末字与“海阔天空”首字相同。",
+              "game": "成语接龙",
+              "difficulty": "拓展挑战"
+            },
+            {
+              "id": "lesson2-1q18",
+              "kind": "识字",
+              "skill": "加一笔",
+              "prompt": "“日”字中间加一竖，可以变成什么字？",
+              "options": [
+                "白",
+                "田"
+              ],
+              "correct": 1,
+              "explanation": "竖与中间一横相交，组成田。",
+              "difficulty": "能力提升",
+              "game": "汉字消消乐"
+            },
+            {
+              "id": "lesson2-1q19",
+              "kind": "识字",
+              "skill": "减一笔",
+              "prompt": "“本”字减去下方短横，变成什么字？",
+              "options": [
+                "禾",
+                "木"
+              ],
+              "correct": 1,
+              "explanation": "短横标出树根，去掉这一笔就是木。",
+              "difficulty": "能力提升",
+              "game": "汉字消消乐"
+            },
+            {
+              "id": "lesson2-1q20",
+              "kind": "识字",
+              "skill": "换一笔",
+              "prompt": "把“天”的第一横换成一撇，变成什么字？",
+              "options": [
+                "夫",
+                "夭"
+              ],
+              "correct": 1,
+              "explanation": "夭字以撇起笔，下部为大。",
+              "difficulty": "能力提升",
+              "game": "汉字消消乐"
+            },
+            {
+              "id": "lesson2-1q21",
+              "kind": "识字",
+              "skill": "形近字",
+              "prompt": "给“喝（　）”选字。",
+              "options": [
+                "永",
+                "水"
+              ],
+              "correct": 1,
+              "explanation": "水和永形状相近，喝的是水。",
+              "difficulty": "能力提升",
+              "game": "汉字消消乐"
+            },
+            {
+              "id": "lesson2-1q22",
+              "kind": "识字",
+              "skill": "同音字",
+              "prompt": "雨后，天（　）了。",
+              "options": [
+                "情",
+                "晴"
+              ],
+              "correct": 1,
+              "explanation": "晴表示天气，与日有关。",
+              "difficulty": "能力提升",
+              "game": "汉字消消乐"
+            },
+            {
+              "id": "lesson2-1q23",
+              "kind": "识字",
+              "skill": "多音字",
+              "prompt": "“一行大雁”的“行”怎么读？",
+              "options": [
+                "xíng",
+                "háng"
+              ],
+              "correct": 1,
+              "explanation": "这里的行指排成的一列，读 háng。",
+              "difficulty": "能力提升",
+              "game": "汉字消消乐"
+            },
+            {
+              "id": "lesson2-1q24",
+              "kind": "识字",
+              "skill": "汉字结构",
+              "prompt": "“明”是什么结构？",
+              "options": [
+                "上下结构",
+                "左右结构"
+              ],
+              "correct": 1,
+              "explanation": "日和月左右排列。",
+              "difficulty": "能力提升",
+              "game": "汉字消消乐"
+            },
+            {
+              "id": "lesson2-1q25",
+              "kind": "识字",
+              "skill": "部首",
+              "prompt": "“河”的部首是哪一个？",
+              "options": [
+                "口",
+                "氵"
+              ],
+              "correct": 1,
+              "explanation": "河流与水有关，左边是三点水。",
+              "difficulty": "能力提升",
+              "game": "汉字消消乐"
+            },
+            {
+              "id": "lesson2-1q26",
+              "kind": "词语",
+              "skill": "词语搭配",
+              "prompt": "哪一种搭配常用？",
+              "options": [
+                "轻轻的温度",
+                "轻轻地推门"
+              ],
+              "correct": 1,
+              "explanation": "“轻轻地”修饰动作“推”。",
+              "difficulty": "能力提升",
+              "game": "词语列车"
+            },
+            {
+              "id": "lesson2-1q27",
+              "kind": "词语",
+              "skill": "多义词",
+              "prompt": "“开灯”的“开”表示什么？",
+              "options": [
+                "花儿开放",
+                "使灯亮起来"
+              ],
+              "correct": 1,
+              "explanation": "同一个字，在不同的词组里意思不同。",
+              "difficulty": "能力提升",
+              "game": "词语列车"
+            },
+            {
+              "id": "lesson2-1q28",
+              "kind": "词语",
+              "skill": "词语分类",
+              "prompt": "哪一个与“燕子”同属一类？",
+              "options": [
+                "青蛙",
+                "麻雀"
+              ],
+              "correct": 1,
+              "explanation": "燕子和麻雀都是鸟。",
+              "difficulty": "能力提升",
+              "game": "词语列车"
+            },
+            {
+              "id": "lesson2-1q29",
+              "kind": "拓展",
+              "skill": "猜字谜",
+              "prompt": "一人靠在树旁边。猜一个字。",
+              "options": [
+                "体",
+                "休"
+              ],
+              "correct": 1,
+              "explanation": "单人旁加木合成休。",
+              "difficulty": "能力提升",
+              "game": "汉字消消乐"
+            },
+            {
+              "id": "pic-28779",
+              "kind": "识字",
+              "skill": "看图识字",
+              "target": "火",
+              "format": "picture",
+              "picture": "🔥",
+              "prompt": "图画表示哪个字？",
+              "options": [
+                "木",
+                "火"
+              ],
+              "correct": 1,
+              "explanation": "图画表示“火”，读 huǒ。",
+              "game": "汉字消消乐"
+            },
+            {
+              "id": "pic-26376",
+              "kind": "识字",
+              "skill": "看图识字",
+              "target": "月",
+              "format": "picture",
+              "picture": "🌙",
+              "prompt": "图画表示哪个字？",
+              "options": [
+                "日",
+                "月"
+              ],
+              "correct": 1,
+              "explanation": "图画表示“月”，读 yuè。",
+              "game": "汉字消消乐"
+            },
+            {
+              "id": "pic-40060",
+              "kind": "识字",
+              "skill": "看图识字",
+              "target": "鱼",
+              "format": "picture",
+              "picture": "🐟",
+              "prompt": "图画表示哪个字？",
+              "options": [
+                "鸟",
+                "鱼"
+              ],
+              "correct": 1,
+              "explanation": "图画表示“鱼”，读 yú。",
+              "game": "汉字消消乐"
+            },
+            {
+              "id": "pic-39532",
+              "kind": "识字",
+              "skill": "看图识字",
+              "target": "马",
+              "format": "picture",
+              "picture": "🐎",
+              "prompt": "图画表示哪个字？",
+              "options": [
+                "牛",
+                "马"
+              ],
+              "correct": 1,
+              "explanation": "图画表示“马”，读 mǎ。",
+              "game": "汉字消消乐"
+            },
+            {
+              "id": "match-board-2",
+              "kind": "识字",
+              "skill": "字义配对",
+              "format": "pairs",
+              "pairs": [
+                "休",
+                "明",
+                "林"
+              ],
+              "options": [
+                "树木成片",
+                "歇一歇",
+                "明亮"
+              ],
+              "order": [
+                1,
+                2,
+                0
+              ],
+              "correct": 1,
+              "prompt": "依次点选三个汉字的意思。",
+              "explanation": "休可以表示休息，明可以表示亮，林指成片的树木。",
+              "game": "汉字消消乐"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "unit3",
+      "title": "读诗，读故事",
+      "lessons": [
+        {
+          "id": "lesson3-1",
+          "title": "读《春晓》",
+          "paragraphs": [
+            "春晓　唐·孟浩然",
+            "春眠不觉晓，处处闻啼鸟。",
+            "夜来风雨声，花落知多少。",
+            "晓是天刚亮。诗人醒来听到鸟声，想起昨夜风雨，惦念落花。"
+          ],
+          "cards": [
+            {
+              "text": "晓",
+              "pinyin": "xiǎo",
+              "note": "天亮的时候。"
+            },
+            {
+              "text": "啼",
+              "pinyin": "tí",
+              "note": "这里指鸟儿鸣叫。"
+            }
+          ],
+          "questions": [
+            {
+              "id": "lesson3-1q1",
+              "kind": "古诗词",
+              "skill": "诗句填空",
+              "prompt": "春眠不觉晓，处处闻____。",
+              "options": [
+                "啼鸟",
+                "风雨"
+              ],
+              "correct": 0,
+              "explanation": "上句写醒来，下句写听到的鸟叫。",
+              "game": "古诗寻宝",
+              "format": "fill",
+              "accepted": [
+                "啼鸟"
+              ],
+              "evidence": "处处闻啼鸟"
+            },
+            {
+              "id": "lesson3-1q2",
+              "kind": "古诗词",
+              "skill": "诗意理解",
+              "prompt": "诗人猜想昨夜的风雨会带来什么？",
+              "options": [
+                "花朵飘落",
+                "冰面封住"
+              ],
+              "correct": 0,
+              "explanation": "从末句可以看出诗人想到了落花。",
+              "game": "古诗寻宝",
+              "difficulty": "能力提升",
+              "evidence": "花落知多少"
+            }
+          ]
+        },
+        {
+          "id": "lesson3-2",
+          "title": "桥边的种子",
+          "paragraphs": [
+            "雨停了，豆豆在桥边捡到一颗豆子。她把豆子放进装着湿棉花的杯子。",
+            "第三天，一条白白的小根钻了出来。豆豆把杯子转了一圈，在小本上画下根的样子。"
+          ],
+          "cards": [
+            {
+              "text": "根",
+              "pinyin": "gēn",
+              "note": "植物吸收水分的部分。"
+            },
+            {
+              "text": "湿",
+              "pinyin": "shī",
+              "note": "带着水分。"
+            }
+          ],
+          "questions": [
+            {
+              "id": "lesson3-2q1",
+              "kind": "阅读",
+              "skill": "提取信息",
+              "prompt": "豆豆把豆子放在哪里？",
+              "options": [
+                "河水里",
+                "装着湿棉花的杯子里",
+                "书包里"
+              ],
+              "correct": 1,
+              "explanation": "第一段写清了豆子的去处。",
+              "game": "阅读侦探",
+              "evidence": "她把豆子放进装着湿棉花的杯子"
+            },
+            {
+              "id": "lesson3-2q2",
+              "kind": "阅读",
+              "skill": "按时间排序",
+              "prompt": "把事情按发生顺序排好。",
+              "options": [
+                "画下小根",
+                "捡到豆子",
+                "小根钻出"
+              ],
+              "correct": 1,
+              "explanation": "先找到豆子，后来小根钻出，最后画下小根。",
+              "game": "阅读侦探",
+              "format": "order",
+              "order": [
+                1,
+                2,
+                0
+              ],
+              "difficulty": "能力提升"
+            },
+            {
+              "id": "lesson3-2q3",
+              "kind": "拓展",
+              "skill": "科学观察",
+              "prompt": "想比较豆根每天长多少，可以怎样记录？",
+              "options": [
+                "每天用同一把尺量根的长度",
+                "只记杯子的颜色"
+              ],
+              "correct": 0,
+              "explanation": "使用相同的测量方法，记录才便于比较。",
+              "difficulty": "拓展挑战"
+            }
+          ]
+        },
+        {
+          "id": "poem-1",
+          "title": "读《悯农（其二）》",
+          "paragraphs": [
+            "悯农（其二）　唐·李绅",
+            "锄禾日当午，汗滴禾下土。",
+            "谁知盘中餐，粒粒皆辛苦。"
+          ],
+          "cards": [
+            {
+              "text": "皆",
+              "pinyin": "jiē",
+              "note": "全、都。"
+            }
+          ],
+          "questions": [
+            {
+              "id": "poem-1-fill",
+              "kind": "古诗词",
+              "skill": "诗句默写",
+              "format": "fill",
+              "accepted": [
+                "粒粒"
+              ],
+              "options": [
+                "粒粒",
+                "滴滴"
+              ],
+              "correct": 0,
+              "prompt": "谁知盘中餐，____皆辛苦。",
+              "explanation": "谁知盘中餐，粒粒皆辛苦。",
+              "evidence": "谁知盘中餐，粒粒皆辛苦。",
+              "game": "古诗寻宝"
+            },
+            {
+              "id": "poem-1-author",
+              "kind": "古诗词",
+              "skill": "作者与作品",
+              "options": [
+                "孟浩然",
+                "李绅"
+              ],
+              "correct": 1,
+              "prompt": "《悯农（其二）》的作者是谁？",
+              "explanation": "悯农（其二）是唐代诗人李绅的作品。",
+              "game": "古诗寻宝"
+            }
+          ]
+        },
+        {
+          "id": "poem-2",
+          "title": "读《登鹳雀楼》",
+          "paragraphs": [
+            "登鹳雀楼　唐·王之涣",
+            "白日依山尽，黄河入海流。",
+            "欲穷千里目，更上一层楼。"
+          ],
+          "cards": [
+            {
+              "text": "欲",
+              "pinyin": "yù",
+              "note": "想要。"
+            }
+          ],
+          "questions": [
+            {
+              "id": "poem-2-fill",
+              "kind": "古诗词",
+              "skill": "诗句默写",
+              "format": "fill",
+              "accepted": [
+                "更上"
+              ],
+              "options": [
+                "更上",
+                "再看"
+              ],
+              "correct": 0,
+              "prompt": "欲穷千里目，____一层楼。",
+              "explanation": "欲穷千里目，更上一层楼。",
+              "evidence": "欲穷千里目，更上一层楼。",
+              "game": "古诗寻宝"
+            },
+            {
+              "id": "poem-2-author",
+              "kind": "古诗词",
+              "skill": "作者与作品",
+              "options": [
+                "孟浩然",
+                "王之涣"
+              ],
+              "correct": 1,
+              "prompt": "《登鹳雀楼》的作者是谁？",
+              "explanation": "登鹳雀楼是唐代诗人王之涣的作品。",
+              "game": "古诗寻宝"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "unit4",
+      "title": "说一句，写几句",
+      "lessons": [
+        {
+          "id": "lesson4-1",
+          "title": "风里的纸条",
+          "paragraphs": [
+            "窗边挂着一张纸条。风一吹，它就轻轻摆起来。",
+            "试试先说明在哪里，再写看到了什么。"
+          ],
+          "cards": [
+            {
+              "text": "轻轻",
+              "pinyin": "qīng qīng",
+              "note": "动作柔和、用力小。"
+            }
+          ],
+          "questions": [
+            {
+              "id": "lesson4-1q1",
+              "kind": "句子",
+              "skill": "句子排序",
+              "prompt": "点词块把话说通顺。",
+              "options": [
+                "纸条",
+                "吹动了",
+                "风"
+              ],
+              "correct": 2,
+              "explanation": "一句话要说清谁或什么做了什么。",
+              "game": "句子拼图",
+              "format": "order",
+              "order": [
+                2,
+                1,
+                0
+              ]
+            },
+            {
+              "id": "lesson4-1q2",
+              "kind": "句子",
+              "skill": "句子排序",
+              "prompt": "点词块把话说通顺。",
+              "options": [
+                "轻轻地",
+                "纸条",
+                "摆动"
+              ],
+              "correct": 1,
+              "explanation": "一句话要说清谁或什么做了什么。",
+              "game": "句子拼图",
+              "format": "order",
+              "order": [
+                1,
+                0,
+                2
+              ]
+            },
+            {
+              "id": "lesson4-1q3",
+              "kind": "句子",
+              "skill": "句子排序",
+              "prompt": "点词块把话说通顺。",
+              "options": [
+                "一只",
+                "窗边",
+                "来了",
+                "小鸟"
+              ],
+              "correct": 1,
+              "explanation": "一句话要说清谁或什么做了什么。",
+              "game": "句子拼图",
+              "format": "order",
+              "order": [
+                1,
+                2,
+                0,
+                3
+              ]
+            },
+            {
+              "id": "lesson4-1q4",
+              "kind": "句子",
+              "skill": "标点",
+              "prompt": "你看到纸条了吗（　）",
+              "options": [
+                "。",
+                "？",
+                "！"
+              ],
+              "correct": 1,
+              "explanation": "这是在问别人，用问号。"
+            },
+            {
+              "id": "lesson4-1q5",
+              "kind": "句子",
+              "skill": "把字句和被字句",
+              "prompt": "“风把纸条吹动了”还可以怎么说？",
+              "options": [
+                "纸条被风吹动了。",
+                "风被纸条吹动了。"
+              ],
+              "correct": 0,
+              "explanation": "两个句子里，都是风吹动纸条。",
+              "difficulty": "能力提升"
+            },
+            {
+              "id": "lesson4-1q6",
+              "kind": "句子",
+              "skill": "关联词",
+              "prompt": "（　）下雨了，所以我们回到屋里。",
+              "options": [
+                "因为",
+                "但是"
+              ],
+              "correct": 0,
+              "explanation": "因为……所以……用来说明原因和结果。",
+              "difficulty": "能力提升"
+            },
+            {
+              "id": "lesson4-1q7",
+              "kind": "句子",
+              "skill": "标点符号",
+              "prompt": "“哇，多漂亮的彩虹啊”句尾可用哪个标点？",
+              "options": [
+                "！",
+                "？"
+              ],
+              "correct": 0,
+              "explanation": "这句话表达惊喜，可以用感叹号。",
+              "difficulty": "能力提升"
+            },
+            {
+              "id": "lesson4-1q8",
+              "kind": "句子",
+              "skill": "句子补充",
+              "prompt": "“小鸟在树枝上……”补哪句最完整？",
+              "options": [
+                "唱着歌。",
+                "的。"
+              ],
+              "correct": 0,
+              "explanation": "“唱着歌”说清了小鸟在做什么。",
+              "difficulty": "能力提升"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

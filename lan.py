@@ -323,6 +323,18 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path in ("/api/chinese/page","/api/admin/chinese/page","/api/chinese/attachment","/api/admin/chinese/attachment"):
+            with closing(connect(self.server.database)) as db:
+                account=self.account(db)
+                if not account or bool(account[2])!=self.admin_entry(): return self.reply(403 if account else 401,{})
+                params={k:v[0] for k,v in parse_qs(urlsplit(self.path).query).items()}
+                if path.endswith("/page"):
+                    return chinese_study.sources.serve(self,db,account,params)
+                uid=params.get("student") if account[2] else account[0]
+                row=db.execute("""SELECT media,mime FROM chinese_work_versions v JOIN chinese_works w ON w.id=v.work
+                              WHERE w.owner=? AND w.id=? AND v.version=? AND media IS NOT NULL""",
+                               (uid,params.get("id"),params.get("version"))).fetchone()
+                return self.send(200,*row) if row else self.reply(404,{})
         if path == "/api/profile/photo":
             with closing(connect(self.server.database)) as db:
                 account=self.account(db)
@@ -590,6 +602,19 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(403, {})
         if self.path == "/api/register" and not self.registration_allowed():
             return self.reply(403, {"error":"学生注册已关闭，请使用已有家庭账号登录。"})
+        if urlsplit(self.path).path == "/api/admin/chinese/upload":
+            with closing(connect(self.server.database)) as db:
+                account=self.account(db)
+                if not account or not account[2]: return self.reply(403 if account else 401,{})
+                args={k:v[0] for k,v in parse_qs(urlsplit(self.path).query).items()}
+                try:
+                    key=chinese_study.sources.upload(db,self.server.database,account[0],self.rfile,
+                        int(self.headers.get("Content-Length",0)),args.get("filename",""),int(args.get("grade","1")),
+                        args.get("term","上册"),args.get("title",""))
+                    chinese_study.sources.launch(self.server.database)
+                    return self.reply(202,{"id":key})
+                except (ValueError,OSError) as err:
+                    return self.reply(getattr(err,"status",400),{"error":str(err)[:200]})
         if self.path == "/api/profile/photo":
             with closing(connect(self.server.database)) as db:
                 account=self.account(db)
@@ -677,9 +702,19 @@ class Handler(SimpleHTTPRequestHandler):
                 if not account[2]:
                     return self.reply(403, {})
                 return self.reply(*games.game_time.configure(db, account[0], data))
+            if self.path == "/api/chinese/narrate":
+                voice=next((name for lang,name in host_speech.installed_voices() if lang=="zh-CN"),None)
+                if not voice: return self.reply(503,{"error":"主机未安装普通话音色。"})
+                return host_speech.respond(self,{"action":"speak","preview":True,"chunks":[{"lang":"zh-CN","voice":voice,
+                    "rate":data.get("rate",0.85),"text":data.get("text")}]})
             if self.path == "/api/narration":
                 return host_speech.respond(self, data)
             if self.path in ("/api/chinese", "/api/admin/chinese"):
+                if self.admin_entry() and data.get("action") in ("jobs","retryJob","batchGenerate"):
+                    result=chinese_study.handle(db,account,data,admin=True)
+                    chinese_study.generation.launch(self.server.database)
+                    chinese_study.sources.launch(self.server.database)
+                    return self.reply(*result)
                 return self.reply(*chinese_study.handle(db, account, data, admin=self.admin_entry()))
             if self.path in ("/api/english", "/api/admin/english", "/api/english/speech", "/api/english/hear"):
                 return english_api.respond(self, db, account, data)
@@ -1082,6 +1117,8 @@ if __name__ == "__main__":
                     and check.execute("SELECT 1 FROM growth_enrolments LIMIT 1").fetchone()):
                 parser.error("该库有已签成长试点约定。请启用家庭成长协议或用原预览模式启动，保留孩子已预约的权益。")
     initialize(args.database)
+    chinese_study.sources.launch(args.database)
+    chinese_study.generation.launch(args.database)
     if args.growth_preview or family_boxes:
         with closing(connect(args.database)) as db:
             sticker_boxes.initialize(db)
