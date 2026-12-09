@@ -109,7 +109,8 @@ def session_view(db, owner, sid):
                 draft=draft, version=version, grade=grade,
                 mode=mode[0],game=mode[1],question={k:q[k] for k in ("id","kind","skill","prompt","options","format","audio","difficulty","picture","pairs") if k in q and not(k=="options" and q.get("format")=="fill")} if q else None)
     if q and q["kind"] in ("阅读","古诗词"):
-        view["passage"]=next(l["paragraphs"] for l in catalog.lesson_list(book) if any(i["id"]==q["id"] for i in l["questions"]))
+        lesson=next(l for l in catalog.lesson_list(book) if any(i["id"]==q["id"] for i in l["questions"]))
+        view["passage"]=catalog.readable_lesson(db,book,lesson)["paragraphs"]
     return view, book, ids
 
 
@@ -286,7 +287,8 @@ def student_action(db, account, data):
         book = catalog.lookup(db,key,rev)
         lesson = next((l for l in learning.allowed(db,owner,book) if l["id"] == data.get("lesson")),None)
         require(lesson, "课文不存在。", 404)
-        result={k:lesson[k] for k in ("id","title","paragraphs","cards","pages","characters") if k in lesson}
+        lesson=catalog.readable_lesson(db,book,lesson)
+        result={k:lesson[k] for k in ("id","title","paragraphs","cards","pages","characters","attribution") if k in lesson}
         if book.get("source"):
             result["extension"],result["pageCount"]=db.execute("SELECT extension,pages FROM chinese_sources WHERE id=?",(book["source"],)).fetchone()
         try:
@@ -348,7 +350,13 @@ def handle(db, account, data, admin=False):
     try:
         require(bool(account[2]) == admin, "请选择对应的家庭入口。", 403)
         action=data.get("action")
-        if action in ("coach","generate","critique","photoText","transcribe"):
+        if action=="pageText":
+            require(not admin and account[0]==data.get("owner"),"请重新登录。",403)
+            key,rev,l=portfolio.scope(db,account[0],data)
+            b=catalog.lookup(db,key,rev)
+            require(b.get("layout")=="pages","请选择按页阅读的教材。")
+            return 200,sources.extract_page(db,b["source"],l["pages"][0])
+        if action in ("coach","generate","critique","photoText","transcribe","interpret","background"):
             return 200,coach.reply(db,account,data,admin)
         if admin and action=="batchGenerate": return 200,generation.submit(db,account,data)
         if admin and action=="jobs":
@@ -358,7 +366,7 @@ def handle(db, account, data, admin=False):
             with db:
                 require(db.execute("UPDATE chinese_sources SET status='queued',error='' WHERE id=? AND status='failed'",(data.get("id"),)).rowcount,"仅失败任务可重试。")
             return 200,{"ok":True}
-        read = data.get("action") in ("home","report","library","draft","lesson","resume","sample")
+        read = data.get("action") in ("home","report","library","draft","lesson","resume","sample","recitationSample")
         if not admin and data.get("action")=="draft":
             read = False
         with db:

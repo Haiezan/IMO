@@ -2,7 +2,7 @@
 
 ## 学生和家长怎么用
 
-学生登录家庭版，从「基础练习 → 语文练习 → 英语练习」中间的入口进入。书架提供一年级上册原书、家庭自编课文、专项练习、一年级与四年级分级阅读。教材年级用于选材，学生档案的年级仍由家长管理。
+学生登录家庭版，从「基础练习 → 语文练习 → 英语练习」中间的入口进入。本机书架提供一至六年级上下册原书、小学必背诗文、家庭自编课文、专项练习，以及一年级与四年级分级阅读。教材年级用于选材，学生档案的年级仍由家长管理。
 
 | 想做的事 | 页面操作 |
 | --- | --- |
@@ -17,6 +17,20 @@
 | 查看成绩 | 学生和家长能查看真题作答、错题、账本积分、单位进度、知识点复习日期、成长徽章和作品记录。能力图仅对满足样本条件的维度绘点。图中的活跃分钟按发生学习事件的不同分钟计算。 |
 
 家长在「语文教材」上传学习资料，查看解析进度。完成后刷新教材架，选择「核对与编辑」，校对段落、字卡和答案，保存草稿，再「核对并发布」。JSON 编辑区可修改教材结构、单元、字词、资料和题库，也可导出版本包。AI 单题或批量出题从已发布版本取材，批量作业每次最多 16 篇。也可从学生报告中的薄弱知识点发起强化出题。生成的题必须有能在原文找到的依据，家长检查答案后才能发布。学生档案中的「每日语文任务」支持题量、时长、专项、教材和单元约束。
+
+## 各年级教材与诗文
+
+| 本机教材 | 可体验的操作 |
+| --- | --- |
+| 一年级上册，教育部审定 2016 | 127 个原书物理页、55 个已分课条目。可以选单元和课文、读字卡并做配套练习。 |
+| 一年级下册、二至六年级上下册 | 其余 11 册均可按年级、册别筛选。点「打开原书」，可翻页、跳页及恢复上次阅读位置。选择器采用 PDF 物理页码，含封面与目录。四年级上册、五年级上册的文件标为 2026 秋预览版。 |
+| 有文本层的页面 | 原图下方显示所提取的汉字正文，可听读、背诵、进入 AI 释义或背景知识。 |
+| 扫描页 | 点「识别本页文字」在家庭主机上 OCR，成功后按来源和页码缓存。多栏、注音和插图文字请对照原图。11 册的课文边界、生字表和逐课题库仍需逐册校对。 |
+| 小学必背诗文 | 语文首页进入推荐目录。75 篇古诗按课标顺序排列，另列《司马光》《守株待兔》《学弈》《杨氏之子》四篇文言文补充选读。可听读、五级提示背诵、接写原句、看 AI 释义。目录按全学段编排。 |
+
+古诗选目依照[教育部课程标准附录 1](https://www.moe.gov.cn/srcsite/A26/s8001/202204/W020220420582344386456.pdf#page=65)，文言文选编背景参见[人教社说明](https://www.pep.com.cn/xw/zt/hd/zjywjytbskjc/201905/t20190517_1938342.html)。家长可单独在教材管理中「载入小学必背诗文」，核对后保存、发布。
+
+在课文或阅读材料下点「AI 释义」或「AI 背景知识」。模型依据当前正文和学生档案年级生成说明，输出须逐字引用一段原文，讲解供学习参考。同一学生在同一版本重读可使用缓存。模型离线或引用不匹配时，页面提示稍后重试，原书和背诵仍可使用。
 
 ## 本地首册与内容
 
@@ -50,6 +64,7 @@ $py = ".venv/chinese/Scripts/python.exe"
 ```powershell
 & $py tools/migrate_chinese.py $previewDb --backup $backupFile
 & $py tools/preview_chinese_book.py $previewDb $gradeOnePdf --workbooks --publish
+& $py tools/preview_chinese_library.py $previewDb "学习资料"
 & $py lan.py --bind 127.0.0.1 --port 56012 --database $previewDb
 ```
 
@@ -70,7 +85,7 @@ A 档沿用基础语文定价；首次独立答对按既有钱包事务记账。
 | 身份及路径 | 主要操作 |
 | --- | --- |
 | 学生 POST `/api/chinese` | `home, lesson, bookmark, start, draft, answer, resume, hint, report, saveWord, glyph` |
-| 学生作品与辅导，同路径 | `workSave, workList, workRead, mediaDelete, workDelete, coach, critique, photoText, transcribe` |
+| 学生作品与辅导，同路径 | `workSave, workList, workRead, mediaDelete, workDelete, coach, critique, interpret, background, pageText, photoText, transcribe` |
 | 家长 POST `/api/admin/chinese` | `library, sample, draft, import, publish, withdraw, jobs, retryJob, batchGenerate, generate, configure, report, workRead, workReview, workDelete, mediaDelete` |
 | 家长 POST `/api/admin/chinese/upload` | 请求体为原文件，查询参数 `filename, title, grade, term`，返回来源哈希 |
 | 已登录读资源 | `/api/chinese/page?book=…&page=…`、`/api/chinese/attachment?id=…&version=…`。家长使用 `/api/admin/chinese/…`，作品附件另传 student。 |

@@ -27,7 +27,10 @@
 .zh-page,.zh-studio img{display:block;max-width:100%;max-height:75vh;object-fit:contain;margin:1rem auto}
 .zh-form{display:grid;gap:.8rem}.zh-form label{display:grid;gap:.3rem}.zh-form button,.zh-tools button,.zh-launch button{min-height:44px}
 .zh-pad{display:block;background:#fffaf2;width:min(100%,23rem);height:auto;aspect-ratio:1;border:2px solid #c99e96;touch-action:none;box-sizing:border-box}
-.zh-speaking{background:#ffefbe}.zh-large{font-size:1.6rem}.zh-passage ruby{line-height:2.6}.zh-passage rt{font: .55em sans-serif}.zh-passage button{font-size:.8rem}
+.zh-passage .zh-speaking{outline:2px solid var(--brand,currentColor);outline-offset:3px;border-radius:4px}
+.zh-passage .zh-speaking>span{ text-decoration:underline;text-decoration-color:var(--brand,currentColor);text-underline-offset:.22em;text-decoration-thickness:2px }
+.zh-study [data-guide]{white-space:pre-line;background:var(--surface-2);color:var(--ink);padding:1rem;border-radius:.6rem;line-height:1.7}
+.zh-large{font-size:1.6rem}.zh-passage ruby{line-height:2.6}.zh-passage rt{font: .55em sans-serif}.zh-passage button{font-size:.8rem}
 .zh-form textarea,.zh-form input{max-width:100%;box-sizing:border-box}.zh-form audio{max-width:100%}.zh-studio button{margin:.2rem}
 .zh-pictogram{font-size:4rem;text-align:center}.zh-heat{border-left:8px solid;padding:.4rem .6rem;margin:.25rem}.zh-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:1rem}.zh-status {min-height:1.5em;color:var(--brand)}
 @media(max-width:790px){.zh-columns{grid-template-columns:1fr}.zh-options label{display:grid}}

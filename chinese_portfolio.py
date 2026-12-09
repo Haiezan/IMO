@@ -130,7 +130,7 @@ def scope(db,uid,d):
     lessons=learning.allowed(db,uid,b)
     lesson=next((l for l in lessons if l["id"]==d.get("lesson")),None)
     require(lesson,"该课文不在可用范围。",403)
-    return key,rev,lesson
+    return key,rev,cat.readable_lesson(db,b,lesson)
 
 
 def works(db,uid):

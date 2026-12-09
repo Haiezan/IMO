@@ -87,7 +87,7 @@ async function chineseAdminView(view, params) {
     catch(err){errorAt(importer,err);}
   };
   importer.append(node("p","可打开原创 JSON 文件，或载入自编示例后修改。先存为草稿，核对课文、字卡和答案后再发布。"),
-    fileLabel,action("载入自编示例",async()=>load((await call("sample")).book)),editorLabel,action("检查内容",()=>inspect(read())),preview,confirmLabel,
+    fileLabel,action("载入自编示例",async()=>load((await call("sample")).book)),action("载入小学必背诗文",async()=>load((await call("recitationSample")).book)),editorLabel,action("检查内容",()=>inspect(read())),preview,confirmLabel,
     action("保存导入草稿",async()=>{
       if(!auth.checked)throw Error("请先确认教材来源。");
       const book=read(), old=books.find(b=>b.id===book.id);

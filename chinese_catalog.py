@@ -54,16 +54,17 @@ def unique(item, seen):
 
 
 def validate(book):
-    fields(book, "id title author rights grade term units", "source edition publisher isbn")
+    fields(book, "id title author rights grade term units", "source edition publisher isbn layout")
     private = book["rights"] == "家庭本地学习"
     require((private and isinstance(book.get("source"),str) and re.fullmatch("[0-9a-f]{64}",book["source"])) or
             (not private and "source" not in book), "请从私有来源库导入原书。")
+    if "layout" in book: require(private and book["layout"]=="pages","原页模式只适用于家庭私有资源。")
     identifier(book["id"])
     for k in ("edition","publisher","isbn"):
         if k in book:string(book[k],100)
     for k in ("author", "title"):
         string(book[k], 80)
-    require(book["rights"] in ("家庭原创","家庭本地学习") and type(book["grade"]) is int and 1 <= book["grade"] <= 6
+    require(book["rights"] in ("家庭原创","古代公版诗文","家庭本地学习") and type(book["grade"]) is int and 1 <= book["grade"] <= 6
             and book["term"] in ("上册", "下册"), "请填写原创来源、教材年级和册别。")
     units, lessons, questions = set(), set(), set()
     for unit in items(book, "units", 24):
@@ -71,7 +72,8 @@ def validate(book):
         unique(unit, units)
         string(unit["title"])
         for lesson in items(unit, "lessons", 32):
-            fields(lesson, "id title paragraphs cards questions", "pages characters")
+            fields(lesson, "id title paragraphs cards questions", "pages characters attribution")
+            if "attribution" in lesson: string(lesson["attribution"],160)
             if "characters" in lesson:
                 table=lesson["characters"]
                 require(isinstance(table,dict) and set(table)<={"recognize","write"} and all(isinstance(v,list) and len(v)<=80 and
@@ -79,11 +81,13 @@ def validate(book):
             if "pages" in lesson:
                 p=lesson["pages"]
                 require(private and isinstance(p,list) and len(p)==2 and all(type(n) is int for n in p) and 1<=p[0]<=p[1]<=500,"原页范围无效。")
+            if book.get("layout")=="pages":
+                require("pages" in lesson and lesson["pages"][0]==lesson["pages"][1],"原页模式每项须对应一个原书页码。")
             unique(lesson, lessons)
             string(lesson["title"])
-            for line in items(lesson, "paragraphs", 64):
+            for line in ([] if book.get("layout")=="pages" and lesson["paragraphs"]==[] else items(lesson, "paragraphs", 64)):
                 string(line, 1000)
-            for card in ([] if private and lesson["cards"]==[] else items(lesson, "cards", 64)):
+            for card in ([] if (private or book["rights"]=="古代公版诗文") and lesson["cards"]==[] else items(lesson, "cards", 64)):
                 fields(card, "text pinyin note")
                 for k in card:
                     string(card[k])
@@ -127,6 +131,14 @@ def lookup(db, key, revision):
     return json.loads(row[0])
 
 
+def readable_lesson(db, book, lesson):
+    if book.get("layout") != "pages" or (lesson["paragraphs"] and lesson["paragraphs"] != ["请对照教材原页阅读。"]):
+        return lesson
+    row = db.execute("SELECT body FROM chinese_source_pages WHERE source=? AND page=?",
+                     (book["source"], lesson["pages"][0])).fetchone()
+    return dict(lesson, paragraphs=row[0].splitlines() if row and row[0] else [])
+
+
 def published(db, key):
     identifier(key)
     row = db.execute("SELECT live FROM chinese_books WHERE book=?", (key,)).fetchone()
@@ -142,14 +154,15 @@ def library(db, admin=False):
         rev = draft if admin else live
         b = lookup(db, key, rev)
         info = {k: b[k] for k in ("id", "title", "author", "grade", "term")}
-        info.update({k:b[k] for k in ("edition","publisher","isbn") if k in b})
+        info.update({k:b[k] for k in ("edition","publisher","isbn","layout") if k in b})
         info["revision"] = rev
         info["rights"] = b["rights"]
         info["skills"] = sorted({q["skill"] for l in lesson_list(b) for q in l["questions"]})
         if admin:
             info.update(version=version, live=live)
         info["units"] = [{"id": u["id"], "title": u["title"],
-                          "lessons": [{"id": l["id"], "title": l["title"], "count": len(l["questions"])}
+                          "lessons": [{"id": l["id"], "title": l["title"], "count": len(l["questions"]),
+                                       **({"page":l["pages"][0]} if b.get("layout")=="pages" else {})}
                                       for l in u["lessons"]]} for u in b["units"]]
         books.append(info)
     return books
@@ -159,6 +172,9 @@ def admin_action(db, actor, data):
     action = data.get("action")
     if action == "library":
         return {"books": library(db, True),"workshop":True}
+    if action == "recitationSample":
+        from chinese_recitation import anthology
+        return {"book": anthology()}
     if action == "sample":
         return {"book": json.loads(SAMPLE.read_text("utf-8"))}
     key = identifier(data.get("bookId"))

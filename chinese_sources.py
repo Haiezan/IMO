@@ -42,7 +42,7 @@ def private_dir(database):
     return Path(str(database)+".chinese")
 
 
-def upload(db, database, actor, stream, size, filename, grade, term, title):
+def upload(db, database, actor, stream, size, filename, grade, term, title, *, status="queued"):
     suffix = Path(filename).suffix.lower()
     require(suffix in FORMATS and 0 < size <= 180*1024**2, "格式或大小超出范围（最大 180 MB）。")
     require(type(grade) is int and 1 <= grade <= 6 and term in ("上册","下册"), "请选择教材年级和册别。")
@@ -71,8 +71,8 @@ def upload(db, database, actor, stream, size, filename, grade, term, title):
             os.replace(path,final)
         with db:
             db.execute("""INSERT OR IGNORE INTO chinese_sources(id,filename,extension,kind,actor,status,grade,term,title,created)
-                 VALUES(?,?,?,'家庭本地学习',?,'queued',?,?,?,?)""",
-                       (key,Path(filename).name[:180],suffix,actor,grade,term,title,int(time.time())))
+                 VALUES(?,?,?,'家庭本地学习',?,?,?,?,?,?)""",
+                       (key,Path(filename).name[:180],suffix,actor,status,grade,term,title,int(time.time())))
     finally:
         path.unlink(missing_ok=True)
     return key
@@ -114,6 +114,27 @@ def pdf_text(page,main_text=False):
             else: paragraphs.append(line)
         lines=paragraphs
     return "\n".join(lines)[:10000]
+
+
+def extract_page(db, key, page):
+    cached=db.execute("SELECT body FROM chinese_source_pages WHERE source=? AND page=?",(key,page)).fetchone()
+    require(cached,"原页不存在。",404)
+    if cached[0]: return {"text":cached[0]}
+    from chinese_coach import ocr, LIMIT
+    require(LIMIT.acquire(blocking=False),"主机正在识别，请稍后再试。",429)
+    try:
+        import pymupdf
+        database=db.execute("PRAGMA database_list").fetchone()[2]
+        with pymupdf.open(private_dir(database)/key) as pdf:
+            p=pdf[page-1]
+            scale=1450/max(p.rect.width,p.rect.height)
+            text=ocr(p.get_pixmap(matrix=pymupdf.Matrix(scale,scale),alpha=False).tobytes("png")).strip()[:10000]
+        if text:
+            with db: db.execute("UPDATE chinese_source_pages SET body=? WHERE source=? AND page=? AND body=''",(text,key,page))
+        return {"text":text}
+    except (ImportError,OSError,RuntimeError):
+        require(False,"本机文字识别暂不可用，请阅读原页。",503)
+    finally: LIMIT.release()
 
 
 def sections(doc, total):
