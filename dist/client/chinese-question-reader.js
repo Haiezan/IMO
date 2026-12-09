@@ -44,19 +44,22 @@ function chineseQuestionReader(panel, session, account) {
   const stem=control("朗读题目","speaker",prompt);
   if(q.audio)control("听材料","headphones",q.audio);
   if(session.passage?.length)control("读原文","book",session.passage.join("\n"));
+  let autoText=prompt;
   if(q.options?.length){
     const words=(list,label)=>list.map((v,i)=>label+(i+1)+"，"+v+"。").join("");
     const left=q.pairs?.length?words(q.pairs,"待配对项"):"";
-    control("读选项","speaker",left+words(q.options,q.format==="order"?"词块":"选项"));
+    const options=left+words(q.options,q.format==="order"?"词块":"选项");
+    control("读选项","speaker",options);
+    autoText+="\n"+options;
   }
   stopButton=add("停止朗读","stop",stop);stopButton.disabled=true;
   const label=document.createElement("label"),toggle=document.createElement("input");
   toggle.type="checkbox";toggle.checked=localStorage.getItem(key)==="on";
   toggle.onchange=()=>{
     localStorage.setItem(key,toggle.checked?"on":"off");
-    if(toggle.checked)read(stem,prompt);else stop();
+    if(toggle.checked)read(stem,autoText);else stop();
   };
   label.append(toggle,"自动读题");panel.append(label,note);
   panel.closest("section").addEventListener("zh-before-record",stop);
-  if(toggle.checked)read(stem,prompt);
+  if(toggle.checked)read(stem,autoText);
 }

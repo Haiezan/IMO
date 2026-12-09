@@ -67,7 +67,10 @@ def check(browser, dbpath, base, password, speech=False):
             with a.expect_response(lambda r:r.url.endswith("/api/chinese/narrate")) as choices:
                 a.get_by_role("button",name="读选项").click()
             assert choices.value.request.post_data_json["text"]=="选项1，鱼。选项2，雨。选项3，羽。"
-            a.get_by_label("自动读题").check()
+            with a.expect_response(lambda r:r.url.endswith("/api/chinese/narrate")) as full:
+                a.get_by_label("自动读题").check()
+            assert full.value.ok and full.value.body()[:4]==b"RIFF"
+            assert full.value.request.post_data_json["text"]==spoken.value.request.post_data_json["text"]+"\n"+choices.value.request.post_data_json["text"]
         a.get_by_role("radio",name="雨",exact=True).check()
         expect(a.locator(".zh-status")).to_contain_text("选项已保存")
         login(b,base+"/login#chinese","reader",password)
@@ -79,8 +82,8 @@ def check(browser, dbpath, base, password, speech=False):
         if speech:
             with a.expect_response(lambda r:r.url.endswith("/api/chinese/narrate")) as auto:
                 a.get_by_role("button",name="继续练习").click()
-            assert auto.value.ok and "读音" in auto.value.request.post_data_json["text"]
-            assert "雨" not in auto.value.request.post_data_json["text"]
+            assert auto.value.ok and auto.value.request.post_data_json["text"]==(
+                "看看题目中的字词，想一想它的读音。\n选项1，yú。选项2，yù。选项3，yǔ。")
             expect(a.get_by_label("自动读题")).to_be_checked()
         else:
             a.get_by_role("button",name="继续练习").click()
@@ -94,8 +97,10 @@ def check(browser, dbpath, base, password, speech=False):
                 expect(a.get_by_role("button",name="朗读题目")).to_have_count(0)
                 with a.expect_response(lambda r:r.url.endswith("/api/chinese/narrate")) as next_audio:
                     next_button.click()
-                assert next_audio.value.ok and "叶尖" in next_audio.value.request.post_data_json["text"]
+                assert next_audio.value.ok and next_audio.value.request.post_data_json["text"]==(
+                    "小水滴挂在“叶尖”，它在哪里？\n选项1，叶子细细的一头。选项2，树根下面。选项3，花盆底下。")
                 a.get_by_label("自动读题").uncheck()
+                expect(a.get_by_role("button",name="停止朗读")).to_be_disabled()
             else:
                 next_button.click()
         a.get_by_role("button",name="查看语文报告").click()
