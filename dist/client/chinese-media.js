@@ -47,6 +47,7 @@ const chineseMedia = (() => {
       try {
         if(recorder?.state==="recording"){recorder.stop();return;}
         if(!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder)throw Error("当前浏览器可选取录音文件，直接录音需要本机或可信 HTTPS。");
+        box.dispatchEvent(new Event("zh-before-record",{bubbles:true}));
         btn.disabled=true;
         stream=await navigator.mediaDevices.getUserMedia({audio:true});
         if(disposed){end();return;}

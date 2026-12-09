@@ -15,7 +15,7 @@ from tools.check_navigation import QuietHandler
 from student_setup import provision_student
 
 
-def check(browser, dbpath, base, password):
+def check(browser, dbpath, base, password, speech=False):
     with ExitStack() as stack:
         pages=[]
         errors=[]
@@ -43,6 +43,31 @@ def check(browser, dbpath, base, password):
         a.locator("main summary").first.click()
         expect(a.locator("main details[open]")).to_contain_text("从云里落下的水滴")
         a.get_by_role("button",name="练这一课").click()
+        if speech:
+            # Observe the real media element without substituting the voice service.
+            a.bring_to_front()
+            a.evaluate("""() => {const play=HTMLMediaElement.prototype.play;
+              HTMLMediaElement.prototype.play=function(){if(this.src.startsWith("blob:"))window.quizPlayer=this;return play.call(this);};
+            }""")
+            with a.expect_response(lambda r:r.url.endswith("/api/chinese/narrate")) as spoken:
+                a.get_by_role("button",name="朗读题目").click()
+            assert spoken.value.ok and spoken.value.body()[:4]==b"RIFF"
+            assert spoken.value.request.post_data_json["text"]=="哪个字表示从天上落下的水滴？"
+            a.wait_for_function("""() => {const audio=window.quizPlayer;
+                return audio && (audio.currentTime>0 || audio.error); }""",timeout=10000)
+            code=a.evaluate("quizPlayer.error?.code || 0")
+            # Windows Playwright WebKit on hosts without a WAV decoder reports MEDIA_ERR_SRC_NOT_SUPPORTED.
+            if code==4 and sys.platform=="win32" and browser.browser_type.name=="webkit":
+                expect(a.locator("[data-question-reader] small")).to_contain_text("没能播放")
+                print("WebKit WAV decoding unavailable; verified the voice response and error feedback")
+            else:
+                assert code==0
+                a.get_by_role("button",name="停止朗读").click()
+                assert a.evaluate("quizPlayer.paused")
+            with a.expect_response(lambda r:r.url.endswith("/api/chinese/narrate")) as choices:
+                a.get_by_role("button",name="读选项").click()
+            assert choices.value.request.post_data_json["text"]=="选项1，鱼。选项2，雨。选项3，羽。"
+            a.get_by_label("自动读题").check()
         a.get_by_role("radio",name="雨",exact=True).check()
         expect(a.locator(".zh-status")).to_contain_text("选项已保存")
         login(b,base+"/login#chinese","reader",password)
@@ -51,13 +76,28 @@ def check(browser, dbpath, base, password):
         b.get_by_role("button",name="提交答案").click()
         expect(b.locator("main")).to_contain_text("本题获得 1 积分")
         a.reload()
-        a.get_by_role("button",name="继续练习").click()
+        if speech:
+            with a.expect_response(lambda r:r.url.endswith("/api/chinese/narrate")) as auto:
+                a.get_by_role("button",name="继续练习").click()
+            assert auto.value.ok and "读音" in auto.value.request.post_data_json["text"]
+            assert "雨" not in auto.value.request.post_data_json["text"]
+            expect(a.get_by_label("自动读题")).to_be_checked()
+        else:
+            a.get_by_role("button",name="继续练习").click()
         expect(a.locator("main")).to_contain_text("第 2 / 3 题")
         for answer in ("yú","叶子细细的一头"):
             a.get_by_role("radio",name=answer,exact=True).check()
             expect(a.locator(".zh-status")).to_contain_text("选项已保存")
             a.get_by_role("button",name="提交答案").click()
-            a.get_by_role("button",name="下一题" if answer=="yú" else "查看本次完成情况").click()
+            next_button=a.get_by_role("button",name="下一题" if answer=="yú" else "查看本次完成情况")
+            if speech and answer=="yú":
+                expect(a.get_by_role("button",name="朗读题目")).to_have_count(0)
+                with a.expect_response(lambda r:r.url.endswith("/api/chinese/narrate")) as next_audio:
+                    next_button.click()
+                assert next_audio.value.ok and "叶尖" in next_audio.value.request.post_data_json["text"]
+                a.get_by_label("自动读题").uncheck()
+            else:
+                next_button.click()
         a.get_by_role("button",name="查看语文报告").click()
         expect(a.locator("main")).to_contain_text("完成 3 题 · 答对 2 题 · 获得 2 积分")
         a.get_by_role("button",name="重练",exact=True).click()
@@ -93,6 +133,7 @@ def check(browser, dbpath, base, password):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--channel", default="chrome")
+    parser.add_argument("--speech",action="store_true",help="Exercise real Mandarin speech on the family host")
     args=parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:
         path=Path(folder)/"chinese.sqlite3"
@@ -108,7 +149,7 @@ def main():
                 with sync_playwright() as p:
                     browser=p.webkit.launch() if args.channel=="webkit" else p.chromium.launch(channel=args.channel)
                     with closing(browser):
-                        check(browser,path,"http://"+host,password)
+                        check(browser,path,"http://"+host,password,args.speech)
                         print("Chinese family import, cross-device resume, reports and wallet passed",browser.version)
             finally:
                 server.shutdown()

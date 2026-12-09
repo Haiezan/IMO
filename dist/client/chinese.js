@@ -123,7 +123,11 @@ const chinesePractice = (() => {
       order=Array.isArray(s.draft)?s.draft.slice():[];
       const answerUI=q.format==="fill"?'<label>填写答案 <input data-fill value="'+esc(s.draft||"")+'"></label>':["order","pairs"].includes(q.format)?'<div data-tokens>'+q.options.map((v,i)=>button(v,"token",i)).join(" ")+'</div><p data-order>'+order.map(i=>esc(q.options[i])).join(" ")+'</p>'+button("重新排序","resetOrder"):'<fieldset class="zh-choices"><legend>选择答案</legend>'+q.options.map((o,i)=>'<label><input name="answer" type="radio" value="'+i+'" '+(s.draft===i?"checked":"")+'>'+esc(o)+'</label>').join("")+'</fieldset>';
       draw(button("返回书架","home")+title(q.kind+"练习",s.title+" · 第 "+(s.cursor+1)+" / "+s.total+" 题")+
-        '<section class="card">'+(q.pairs?'<ol>'+q.pairs.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ol>':'')+(s.passage?'<article class="zh-text">'+s.passage.map(p=>'<p>'+esc(p)+'</p>').join("")+'</article>':'')+'<h2>'+esc(q.prompt)+'</h2>'+(q.format==="picture"?'<p class="zh-pictogram" aria-label="看图认字">'+esc(q.picture)+'</p>':'')+(s.game?'<p>'+esc(s.game)+' · <progress value="'+s.cursor+'" max="'+s.total+'"></progress></p>':'')+(q.audio?button("听题目","audio"):'')+answerUI+(home.report.learning?button("给我提示","hint"):"")+
+        '<section class="card"><h2>'+esc(q.prompt)+'</h2><div class="zh-tools" data-question-reader role="group" aria-label="语音辅助读题"></div>'+
+        (q.pairs?'<ol>'+q.pairs.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ol>':'')+
+        (s.passage?'<article class="zh-text">'+s.passage.map(p=>'<p>'+esc(p)+'</p>').join("")+'</article>':'')+
+        (q.format==="picture"?'<p class="zh-pictogram" aria-label="看图认字">'+esc(q.picture)+'</p>':'')+
+        (s.game?'<p>'+esc(s.game)+' · <progress value="'+s.cursor+'" max="'+s.total+'"></progress></p>':'')+answerUI+(home.report.learning?button("给我提示","hint"):"")+
         button("提交答案","answer","",true)+'</section>');
       if(["order","pairs"].includes(q.format)){
         const tokens=[...root.querySelectorAll("[data-zh=token]")],target=root.querySelector("[data-order]");
@@ -131,6 +135,7 @@ const chinesePractice = (() => {
         tokens.forEach((b,i)=>{b.draggable=true;b.ondragstart=e=>e.dataTransfer.setData("text/plain",String(i));});target.ondragover=e=>e.preventDefault();
         target.ondrop=e=>{e.preventDefault();const v=e.dataTransfer.getData("text/plain");if(/^\d+$/.test(v))tokens[+v]?.click();};
       }
+      chineseQuestionReader(root.querySelector("[data-question-reader]"),s,account);
       if(home.report.learning)chineseAssessment.mediaAnswer(root.querySelector(".zh-status").previousElementSibling,call,s,async (text,token)=>{
         inputToken=token;
         const normalize=v=>v.trim().replace(/[\s。.!！]+$/gu,"");
@@ -240,7 +245,7 @@ const chinesePractice = (() => {
         if(zh==="unit"){const ids=new Set(book.units.find(u=>u.id===key).lessons.map(l=>l.id));for(const el of root.querySelectorAll("[data-lesson]"))if(ids.has(el.value)){el.checked=true;selected.add(el.value);}return;}
         if(["all","none","mid","final"].includes(zh)){const units=book.units.filter(u=>u.title!=="附录"),subset=zh==="mid"?units.slice(0,Math.ceil(units.length/2)):units;const ids=new Set(subset.flatMap(u=>u.lessons.map(l=>l.id)));for(const el of root.querySelectorAll("[data-lesson]")){el.checked=zh==="all"||(["mid","final"].includes(zh)&&ids.has(el.value));if(el.checked)selected.add(el.value);else selected.delete(el.value);}return;}
         if(zh==="hint"){root.querySelector(".zh-status").textContent=(await call("hint",{session:current.id})).hint;return;}
-        if(zh==="audio")return chineseMedia.speak(current.question.audio);
+
         if(zh==="token"||zh==="resetOrder"){
           if(zh==="resetOrder")order=[];else if(!order.includes(+key))order.push(+key);
           root.querySelector("[data-order]").textContent=order.map((i,n)=>(current.question.pairs?.[n]?current.question.pairs[n]+"—":"")+current.question.options[i]).join("　");
