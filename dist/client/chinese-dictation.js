@@ -15,7 +15,7 @@ function chineseDictation(host,{call,book,lesson,kind,work,back}) {
   const buttons=node("div");buttons.className="zh-tools";
   host.replaceChildren(main);main.append(tools,node("h1",kind),node("p",book.title+" · "+lesson.title),progress,prompt,form,buttons,feedback,history);
   function button(parent,name,action){
-    const b=node("button",name);b.type="button";b.className="outline";b.onclick=async()=>{
+    const b=node("button");chineseActions.set(b,name);b.type="button";b.className="outline";b.onclick=async()=>{
       try{await action();}catch(e){feedback.textContent=e.message;}
     };parent.append(b);return b;
   }

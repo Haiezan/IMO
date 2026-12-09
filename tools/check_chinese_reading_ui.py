@@ -24,10 +24,18 @@ def check(p, base, password, ai):
     p.on("pageerror",lambda e:errors.append(str(e)))
     login(p,base+"/login#chinese","reader",password)
     button=lambda name:p.get_by_role("button",name=name,exact=True)
+    expect(button("小学必背诗文").locator("use")).to_have_attribute("href",re.compile("#scroll$"))
     button("小学必背诗文").click()
+    expect(button("咏鹅").locator("svg")).to_have_count(0)
     button("咏鹅").click()
     expect(p.locator("main")).to_contain_text("骆宾王")
     first=p.locator(".zh-passage p").first
+    listen=first.get_by_role("button",name="听这一段",exact=True)
+    expect(listen.locator("svg")).to_have_attribute("aria-hidden","true")
+    expect(listen).to_have_attribute("title","听这一段")
+    assert listen.bounding_box()["width"]>=44 and listen.bounding_box()["height"]>=44
+    toggle=button("显示或隐藏拼音");toggle.click();expect(toggle).to_have_attribute("aria-pressed","true")
+    toggle.click();expect(toggle).to_have_attribute("aria-pressed","false")
     for theme in ("light","dark"):
         p.evaluate("(theme)=>document.documentElement.dataset.theme=theme",theme)
         text=first.locator("span").first
@@ -68,11 +76,20 @@ def check(p, base, password, ai):
         button("下一组释义").click();expect(entries).to_have_count(2)
         button("返回必背目录").click();button("咏鹅").click()
     button("逐句听读").click()
+    for width,height in [(390,844),(1080,810),(810,1080)]:
+        p.set_viewport_size({"width":width,"height":height})
+        p.wait_for_function("document.querySelector('.zh-transport svg use')?.getBBox().width>0")
+        assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        assert p.locator(".zh-transport").evaluate("el=>new Set(Array.from(el.children,b=>b.offsetTop)).size===1")
+        for item in p.locator(".zh-transport button").all():
+            size=item.bounding_box();assert size["width"]>=44 and size["height"]>=44
+    expect(button("暂停").locator("use")).to_have_attribute("href",re.compile("#pause$"))
+    expect(button("听第 1 句").locator("use")).to_have_attribute("href",re.compile("#speaker$"))
     with p.expect_response(lambda r:"/api/chinese/narrate" in r.url) as audio:
         button("连续播放").click()
     assert audio.value.ok
     button("暂停").click()
-    expect(button("从这句继续")).to_be_visible()
+    expect(button("从这句继续").locator("use")).to_have_attribute("href",re.compile("#play$"))
     # Hold sentence completions to exercise looping, stepping and stale callbacks.
     p.evaluate("""() => {
       window.savedSpeak=chineseMedia.speak;

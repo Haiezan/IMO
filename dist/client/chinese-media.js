@@ -41,7 +41,7 @@ const chineseMedia = (() => {
   function recorder(box,receive,notice) {
     let recorder,stream,timer,disposed=false;
     const btn=document.createElement("button"), file=document.createElement("input"),label=document.createElement("label");
-    btn.type="button";btn.textContent="开始录音";file.type="file";file.accept="audio/*";label.append("选取录音 ",file);
+    btn.type="button";chineseActions.set(btn,"开始录音");file.type="file";file.accept="audio/*";label.append("选取录音 ",file);
     const end=()=>{clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop());};
     btn.onclick=async()=>{
       try {
@@ -54,11 +54,11 @@ const chineseMedia = (() => {
         recorder.ondataavailable=e=>{if(e.data.size)parts.push(e.data);};
         recorder.onstop=async()=>{
           end();if(disposed)return;
-          btn.textContent="开始录音";btn.disabled=true;
+          chineseActions.set(btn,"开始录音");btn.disabled=true;
           try {const data=await wav(new Blob(parts,{type:recorder.mimeType}));if(!disposed)receive(data);}
           catch(e){notice(e.message);}finally{btn.disabled=false;}
         };
-        recorder.start();btn.textContent="停止录音";timer=setTimeout(()=>{if(recorder.state==="recording")recorder.stop();},58000);
+        recorder.start();chineseActions.set(btn,"停止录音");timer=setTimeout(()=>{if(recorder.state==="recording")recorder.stop();},58000);
       }catch(e){end();notice(e.message);}finally{btn.disabled=false;}
     };
     file.onchange=async()=>{try{if(file.files[0]){const v=await wav(file.files[0]);if(!disposed)receive(v);}}catch(e){notice(e.message);}};

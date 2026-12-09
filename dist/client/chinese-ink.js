@@ -29,7 +29,7 @@ function chineseInk(box,reference,initial=[]) {
   canvas.onpointermove=e=>{if(id!==e.pointerId)return;const p=pt(e);if(String(p)!==String(active.at(-1))){if(active.length===256)active=active.filter((_,i)=>i%2===0);active.push(p);paint();}};
   canvas.onpointerup=e=>{if(id!==e.pointerId)return;lines.push(active);active=null;id=null;paint();};
   canvas.onpointercancel=()=>{active=null;id=null;paint();};
-  function button(name,fn){const b=document.createElement("button");b.type="button";b.textContent=name;b.onclick=fn;controls.append(b);}
+  function button(name,fn){const b=document.createElement("button");b.type="button";chineseActions.set(b,name);b.onclick=fn;controls.append(b);}
   if(reference.length)button("笔顺演示",()=>{clearInterval(frame);示范=0;paint();frame=setInterval(()=>{if(!canvas.isConnected||示范>=reference.length){clearInterval(frame);示范=0;}else 示范+=0.125;paint();},65);});
   button("撤销一笔",()=>{lines.pop();paint();});button("重新书写",()=>{lines.length=0;paint();});
   mode.onchange=grid.onchange=paint;paint();

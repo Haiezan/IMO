@@ -1,5 +1,6 @@
 """Browser acceptance for Chinese writing, ink, games, reports and file ingestion in a temporary family."""
 import argparse
+import re
 import json
 from contextlib import closing
 from pathlib import Path
@@ -34,7 +35,7 @@ def check(browser,base,password,uid,fake_microphone):
         if fake_microphone:
             ctx.grant_permissions(["microphone"],origin=base)
             p.get_by_role("button",name="开始录音").click()
-            expect(p.get_by_role("button",name="停止录音")).to_be_visible()
+            expect(p.get_by_role("button",name="停止录音").locator("use")).to_have_attribute("href",re.compile("#stop$"))
             # Wait for an actual non-empty MediaRecorder chunk.
             p.wait_for_timeout(1100)
             p.get_by_role("button",name="停止录音").click()
@@ -45,6 +46,7 @@ def check(browser,base,password,uid,fake_microphone):
                 audio.setparams((1,2,16000,0,"NONE",""));audio.writeframes(bytes(32000))
             p.locator('input[accept="audio/*"]').set_input_files({"name":"家庭录音.wav","mimeType":"audio/wav","buffer":buf.getvalue()})
         expect(p.locator(".zh-studio audio")).to_be_visible(timeout=12000)
+        expect(p.get_by_role("button",name="开始录音").locator("use")).to_have_attribute("href",re.compile("#microphone$"))
         p.get_by_role("button",name="保存到作品集").click();expect(p.locator(".zh-studio [role=status]")).to_contain_text("第 1 版")
         p.get_by_role("button",name="返回课文").click()
         p.get_by_role("button",name="写作",exact=True).click()

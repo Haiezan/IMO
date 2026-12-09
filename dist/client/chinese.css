@@ -1,4 +1,13 @@
 .zh-study {max-width:72rem;margin-inline:auto;display:grid;gap:1rem}
+.zh-study button:not([hidden]):has(>.zh-glyph){display:inline-flex;align-items:center;justify-content:center;gap:.42rem;min-width:44px;min-height:44px;vertical-align:middle}
+.zh-study .zh-glyph{flex:none;width:1.35rem;height:1.35rem;margin:0;color:inherit}
+.zh-action-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.zh-study button:has(>.zh-action-sr){position:relative;width:44px;padding:0}
+.zh-study .zh-tools button[aria-pressed="true"]{background:var(--brand);color:var(--brand-on)}
+.zh-study .zh-transport{display:grid;grid-template-columns:repeat(4,minmax(0,5.6rem));gap:.4rem}
+.zh-study .zh-transport button:not([hidden]):has(>.zh-glyph){flex-direction:column;min-width:44px;padding:.35rem .1rem;min-height:3.6rem;gap:.15rem;line-height:1.2}
+.zh-transport .zh-action-caption{font-size:.83rem}
+.zh-study .zh-transport .zh-glyph{width:1.5rem;height:1.5rem}
 .zh-study>button {justify-self:start}
 .zh-study .zh-title {display:block;position:static;background:none;border:0;padding:0;height:auto;box-shadow:none}
 .zh-title h1 {margin:.4rem 0;color:var(--ink);font-size:clamp(1.65rem,4vw,2.5rem)}

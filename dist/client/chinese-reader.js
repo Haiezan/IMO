@@ -9,12 +9,12 @@ function chineseReader(box,sections,{autoplay=false,rate=0.85,allowRecord=true}=
   }
   if(!lines.length){box.textContent="这部分还没有可朗读的文字。";return;}
   const node=(tag,text)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
-  const tools=node("div");tools.className="zh-tools";
+  const tools=node("div");tools.className="zh-tools zh-transport";
   const settings=node("div");settings.className="zh-tools";
   const list=node("div");list.className="zh-reader-lines zh-passage";list.setAttribute("aria-label","逐句原文");
   const status=node("p");status.setAttribute("aria-live","polite");
   box.append(tools,settings,status,list);
-  function button(parent,name,fn){const b=node("button",name);b.type="button";b.className="outline";b.onclick=fn;parent.append(b);return b;}
+  function button(parent,name,fn,options){const b=node("button");chineseActions.set(b,name,options);b.type="button";b.className="outline";b.onclick=fn;parent.append(b);return b;}
   function field(parent,name,input){const label=node("label",name+" ");label.append(input);parent.append(label);return input;}
   function select(name,options,value){
     const s=node("select");for(const [key,label] of options)s.add(new Option(label,key));
@@ -33,7 +33,7 @@ function chineseReader(box,sections,{autoplay=false,rate=0.85,allowRecord=true}=
   const first=number("从第几句",1),last=number("到第几句",lines.length);
   const rows=lines.map((line,i)=>{
     const row=node("div");row.className="zh-reader-row";
-    button(row,"听第 "+(i+1)+" 句",()=>start(i,false));
+    button(row,"听第 "+(i+1)+" 句",()=>start(i,false),{compact:true,symbol:"speaker"});
     const text=node("span",line.text);row.append(text);
     if(line.title&&(!i||lines[i-1].title!==line.title))list.append(node("h3",line.title));
     list.append(row);return row;
@@ -56,7 +56,7 @@ function chineseReader(box,sections,{autoplay=false,rate=0.85,allowRecord=true}=
   }
   function stop(){
     token++;playing=false;chineseMedia.stop();rows[index].classList.remove("zh-speaking");
-    play.textContent="从这句继续";position();
+    chineseActions.set(play,"从这句继续");position();
   }
   function start(at,continuous){
     stop();complete=false;continuousMode=continuous;
@@ -72,7 +72,7 @@ function chineseReader(box,sections,{autoplay=false,rate=0.85,allowRecord=true}=
     const speak=i=>{
       if(active!==token||!box.isConnected||document.hidden)return;
       if(i!==index){rows[index].removeAttribute("aria-current");rows[index].classList.remove("zh-speaking");resetMic();}
-      index=i;playing=true;position();play.textContent="重新播放本句";rows[i].classList.add("zh-speaking");
+      index=i;playing=true;position();chineseActions.set(play,"重新播放本句");rows[i].classList.add("zh-speaking");
       const bounds=list.getBoundingClientRect(),r=rows[i].getBoundingClientRect();
       if(r.top<bounds.top||r.bottom>bounds.bottom)list.scrollTop+=r.top-bounds.top;
       chineseMedia.speak(lines[i].text,Number(speed.value),err=>{
@@ -81,7 +81,7 @@ function chineseReader(box,sections,{autoplay=false,rate=0.85,allowRecord=true}=
         if(repeat==="one")return speak(i);
         if(repeat==="range")return speak(i===b?a:i+1);
         if(continuous&&i+1<lines.length)return speak(i+1);
-        stop();complete=continuous;play.textContent=complete?"从头播放":"从这句继续";
+        stop();complete=continuous;chineseActions.set(play,complete?"从头播放":"从这句继续");
       });
     };
     speak(at);

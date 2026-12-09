@@ -2,8 +2,13 @@
 document.addEventListener("click",e=>{if(e.target.closest("[data-zh-park]"))sessionStorage.setItem("zh-open-games","yes");},true);
 const chinesePractice = (() => {
   const esc = value => escapeHtml(value);
-  const button = (label, act, value="", primary=false) =>
-    '<button type="button" class="'+(primary?"primary":"outline")+'" data-zh="'+act+'" data-key="'+esc(value)+'">'+esc(label)+'</button>';
+  const button = (label, act, value="", primary=false) => {
+    const compact=act==="para";
+    const toggle=act==="pinyin"||act==="font";
+    const caption=act==="pinyin"?"拼音":act==="font"?"字号":label;
+    const content=["token","learnChar","saved","game","fromShelf"].includes(act)?esc(label):chineseActions.markup(label,compact,undefined,caption);
+    return '<button type="button" class="'+(primary?"primary":"outline")+'" data-zh="'+act+'" data-key="'+esc(value)+'"'+((compact||toggle)?' title="'+esc(label)+'" aria-label="'+esc(label)+'"':'')+(toggle?' aria-pressed="false"':'')+'>'+content+'</button>';
+  };
   async function request(account, action, values={}) {
     const r = await fetch("/api/chinese",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({...values,owner:account,action})});
@@ -265,8 +270,8 @@ const chinesePractice = (() => {
             paragraph.classList.remove("zh-speaking");if(err)showError(Error("此设备未能播放当前语音。"));
           });return;
         }
-        if(zh==="font"){root.querySelector(".zh-passage").classList.toggle("zh-large");return;}
-        if(zh==="pinyin"){const a=root.querySelector(".zh-passage");a.classList.toggle("zh-annotated");a.querySelectorAll("p>span").forEach((s,i)=>{const arr=lesson.annotation?.[i];if(!arr||!a.classList.contains("zh-annotated"))s.textContent=lesson.paragraphs[i];else s.innerHTML=arr.map(([c,p])=>p?'<ruby>'+esc(c)+'<rt>'+esc(p)+'</rt></ruby>':esc(c)).join("");});return;}
+        if(zh==="font"){b.setAttribute("aria-pressed",root.querySelector(".zh-passage").classList.toggle("zh-large"));return;}
+        if(zh==="pinyin"){const a=root.querySelector(".zh-passage");b.setAttribute("aria-pressed",a.classList.toggle("zh-annotated"));a.querySelectorAll("p>span").forEach((s,i)=>{const arr=lesson.annotation?.[i];if(!arr||!a.classList.contains("zh-annotated"))s.textContent=lesson.paragraphs[i];else s.innerHTML=arr.map(([c,p])=>p?'<ruby>'+esc(c)+'<rt>'+esc(p)+'</rt></ruby>':esc(c)).join("");});return;}
         if(zh==="works"){const r=await call("workList");draw(button("返回书架","home")+title("我的作品集")+(r.works.length?r.works.map(w=>'<div class="zh-row"><span>'+esc(w.title)+' · '+esc(w.stage)+'</span>'+button("打开作品","work",w.id)+'</div>').join(""):'<p>从一篇课文进入写作、书写或朗读，保存后就会出现在这里。</p>'));return;}
         if(zh==="work"){const w=await call("workRead",{id:+key});book=home.books.find(b=>b.id===w.book);if(!book)throw Error("当前学习范围中没有该教材。");lesson=await call("lesson",{book:book.id,lesson:w.lesson,work:w.id});return studio(w.kind,w);}
 

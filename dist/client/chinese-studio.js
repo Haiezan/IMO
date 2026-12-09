@@ -10,7 +10,7 @@ function chineseStudio(host,{call,book,lesson,back,kind,work,game}) {
   const main=node("section");main.className="card zh-studio";
   const controls=node("div"), fields=node("div");fields.className="zh-form";
   function button(parent,text,fn){
-    const b=node("button",text);b.type="button";b.className="outline";b.onclick=async()=>{b.disabled=true;
+    const b=node("button");chineseActions.set(b,text);b.type="button";b.className="outline";b.onclick=async()=>{b.disabled=true;
       try{await fn();}catch(e){notice(e.message);}finally{b.disabled=false;}};parent.append(b);return b;
   }
   function field(parent,label,el){const wrap=node("label",label);wrap.append(el);parent.append(wrap);return el;}
