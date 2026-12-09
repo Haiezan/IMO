@@ -36,6 +36,32 @@ class ChineseStudyTests(unittest.TestCase):
     def publish(self):
         return self.post("publish",admin=True,bookId=self.key,**self.draft)
 
+    def test_home_matches_account_grade_term_and_manual_choice(self):
+        self.publish()
+        for key,grade,term in [("g1b",1,"下册"),("g4a",4,"上册")]:
+            book=dict(self.book,id=key,grade=grade,term=term)
+            draft=self.post("import",admin=True,original=True,book=book,bookId=key,version=0)
+            self.post("publish",admin=True,bookId=key,**draft)
+        with closing(lan.connect(self.path)) as db:
+            uid=lan.insert_student(db,"fourth","temporary-password",4)
+        fourth=(uid,"fourth",False,4)
+        for day,expected in [("2026-01-31",self.key),("2026-02-01","g1b"),("2026-07-31","g1b"),("2026-08-01",self.key)]:
+            with patch.object(study,"today",return_value=day):
+                self.assertEqual(self.post("home")["match"]["book"],expected)
+                self.assertEqual(self.post("home",account=fourth)["match"]["book"],"g4a")
+        self.assertIsNone(self.post("home",account=(*fourth[:3],5))["match"]["book"])
+        self.post("selectBook",book="g4a")
+        self.assertEqual(self.post("home")["match"]["source"],"manual")
+        self.assertEqual(self.post("home",account=fourth)["match"]["source"],"auto")
+        cfg=dict(count=8,minutes=8,book=self.key,units=[],goal="综合")
+        self.post("configure",admin=True,student=self.student[0],**cfg)
+        self.assertEqual(self.post("home")["match"]["source"],"locked")
+        self.post("selectBook",book=None,code=403)
+        self.post("configure",admin=True,student=self.student[0],**dict(cfg,book=""))
+        self.assertEqual(self.post("home")["match"]["book"],"g4a")
+        self.post("selectBook",book=None)
+        self.assertEqual(self.post("home")["match"]["source"],"auto")
+
     def start(self, token="one", **scope):
         return self.post("start", book=self.key, revision=self.rev, lessons=["rain"], request=token, **scope)
 

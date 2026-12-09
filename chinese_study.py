@@ -147,7 +147,9 @@ def start(db, account, data):
         require(lesson_ids and set(lesson_ids) <= {l["id"] for l in lessons}, "请选择本册课文。")
     daily_signature=None
     if data.get("mode")=="每日":
-        daily_signature=hashlib.sha256((scope+catalog.encode(learning.settings(db,owner))).encode()).hexdigest()
+        plan_settings=learning.settings(db,owner)
+        plan_settings.pop("preferredBook",None)
+        daily_signature=hashlib.sha256((scope+catalog.encode(plan_settings)).encode()).hexdigest()
         existing=db.execute("SELECT session FROM chinese_daily_sets WHERE owner=? AND day=? AND signature=?",(owner,today(),daily_signature)).fetchone()
         if existing: return session_view(db,owner,existing[0])[0]
     candidates = [q for l in lessons if review or l["id"] in lesson_ids for q in l["questions"]
@@ -261,6 +263,17 @@ def student_action(db, account, data):
     action = data.get("action")
     if action == "report":
         return report(db,owner)
+    if action == "selectBook":
+        cfg=learning.settings(db,owner)
+        require(not cfg["book"],"家长已指定教材。",403)
+        key=data.get("book")
+        if key is None:
+            cfg.pop("preferredBook",None)
+        else:
+            catalog.published(db,catalog.identifier(key))
+            cfg["preferredBook"]=key
+        db.execute("INSERT OR REPLACE INTO chinese_plans VALUES(?,?)",(owner,catalog.encode(cfg)))
+        return {"ok":True}
     if action == "home":
         cfg=learning.settings(db,owner)
         rows = db.execute("""SELECT s.id FROM chinese_sessions s JOIN chinese_books b ON s.book=b.book
@@ -278,7 +291,19 @@ def student_action(db, account, data):
                 b["skills"]=sorted({q["skill"] for l in permitted for q in l["questions"]})
         bookmark=db.execute("SELECT book,lesson,page FROM chinese_bookmarks WHERE owner=?",(owner,)).fetchone()
         visible=bookmark and any(b["id"]==bookmark[0] and any(l["id"]==bookmark[1] for u in b["units"] for l in u["lessons"]) for b in books)
-        return {"books":books,"active":active,"bookmark":dict(zip(("book","lesson","page"),bookmark)) if visible else None,
+        day=today()
+        term="下册" if 2<=date.fromisoformat(day).month<=7 else "上册"
+        grade=account[3]
+        same_grade=[b for b in books if b["grade"]==grade and b["id"]!="primary-recitations"]
+        recommended=min(same_grade,key=lambda b:(b["term"]!=term,b["rights"]!="家庭本地学习",b["id"]),default=None)
+        default=recommended["id"] if recommended else None
+        source="locked" if cfg["book"] else "manual" if cfg.get("preferredBook") else "auto"
+        chosen=cfg["book"] or cfg.get("preferredBook") or default
+        match=dict(source=source,grade=grade,term=term,defaultBook=default,book=next((b["id"] for b in books if b["id"]==chosen),None))
+        match["cover"]=bool(match["book"] and not cfg["units"] and db.execute(
+            "SELECT 1 FROM chinese_sources WHERE 'src-'||substr(id,1,20)=? AND extension IN ('.pdf','.jpg','.jpeg','.png')",
+            (match["book"],)).fetchone())
+        return {"books":books,"match":match,"day":day,"active":active,"bookmark":dict(zip(("book","lesson","page"),bookmark)) if visible else None,
                 "report":report(db,owner)}
     if action=="bookmark":
         key,rev,l=portfolio.scope(db,owner,data)

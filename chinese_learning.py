@@ -51,6 +51,8 @@ def configure(db,uid,d):
         b=catalog.lookup(db,cfg["book"],catalog.published(db,cfg["book"]))
         require(set(cfg["units"])<={u["id"] for u in b["units"]},"请选择本书的单元。")
     else: require(cfg["book"]=="" and not cfg["units"],"请先选书。")
+    preferred=settings(db,uid).get("preferredBook")
+    if preferred:cfg["preferredBook"]=preferred
     db.execute("INSERT OR REPLACE INTO chinese_plans VALUES(?,?)",(uid,catalog.encode(cfg)))
     return cfg
 
