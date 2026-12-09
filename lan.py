@@ -1136,7 +1136,7 @@ if __name__ == "__main__":
     port = server.server_port
     server.hosts = {f"{host}:{port}"}
     loopback_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
-    with server:
+    with server, chinese_study.assessment.worker(args.database):
         if not args.bind and host != "127.0.0.1":
             with lan_tls.FamilyServer(("127.0.0.1", port), Handler) as local:
                 local.tls = server.tls

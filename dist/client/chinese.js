@@ -106,11 +106,13 @@ const chinesePractice = (() => {
       const r=await call("draft",{session:current.id,slot:current.cursor,version:current.version,choice});
       current=r.session;root.querySelector(".zh-status").textContent="选项已保存，可在其他设备继续。";
     }
+    let inputToken;
     function renderSession(s, feedback=null) {
-      current=s;
+      current=s;inputToken=null;
       if(feedback) {
         draw(title(feedback.correct?"答对了":"再看一看",s.title)+'<section class="card"><p>参考答案：'+esc(feedback.expected)+'</p><p>'+esc(feedback.explanation)+'</p><p>本题获得 '+feedback.points+' 积分</p>'+
           button(s.cursor===s.total?"查看本次完成情况":"下一题","next","",true)+'</section>');
+        if(feedback.assessment)chineseAssessment.mount(root.querySelector("section.card"),call,{id:feedback.assessment,state:"queued"});
         return;
       }
       if(!s.question) {
@@ -129,6 +131,24 @@ const chinesePractice = (() => {
         tokens.forEach((b,i)=>{b.draggable=true;b.ondragstart=e=>e.dataTransfer.setData("text/plain",String(i));});target.ondragover=e=>e.preventDefault();
         target.ondrop=e=>{e.preventDefault();const v=e.dataTransfer.getData("text/plain");if(/^\d+$/.test(v))tokens[+v]?.click();};
       }
+      if(home.report.learning)chineseAssessment.mediaAnswer(root.querySelector(".zh-status").previousElementSibling,call,s,async (text,token)=>{
+        inputToken=token;
+        const normalize=v=>v.trim().replace(/[\s。.!！]+$/gu,"");
+        if(q.format==="fill"){
+          const field=root.querySelector("[data-fill]");field.value=text.trim();await draft(field.value);return true;
+        }
+        if(["order","pairs"].includes(q.format)){
+          const words=text.trim().split(/[、，,；;\s]+/u).filter(Boolean);
+          const indexes=words.map(w=>q.options.indexOf(w));
+          if(indexes.length!==q.options.length||indexes.includes(-1)||new Set(indexes).size!==indexes.length)return false;
+          order=indexes;await draft(order);root.querySelector("[data-order]").textContent=order.map((n,i)=>(q.pairs?.[i]?q.pairs[i]+"—":"")+q.options[n]).join("　");return true;
+        }
+        let index=q.options.findIndex(v=>normalize(v)===normalize(text));
+        const letter=normalize(text).match(/^(?:选项?|答案是)?\s*([A-Z])$/iu);
+        if(index<0&&letter)index=letter[1].toUpperCase().charCodeAt(0)-65;
+        if(index<0||index>=q.options.length)return false;
+        root.querySelectorAll('input[name="answer"]')[index].checked=true;await draft(index);return true;
+      });
       if(s.mode==="游戏")pulse=setInterval(()=>{if(!root.isConnected){clearInterval(pulse);return;}call("gamePulse",{session:s.id}).catch(showError);},12000);
       if(s.draft!==null)root.querySelector(".zh-status").textContent="已恢复选项，可继续作答。";
     }
@@ -146,6 +166,14 @@ const chinesePractice = (() => {
       draw(button("返回书架","home")+title("语文学习报告","近七天 · 北京时间")+
         '<section class="card"><h2>练习记录</h2><p>'+totals(r)+'</p>'+r.days.map(d=>'<p>'+esc(d.day)+'　'+totals(d)+'</p>').join("")+'</section>'+
         '<section class="card"><h2>待巩固的知识点</h2>'+(r.mistakes.length?r.mistakes.map((m,i)=>'<div class="zh-row"><span>'+esc([m.unit,m.lesson,m.skill].filter(Boolean).join(" · "))+'</span>'+(m.available?button("重练","review",i)+(r.learning?button("练同类题","variant",i)+button("换一种练法","relearn",i):""):"当前教材范围不可用")+'</div>').join(""):'<p>目前没有待巩固的教材错题。</p>')+'</section>');
+      if(r.assessments?.length){
+        const section=document.createElement("details");section.className="card";
+        const heading=document.createElement("summary");heading.textContent="最近作答的 AI 评价";section.append(heading);
+        section.ontoggle=()=>{if(!section.open||section.children.length>1)return;
+          for(const v of r.assessments){const entry=document.createElement("details"),label=document.createElement("summary");label.textContent=v.title+" · "+(v.result||"查看评价");entry.append(label);section.append(entry);
+            entry.ontoggle=()=>{if(entry.open&&entry.children.length===1)chineseAssessment.mount(entry,call,v);};}
+        };root.querySelector(".zh-status").before(section);
+      }
       home.report=r;if(!r.learning)return;
       const l=r.learning,records=r.works, byKind=new Map();
       for(const s of l.mastery){const a=byKind.get(s.kind)||[0,0,new Set()];a[0]+=s.correct;a[1]+=s.attempts;a[2].add(s.skill);byKind.set(s.kind,a);}
@@ -295,7 +323,7 @@ const chinesePractice = (() => {
           if(["order","pairs"].includes(current.question.format)&&order.length!==current.question.options.length)throw Error("请把词块排完整。");
           if(current.question.format==="fill"&&root.querySelector("[data-fill]").value.trim()!==current.draft)await draft(root.querySelector("[data-fill]").value);
           if(current.draft===null)throw Error("请先选择答案。");
-          const r=await call("answer",{session:current.id,version:current.version,slot:current.cursor,choice:current.draft});
+          const r=await call("answer",{session:current.id,version:current.version,slot:current.cursor,choice:current.draft,inputToken});
           renderSession(r.session,r.feedback);
           synchronize();
         }

@@ -29,10 +29,20 @@ async function chineseAdminView(view, params) {
       await call("batchGenerate",{book:m.book,lessons:ids,question:"围绕知识点“"+m.skill+"”设计不同情境的强化练习，答案须有原文依据。",request:Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-")});
       view.append(node("p","强化练习已进入后台队列。请在教材管理中审核生成的草稿。"));
     }));
+    if(r.assessments?.length){
+      const recent=node("details");recent.append(node("summary","最近作答的 AI 评价"));
+      for(const a of r.assessments){
+        const item=node("details");item.append(node("summary",a.title+" · "+(a.result||(a.state==="failed"?"暂未完成":"评阅中"))));
+        if(a.result)item.append(node("p",a.comment),node("p","下一步："+a.suggestion),node("p","评价依据："+a.basis));
+        recent.append(item);
+      }
+      view.append(recent);
+    }
     view.append(node("h2","学生作品"));
     for(const w of r.works)view.append(action(w.title+" · "+w.stage,async()=>{
       const doc=await call("workRead",{student,id:w.id}),detail=node("div"),feedback=node("textarea");
       for(const v of doc.versions){detail.append(node("h3","第 "+v.version+" 版 · "+v.stage),node("p",v.body),node("p",Object.values(v.detail.feedback||{}).join(" ")));
+        if(v.assessment)detail.append(node("p","AI 评价："+(v.assessment.result?[v.assessment.result,v.assessment.comment,v.assessment.suggestion].join(" · "):v.assessment.state==="failed"?"暂未完成":"评阅中")));
         if(["生字默写","背诵默写"].includes(doc.kind)){
           if(v.detail.char)detail.append(node("p","默写生字："+v.detail.char));
           if(typeof v.detail.correct==="boolean")detail.append(node("p",v.detail.correct?"文字核对正确。":"还有需要订正的字。"));

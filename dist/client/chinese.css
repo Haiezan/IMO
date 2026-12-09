@@ -8,6 +8,7 @@
 .zh-study .zh-transport button:not([hidden]):has(>.zh-glyph){flex-direction:column;min-width:44px;padding:.35rem .1rem;min-height:3.6rem;gap:.15rem;line-height:1.2}
 .zh-transport .zh-action-caption{font-size:.83rem}
 .zh-study .zh-transport .zh-glyph{width:1.5rem;height:1.5rem}
+.zh-assessment{background:var(--surface-2);border-inline-start:3px solid var(--brand);padding:.8rem 1rem;margin-block:.8rem;border-radius:.6rem;white-space:pre-line;overflow-wrap:anywhere}
 .zh-study>button {justify-self:start}
 .zh-study .zh-title {display:block;position:static;background:none;border:0;padding:0;height:auto;box-shadow:none}
 .zh-title h1 {margin:.4rem 0;color:var(--ink);font-size:clamp(1.65rem,4vw,2.5rem)}

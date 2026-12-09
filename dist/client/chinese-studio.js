@@ -75,7 +75,7 @@ function chineseStudio(host,{call,book,lesson,back,kind,work,game}) {
       if(el.tagName==="AUDIO")el.controls=true;else el.alt="所选作文照片";play.replaceChildren(el);notice("附件可预览，保存后可跨设备查看。");}
     attachments.addEventListener("click",()=>{if(reader)reader.stop();else chineseMedia.stop();},true);
     cancelRecorder=chineseMedia.recorder(attachments,receive,notice);
-    if(kind==="写作"){const f=node("input");f.type="file";f.accept="image/*";field(attachments,"选择手写作文照片",f);
+    if(["写作","阅读回应","句子表达"].includes(kind)){const f=node("input");f.type="file";f.accept="image/*";field(attachments,kind==="写作"?"选择手写作文照片":"选择作答照片",f);
       f.onchange=async()=>{try{if(f.files[0])receive(await chineseMedia.photo(f.files[0]));}catch(e){notice(e.message);}};}
     button(attachments,"识别为文字",async()=>{if(!media)throw Error("请先录音或选取附件。");
       notice("正在本机识别…");const photo=media.startsWith("data:image");const r=await call(photo?"photoText":"transcribe",{...scope,media:media.split(",")[1],mime:photo?"image/jpeg":"audio/wav"});
@@ -92,14 +92,17 @@ function chineseStudio(host,{call,book,lesson,back,kind,work,game}) {
     if(ink)Object.assign(d,{char:char?.value,syllable:syllable?.value,mode:ink.mode.value,strokes:ink.lines});
     if(media)Object.assign(d,{media:media.split(",")[1],mime:media.startsWith("data:image")?"image/jpeg":"audio/wav"});
     record=await call("workSave",d);request=requestId();media="";if(stage)stage.value="修改稿";
-    const detail=record.versions.at(-1).detail;
+    const latest=record.versions.at(-1),detail=latest.detail;
+    main.querySelector(":scope > .zh-assessment")?.remove();chineseAssessment.mount(main,call,latest.assessment);
     notice("已保存第 "+record.version+" 版。"+Object.values(detail.feedback||{}).join(" ")+(detail.alignment?" 对照全文有 "+detail.alignment.length+" 处差异。":""));
   });
   if(game)heartbeat=setInterval(()=>{if(document.hidden)return;call("studioGame",{game}).catch(e=>{clearInterval(heartbeat);fields.inert=true;notice(e.message);});},12000);
-  if(record){const history=node("details");history.append(node("summary","历史版本 · "+record.version));
+  if(record){chineseAssessment.mount(main,call,previous.assessment);const history=node("details");history.append(node("summary","历史版本 · "+record.version));
     for(const v of record.versions){history.append(node("h3","第 "+v.version+" 版 · "+v.stage),node("p",v.body),node("p",Object.values(v.detail.feedback||{}).join(" ")));
+      const priorReview=v.assessment?node("p","AI 评价："+chineseAssessment.summary(v.assessment)):null;
+      if(priorReview)history.append(priorReview);
       if(v.detail.alignment)for(const a of v.detail.alignment)history.append(node("p","原文「"+a.原文+"」 / 输入「"+a.输入+"」"));
-      if(v.mime){const el=node(v.mime==="audio/wav"?"audio":"img");el.src="/api/chinese/attachment?"+new URLSearchParams({id:record.id,version:v.version});if(el.tagName==="AUDIO")el.controls=true;history.append(el);const remove=button(history,"删除此版附件",async()=>{if(confirm("删除本版附件，保留文字稿？")){await call("mediaDelete",{id:record.id,version:record.version,attachmentVersion:v.version});el.remove();remove.remove();notice("已删除附件。");}});}
+      if(v.mime){const el=node(v.mime==="audio/wav"?"audio":"img");el.src="/api/chinese/attachment?"+new URLSearchParams({id:record.id,version:v.version});if(el.tagName==="AUDIO")el.controls=true;history.append(el);const remove=button(history,"删除此版附件",async()=>{if(confirm("删除本版附件和对应 AI 评价，保留文字稿？")){await call("mediaDelete",{id:record.id,version:record.version,attachmentVersion:v.version});el.remove();remove.remove();priorReview?.remove();if(v.version===record.version)main.querySelector(":scope > .zh-assessment")?.remove();notice("已删除附件及对应评价。");}});}
     }
     fields.append(history,node("p",record.review||"尚无家长评语"));
     button(fields,"删除这份作品",async()=>{if(confirm("删除作品及所有版本、照片和录音？")){await call("workDelete",{id:record.id,version:record.version});await back();}});

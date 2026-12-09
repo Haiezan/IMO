@@ -5,7 +5,7 @@ function chineseDictation(host,{call,book,lesson,kind,work,back}) {
   const canAdvance=()=>glyph&&index+1<items.length&&!(work&&items[index].fromPage);
   let current=work,index=glyph&&work?items.findIndex(x=>x.char===previous.detail.char):0;
   if(index<0)index=0;
-  let ink,request,lastPayload,stored;
+  let ink,request,lastPayload,stored,paper="";
   const node=(tag,text)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
   const main=node("section");main.className="card zh-studio";
   const tools=node("div");tools.className="zh-tools";
@@ -31,12 +31,13 @@ function chineseDictation(host,{call,book,lesson,kind,work,back}) {
     if(previous)range.value=String(previous.detail.part);range.disabled=!!work;
     range.onchange=()=>{chineseMedia.stop();feedback.replaceChildren();};
     const photo=node("input");photo.type="file";photo.accept="image/*";
-    const photoLabel=node("label","识别纸上默写照片");photoLabel.append(photo);form.append(photoLabel);
+    const photoLabel=node("label","识别纸上默写照片");photoLabel.append(photo);form.append(photoLabel,node("small","核对并保存时，AI 会一并评阅所选原图。"));
+    const remove=button(form,"移除本次照片",()=>{paper="";remove.hidden=true;feedback.textContent="已移除本次照片。";});remove.dataset.paperRemove="";remove.hidden=true;
     photo.onchange=async()=>{
       const file=photo.files?.[0];if(!file)return;
-      main.inert=true;
+      paper="";remove.hidden=true;main.inert=true;
       try{
-        const image=await chineseMedia.photo(file);
+        const image=await chineseMedia.photo(file);paper=image;remove.hidden=false;
         const result=await call("photoText",{book:book.id,lesson:lesson.id,revision:current?.revision||book.revision,
           ...(current?{id:current.id}:{}),mime:"image/jpeg",media:image.split(",")[1]});
         if(result.text)answer.value+=(answer.value?"\n":"")+result.text;
@@ -56,7 +57,7 @@ function chineseDictation(host,{call,book,lesson,kind,work,back}) {
   }
   function review(v,region){
     const d=v.detail;
-    region.append(node("p",d.correct===true?"文字核对正确。":d.correct===false?"对照下面的差异，再订正一次。":"手写笔迹已保存，请对照范字核对。"));
+    region.append(node("p",d.correct===true?"文字核对正确。":d.correct===false?"对照下面的差异，再订正一次。":v.mime==="image/jpeg"?"默写照片已提交评阅。":"手写笔迹已保存，请对照范字核对。"));
     if(glyph)region.append(node("p","本题生字："+d.char));
     for(const diff of d.alignment||[]){
       const at="第 "+diff.位置+" 字";
@@ -69,7 +70,15 @@ function chineseDictation(host,{call,book,lesson,kind,work,back}) {
     if(!current)return;
     history.append(node("summary","历史版本 · "+current.version));
     for(const v of current.versions){
-      history.append(node("h3","第 "+v.version+" 版"),node("p",v.body));review(v,history);
+      history.append(node("h3","第 "+v.version+" 版"),node("p",v.body));review(v,history);if(v.assessment)history.append(node("p","AI 评价："+chineseAssessment.summary(v.assessment)));
+      if(v.mime==="image/jpeg"){
+        const img=node("img");img.loading="lazy";img.alt="本版默写照片";img.src="/api/chinese/attachment?"+new URLSearchParams({id:current.id,version:v.version});history.append(img);
+        button(history,"删除此版附件",async()=>{
+          if(!confirm("删除这版照片和对应的 AI 评价？"))return;
+          await call("mediaDelete",{id:current.id,version:current.version,attachmentVersion:v.version});
+          current=await call("workRead",{id:current.id});render(current.versions.at(-1));
+        });
+      }
     }
   }
   function render(saved){
@@ -77,23 +86,23 @@ function chineseDictation(host,{call,book,lesson,kind,work,back}) {
     progress.textContent=glyph?"本课生字 "+(index+1)+" / "+items.length:"按记忆填写。核对时忽略标点、空格和换行。";
     answer.value=saved?.body||"";feedback.replaceChildren();request=null;lastPayload=null;
     if(glyph)drawInk(saved?.detail.strokes||[]);
-    if(saved)review(saved,feedback);
+    if(saved){review(saved,feedback);chineseAssessment.mount(feedback,call,saved.assessment);}
     next.hidden=!stored||!canAdvance();
     versions();
   }
   const save=button(buttons,"核对并保存",async()=>{
     const body=answer.value.trim(),strokes=glyph?ink.lines:undefined;
-    if(!body&&!strokes?.length)throw Error("请先写下答案。");
+    if(!body&&!strokes?.length&&!paper)throw Error("请先写下答案。");
     const payload={book:book.id,revision:current?.revision||book.revision,lesson:lesson.id,kind,
       title:(lesson.title+" · "+kind+(glyph?" · "+items[index].char:range.value==="-1"?" · 全文":" · 第 "+(Number(range.value)+1)+" 段")).slice(0,100),stage:"练习记录",body,...(glyph?{char:items[index].char,strokes}:{part:Number(range.value)}),
-      ...(current?{id:current.id,version:current.version}:{})};
+      ...(paper?{media:paper.split(",")[1],mime:"image/jpeg"}:{}),...(current?{id:current.id,version:current.version}:{})};
     const raw=JSON.stringify(payload);
     if(lastPayload!==raw){request=Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");lastPayload=raw;}
     main.inert=true;
     try{
-      current=await call("workSave",{...payload,request});range.disabled=true;
+      current=await call("workSave",{...payload,request});paper="";const fileButton=form.querySelector("[data-paper-remove]");if(fileButton)fileButton.hidden=true;range.disabled=true;
       feedback.replaceChildren(node("p","已保存第 "+current.version+" 版。"));
-      review(current.versions.at(-1),feedback);stored=true;versions();
+      review(current.versions.at(-1),feedback);chineseAssessment.mount(feedback,call,current.versions.at(-1).assessment);stored=true;versions();
       next.hidden=!canAdvance();
     }finally{main.inert=false;}
   });save.className="primary";

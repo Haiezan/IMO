@@ -32,7 +32,9 @@ def main():
                     if not db.execute("SELECT 1 FROM users WHERE id=?",(owner,)).fetchone():continue
                     work=db.execute("SELECT id FROM chinese_works WHERE owner=? AND request=?",(owner,request)).fetchone()
                     if work:
-                        if v: db.execute("UPDATE chinese_work_versions SET mime=NULL,media=NULL WHERE work=? AND version=?",(work[0],v))
+                        if v:
+                            db.execute("DELETE FROM chinese_assessments WHERE work=? AND version=? AND EXISTS(SELECT 1 FROM chinese_work_versions WHERE work=? AND version=? AND media IS NOT NULL)",(work[0],v,work[0],v))
+                            db.execute("UPDATE chinese_work_versions SET mime=NULL,media=NULL WHERE work=? AND version=?",(work[0],v))
                         else: db.execute("DELETE FROM chinese_works WHERE id=?",(work[0],))
                     db.execute("INSERT OR IGNORE INTO chinese_deletions VALUES(?,?,?,?)",(owner,request,v,day))
                     db.execute("DELETE FROM chinese_ai_cache WHERE owner=?",(owner,))

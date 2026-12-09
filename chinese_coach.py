@@ -10,7 +10,6 @@ import re
 from threading import BoundedSemaphore
 import time
 from urllib.request import Request
-import wave
 
 import chinese_catalog as cat
 import chinese_portfolio as portfolio
@@ -108,11 +107,8 @@ def reply(db,account,d,admin):
                     result=ocr(raw)
                 else:
                     require(mime=="audio/wav","请先录音。")
-                    import numpy as np
-                    with wave.open(io.BytesIO(raw),"rb") as wav:
-                        pcm=np.frombuffer(wav.readframes(wav.getnframes()),dtype="<i2").astype("float32")/32768
-                    rec=recognizer();s=rec.create_stream();s.accept_waveform(16000,pcm);rec.decode_stream(s)
-                    result=re.sub(r"<\|.*?\|>","",s.result.text)
+                    from chinese_assessment import transcribe
+                    result=transcribe(raw)
                 return {"text":result[:8000],"source":"本机识别 · 请自行核对"}
             except (ImportError,OSError,RuntimeError):
                 return {"text":"","source":"本机识别暂不可用，可手动输入并保存。"}

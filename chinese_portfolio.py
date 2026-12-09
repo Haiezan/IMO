@@ -150,6 +150,10 @@ def read_work(db,uid,work):
     kind,title,version,key,rev,lesson,review=stored(db,uid,work)
     versions=[dict(version=v,stage=s,body=b,detail=json.loads(extra),mime=m,day=d) for v,s,b,extra,m,d
               in db.execute("SELECT version,stage,body,detail,mime,day FROM chinese_work_versions WHERE work=? ORDER BY version",(work,))]
+    import chinese_assessment
+    reviews={r[0]:chinese_assessment.summary(r[1:]) for r in db.execute("SELECT version,id,title,state,payload FROM chinese_assessments WHERE work=? AND owner=?",(work,uid))}
+    for v in versions:
+        if v["version"] in reviews:v["assessment"]=reviews[v["version"]]
     return dict(id=work,kind=kind,title=title,version=version,book=key,revision=rev,lesson=lesson,review=review,versions=versions)
 
 
@@ -161,6 +165,7 @@ def erase(db,uid,data,attachment=False):
     v=data.get("attachmentVersion") if attachment else 0
     if attachment:
         require(type(v) is int and 1<=v<=row[2],"附件版本无效。")
+        db.execute("DELETE FROM chinese_assessments WHERE work=? AND version=? AND EXISTS(SELECT 1 FROM chinese_work_versions WHERE work=? AND version=? AND media IS NOT NULL)",(work,v,work,v))
         db.execute("UPDATE chinese_work_versions SET media=NULL,mime=NULL WHERE work=? AND version=?",(work,v))
     else: db.execute("DELETE FROM chinese_works WHERE id=? AND owner=?",(work,uid))
     db.execute("INSERT OR IGNORE INTO chinese_deletions VALUES(?,?,?,?)",(uid,request,v,today()))
@@ -233,10 +238,12 @@ def save(db,account,d):
         require(strokes or text.strip(),"请先写字或输入答案。")
     elif kind=="背诵默写":
         part=d.get("part",-1)
-        require(type(part) is int and -1<=part<len(l["paragraphs"]) and not raw,"默写范围无效。")
+        require(type(part) is int and -1<=part<len(l["paragraphs"]) and (not raw or mime=="image/jpeg"),"默写范围无效。")
         expected="".join(l["paragraphs"]) if part==-1 else l["paragraphs"][part]
         require(len(expected)<=8000,"篇幅较长，请选择一段默写。")
-        detail=dict(part=part,**compare_dictation(expected,text))
+        require(text.strip() or raw,"请填写文字或选择默写照片。")
+        detail={"part":part}
+        if text.strip():detail.update(compare_dictation(expected,text))
     elif kind=="书写":
         char=d.get("char")
         require(d.get("mode") in ("描红","临写","默写"),"书写模式无效。")
@@ -291,6 +298,7 @@ def save(db,account,d):
         work=db.execute("""INSERT INTO chinese_works(owner,request,digest,grade,kind,book,revision,lesson,title,version,day)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(uid,request,digest,grade,kind,key,rev,l["id"],title,version,day)).lastrowid
     db.execute("INSERT INTO chinese_work_versions VALUES(?,?,?,?,?,?,?,?)",(work,version,stage,text,cat.encode(detail),raw,mime,day))
+    db.execute("INSERT INTO chinese_assessments(owner,title,work,version) VALUES(?,?,?,?)",(uid,title,work,version))
     db.execute("INSERT INTO chinese_work_requests VALUES(?,?,?,?,?)",(uid,request,digest,work,version))
     db.execute("INSERT OR IGNORE INTO chinese_clock VALUES(?,?,?)",(uid,day,int(time.time()//60)))
     return read_work(db,uid,work)

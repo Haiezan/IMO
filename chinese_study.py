@@ -13,6 +13,7 @@ import chinese_sources as sources
 import chinese_learning as learning
 import chinese_portfolio as portfolio
 import chinese_coach as coach
+import chinese_assessment as assessment
 import chinese_generation as generation
 import game_time
 import unicodedata
@@ -42,7 +43,7 @@ CREATE TABLE IF NOT EXISTS chinese_claims(
 
 
 def initialize(db):
-    db.executescript("BEGIN IMMEDIATE;\n" + catalog.SCHEMA + sources.SCHEMA + SCHEMA + learning.SCHEMA + portfolio.SCHEMA + coach.SCHEMA + generation.SCHEMA + "\nCOMMIT;")
+    db.executescript("BEGIN IMMEDIATE;\n" + catalog.SCHEMA + sources.SCHEMA + SCHEMA + learning.SCHEMA + portfolio.SCHEMA + coach.SCHEMA + generation.SCHEMA + assessment.SCHEMA + "\nCOMMIT;")
 
 
 def questions(book):
@@ -85,7 +86,7 @@ def report(db, owner):
                         for l in u["lessons"] if l["id"] in ids for q in l["questions"]}
         u,l,lid,k=books.get(key,{}).get(qid,("","","",""))
         mistakes.append(dict(book=key,question=qid,skill=skill,unit=u,lesson=l,lessonId=lid,kind=k,available=bool(lid)))
-    return dict(learning=learning.snapshot(db,owner),works=portfolio.works(db,owner),days=[dict(day=d, done=n, correct=c, points=p) for d,n,c,p in rows],
+    return dict(learning=learning.snapshot(db,owner),works=portfolio.works(db,owner),assessments=assessment.recent(db,owner),days=[dict(day=d, done=n, correct=c, points=p) for d,n,c,p in rows],
                 done=sum(r[1] for r in rows), correct=sum(r[2] for r in rows), points=sum(r[3] for r in rows),
                 mistakes=mistakes)
 
@@ -242,7 +243,15 @@ def answer(db, owner, data):
         learning.observe(db,owner,view["book"],q,ok,sid,slot)
         db.execute("UPDATE chinese_sessions SET cursor=cursor+1,draft=NULL,version=version+1,updated=? WHERE id=?",
                    (time.time_ns(),sid))
-    return {"session":session_view(db,owner,sid)[0], "feedback":{"correct": bool(ok),"points":points,
+    if not previous:
+        token=data.get("inputToken")
+        if token:
+            require(isinstance(token,str) and db.execute("UPDATE chinese_answer_inputs SET confirmed=1 WHERE session=? AND slot=? AND token=?",(sid,slot,token)).rowcount,
+                    "识读答案已更新，请重新确认。",409)
+        else:db.execute("DELETE FROM chinese_answer_inputs WHERE session=? AND slot=? AND confirmed=0",(sid,slot))
+    db.execute("INSERT OR IGNORE INTO chinese_assessments(owner,title,session,slot) VALUES(?,?,?,?)",(owner,q["prompt"],sid,slot))
+    review_id=db.execute("SELECT id FROM chinese_assessments WHERE session=? AND slot=?",(sid,slot)).fetchone()[0]
+    return {"session":session_view(db,owner,sid)[0], "feedback":{"assessment":review_id,"correct": bool(ok),"points":points,
             "expected":expected,"explanation":q["explanation"]}}
 
 
@@ -362,6 +371,10 @@ def handle(db, account, data, admin=False):
     try:
         require(bool(account[2]) == admin, "请选择对应的家庭入口。", 403)
         action=data.get("action")
+        if action in ("assessmentStatus","assessmentRetry","readAnswer"):
+            require(not admin and account[0]==data.get("owner"),"请使用自己的学习账号。",403)
+            if action=="readAnswer":return 200,assessment.read_answer(db,account[0],data)
+            return 200,assessment.status(db,account[0],data.get("id"),action=="assessmentRetry")
         if action=="pageText":
             require(not admin and account[0]==data.get("owner"),"请重新登录。",403)
             key,rev,l=portfolio.scope(db,account[0],data)
