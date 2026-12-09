@@ -31,7 +31,8 @@ function chineseInk(box,reference,initial=[]) {
   canvas.onpointercancel=()=>{active=null;id=null;paint();};
   function button(name,fn){const b=document.createElement("button");b.type="button";chineseActions.set(b,name);b.onclick=fn;controls.append(b);}
   if(reference.length)button("笔顺演示",()=>{clearInterval(frame);示范=0;paint();frame=setInterval(()=>{if(!canvas.isConnected||示范>=reference.length){clearInterval(frame);示范=0;}else 示范+=0.125;paint();},65);});
-  button("撤销一笔",()=>{lines.pop();paint();});button("重新书写",()=>{lines.length=0;paint();});
+  function clear(){lines.length=0;paint();}
+  button("撤销一笔",()=>{lines.pop();paint();});button("重新书写",clear);
   mode.onchange=grid.onchange=paint;paint();
-  return {lines,mode,dispose:()=>clearInterval(frame)};
+  return {lines,mode,clear,dispose:()=>clearInterval(frame)};
 }

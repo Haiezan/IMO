@@ -1,10 +1,10 @@
 "use strict";
-function chineseReader(box,sections,{autoplay=false,rate=0.85,allowRecord=true}={}) {
+function chineseReader(box,sections,{autoplay=false,rate=0.85,allowRecord=true,onSection}={}) {
   const lines=[];
   for(const section of sections){
     for(const paragraph of section.paragraphs){
       const sentences=paragraph.match(/[^。！？；!?\n]+[。！？；!?]*[”’」』]*/gu)||[];
-      for(const s of sentences)if(s.trim())lines.push({text:s.trim(),title:section.title});
+      for(const s of sentences)if(s.trim())lines.push({text:s.trim(),title:section.title,section});
     }
   }
   if(!lines.length){box.textContent="这部分还没有可朗读的文字。";return;}
@@ -20,7 +20,7 @@ function chineseReader(box,sections,{autoplay=false,rate=0.85,allowRecord=true}=
     const s=node("select");for(const [key,label] of options)s.add(new Option(label,key));
     s.value=value;return field(settings,name,s);
   }
-  let index=0,token=0,playing=false,complete=false,continuousMode=true;
+  let index=0,token=0,playing=false,complete=false,continuousMode=true,lastSection;
   const play=button(tools,"连续播放",()=>start(complete?0:index,true));
   const pause=button(tools,"暂停",()=>stop());
   const prev=button(tools,"上一句",()=>start(index-1,false));
@@ -73,6 +73,7 @@ function chineseReader(box,sections,{autoplay=false,rate=0.85,allowRecord=true}=
       if(active!==token||!box.isConnected||document.hidden)return;
       if(i!==index){rows[index].removeAttribute("aria-current");rows[index].classList.remove("zh-speaking");resetMic();}
       index=i;playing=true;position();chineseActions.set(play,"重新播放本句");rows[i].classList.add("zh-speaking");
+      if(lines[i].section!==lastSection){lastSection=lines[i].section;onSection?.(lastSection);}
       const bounds=list.getBoundingClientRect(),r=rows[i].getBoundingClientRect();
       if(r.top<bounds.top||r.bottom>bounds.bottom)list.scrollTop+=r.top-bounds.top;
       chineseMedia.speak(lines[i].text,Number(speed.value),err=>{

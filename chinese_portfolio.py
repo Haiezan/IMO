@@ -207,7 +207,7 @@ def save(db,account,d):
     uid,grade=account[0],account[3]
     key,rev,l=scope(db,uid,d)
     kind=d.get("kind")
-    require(kind in ("书写","拼音手写","朗读","背诵","写作","句子表达","阅读回应","生字默写","背诵默写"),"作品类型无效。")
+    require(kind in ("书写","拼音手写","朗读","背诵","写作","句子表达","阅读回应","生字默写","背诵默写","课内字词默写"),"作品类型无效。")
     title=cat.string(d.get("title"),100)
     text=d.get("body","")
     require(isinstance(text,str) and len(text)<=8000,"请将文字控制在 8000 字内。")
@@ -225,7 +225,24 @@ def save(db,account,d):
         return read_work(db,uid,old[0])
     detail={}
     raw,mime=media_bytes(d.get("media"),d.get("mime"))
-    if kind=="生字默写":
+    if kind=="课内字词默写":
+        import chinese_units
+        require(not raw and not d.get("id"),"请新开一轮字词默写。")
+        unit,lessons=chinese_units.selected(db,uid,d)
+        require(l["id"]==lessons[0]["anchor"],"默写课文与教材不一致。",409)
+        words=chinese_units.targets(lessons,d.get("mode"))
+        start=d.get("offset")
+        require(type(start) is int and 0<=start<len(words) and start%8==0,"默写组次无效。")
+        expected=[w["text"] for w in words[start:start+8]]
+        require(expected==d.get("targets"),"教材字词已更新，请重开本组。",409)
+        answers=d.get("answers")
+        require(isinstance(answers,list) and len(answers)==len(expected) and
+                all(isinstance(a,str) and 0<len(a.strip())<=32 for a in answers),"请完成本组每一道默写。")
+        rows=[dict(target=w,answer=a.strip(),correct=a.strip()==w) for w,a in zip(expected,answers)]
+        detail=dict(rows=rows,unit=d["unit"],first=d.get("first"),mode=d["mode"],offset=start)
+        title=(unit+" · "+(lessons[0]["title"] if d.get("first") else "单元")+" · "+d["mode"]+"默写")[:100]
+        text="、".join(answers)
+    elif kind=="生字默写":
         char=d.get("char")
         require(any(item["char"]==char for item in dictation_characters(l)),"请选择本课的生字。")
         require(not raw,"生字默写支持文字和手写格。")

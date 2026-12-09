@@ -263,6 +263,9 @@ def student_action(db, account, data):
     action = data.get("action")
     if action == "report":
         return report(db,owner)
+    if action in ("unitContents", "unitAudio", "unitTargets", "unitInkInput"):
+        import chinese_units
+        return chinese_units.action(db,owner,data)
     if action == "selectBook":
         cfg=learning.settings(db,owner)
         require(not cfg["book"],"家长已指定教材。",403)
@@ -284,6 +287,10 @@ def student_action(db, account, data):
             except Invalid as exc:
                 if exc.status!=403: raise
         books=[b for b in catalog.library(db) if not cfg["book"] or cfg["book"]==b["id"]]
+        import chinese_units
+        for b in books:
+            path=chinese_units.index_path(db,b["id"])
+            b["unitIndex"]=bool(path and path.is_file())
         if cfg["units"]:
             for b in books:
                 b["units"]=[u for u in b["units"] if u["id"] in cfg["units"]]
