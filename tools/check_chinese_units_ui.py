@@ -39,6 +39,12 @@ def check(database,channel):
                 os.link(Path(str(database)+".chinese")/name,blobs/name)
                 units=chinese_units.sections(db,uid,dict(book=key,revision=book["revision"]))
                 assert units and all(l["paragraphs"] or l.get("visualOnly") for u in units for l in u["lessons"])
+                for unit in units:
+                    for lesson in unit["lessons"]:
+                        words=chinese_units.whole_words([lesson])
+                        assert set(lesson["chars"])=={c for w in words for c in w["chars"]}
+                        assert len(words)==len({w["text"] for w in words})
+                        assert all(w["text"]==w["cue"] and len(w["text"])>=2 for w in words)
             print("Verified lesson permissions, texts and page mappings for all 12 books.",flush=True)
         with lan.lan_tls.FamilyServer(("127.0.0.1",0),QuietHandler) as srv:
             srv.database=temp
@@ -64,15 +70,17 @@ def check(database,channel):
                     name=select_host_voice(p,other=True)
                     def begin(method):
                         card.get_by_role("button",name="字词默写").click()
+                        p.get_by_text("自选词目",exact=True).click()
                         action("清空选择").click()
-                        picks=p.locator(".zh-word-picks label")
-                        options=picks.all_text_contents()
-                        group=[next(w.strip() for w in options if len(w.strip())==n) for n in (1,2)]
+                        options=p.locator(".zh-word-picks label").all_text_contents()
+                        group=[w.strip() for w in options[:2]]
                         for word in group:p.get_by_label(word,exact=True).check()
+                        p.get_by_label("乱序",exact=True).uncheck()
                         p.get_by_label(method,exact=True).check()
                         with p.expect_response(lambda r:r.url.endswith("/api/chinese/narrate") and r.status==200) as cue:
                             action("开始默写").click()
                         assert cue.value.request.post_data_json["voice"]==name and cue.value.body()[:4]==b"RIFF"
+                        assert cue.value.request.post_data_json["text"]==group[0]
                         return group
                     group=begin("田字格手写")
                     for n,word in enumerate(group):
@@ -82,10 +90,10 @@ def check(database,channel):
                             pad=pads.nth(j);pad.scroll_into_view_if_needed();r=pad.bounding_box()
                             p.mouse.move(r["x"]+15,r["y"]+15);p.mouse.down()
                             p.mouse.move(r["x"]+65,r["y"]+75,steps=5);p.mouse.up()
-                        action("下一个" if n==0 else "核对并保存").click()
+                        action("下一题" if n==0 else "保存本轮").click()
                     expect(p.get_by_alt_text("已提交的默写答卷")).to_be_visible()
                     action("返回单元目录").click()
-                    begin("纸笔拍照");action("下一个").click();action("拍照交卷").click()
+                    begin("纸笔拍照");action("下一题").click();action("拍照交卷").click()
                     image=Path(folder)/"page.jpg"
                     from PIL import Image,ImageDraw
                     paper=Image.new("RGB",(400,160),"white");ImageDraw.Draw(paper).text((10,10),"1. 123",fill="black");paper.save(image)
@@ -99,14 +107,22 @@ def check(database,channel):
                     action("返回单元目录").click()
                     group=begin("键盘输入")
                     for n,word in enumerate(group):
-                        p.get_by_label("写下听到的字词").fill(word if n else "重试")
-                        action("下一个" if n==0 else "核对并保存").click()
+                        if not n:
+                            action("给我提示").click();expect(p.locator(".eng-feedback")).to_contain_text("个字")
+                            action("暂停").click();action("继续默写").click()
+                            with p.expect_request(lambda r:r.url.endswith("/api/chinese/narrate") and r.post_data_json["rate"]==0.72):
+                                action("慢速播放").click()
+                            action("停止").click()
+                        p.get_by_label("写下听到的词语").fill(word if n else word[0])
+                        action("确认答案").click()
+                        expect(p.locator(".eng-feedback")).to_contain_text("写对了" if n else "需要订正")
+                        action("下一题" if n==0 else "保存本轮").click()
                     expect(p.get_by_role("heading",name="写对 1 / 2")).to_be_visible()
                     with closing(browser.new_context(viewport={"width":390,"height":844})) as second:
                         q=second.new_page();login(q,url,"unit-check",password)
                         q.get_by_role("button",name="我的作品集").click()
                         q.get_by_role("button",name="打开作品").first.click()
-                        expect(q.locator("[data-guided]")).to_contain_text("重试")
+                        expect(q.locator("[data-guided]")).to_contain_text(group[0])
                         q.get_by_role("button",name="返回书架").click()
                         q.get_by_role("button",name="我的作品集").click()
                         q.get_by_role("button",name="打开作品").nth(1).click()

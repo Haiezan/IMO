@@ -328,7 +328,7 @@ const chinesePractice = (() => {
           const chars=Array.from(new Set(root.querySelector("[data-chars]").value.replace(/[\s，、,]/gu,"")));
           const picked=chars.map(c=>lesson.dictationCharacters.find(item=>item.char===c));
           if(!picked.length||picked.some(item=>!item))throw Error("请输入本页正文中出现的汉字。");
-          return studio("生字默写",null,null,{...lesson,dictationCharacters:picked});
+          return guided(null,null,false,{...lesson,sourceChars:chars});
         }
         if(zh==="learnChar"){lesson.focusChar=key;return studio("书写");}
         if(zh==="studio"){delete lesson.focusChar;return studio(key);}

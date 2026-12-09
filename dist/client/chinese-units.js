@@ -4,8 +4,8 @@ function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct,
   const scope={book:book.id,revision:book.revision};
   const node=(tag,text)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
   const note=node("p");note.setAttribute("role","status");
-  function screen(title){
-    chineseMedia.stop();host.replaceChildren(node("h1",title),node("p",book.title),note);
+  function screen(title,compact=false){
+    chineseMedia.stop();host.replaceChildren(...(compact?[]:[node("h1",title),node("p",book.title)]),note);
     note.textContent="";
   }
   function btn(parent,label,fn,symbol){
@@ -29,7 +29,7 @@ function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct,
       const known=list.filter(r=>r.correct!==null);
       if(known.length)graded.append(node("h2","写对 "+known.filter(r=>r.correct).length+" / "+known.length));
       const details=node("ol");
-      list.forEach(r=>details.append(node("li",r.correct===null?r.target+"　待复核":r.correct?r.target+"　✓":r.answer+"　→　"+r.target)));
+      list.forEach(r=>details.append(node("li",r.skipped?"已跳过　→　"+r.target:r.correct===null?r.target+"　待复核":r.correct?r.target+"　✓":r.answer+"　→　"+r.target)));
       graded.append(details);
     }
     results(version.assessment?.rows||rows);
@@ -51,12 +51,12 @@ function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct,
     });
   }
   async function dictation(){
-    const query=lessonOnly?{...scope,lesson:lessonOnly.id,lessonOnly:true}:selection();
-    const {items,anchor}=await call("unitTargets",{...query,mode:"字词"});
-    if(!items.length){note.textContent="这一范围还没有可默写的字词。";return;}
-    chineseMixedDictation({host,items,node,btn,screen,review,title:lessonOnly?.title||lesson?.title||unit.title,
+    const query=lessonOnly?{...scope,lesson:lessonOnly.id,lessonOnly:true,sourceChars:lessonOnly.sourceChars}:selection();
+    const {items,anchor}=await call("unitTargets",{...query,mode:"整词"});
+    if(!items.length){screen("字词默写");note.textContent="这一范围暂时没有可核对的组词。";btn(host,"返回教材",lessonOnly?()=>openPage(lessonOnly.id):directory);return;}
+    chineseMixedDictation({host,items,node,btn,screen,review,title:[book.title,unit?.title,lessonOnly?.title||lesson?.title].filter(Boolean).join(" · "),
       notice:message=>{note.textContent=message;},back:lessonOnly?()=>openPage(lessonOnly.id):directory,
-      save:data=>call("workSave",{...query,lesson:anchor,mode:"字词",kind:"课内字词默写",title:"字词默写",stage:"练习记录",...data})});
+      save:data=>call("workSave",{...query,lesson:anchor,mode:"整词",kind:"课内字词默写",title:"字词默写",stage:"练习记录",...data})});
   }
   async function listen(){
     const data=await call("unitAudio",selection());

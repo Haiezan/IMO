@@ -230,7 +230,7 @@ def save(db,account,d):
         require(not d.get("id"),"请新开一轮字词默写。")
         unit,lessons=chinese_units.selected(db,uid,d)
         require(l["id"]==lessons[0]["anchor"],"默写课文与教材不一致。",409)
-        words=chinese_units.targets(lessons,d.get("mode"))
+        words=chinese_units.targets(lessons,d.get("mode"),d.get("sourceChars"))
         expected=d.get("targets")
         if d.get("method") is None:
             start=d.get("offset")
@@ -238,21 +238,27 @@ def save(db,account,d):
             require(expected==[w["text"] for w in words[start:start+8]],"教材字词已更新，请重开本组。",409)
         else:
             allowed={w["text"] for w in words}
-            require(isinstance(expected,list) and 1<=len(expected)<=8 and
+            limit=20 if d["mode"]=="整词" else 8
+            require(isinstance(expected,list) and 1<=len(expected)<=limit and
                     all(isinstance(w,str) and w in allowed for w in expected) and
-                    len(set(expected))==len(expected),"请选择本课或单元的 1 至 8 个不同字词。")
+                    len(set(expected))==len(expected),f"请选择本课或单元的 1 至 {limit} 个不同字词。")
         method=d.get("method","键盘输入")
         require(method in ("键盘输入","田字格手写","纸笔拍照"),"请选择作答方式。")
+        skipped=d.get("skipped",[])
+        require(isinstance(skipped,list) and len(skipped)<=len(expected) and
+                all(type(i) is int and 0<=i<len(expected) for i in skipped),"跳过的题号无效。")
         if method=="键盘输入":
             answers=d.get("answers")
             require(not raw and isinstance(answers,list) and len(answers)==len(expected) and
-                    all(isinstance(a,str) and 0<len(a.strip())<=32 for a in answers),"请完成本组每一道默写。")
+                    all(isinstance(a,str) and len(a)<=32 and (i in skipped or a.strip()) for i,a in enumerate(answers)),"请完成本组每一道默写。")
             rows=[dict(target=w,answer=a.strip(),correct=a.strip()==w) for w,a in zip(expected,answers)]
             text="、".join(answers)
         else:
-            require(raw and mime=="image/jpeg","请提交手写答卷或默写照片。")
+            require((raw and mime=="image/jpeg") or (not raw and len(set(skipped))==len(expected)),"请提交手写答卷或默写照片。")
             rows=[dict(target=w,answer="",correct=None) for w in expected]
             text=""
+        for i in skipped:
+            rows[i].update(answer="",correct=False,skipped=True)
         detail=dict(rows=rows,unit=d.get("unit"),first=d.get("first"),mode=d["mode"],method=method,offset=d.get("offset",0))
         label=lessons[0]["title"] if d.get("first") else ""
         title=" · ".join(filter(None,(unit,label,"字词默写")))[:100]

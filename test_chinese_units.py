@@ -100,6 +100,20 @@ class UnitStudyTests(unittest.TestCase):
         self.action("assessmentStatus",404,id=job)
         self.assertIsNone(self.action("workRead",id=work["id"])["versions"][0]["mime"])
 
+    def test_whole_word_selection_and_grading(self):
+        terms=self.action("unitTargets",unit="u1",mode="整词")["items"]
+        mountain=next(t for t in terms if t["text"]=="山路")
+        self.assertEqual(mountain,dict(text="山路",cue="山路",kinds=["字","词"],chars=["山","路"]))
+        payload=dict(unit="u1",mode="整词",lesson="p1",kind="课内字词默写",stage="练习记录",
+                     request="whole-word",title="听写",method="键盘输入",targets=["山路","村口"],answers=["山","村口"])
+        self.action("workSave",400,**dict(payload,targets=["山","村口"]))
+        self.action("workSave",400,**dict(payload,skipped=[-1]))
+        rows=self.action("workSave",**payload)["versions"][0]["detail"]["rows"]
+        self.assertEqual([r["correct"] for r in rows],[False,True])
+        skipped=self.action("workSave",**dict(payload,request="skipped",answers=["","村口"],skipped=[0]))
+        self.assertTrue(skipped["versions"][0]["detail"]["rows"][0]["skipped"])
+        self.assertEqual(self.action("unitTargets",unit="u1",mode="整词",sourceChars=["村"])["items"][0]["text"],"村口")
+
     def test_import_rejects_overlaps_before_replacement(self):
         index=json.loads(self.file.read_text("utf8"))
         index["units"][0]["lessons"][0]["last"]=3
