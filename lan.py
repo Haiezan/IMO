@@ -3,6 +3,7 @@ import argparse
 import basic_grading
 import admin_console
 import magic_api
+import guess_api
 import family_growth
 import family_media
 import growth_history
@@ -683,7 +684,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(415, {})
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            limit = 3_000_000
+            limit = 8192 if self.path == "/api/guess" else 3_000_000
             if self.path == "/api/homework" and size > limit:
                 with closing(connect(self.server.database)) as db:
                     account = self.account(db)
@@ -703,6 +704,8 @@ class Handler(SimpleHTTPRequestHandler):
             account = self.account(db)
             if not account:
                 return self.reply(401, {})
+            if self.path == "/api/guess":
+                return self.reply(*guess_api.command(self.server, db, account, data))
             if self.path in ("/api/coach","/api/admin/coach"):
                 try:
                     return self.reply(*family_insights.coach(db,account,data,self.admin_entry()))
@@ -919,6 +922,8 @@ class Handler(SimpleHTTPRequestHandler):
                                                growth_preview=getattr(self.server,"growth_preview",False))
                         if magic_api.mode() and data.get("op")=="status":
                             result["magicPaintbrush"]=magic_api.mode()
+                        if data.get("op")=="status" and guess_api.enabled():
+                            result["drawGuess"]=True
                     else:
                         grade, slot = data.get("grade"), data.get("slot")
                         games.require(type(grade) is int and 1<=grade<=8 and type(slot) is int and 1<=slot<2**31,"兑换参数无效。")
@@ -1189,6 +1194,9 @@ if __name__ == "__main__":
                 local.growth_preview = args.growth_preview
                 local.hosts = loopback_hosts
                 local.progress_revisions = server.progress_revisions
+                if guess_api.enabled():
+                    # The host's browser and tablets on the LAN must share one room list.
+                    local.guess_rooms = guess_api.rooms(server)
                 threading.Thread(target=local.serve_forever, daemon=True).start()
                 print(f"http://{host}:{port}  http://127.0.0.1:{port}", flush=True)
                 try:

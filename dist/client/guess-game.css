@@ -1,0 +1,146 @@
+main:has(.guess-game)>.intro {display:none}
+#park:has(.guess-game) {padding:0;border:0;background:none;box-shadow:none}
+.guess-game {
+  --navy:#253650;--sea:#08786c;--mint:#d9f5ec;--hint:#51647a;
+  --paper:#fffdf6;--rule:2px solid var(--navy);
+  max-width:1100px;margin:auto;line-height:1.5;color:var(--navy);
+  border:var(--rule);border-radius:24px;box-shadow:0 5px 0 #253650;
+  background:var(--paper);container-type:inline-size;color-scheme:light;
+}
+.guess-game * {box-sizing:border-box;min-width:0}
+.guess-game :is(h2,h3,h4,p,small) {color:inherit;line-height:1.5;margin:0}
+.guess-game h3 {font-size:1.26rem;letter-spacing:.01em}
+.guess-game p,.guess-game small,.gg-kicker {color:var(--hint)}
+.guess-game [hidden] {display:none!important}
+.guess-game .gg-bar,.gg-actions,.gg-invite,.gg-lobby-foot,.gg-turn,.gg-seat,.gg-score,.gg-live h4 {
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+}
+.gg-bar {padding:8px 14px;border-bottom:var(--rule);background:white;border-radius:22px 22px 0 0}
+.gg-bar strong {font-size:1.1rem;letter-spacing:.075em}
+#park .guess-game :is(.gg-bar,.gg-content) button:not(.dg-board *) {
+  min-height:44px;border:var(--rule);background:white;color:var(--navy);
+  margin:0;padding:8px 16px;border-radius:13px;font-weight:750;font-size:1rem;
+  box-shadow:0 3px 0 var(--navy);line-height:1.35;touch-action:manipulation;
+}
+#park .guess-game .gg-content button.gg-primary {background:var(--sea);color:white}
+#park .guess-game .gg-content button.gg-gold {background:#ffda69}
+#park .guess-game :is(.gg-bar,.gg-content) button.gg-ghost {
+  border:0;background:#eff3f6;box-shadow:none;padding:7px 12px;font-size:.93rem;
+}
+#park .guess-game :is(.gg-bar,.gg-content) button:not(.dg-board *):enabled:hover {filter:brightness(.955)}
+#park .guess-game :is(.gg-bar,.gg-content) button:not(.dg-board *):enabled:active {transform:translateY(2px);box-shadow:none}
+#park .guess-game input:not([type=checkbox]) {
+  font:inherit;font-size:1rem;min-height:48px;width:100%;margin:0;color:var(--navy);
+  padding:6px 12px;border:1.5px solid #a1b4c3;background:white;border-radius:12px;
+}
+#park .guess-game input[name=code] {letter-spacing:.12em;font-weight:750}
+#park .guess-game input::placeholder {color:#5e7284;font-weight:400;letter-spacing:normal}
+.gg-content {padding:clamp(12px,2.6cqw,30px)}
+.gg-rules,.gg-note {padding:14px 5%;background:#fff1b8;border-bottom:1px solid #c6a029}
+.gg-rules p {margin-top:6px}
+.gg-note {position:sticky;top:0;z-index:4;font-weight:700}
+.gg-intro,.gg-invite {
+  border-radius:19px;background-color:#d9f5ec;
+  background-image:radial-gradient(#bee9dadd 1.5px,transparent 1.5px);
+  background-size:19px 19px;
+}
+.gg-intro {
+  display:grid;grid-template-columns:1fr 46%;align-items:center;
+  padding:12px 3% 12px 7%;isolation:isolate;
+}
+.gg-overline,.gg-kicker {font-weight:750;color:#106558;font-size:.95rem}
+.gg-intro h2 {
+  font-size:clamp(2.6rem,7.4cqw,5rem);letter-spacing:.045em;
+  font-weight:950;line-height:1.35;margin:.06em 0 .2em;
+}
+.gg-intro h2 span {color:#08786c;position:relative}
+.gg-intro h2 span:after {
+  content:"";position:absolute;bottom:6%;left:0;width:100%;height:23%;
+  background:#ffda69;border-radius:50%;transform:rotate(-4deg);z-index:-1;
+}
+.gg-intro p {color:#314a61;line-height:1.7;font-weight:550;font-size:clamp(.95rem,2cqw,1.13rem)}
+.gg-friends {max-height:304px;width:100%;display:block}
+.gg-choices {display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:18px}
+.gg-choices>* {display:grid;grid-template-rows:auto 1fr auto;background:white;border:1.5px solid #cdd9df;border-radius:17px;padding:clamp(14px,2.5cqw,25px);margin:0}
+.gg-choices p,.gg-invite p,.gg-lobby-foot p {font-size:.92rem;margin-top:5px}
+.gg-choices .gg-actions {margin-top:19px}
+.gg-choices section button {flex:1}
+.gg-actions button {flex-shrink:0}
+.gg-opt {display:flex;align-items:center;gap:9px;font-size:.92rem;margin:12px 0 0;min-height:44px;cursor:pointer}
+.gg-opt input {margin:0;accent-color:var(--sea);width:21px;height:21px;flex:none}
+.gg-invite {padding:24px 4%;flex-wrap:wrap}
+.gg-invite h2 {font-size:clamp(1.5rem,3.6cqw,2.25rem);line-height:1.3;margin-top:5px}
+#park .guess-game .gg-content button.gg-code {background:#ffda69;padding:10px 20px}
+.gg-code span {font:bold clamp(1.9rem,4.8cqw,3rem)/1.12 ui-monospace,monospace;letter-spacing:.12em}
+.gg-code small {display:block;font-size:.83rem;color:var(--navy)}
+.gg-seats {margin:20px 0;display:grid;gap:12px;grid-template-columns:repeat(3,1fr)}
+.gg-seat {background:#fff;border:1.5px solid #cdd9df;border-radius:16px;padding:12px;min-height:90px;justify-content:flex-start}
+.gg-seat.gg-me {background:#fff4cc;border-color:#d6ac38}
+.gg-seat small,.gg-score small {display:block}
+#park .guess-game .gg-content button.gg-add {border:2px dashed #3c9589;color:#08655a;box-shadow:none;background:#effbf7}
+#park .guess-game .gg-content button.gg-remove {font-size:1.5rem;background:#f1f5f9;border:none;box-shadow:none;margin-left:auto;padding:3px;width:40px}
+.gg-face {
+  flex:none;position:relative;display:block;width:46px;height:44px;border:var(--rule);
+  border-radius:48% 48% 44% 44%;background:var(--face,#ffad98);transform:rotate(-4deg);
+}
+.gg-face:before,.gg-face:after {
+  content:"";width:4px;height:7px;border-radius:6px;position:absolute;top:34%;left:25%;background:var(--navy)
+}
+.gg-face:after {left:auto;right:25%}
+.gg-face i {position:absolute;left:36%;top:54%;width:28%;height:18%;border-radius:0 0 16px 16px;border:2px solid var(--navy);border-top:0}
+.gg-bot {border-radius:30%;transform:rotate(5deg)}
+.gg-bot i:before {position:absolute;content:"";width:7px;height:7px;background:var(--navy);top:-30px;left:0;border-radius:99px}
+.gg-f1 {--face:#90e0d1}.gg-f2 {--face:#ffdc7b}.gg-f3 {--face:#b9caff}.gg-f4 {--face:#ffbee1}.gg-f5 {--face:#ace49e}
+.gg-lobby-foot {flex-wrap:wrap;border-top:1.5px dashed #bec9d6;padding-top:16px}
+.gg-lobby-foot .gg-opt {margin:0}
+#park .guess-game .gg-lobby-foot button.gg-primary {min-width:180px;font-size:1.15rem;min-height:52px}
+.gg-podium {padding:14px 4%;font-weight:700;color:#095b51;background:#fee69f;border-radius:12px;margin-top:12px}
+.gg-turn {padding:0 0 14px}
+.gg-turn h3 {font-size:clamp(1.06rem,3.2cqw,1.7rem);line-height:1.35}
+.gg-time {white-space:nowrap;color:var(--navy);background:#ffda69;border-radius:13px;font-size:1.16rem;font-variant-numeric:tabular-nums;padding:10px 16px}
+.gg-hurry {color:#a92d25;background:#ffe0d1}
+.gg-live {display:grid;grid-template-columns:minmax(0,1fr) clamp(210px,25cqw,280px);gap:18px;align-items:start}
+.gg-sidebar {color:var(--navy);background:#f0f7f7;border:1px solid #cddede;border-radius:16px;padding:12px}
+.gg-live h4 {font-size:1.04rem}
+.gg-live h4 small {font-weight:500;font-size:.82rem}
+.gg-scores {margin:10px 0 18px}
+.gg-score {padding:7px 0;border-bottom:1px solid #cddede;font-size:.94rem;justify-content:flex-start}
+.gg-score .gg-face {zoom:.8}
+.gg-score strong {margin-left:auto;color:var(--sea);font-size:1.2rem}
+.gg-score small {font-size:.79rem}
+.gg-feed {max-height:212px;overflow:auto}
+.gg-feed p {margin-top:6px;font-size:.88rem;overflow-wrap:anywhere}
+.gg-feed p b {color:var(--navy)}
+.gg-feed .gg-hit,.gg-feed .gg-hit b {color:#08786c}
+.gg-desk form {margin:14px 0 0}
+.gg-words {display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;max-height:146px;overflow:auto;padding:2px}
+#park .guess-game .gg-words button[data-word] {border:1px solid #b3c8ce;border-radius:13px;box-shadow:none;font-size:.94rem;min-height:42px;flex:auto;padding:6px 11px}
+#park .guess-game .gg-words button[data-word]:disabled {text-decoration:line-through}
+.guess-game .gg-remind {margin-top:9px;font-size:.9rem}
+@container (max-width:800px) {
+  .gg-live {grid-template-columns:100%}
+  .gg-scores,.gg-seats {display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+  .gg-score {padding:5px;font-size:.86rem;gap:5px}
+  .gg-score .gg-face {zoom:.65}
+}
+@container (max-width:675px) {
+  .gg-choices {grid-template-columns:1fr;gap:10px;margin-top:12px}
+  .gg-intro {grid-template-columns:1fr 36%;padding:20px 4%}
+  .gg-intro h2 {font-size:clamp(1.85rem,8cqw,3rem)}
+  .gg-intro p {font-size:.84rem}
+  .gg-intro p br {display:none}
+  .gg-choices .gg-actions {margin-top:13px}
+  .gg-invite {justify-content:center;text-align:center;padding:18px 10px}
+  .gg-seat {flex-direction:column;justify-content:center;position:relative;padding:10px 4px;text-align:center;font-size:.9rem;gap:5px}
+  #park .guess-game .gg-content button.gg-remove {position:absolute;top:2px;right:2px;width:32px;background:none}
+  .gg-lobby-foot button {width:100%}
+  .gg-time {font-size:1rem;padding:8px}
+  .gg-bar,.gg-turn,.gg-actions {gap:6px}
+  .gg-bar {padding:6px}
+  .gg-bar strong {font-size:.98rem;letter-spacing:0}
+  .gg-kicker,.gg-overline {font-size:.8rem}
+  #park .guess-game :is(.gg-bar,.gg-content) button.gg-ghost {padding:6px;font-size:.84rem}
+}
+@media(max-width:600px){
+  main:has(#park .guess-game) {padding:10px 8px 24px}
+}

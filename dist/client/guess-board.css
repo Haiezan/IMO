@@ -1,0 +1,74 @@
+/* Use the actual paper column, including in split-screen on tablets. */
+.dg-board {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px;
+  width: 100%; min-width: 0; container-type: inline-size;
+  --dg-ink: #283651; --dg-mint: #d4f5ed;
+}
+.dg-board * { box-sizing: border-box; }
+.dg-board .dg-paper {
+  width: 100%; max-width: max(420px, 105dvh); justify-self: center;
+  overflow: hidden; background: white; border: 2px solid var(--dg-ink);
+  border-radius: 15px; box-shadow: 0 3px 0 #28365126;
+}
+.dg-board .dg-paper canvas {
+  width: 100%; height: auto; display: block; aspect-ratio: 8 / 5;
+  background: white; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none;
+}
+.dg-board .dg-paper .dg-writable { cursor: crosshair; touch-action: none; }
+.dg-board .dg-tools[hidden] { display: none; }
+.dg-board .dg-tools {
+  display: grid; grid-template-columns: minmax(304px, 1fr) 132px minmax(180px, auto);
+  justify-content: center; align-items: center; gap: 6px 12px;
+}
+.dg-board .dg-colors, .dg-board .dg-sizes, .dg-board .dg-edits {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px;
+}
+.dg-board .dg-colors { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 0; }
+:is(#park, body) .dg-board .dg-tools button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+  color: var(--dg-ink); font: inherit; font-size: .87rem; line-height: 1.1; font-weight: 750;
+  border-radius: 12px; margin: 0; padding: 0; min-width: 0; min-height: 44px;
+  background: #fffdf6; border: 1px solid #2836512e; cursor: pointer; touch-action: manipulation;
+  box-shadow: none;
+}
+:is(#park, body) .dg-board .dg-tools button:is([aria-pressed=true], :enabled:hover) {
+  background: var(--dg-mint); border-color: #118574;
+}
+:is(#park, body) .dg-board .dg-tools button:enabled:active { transform: translateY(1px); }
+:is(#park, body) .dg-board .dg-tools button:disabled { cursor: default; opacity: .47; }
+:is(#park, body) .dg-board .dg-tools button.dg-confirm {
+  background: #ffe1d6; border-color: #c34c36; color: #9e3121;
+}
+.dg-board .dg-edits svg {
+  width: 20px; height: 20px; stroke: currentColor; stroke-width: 2;
+  fill: none; stroke-linejoin: round; stroke-linecap: round;
+}
+:is(#park, body) .dg-board .dg-tools .dg-colors button {
+  background: transparent; border: 0; position: relative;
+}
+.dg-board .dg-colors button::before, .dg-board .dg-sizes button::before {
+  content: ""; border-radius: 50%;
+  width: var(--dot, 27px); height: var(--dot, 27px);
+  background: var(--swatch, var(--dg-ink));
+}
+.dg-board .dg-colors button::before { box-shadow: inset 0 -3px 0 #0002; }
+.dg-board .dg-colors [aria-pressed=true]::before {
+  outline: 2px solid var(--dg-ink); outline-offset: 2px;
+}
+.dg-board .dg-colors [aria-pressed=true]::after {
+  content: ""; position: absolute; width: 6px; height: 11px; margin-top: -3px;
+  border: solid white; border-width: 0 3px 3px 0; transform: rotate(42deg);
+  filter: drop-shadow(0 1px 1px #28365180);
+}
+@container (max-width: 682px) {
+  .dg-board .dg-tools { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 5px 8px; }
+  .dg-board .dg-colors { grid-column: 1 / -1; }
+}
+@container (max-width: 339px) {
+  .dg-board .dg-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dg-board .dg-edits button { flex-direction: column; }
+  .dg-board .dg-edits svg { width: 16px; height: 16px; }
+}
+@container (max-width: 287px) {
+  .dg-board .dg-colors { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

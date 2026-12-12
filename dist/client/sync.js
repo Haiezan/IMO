@@ -434,7 +434,7 @@ async function synchronize() {
     } else if (!idle) {
       const editing = reportBusy || $("dialog").open || document.querySelector(
         "#answerform :focus, #answerform input:checked, #ink-pad[data-started], .voice-dialog[open], " +
-        "main .sky-game, main .flight-stage, main .magic-studio, main form :focus, main select:focus, main textarea:focus");
+        "main .sky-game, main .flight-stage, main .magic-studio, main .guess-game, main form :focus, main select:focus, main textarea:focus");
       if (refreshMathSession() || (changed && !editing)) {
         if (page === "daily" && session?.key === "daily-"+grade+"-"+dayKey()) session = mathDailySession(daily(),true);
         render();
