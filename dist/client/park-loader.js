@@ -20,7 +20,7 @@ function parkResource(file) {
       const url=parkAppFiles.skyline.includes(file) ? file+"?v=20261212-skyline2" :
         parkAppFiles.flight.includes(file) ? file+"?v=20261212-flight1" : file;
       if (css) { tag.rel = "stylesheet"; tag.href = url; }
-      else { tag.async = false; tag.src = file==="games.js" || file.startsWith("guess-") ? file+"?v=20261212-guess1" : file.startsWith("magic-") ? file+"?v=20261212-magic3" : url; }
+      else { tag.async = false; tag.src = file==="games.js" ? file+"?v=20261213-isles1" : file.startsWith("guess-") ? file+"?v=20261212-guess1" : file.startsWith("magic-") ? file+"?v=20261212-magic3" : url; }
       tag.onload = resolve;
       tag.onerror = () => { parkResources.delete(file); tag.remove(); reject(Error(file)); };
       document.head.append(tag);

@@ -1,0 +1,127 @@
+html:has(dialog.pi-root[open]),body:has(dialog.pi-root[open]){overflow:hidden;overscroll-behavior:none}
+dialog.pi-root {
+  --navy:#193652;--pip:#235e85;--sheet:#fffaf0;
+  position:fixed;inset:0;width:100%;height:100%;height:100dvh;max-height:none;max-width:none;
+  border:none;border-radius:0;padding:0;margin:0;background:linear-gradient(#94ddff,#4abbc7);
+  font:600 16px/1.45 system-ui,"Microsoft YaHei",sans-serif;color:var(--navy);
+  user-select:none;-webkit-user-select:none;overflow:hidden;overscroll-behavior:none;
+  -webkit-tap-highlight-color:transparent;color-scheme:light;text-align:left;
+}
+.pi-root::backdrop{background:#194266}
+.pi-root [hidden]{display:none!important}
+.pi-root *{box-sizing:border-box}
+.pi-canvas,.pi-hud,.pi-camp,.pi-shade{position:absolute;inset:0;width:100%;height:100%}
+.pi-canvas{display:block;touch-action:none;cursor:grab}
+.pi-canvas:active{cursor:grabbing}
+.pi-camp,.pi-hud{pointer-events:none}
+.pi-hud,.pi-stick,.pi-tools{touch-action:none}
+.pi-root button{pointer-events:auto;cursor:pointer;touch-action:manipulation}
+.pi-root button:focus-visible{outline:3px solid #ff9743;outline-offset:2px}
+.pi-root button:active:not(:disabled){transform:translateY(2px)}
+.pi-camp button,.pi-shade button,.pi-tools button{
+  font:inherit;line-height:1.25;border:1px solid #c8dfe9;min-height:44px;background:#eff8fa;
+  color:var(--navy);padding:8px 12px;margin:0;border-radius:15px;box-shadow:0 2px 0 #bad6e0;transition:background .15s
+}
+.pi-root button:disabled{opacity:.53;cursor:default}
+.pi-camp button[aria-pressed=true],.pi-shade button[aria-pressed=true]{
+  background:#147e89;border-color:#0e7580;box-shadow:0 3px 0 #075f71,inset 0 2px 0 #ffffff50;color:white
+}
+.pi-row{display:flex;align-items:center;gap:8px}
+.pi-row>button{flex:1;min-width:0;overflow-wrap:anywhere}
+.pi-camp header{
+  display:flex;align-items:center;justify-content:space-between;padding:0;position:absolute;
+  top:max(14px,env(safe-area-inset-top));left:max(3vw,env(safe-area-inset-left));right:max(3vw,env(safe-area-inset-right));
+  width:auto;margin:0;background:none;box-shadow:none;border:0;color:var(--navy)
+}
+.pi-camp header .pi-row{margin:0;background:#fffdf2ea;border:2px solid white;padding:5px 13px 5px 6px;border-radius:21px;box-shadow:0 4px 20px #17597e24}
+.pi-camp header .pi-row:last-child{padding:5px 6px 5px 13px}
+.pi-camp header button{flex:none;white-space:nowrap}
+.pi-camp header strong{font-size:1.2em;letter-spacing:1px}
+.pi-camp header span{color:#975214}
+.pi-panel,.pi-shade section{
+  background:var(--sheet);border:3px solid white;border-radius:30px;box-shadow:0 5px 0 #aecfcf,0 16px 42px #093e6640;
+  padding:18px;margin:0;color:var(--navy);
+}
+.pi-panel{
+  position:absolute;right:max(3vw,env(safe-area-inset-right));top:max(90px,env(safe-area-inset-top) + 76px);bottom:max(4vh,env(safe-area-inset-bottom) + 12px);
+  width:clamp(390px,40%,580px);display:flex;flex-direction:column;pointer-events:auto;
+}
+.pi-tabs{padding-bottom:14px}
+.pi-page{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:6px 3px;flex:1}
+.pi-panel h3,.pi-shade h2{font-weight:800;line-height:1.3;font-size:1.08em;color:var(--navy);margin:16px 0 8px}
+.pi-panel p,.pi-shade p{font-size:.91em;line-height:1.65;color:#486279;margin:10px 0}
+.pi-panel .pi-score,.pi-stats{border-bottom:1px dashed #a8c9cc;padding:0 0 10px;color:#355872}
+.pi-stats{font-size:.86em}
+.pi-panel small{font-size:.78em}
+.pi-panel footer{padding:12px 0 0;margin:0;border:0;background:none}
+.pi-panel footer button,.pi-shade [data-pi=resume],.pi-shade [data-pi=retry]{
+  font-size:1.12em;font-weight:800;width:100%;min-height:51px;color:#593012;
+  background:linear-gradient(#ffe985,#ffc14e);border:2px solid #ffce5f;box-shadow:0 4px 0 #df862d,inset 0 2px 0 #fff3b3
+}
+.pi-formation{display:flex;justify-content:space-between;align-items:center;border-top:1px dashed #a8c9cc;margin-top:16px;padding-top:12px;gap:8px}
+.pi-formation span{font-size:.89em}
+.pi-formation b{display:inline-block}
+.pi-label{
+  position:absolute;bottom:8%;left:28%;transform:translateX(-50%);padding:10px 20px;
+  color:white;background:#10394cd9;border:2px solid #c8fff8;border-radius:26px;white-space:nowrap
+}
+.pi-label b{color:#ffdf74;font-size:1.14em}
+.pi-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.pi-cards button{font-size:.87em;display:grid;justify-items:center;gap:5px;padding:7px 0}
+.pi-cards i{font-style:normal;background:var(--tone);display:grid;place-items:center;color:#112f4a;border-radius:50%;height:30px;width:30px;border:2px solid #ffffffcf}
+.pi-ribbons{display:flex;flex-wrap:wrap;gap:8px}
+.pi-ribbons span{font-size:.85em;background:#e0e9ea;border-radius:10px;padding:7px;color:#526a7a}
+.pi-ribbons .got{background:#ffdfa0;color:#7d4215}
+.pi-route{padding:0;list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pi-route li{padding:13px 9px;border-radius:14px;background:#d3f2df}
+.pi-route li:nth-child(2){background:#e5dbfd}
+.pi-route li:nth-child(3){background:#ffecbb}
+.pi-route li:nth-child(4){background:#d5f0fa}
+.pi-shade{z-index:200;background:#10314d7a;display:grid;place-items:center;padding:16px;overscroll-behavior:contain}
+.pi-shade section{pointer-events:auto;max-width:430px;width:100%;max-height:100%;overflow:auto;text-align:center;padding:22px}
+.pi-shade .duel-sound{display:flex;gap:10px;justify-content:center;margin:12px 0}
+.pi-shade section>button{margin-top:12px;width:100%}
+.pi-tools{display:flex;gap:6px;position:absolute;left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);z-index:36;
+  padding:0;margin:0;background:none;border:0;width:auto;box-shadow:none;overflow:visible}
+.pi-tools button{font-size:19px;min-width:44px;min-height:44px;color:white;background:#153652dc;box-shadow:none;border:1px solid #ffffffae}
+.pi-stick{position:absolute;left:max(4vw,env(safe-area-inset-left));bottom:max(6vh,env(safe-area-inset-bottom) + 12px);
+  width:clamp(97px,14vw,126px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;
+  background:#0b355649;box-shadow:inset 0 0 12px #14385056;border:3px solid #ffffffa1}
+.pi-stick i{width:45%;height:45%;background:linear-gradient(#fff,#c4eded);border:2px solid white;border-radius:50%;box-shadow:0 4px 0 #21475e65;pointer-events:none}
+.pi-toast{position:absolute;z-index:210;left:50%;top:24%;transform:translateX(-50%);background:#133852ed;border-radius:20px;padding:9px 17px;font-size:.96em;color:white;text-align:center;max-width:90%;width:max-content;pointer-events:none}
+.pi-root:not([data-scene=game]) :is(.pi-tools,.pi-stick,.pi-hud),.pi-root[data-scene=game] .pi-camp{display:none}
+.pi-root[data-scene=camp] .pi-canvas{width:55%;height:100%}
+.pi-root[data-scene=camp]{background:#81cfee}
+.pi-root[data-scene=camp] .pi-camp{background:linear-gradient(to right,transparent 48%,#81cfee 55%)}
+@media(max-width:960px) and (orientation:landscape){
+  dialog.pi-root{font-size:14px}
+  .pi-panel{width:49%;right:1.5%;top:12px;bottom:15px;padding:11px}
+  .pi-root[data-scene=camp] .pi-canvas{width:50%}
+  .pi-camp header{left:2%;right:52%;flex-wrap:wrap;gap:5px}
+  .pi-camp header strong{display:none}
+  .pi-camp header .pi-row{padding:2px 6px}
+  .pi-label{left:25%;bottom:4%;font-size:.9em}
+  .pi-panel button{padding:5px 6px}
+  .pi-tabs{padding-bottom:6px}
+}
+@media(max-aspect-ratio:1/1){
+  dialog.pi-root{font-size:clamp(14px,2.2vw,17px)}
+  .pi-root[data-scene=camp] .pi-canvas{width:100%;height:44%}
+  .pi-root[data-scene=camp] .pi-camp{background:linear-gradient(transparent 39%,#81cfee 44%)}
+  .pi-panel{top:42%;right:2%;width:96%;bottom:max(13px,env(safe-area-inset-bottom));padding:10px 12px;border-radius:22px}
+  .pi-label{bottom:59.2%;left:50%;padding:5px 12px}
+  .pi-camp header{top:max(6px,env(safe-area-inset-top));left:2%;right:2%}
+  .pi-camp header .pi-row,.pi-camp header .pi-row:last-child{padding:1px 6px;gap:6px}
+  .pi-camp header strong{font-size:1em}
+  .pi-row>button{padding:5px 8px}
+  .pi-panel footer{padding-top:7px}
+  .pi-panel footer button{min-height:45px}
+  .pi-tabs{padding-bottom:6px}
+}
+@media(max-width:500px){
+  .pi-tools{top:max(6px,env(safe-area-inset-top))}
+  .pi-toast{top:30%}
+  .pi-stick{bottom:max(5vh,env(safe-area-inset-bottom) + 6px)}
+}
+@media(max-width:350px){.pi-camp header strong{display:none}}
+@media(prefers-reduced-motion:reduce){.pi-root *{transition:none}}

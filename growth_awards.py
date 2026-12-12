@@ -146,6 +146,11 @@ def game_keepsakes(db, owner):
         for badge,grade,day in db.execute("SELECT badge,grade,day FROM magic_badges WHERE owner=? ORDER BY day,badge",(owner,)):
             if badge in BADGES:
                 result.append(dict(title=BADGES[badge],grade=grade,source="神笔马良",unlockedOn=day))
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='partner_badges'").fetchone():
+        from partner_game import BADGES as partner_badges
+        for badge,grade,day in db.execute("SELECT badge,grade,day FROM partner_badges WHERE owner=? ORDER BY day,badge",(owner,)):
+            if badge in partner_badges:
+                result.append(dict(title=partner_badges[badge],grade=grade,source="伙伴群岛",unlockedOn=day))
     duel = {"riposte":"守后反攻","pierce":"穿盾手","reader":"读招手"}
     for grade,badge in db.execute("SELECT grade,badge FROM duel_badges WHERE owner=? ORDER BY grade,badge",(owner,)):
         if badge in duel:

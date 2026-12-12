@@ -7,8 +7,8 @@ const parkApps = {
   flight:{name:"纸翼穿风",group:"反应",tags:["休闲"],difficulty:"渐进挑战",description:"轻点抬升纸飞机，在彩纸门之间找到飞行节奏。"},
   pairs:{name:"翻牌配对",group:"记忆",difficulty:"三级可选",description:"记住翻开的伙伴，找齐每一对相同的图案。"},
   maze:{name:"伙伴迷宫",group:"益智",difficulty:"两条路线",description:"带伙伴取钥匙出迷宫，也可以挑战双目标，比较先走哪一站更省步。"},
-  duel:{name:"伙伴对决",group:"策略",difficulty:"两档陪练",description:"观察对手的招式，和伙伴轮流进攻与守护。"},
-  expedition:{name:"伙伴远征",group:"策略",difficulty:"四章进阶",description:"与 AI 或好友并肩出发，合作穿过镜谷与高塔。"}
+  duel:{name:"伙伴对决",group:"策略",difficulty:"实时与回合",description:"双伙伴出战 3D 擂台，也可和好友轮流过招。"},
+  expedition:{name:"伙伴远征",group:"策略",difficulty:"群岛与四章",description:"踏上 3D 群岛解谜寻宝，或与好友组队闯关。"}
 };
 const moveNames = {attack:"进攻",guard:"守护",skill:"专属技能"};
 const duelBadges = {
@@ -63,7 +63,7 @@ window.leaveGamePark = () => {
 async function parkRequest(level, data) {
   let res;
   try{
-    res=await fetch("/api/game",{method:"POST",keepalive:["skyClock","parkStop"].includes(data.op)||data.action==="plan",headers:{"Content-Type":"application/json"},
+    res=await fetch("/api/game",{method:"POST",keepalive:["skyClock","parkStop"].includes(data.op)||(data.op==="partner"&&data.action==="pause")||data.action==="plan",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({...data,grade:level,owner})});
   }catch{throw Error("暂时连不上家庭主机，连接后可重试。");}
   if(res.status===401)throw Error("账号登录已过期，请刷新页面并重新登录。");
@@ -73,6 +73,8 @@ async function parkRequest(level, data) {
 }
 
 async function gamePage() {
+  // Account synchronization may re-render the park while the modal owns the scene.
+  if(document.querySelector("dialog.pi-root[open]"))return;
   window.leaveGamePark();
   const epoch = ++parkEpoch, level=grade;
   clearTimeout(parkPoll);
@@ -460,6 +462,13 @@ async function gamePage() {
         '<small class="park-price">'+(!fee(name)||data.balance>=fee(name)?'开局后余额 '+(data.balance-fee(name))+' 积分':'还差 '+(fee(name)-data.balance)+' 积分 '+navbutton("去练习","basic"))+'</small>';
     let html=btn("‹ 游戏乐园","home")+'<div class="park-app-title">'+appIcon(screen)+'<div><h2>'+
       app.name+'</h2><p>'+app.description+'</p></div></div>'+balance;
+    if(screen==="duel"||screen==="expedition"){
+      const arena=screen==="duel";
+      html+='<button type="button" class="primary" data-park="isles">'+
+        (arena?"3D 实时擂台 · 组队出战":"3D 伙伴群岛 · 自由探索")+'  →</button>'+
+        '<p>'+(arena?"走位闪避、接力连招，挑战三波对手或区域首领。":"拜访守桥人，采集星籽，唤醒钟楼。点任务可自动带路。")+
+        ' 进入营地免费，开局 '+priceLabel(arena?"ai":"expedition")+'。</p><h3>经典'+(arena?"对决":"远征")+'</h3>';
+    }
     if(screen==="expedition")html+=expeditionHistoryMarkup();
     if(screen==="pairs") {
       const counts=data.puzzleRules?.pairCounts||{};
@@ -981,6 +990,29 @@ async function gamePage() {
       }
     }
     if(!cmd||busy) return;
+    if(cmd==="isles"){
+      const trigger=e.target.closest("button"), slot=screen;
+      trigger.disabled=true;
+      try{
+        const [game]=await Promise.all([import("./partner/main.js?v=20261213-isles1"),
+          ...["isles","arena","adventure"].map(file=>parkResource("partner/"+file+".css"))]);
+        if(!live()||!trigger.isConnected)return;
+        clearTimeout(parkPriceTimer);
+        releaseMiniGame=game.openIsles({
+          slot,audio:duelAudio,request:payload=>requestGame({op:"partner",...payload}),
+          prices:data.prices,token:uniqueId,unlocked:data.unlocked,balance:data.balance,
+          update:reply=>{
+            if(!live())return;
+            if(reply.playTime){data.playTime=reply.playTime;showClock(reply.playTime);}
+            if(reply.spent!=null){data.spent=reply.spent;data.balance=reply.balance;updateWallet();}
+          },
+          close:()=>{releaseMiniGame=null;if(live()){hubRecords=null;act({op:"status"});}}
+        });
+      }catch(err){
+        if(live())alert("群岛资源暂时无法加载。"+err.message);
+      }finally{trigger.disabled=false;}
+      return;
+    }
     if(cmd==="retry-app"){paint();return;}
     if(cmd==="retry-hub"){hubFailed=false;lobby();return;}
     const g=data.game;
