@@ -5,7 +5,7 @@ const chinesePractice = (() => {
     const compact=act==="para";
     const toggle=act==="pinyin"||act==="font";
     const caption=act==="pinyin"?"拼音":act==="font"?"字号":label;
-    const icon=act==="dictation"?"edit":act==="guided"||act==="guidedPage"?"book":undefined;
+    const icon=act==="resumeDictation"?"play":act==="dictation"?"edit":act==="guided"||act==="guidedPage"?"book":undefined;
     const content=["token","learnChar","saved","game","fromShelf"].includes(act)?esc(label):chineseActions.markup(label,compact,icon,caption);
     return '<button type="button" class="'+(primary?"primary":"outline")+'" data-zh="'+act+'" data-key="'+esc(value)+'"'+((compact||toggle)?' title="'+esc(label)+'" aria-label="'+esc(label)+'"':'')+(toggle?' aria-pressed="false"':'')+'>'+content+'</button>';
   };
@@ -82,6 +82,15 @@ const chinesePractice = (() => {
         (reviews.total?'<p>可复习 '+reviews.total+' 项</p>':"")+button("查看语文报告","report")+'</section></div>'+
         (other.length||mark&&!continueHere?'<section class="card"><h2>之前的学习</h2>'+(mark&&!continueHere?button("继续读上次课文","bookmark"):"")+other.map(s=>button(s.title+" · "+s.cursor+"/"+s.total,"resume",s.id)).join(" ")+'</section>':"")+
         studyRoutes+(books.length?'<section><h2>更多练法</h2><div class="zh-home-routes">'+routes.filter(([_,act])=>book||!["games","special"].includes(act)).map(([label,act])=>button(label,act)).join("")+'</div></section>':"")+chooser);
+      const interrupted=books.map(b=>({book:b,saved:chineseDictationDraft(account,b).read()})).filter(x=>x.saved);
+      if(interrupted.length){
+        const panel=document.createElement("section");panel.className="card";
+        panel.innerHTML='<h2>未完成的听写</h2>'+interrupted.map(({book:b,saved:d})=>
+          '<div class="zh-row"><span>'+esc(b.title)+' · '+esc(d.method)+' · '+
+          (d.upload?"待拍照交卷":"第 "+(d.offset+d.index+1)+" / "+d.order.length+" 题")+
+          '</span>'+button("继续听写","resumeDictation",b.id,true)+'</div>').join("");
+        root.querySelector(".zh-columns").after(panel);
+      }
       if(book)drawUnits();
       if(root.querySelector("[data-book]"))filterShelf();
     }
@@ -131,7 +140,7 @@ const chinesePractice = (() => {
       draw('<section data-guided></section>');
       const key=book.id+":"+book.revision;
       if(!dictationSettings.has(key))dictationSettings.set(key,{});
-      return chineseUnitStudy(root.querySelector("[data-guided]"),{book,call,openPage:readLesson,home:loadHome,...options,
+      return chineseUnitStudy(root.querySelector("[data-guided]"),{book,call,openPage:readLesson,home:loadHome,...options,draft:chineseDictationDraft(account,book),
         settings:dictationSettings.get(key),wordbook:showWordbook,repeat:terms=>practiceWords(book.id,"selected",terms)});
     }
     async function draft(choice){
@@ -254,7 +263,7 @@ const chinesePractice = (() => {
       book=home.books.find(b=>b.id===bookId);
       if(!book||!terms.length)throw Error("这组字词已不在当前范围，请刷新生字词本。");
       const limit=Math.min(20,filter==="due"?reviewCount():terms.length);
-      return guided({retry:{items:terms.slice(0,limit),title:filter==="due"?"到期复习":filter==="wrong"?"只练错词":"再次听写"}});
+      return guided({retry:{items:terms,limit,title:filter==="due"?"到期复习":filter==="wrong"?"只练错词":"再次听写"}});
     }
     async function showReport() {
       const r=await call("report");
@@ -330,6 +339,11 @@ const chinesePractice = (() => {
       run(async()=>{
         if(zh==="guided")return guided();
         if(zh==="dictation")return guided({dictationHome:true});
+        if(zh==="resumeDictation"){
+          book=home.books.find(b=>b.id===key);
+          if(!book)throw Error("当前学习范围中没有该教材。");
+          return guided({resumeDirect:true});
+        }
         if(zh==="dictatePage")return guided({page:Number(key),direct:true});
         if(zh==="dictateLesson")return guided({lessonOnly:lesson});
         if(zh==="guidedPage")return guided({page:Number(key)});

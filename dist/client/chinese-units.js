@@ -1,6 +1,6 @@
 "use strict";
 
-function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct, lessonOnly, retry, repeat, wordbook, dictationHome, settings}) {
+function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct, lessonOnly, retry, repeat, wordbook, dictationHome, settings, draft, resumeDirect}) {
   const scope={book:book.id,revision:book.revision};
   const node=(tag,text)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
   const note=node("p");note.setAttribute("role","status");note.className="zh-guided-note";
@@ -21,9 +21,29 @@ function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct,
   }
   let units,unit,lesson;
   const selection=()=>({...scope,unit:unit.id,first:lesson?.first??null});
-  const ui={host,book,node,btn,call,screen,home,review,settings,notice:message=>{note.textContent=message;}};
+  const ui={host,book,node,btn,call,screen,home,review,settings,draft,resume,notice:message=>{note.textContent=message;}};
   const shelf=()=>chineseDictationShelf(ui);
-  function review(record,fromList=false){
+  async function resume(){
+    const saved=draft.read();
+    if(!saved)throw Error("没有可继续的听写，请重新选题。");
+    const {dictationLessons,lesson,sourceChars,review}=saved.source;
+    if(review&&wordbook){
+      const {items}=await call("wordbook");
+      const terms=items.filter(x=>x.book===book.id&&saved.order.includes(x.text));
+      return retryDictation({items:terms,limit:20,title:"字词复习"},saved);
+    }
+    if(Array.isArray(sourceChars)&&lesson)return pageDictation({id:lesson,sourceChars,title:"自选生字"},saved);
+    if(!Array.isArray(dictationLessons))throw Error("听写范围有变化，请重新选题。");
+    return chineseDictationShelf(ui,{ids:dictationLessons,restored:saved});
+  }
+  async function resumeFromHome(){
+    try{await resume();}
+    catch(e){
+      screen("听写");note.textContent=e.message;
+      chineseDictationPending(ui);btn(host,"返回书架",home);
+    }
+  }
+  function review(record,fromList=false,nextGroup){
     const version=record.versions.at(-1),rows=version.detail.rows;
     screen("听写结果",true);
     const panel=node("section"),top=node("div"),graded=node("section"),actions=node("div");
@@ -32,6 +52,12 @@ function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct,
     host.append(panel);panel.append(top,node("small",book.title+" · "+record.title+" · "+version.day),graded);
     if(book.unitIndex||book.layout!=="pages")btn(top,"返回听写",shelf,"back");
     top.append(node("h1","听写结果"));
+    if(nextGroup){
+      const row=node("div");row.className="zh-row zh-dict-pending";
+      row.append(node("strong","已保存 "+nextGroup.offset+" / "+nextGroup.total+" 题"));
+      btn(row,"继续下一组",nextGroup.start,"next").className="primary";
+      graded.before(row);
+    }
     function results(list){
       graded.replaceChildren();
       const known=list.filter(r=>!r.skipped&&typeof r.correct==="boolean");
@@ -59,7 +85,7 @@ function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct,
       btn(actions,"删除此版附件",async()=>{
         if(confirm("删除答卷图片及对应 AI 评价？")){
           await call("mediaDelete",{id:record.id,version:record.version,attachmentVersion:version.version});
-          review(await call("workRead",{id:record.id}),fromList);
+          review(await call("workRead",{id:record.id}),fromList,nextGroup);
         }
       });
     }
@@ -71,23 +97,26 @@ function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct,
       if(confirm("删除这份默写记录？")){await call("workDelete",{id:record.id,version:record.version});await home();}
     });
   }
-  function retryDictation(){
-    const byText=new Map(retry.items.map(item=>[item.text,item]));
-    chineseMixedDictation({...ui,items:retry.items,initialLimit:retry.items.length,
-      title:book.title+" · "+retry.title,back:wordbook,
+  function retryDictation(round,restored){
+    const byText=new Map(round.items.map(item=>[item.text,item]));
+    chineseMixedDictation({...ui,items:round.items,initialLimit:round.limit,source:{review:true},restored,
+      title:book.title+" · "+round.title,back:wordbook,
       save:data=>call("workSave",{...scope,lesson:byText.get(data.targets[0]).source.lesson,mode:"字词复习",
         kind:"课内字词默写",title:"字词复习",stage:"练习记录",...data})});
   }
   async function dictation(){
+    if(lessonOnly?.sourceChars)return pageDictation(lessonOnly);
     const back=lessonOnly?()=>openPage(lessonOnly.id):directory;
-    if(!lessonOnly?.sourceChars){
-      const ids=lessonOnly?[lessonOnly.id]:lesson?[lesson.first]:unit.lessons.map(l=>l.first);
-      return chineseDictationShelf(ui,{ids,back,contents:units});
-    }
-    const query={...scope,lesson:lessonOnly.id,lessonOnly:true,sourceChars:lessonOnly.sourceChars};
+    const ids=lessonOnly?[lessonOnly.id]:lesson?[lesson.first]:unit.lessons.map(l=>l.first);
+    return chineseDictationShelf(ui,{ids,back,contents:units});
+  }
+  async function pageDictation(sourceLesson,restored){
+    const back=()=>openPage(sourceLesson.id);
+    const source={lesson:sourceLesson.id,sourceChars:sourceLesson.sourceChars};
+    const query={...scope,...source,lessonOnly:true};
     const {items,anchor}=await call("unitTargets",{...query,mode:"整词"});
-    if(!items.length){screen("听写");note.textContent="这一范围暂时没有可核对的组词。";btn(host,"返回教材",back);return;}
-    chineseMixedDictation({...ui,items,title:book.title+" · "+lessonOnly.title,back,
+    if(!items.length){screen("听写");note.textContent="这一范围暂时没有可核对的组词。";chineseDictationPending(ui);btn(host,"返回教材",back);return;}
+    chineseMixedDictation({...ui,items,title:book.title+" · "+sourceLesson.title,back,source,restored,
       save:data=>call("workSave",{...query,lesson:anchor,mode:"整词",kind:"课内字词默写",title:"字词默写",stage:"练习记录",...data})});
   }
   async function listen(){
@@ -132,5 +161,5 @@ function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct,
       btn(row,"教材原页",()=>openPage(l.anchor,l.first),"book");host.append(card);
     }
   }
-  return dictationHome?shelf():retry?retryDictation():work?review(work):lessonOnly?dictation():directory();
+  return resumeDirect?resumeFromHome():dictationHome?shelf():retry?retryDictation(retry):work?review(work):lessonOnly?dictation():directory();
 }

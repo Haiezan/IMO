@@ -1,7 +1,7 @@
 "use strict";
 
 // An indexed textbook identifies a lesson by its first page. Authored books use lesson IDs.
-async function chineseDictationShelf(ui,{ids,back,contents}={}){
+async function chineseDictationShelf(ui,{ids,back,contents,restored}={}){
   const {host,book,node,btn,call,screen,home,review,settings}=ui;
   const scope={book:book.id,revision:book.revision,mode:"整词"};
   const directory=book.unitIndex?contents??(await call("unitContents",scope)).units:book.units;
@@ -11,6 +11,7 @@ async function chineseDictationShelf(ui,{ids,back,contents}={}){
   const all=units.flatMap(u=>u.lessons.map(l=>l.id));
   const previous=new Set(ids??settings.lessons);
   let selection=all.filter(id=>previous.has(id));
+  if(restored&&selection.length!==ids.length)throw Error("听写范围有变化，请重新选题。");
   if(!selection.length&&!ids&&units.length)selection=units[0].lessons.map(l=>l.id);
 
   function describe(ids){
@@ -86,18 +87,21 @@ async function chineseDictationShelf(ui,{ids,back,contents}={}){
     }
   }
 
-  async function show(ids){
+  async function show(ids,pending){
     const query={...scope,dictationLessons:ids};
     const {items,anchor}=ids.length?await call("unitTargets",query):{items:[]};
     selection=settings.lessons=ids;
     if(!items.length){
+      if(pending)throw Error("听写范围有变化，请重新选题。");
       screen("听写");
+      chineseDictationPending(ui);
       host.append(node("p","当前范围没有可听写的字词，请选择其他课文或教材。"));
       if(all.length)btn(host,"学习范围",range,"select");
       btn(host,back?"返回教材":"返回书架",back||home);return records();
     }
     chineseMixedDictation({...ui,items,title:book.title+" · "+describe(ids),range,back:back||home,records,
+      source:{dictationLessons:ids},restored:pending,
       save:data=>call("workSave",{...query,lesson:anchor,kind:"课内字词默写",title:"听写",stage:"练习记录",...data})});
   }
-  return show(selection);
+  return show(selection,restored);
 }

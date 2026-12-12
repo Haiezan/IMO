@@ -7,7 +7,7 @@ const StudyLoader = (() => {
       resources.set(file,new Promise((resolve,reject)=>{
         const style=file.endsWith(".css");
         const el=document.createElement(style?"link":"script");
-        const url=file+"?v="+(file.startsWith("chinese")?"20261212-zhdict1":"20261212-study1");
+        const url=file+"?v="+(file.startsWith("chinese")?"20261212-zhdict2":"20261212-study1");
         if (style) {el.rel="stylesheet";el.href=url;}
         else {el.async=false;el.src=url;}
         el.onload=resolve;
@@ -25,7 +25,7 @@ const StudyLoader = (() => {
     oral:["english.css","english-media.js"],
     chinese:["english.css","chinese.css","chinese-actions.js","chinese-media.js","chinese-assessment.js","chinese-reader.js",
       "chinese-dictation.js","chinese-ink.js","chinese-charts.js","chinese-studio.js","chinese-question-reader.js",
-      "chinese-mixed-dictation.js","chinese-dictation-shelf.js","chinese-units.js","chinese.js"]
+      "chinese-dictation-progress.js","chinese-mixed-dictation.js","chinese-dictation-shelf.js","chinese-units.js","chinese.js"]
   };
   function load(group) {
     if (!jobs.has(group)) {
