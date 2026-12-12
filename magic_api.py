@@ -20,6 +20,10 @@ def mode():
     return os.getenv("MATHATLAS_MAGIC","") if os.getenv("MATHATLAS_MAGIC") in ("1","archive") else ""
 
 
+def life_enabled():
+    return bool(mode()) and os.getenv("MATHATLAS_MAGIC_LIFE") == "1"
+
+
 def initialize(db):
     # Existing households only opt in on explicit activation. The archive is
     # also available during rollback and keeps the existing student routes.
@@ -27,11 +31,17 @@ def initialize(db):
         policy.initialize(db)
         magic_works.initialize(db)
         magic_tasks.initialize(db)
+        if life_enabled():
+            import magic_life
+            magic_life.initialize(db)
 
 
 def summary(db,owner):
-    return dict(policy=policy.settings(db,owner),growth=policy.progress(db,owner),
-                day=policy.today(),unread=magic_tasks.unread(db,owner),archive=mode()=="archive")
+    result = dict(policy=policy.settings(db,owner),growth=policy.progress(db,owner),
+                  day=policy.today(),unread=magic_tasks.unread(db,owner),archive=mode()=="archive")
+    if life_enabled():
+        result["life"] = True
+    return result
 
 
 def admin(db,account,route,d,write):
@@ -84,6 +94,11 @@ def student(db,account,route,d,write,*,current_account=None):
         return policy.recovery(db,owner)
     if route=="session" and write:
         return policy.session(db,account,d)
+    if route=="life" and life_enabled():
+        import magic_life
+        if not write:
+            return magic_life.read(db,owner,d)
+        return magic_life.write(db,account,d,current_account=current_account)
     if route=="works":
         if not write:
             return magic_works.read(db,owner,d)
@@ -130,7 +145,7 @@ def handle(handler,connect,*,write):
                 require(isinstance(data,dict),"请求无效。")
                 require(handler.account(db)==account,"请重新登录。",401)
                 if mode()=="archive":
-                    require((route=="works" and data.get("action")=="delete") or
+                    require((route in ("works","life") and data.get("action")=="delete") or
                             (route=="tasks" and data.get("action") in ("cancel","seen")),
                             "画室已暂停，可查看、下载和删除作品。",403)
             else:

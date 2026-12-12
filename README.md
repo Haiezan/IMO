@@ -4,6 +4,8 @@
 
 家庭版默认保留原六款游戏。独立测试库可启用第七个入口「神笔马良」，体验分层绘画、照片描摹、私人作品馆、家庭电脑识物与 AI 配色。本机 GPU 已用合成画跑通真实扩散重绘，默认关闭，试验只用合成画。[试用手册](docs/magic-paintbrush/GUIDE.md) · [运行条件](docs/magic-paintbrush/AI_OPERATIONS.md) · [本地 GPU 配置](docs/magic-paintbrush/GPU_TRIAL.md) · [验收进度](docs/magic-paintbrush/GPU_ACCEPTANCE.md)
 
+[二期隔离试用](docs/magic-paintbrush/CHARACTERS.md)支持把已保存的原画变成私人角色卡、模板动图和可旋转的彩色浮雕。独立设置 `MATHATLAS_MAGIC_LIFE=1` 后随画室启用。试用不提供完整 AI 三维角色重建，未启用远程 GPU 派单。
+
 家庭版的「成长中心」汇总今日进度，按可用时间安排奥数、基础题、语文和英语复习。家长打开「工作台」即可查看每个孩子最近七天的学习周报。[今日计划、学习教练与周报](docs/DAILY_LEARNING.md) · [生字词本](docs/CHINESE_WORKSHOP.md#生字词本和智能复习) · [同步异常恢复](docs/PROGRESS_SYNC.md)
 
 ## 开源协议

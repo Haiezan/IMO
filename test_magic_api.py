@@ -35,7 +35,8 @@ class MagicAPI(TestCase):
             db.execute("INSERT INTO progress VALUES(?, 'target:3', 'existing', '4')", (cls.a,))
 
     def setUp(self):
-        self.enterContext(patch.dict(os.environ, MATHATLAS_MAGIC="", MATHATLAS_MAGIC_SD_MODEL=""))
+        self.enterContext(patch.dict(os.environ, MATHATLAS_MAGIC="", MATHATLAS_MAGIC_SD_MODEL="",
+                                     MATHATLAS_MAGIC_LIFE=""))
         directory = self.enterContext(tempfile.TemporaryDirectory())
         self.path = Path(directory) / "family.sqlite3"
         self.db = self.enterContext(closing(lan.connect(self.path)))
@@ -140,6 +141,35 @@ class MagicAPI(TestCase):
         self.assertEqual(self.db.execute("SELECT stamp,value FROM progress WHERE owner=?", (self.a,)).fetchall(),
                          [("existing", "4")])
         self.assertFalse(self.db.execute("PRAGMA foreign_key_check").fetchall())
+
+    def test_life_is_opt_in_and_archive_can_erase_just_the_character(self):
+        self.enable()
+        self.assertNotIn("life", self.get(self.a, "summary"))
+        self.get(self.a, "life", 404)
+        self.assertIsNone(self.db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='magic_life_cards'").fetchone())
+        os.environ["MATHATLAS_MAGIC_LIFE"] = "1"
+        self.enable()
+        self.assertTrue(self.get(self.a, "summary")["life"])
+        lease = self.open_board()
+        w = self.post(self.a, "works", **self.drawing(**lease))["work"]
+        ref = dict(work=w["id"], version=w["version"])
+        save = dict(action="save", revision=0, name="小桥", personality="curious", actionName="jump",
+                    scene="forest", speed=1.5, loop=True, cutout=True, **ref, **lease)
+        card = self.post(self.a, "life", **save)["card"]
+        self.assertEqual(self.get(self.a, "life", action="detail", **ref), {"card":card})
+        self.login(self.b, "读书")
+        self.assertEqual(self.get(self.b, "life"), {"items":[]})
+        self.get(self.b, "life", 403, owner=self.a)
+        self.post(self.b, "life", 403, owner=self.a, **save)
+        self.get("admin", "life", 404, owner=self.a)
+        self.assertEqual(self.get(self.a, "tasks")["usage"]["usedToday"], 0)
+        self.enable("archive")
+        self.post(self.a, "life", 403, **save)
+        self.assertEqual(self.get(self.a, "life"), {"items":[card]})
+        self.post(self.a, "life", action="delete", revision=card["revision"], **ref)
+        self.assertEqual(self.get(self.a, "life"), {"items":[]})
+        self.assertTrue(self.get(self.a, "asset", id=w["id"]).startswith(b"\x89PNG"))
 
     def test_account_and_request_boundaries(self):
         self.enable()

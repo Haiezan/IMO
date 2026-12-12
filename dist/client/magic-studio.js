@@ -47,7 +47,7 @@ window.mountMagic=function(host,{owner,showClock,live,parkClient,shelf=false,tas
   const root=document.createElement("div");root.className="magic-studio";host.replaceChildren(root);
   root.innerHTML='<div class="mp-main"></div><p class="mp-status" role="status"></p>';
   const el=s=>root.querySelector(s), main=el(".mp-main"), note=el(".mp-status");
-  let closed=false,epoch=0,summary,local,editor,poll,lease,job,loadError,busy=false;
+  let closed=false,epoch=0,summary,local,editor,poll,lease,job,loadError,busy=false,stage;
   const cache="magic-active:"+owner, client=parkClient||uid(), stack=new AbortController();
   const alive=()=>!closed&&live()&&root.isConnected;
   const say=(msg,error=false)=>{if(alive()){note.textContent=msg;note.classList.toggle("mp-error",error);}};
@@ -87,6 +87,10 @@ window.mountMagic=function(host,{owner,showClock,live,parkClient,shelf=false,tas
   }
   function freeze(reason){
     stop();
+    if(stage){
+      stage.container.inert=true;
+      el('[data-mp="resumeLife"]').hidden=false;
+    }
     if(editor){
       const c=el(".mp-board");if(c)c.inert=true;
       const b=el('[data-mp="resume"]');if(b)b.hidden=false;
@@ -102,6 +106,10 @@ window.mountMagic=function(host,{owner,showClock,live,parkClient,shelf=false,tas
       throw Error("请重新打开画板。");
     }
     lease=r.generation;showClock?.(r.clock);
+    if(stage){
+      stage.container.inert=false;
+      el('[data-mp="resumeLife"]').hidden=true;
+    }
     if(editor){el(".mp-board").inert=false;el('[data-mp="resume"]').hidden=true;}
   }
   let ticking=false;
@@ -119,6 +127,7 @@ window.mountMagic=function(host,{owner,showClock,live,parkClient,shelf=false,tas
     }finally{ticking=false;}
   },8000);
   const start=()=>{
+    stage?.destroy();stage=null;
     clearTimeout(poll);job=null;stop();say("");
     return ++epoch;
   };
@@ -138,7 +147,8 @@ window.mountMagic=function(host,{owner,showClock,live,parkClient,shelf=false,tas
       (can?'<div class="mp-row">'+Object.entries(modes).slice(2).map(([k,v])=>btn(k,v)).join("")+'</div>':"")+
       '<div class="mp-pair"><div class="mp-panel"><h3>魔法书</h3><p>'+
       (s.policy.vision?"画好后，家里的电脑可以猜猜你画了什么。":"识物尚未开启，你可以自己给画取名。")+
-      (s.policy.beautify?" 还可以试试 AI 配色。":"")+'</p></div>'+mark()+'</div>'+
+      (s.policy.beautify?" 还可以试试 AI 配色。":"")+'</p>'+
+      (s.life?btn("characters",can?"生命魔法 · 我的角色":"我的角色","mp-primary"):"")+'</div>'+mark()+'</div>'+
       '<div class="mp-row"><h3>最近创作</h3>'+btn("shelf","查看全部")+'</div>'+
       (a.items.length?'<div class="mp-grid">'+a.items.slice(0,4).map(card).join("")+'</div>':'<p>画好第一幅，放在自己的作品馆里。</p>');
     if(loadError)say(loadError,true);
@@ -147,7 +157,8 @@ window.mountMagic=function(host,{owner,showClock,live,parkClient,shelf=false,tas
   async function gallery(){
     const n=start(),a=await api("works",{action:"list",...query});
     if(!alive()||n!==epoch)return;
-    main.innerHTML=top("我的魔法作品馆")+'<form class="mp-row" data-search><input type="search" placeholder="搜索作品" aria-label="搜索作品" maxlength="60" value="'+escape(query.q)+'">'+
+    main.innerHTML=top("我的魔法作品馆")+'<form class="mp-row" data-search>'+
+      (summary.life?btn("characters","我的角色"):"")+'<input type="search" placeholder="搜索作品" aria-label="搜索作品" maxlength="60" value="'+escape(query.q)+'">'+
       '<select aria-label="按类型筛选">'+options({all:"全部",favorite:"收藏",draft:"草稿",drawing:"原画",image:"美化图"},query.kind)+'</select>'+
       '<select aria-label="排序">'+options({updated:"最近修改",created:"最近创建",title:"按名称"},query.sort)+'</select><button>查找</button></form>'+
       '<small>'+a.total+' 件作品 · 已用 '+sizes(a.usage)+' / '+sizes(a.limit)+'</small><div class="mp-grid">'+a.items.map(card).join("")+'</div>'+
@@ -164,11 +175,72 @@ window.mountMagic=function(host,{owner,showClock,live,parkClient,shelf=false,tas
     main.innerHTML=top(w.title)+'<div class="mp-pair"><img class="mp-view" alt="选中的作品版本" src="'+asset(w,"image",version)+'">'+
       '<div class="mp-panel"><p>'+escape(modes[w.mode])+' · '+(w.draft?"草稿":w.kind==="image"?"AI 辅助":"原画")+' · '+date(w.updated)+'</p>'+
       '<label>创作时间轴 <select data-version>'+options(Object.fromEntries(a.versions.map(x=>[x.version,"第 "+x.version+" 版 · "+date(x.created)])),version)+'</select></label>'+
-      '<div class="mp-row">'+(!summary.archive?btn("edit",version===w.version?"继续画":"从这版另存","mp-primary")+(w.draft?"":btn("magic","使用魔法"))+btn("copy","复制")+
+      '<div class="mp-row">'+(summary.life&&summary.policy.drawing&&!summary.archive&&w.kind==="drawing"&&
+        a.versions.some(x=>x.version===version&&!x.draft)?btn("life","生命魔法 · 动起来","mp-gold")+btn("relief","制作立体浮雕"):"")+
+        (!summary.archive?btn("edit",version===w.version?"继续画":"从这版另存","mp-primary")+(w.draft?"":btn("magic","使用魔法"))+btn("copy","复制")+
         btn("favorite",w.favorite?"取消收藏":"收藏")+btn("rename","改名"):"")+download(w,version)+download(w,version,"bundle")+btn("remove","删除")+'</div>'+
       '<small>只对本人及获得授权的家长可见。换一版编辑不会覆盖原图。</small></div></div>'+
       (a.related.length?'<h3>关联作品</h3><div class="mp-grid">'+a.related.map(card).join("")+'</div>':"");
     el("[data-version]").onchange=e=>inspect(id,Number(e.target.value)).catch(error);
+  }
+  async function characters(){
+    const n=start(),{items}=await api("life",{action:"list"});
+    if(!alive()||epoch!==n)return;
+    const play=!summary.archive&&summary.policy.drawing;
+    const labels={jump:"跳跃",fly:"飞翔",dance:"跳舞",swim:"游泳"};
+    main.innerHTML=top("我的角色")+
+      '<div class="mp-panel"><h3>生命魔法</h3><p>'+
+      (play?"选一幅已保存的原画，给它起个昵称，试试跳跃、游泳或飞翔。动作由这台设备制作，不花魔法能量。":"画室已暂停，你仍可以查看原画或删除角色。")+
+      '</p>'+(play?'<div class="mp-row">'+btn("pickLife","挑选原画","mp-gold")+
+        (!shelf?btn("free","画个新伙伴"):"")+'</div>':"")+'</div>'+
+      '<div class="mp-grid">'+items.map(c=>{
+        const attrs='data-work="'+escape(c.work)+'" data-version="'+c.version+'" data-revision="'+c.revision+'"';
+        return '<div class="mp-panel"><button type="button" class="mp-tile" data-mp="'+(play?"playLife":"lifeSource")+'" '+attrs+'>'+
+          '<img loading="lazy" alt="" src="'+asset({id:c.work},"thumb",c.version)+'"><strong>'+escape(c.name)+'</strong>'+
+          '<small>'+labels[c.actionName]+' · 原画第 '+c.version+' 版</small></button><div class="mp-row">'+
+          (play?btn("lifeSource","查看原画","",attrs):"")+btn("removeLife","删除角色","",attrs)+'</div></div>';
+      }).join("")+'</div>';
+  }
+  async function playable(id,v){
+    if(!summary.life||summary.archive||!summary.policy.drawing)return false;
+    const a=await api("works",{action:"detail",id});
+    return a.work.kind==="drawing"&&a.versions.some(item=>item.version===v&&!item.draft);
+  }
+  async function life(id,v,relief=false){
+    if(!await playable(id,v))throw Error("请先挑选一幅已保存的原画。");
+    if(!alive())return;
+    const n=start(), ref={work:id,version:v};
+    const title=relief?"立体浮雕":"生命魔法";
+    main.innerHTML=top(title)+'<p role="status">正在准备作品…</p>';
+    try{
+      await begin();
+      const {card}=relief?{}:await api("life",{action:"detail",...ref});
+      if(!alive()||epoch!==n)return;
+      const image=new Image();
+      image.src=url("asset",{id,version:v,kind:"image"});
+      await Promise.all([image.decode(),loadParkApp(relief?"magic_relief":"magic_life")]);
+      if(!alive()||epoch!==n)return;
+      if(!lease)throw Error("舞台已暂停，请重新打开。");
+      main.innerHTML='<div class="mp-row">'+btn("characters","我的角色")+btn("lifeSource","查看原画","",
+          'data-work="'+escape(id)+'" data-version="'+v+'"')+btn("resumeLife","继续使用","mp-primary","hidden")+
+          '</div><div class="mp-stage"></div>';
+      const container=el(".mp-stage");
+      const current=()=>alive()&&epoch===n;
+      const destroy=relief?window.mountMagicRelief(container,image,v):window.mountMagicLife(container,{image,card,
+        save:async fields=>{
+          if(!current()||!lease)throw Error("请先重新打开角色舞台。");
+          return (await put("life",{...fields,...ref,action:"save",client,generation:lease})).card;
+        },
+        remove:revision=>current()?put("life",{...ref,action:"delete",revision}):Promise.reject(Error("舞台已关闭。")),
+        back:()=>{if(current())inspect(id,v).catch(error);}
+      });
+      stage={container,destroy};
+    }catch(e){
+      if(!alive()||epoch!==n)return;
+      stop();
+      main.innerHTML=top(title)+'<div class="mp-row">'+btn("characters","我的角色")+btn("pickLife","重新挑选原画")+'</div>';
+      throw e.status?e:Error("作品没有打开，请检查连接并重新选择原画。");
+    }
   }
   function stateOf(e,text){if(editor===e&&alive())el(".mp-saving").textContent=text;}
   function changed(e,art=true){
@@ -335,6 +407,8 @@ window.mountMagic=function(host,{owner,showClock,live,parkClient,shelf=false,tas
     const vision=t?.kind==="vision"&&t.result;
     const can=s=>summary.policy[s]&&!summary.archive&&!shelf;
     const running=t&&active(t);
+    const animate=!running&&!shelf&&await playable(w.id,w.version);
+    if(!alive()||epoch!==n)return;
     summary.unread=a.unread;
     const showName=vision&&!vision.uncertain?vision.guess:"";
     const img=t?.hasImage?escape(url("result",{id:t.id})):"";
@@ -348,7 +422,7 @@ window.mountMagic=function(host,{owner,showClock,live,parkClient,shelf=false,tas
         (vision?'<p>'+escape(showName?"我猜是"+showName+"，猜对了吗？":"我还不确定，你来告诉我吧！")+'</p><p>'+escape([...vision.colors,...vision.features].join(" · "))+'</p>':"")+
         (t?actions(t):"")+(can("vision")&&!running&&!t?btn("guess","请家庭电脑猜一猜"):"")+
         (!can("vision")&&!shelf?'<p>家庭识物未开启，原画已保留。</p>':"")+'</div>')+'</div>'+
-      '<div class="mp-row">'+btn("original","查看原作")+
+      '<div class="mp-row">'+btn("original","查看原作")+(animate?btn("animate","让原画动起来","mp-gold"):"")+
         (img&&!summary.archive?btn("adopt","新图存入作品馆","mp-primary"):"")+
         (img?'<a class="mp-btn" download="我的魔法新图.png" href="'+img+'">下载新图</a>':"")+
         (img&&!summary.archive?btn("discard","放弃这张"):"")+
@@ -405,6 +479,7 @@ window.mountMagic=function(host,{owner,showClock,live,parkClient,shelf=false,tas
       host.close();go("games");return;
     }
     if(cmd==="edit")return openVersion(id,v);
+    if(cmd==="life"||cmd==="relief")return life(id,v,cmd==="relief");
     await magic(id,v);
   }
   async function route(b){
@@ -416,12 +491,22 @@ window.mountMagic=function(host,{owner,showClock,live,parkClient,shelf=false,tas
       case "shelf":query.page=1;return gallery();
       case "next":case "prev":query.page+=cmd==="next"?1:-1;return gallery();
       case "detail":return inspect(b.dataset.work);
-      case "edit":case "magic":return enter(cmd,detail.id,version);
+      case "characters":return characters();
+      case "pickLife":query={q:"",kind:"drawing",sort:"updated",page:1};return gallery();
+      case "playLife":return enter("life",b.dataset.work,Number(b.dataset.version));
+      case "resumeLife":return begin();
+      case "lifeSource":return inspect(b.dataset.work,Number(b.dataset.version));
+      case "removeLife":{
+        if(!confirm("删除这个角色和动作设置？原画会保留。"))return;
+        await put("life",{action:"delete",work:b.dataset.work,version:Number(b.dataset.version),revision:Number(b.dataset.revision)});
+        return characters();
+      }
+      case "edit":case "magic":case "life":case "relief":return enter(cmd,detail.id,version);
       case "continue":return enter("magic",source.work,source.version);
       case "favorite":case "copy":case "rename":case "remove":{
         const p={id:detail.id,revision:detail.revision,action:cmd};
         if(cmd==="remove"){
-          if(!confirm("删除这件作品及其历史和生成任务？已另存的副本和新图会保留。"))return;
+          if(!confirm("删除这件作品及其历史、生成任务"+(summary.life?"和绑定的角色":"")+"？已另存的副本和新图会保留。"))return;
           await works({...p,action:"delete"});query.page=1;return gallery();
         }
         if(cmd==="copy")p.version=version;
@@ -490,6 +575,7 @@ window.mountMagic=function(host,{owner,showClock,live,parkClient,shelf=false,tas
         if(job.kind==="beautify"&&!confirm("本次预计使用 1 点能量，继续吗？"))return;
         return submit({action:"retry",id:job.id});
       case "original":return inspect(source.work,source.version);
+      case "animate":return enter("life",source.work,source.version);
       case "guess":return submit({...source,kind:"vision"});
       case "alternative":el(".mp-subject").value=job.result.alternative;el(".mp-subject").focus();return;
       case "fantasy":el(".mp-subject").value="";el(".mp-subject").focus();return;
@@ -516,15 +602,16 @@ window.mountMagic=function(host,{owner,showClock,live,parkClient,shelf=false,tas
   root.addEventListener("click",async event=>{
     const b=event.target.closest("[data-mp]");
     if(!b||busy||!alive())return;
+    if(b.dataset.mp!=="resumeLife"&&stage?.destroy.canLeave?.()===false)return;
     busy=true;say("");
     try{await route(b);}catch(e){error(e);}
     finally{busy=false;}
   },{signal:stack.signal});
-  const hide=()=>{if(editor)freeze("画板已暂停，请点继续。");else stop();};
+  const hide=()=>{if(editor||stage)freeze("创作已暂停，请点继续。");else stop();};
   window.addEventListener("pagehide",hide,{signal:stack.signal});
   document.addEventListener("visibilitychange",()=>{
     if(document.hidden)hide();
-    else if(editor&&!lease&&!busy)begin().then(()=>say("")).catch(error);
+    else if((editor||stage)&&!lease&&!busy)begin().then(()=>say("")).catch(error);
   },{signal:stack.signal});
   async function init(){
     summary=await api("summary");
@@ -555,6 +642,7 @@ window.mountMagic=function(host,{owner,showClock,live,parkClient,shelf=false,tas
   });
   return ()=>{
     closed=true;epoch++;stack.abort();clearTimeout(poll);clearInterval(heartbeat);stop();
+    stage?.destroy();stage=null;
     flush().catch(()=>{}).finally(()=>local?.close());
     if(editor){
       clearTimeout(editor.debounce);clearTimeout(editor.upload);

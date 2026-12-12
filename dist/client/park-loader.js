@@ -3,6 +3,8 @@ const parkResources = new Map();
 const parkFiles = ["game-hub.css","games.js"];
 const parkAppFiles = {
   magic_paintbrush:["magic-board.css","magic-studio.css","magic-board.js","magic-studio.js"],
+  magic_life:["magic-life.css","magic-motion.js","magic-life.js"],
+  magic_relief:["magic-relief.css","magic-relief.js","magic-relief-view.js"],
   duel:["duel-effects.js"],
   expedition:["duel-effects.js","expedition-story.js","expedition-effects.js","expedition-preview.js","expedition-field.js","expedition.js"],
   flight:["paper-flight.css","paper-flight.js"],
@@ -15,7 +17,7 @@ function parkResource(file) {
       const css = file.endsWith(".css");
       const tag = document.createElement(css ? "link" : "script");
       if (css) { tag.rel = "stylesheet"; tag.href = file; }
-      else { tag.async = false; tag.src = file==="games.js" || file.startsWith("magic-") ? file+"?v=20261212-magic2" : file==="paper-flight.js" ? file+"?v=20261212-study1" : file; }
+      else { tag.async = false; tag.src = file==="games.js" || file.startsWith("magic-") ? file+"?v=20261212-magic3" : file==="paper-flight.js" ? file+"?v=20261212-study1" : file; }
       tag.onload = resolve;
       tag.onerror = () => { parkResources.delete(file); tag.remove(); reject(Error(file)); };
       document.head.append(tag);

@@ -2,6 +2,8 @@
 
 ## 可选的神笔马良试用
 
+本轮只在本机独立库验收，正式主机不要设置画室或角色开关。仅在测试主机按[本机 GPU 配置](magic-paintbrush/GPU_TRIAL.md)运行隔离的图生图执行器。切勿把权重、Python 环境、合成测试库、评审材料或私有资产目录打入发布包。角色卡的两张增量表由独立开关 `MATHATLAS_MAGIC_LIFE=1` 控制，[启用、测试和回退](magic-paintbrush/CHARACTERS.md)与模型配置分开。没有跨主机共享 SQLite 或远程重绘回退路径。
+
 默认不设置 `MATHATLAS_MAGIC`，正常家庭服务不会添加画室表。仅在独立测试环境验证时设为 `1`，主机和单独的任务进程指向同一数据库。画室只连接本机回环服务。正式库启用前必须另行核实家庭隧道可用性、儿童作品处理范围、存储配额、备份和机型验收。停止任务进程并将主机设为 `archive` 可保留私有导出和删除入口。[本机配置和执行器](magic-paintbrush/AI_OPERATIONS.md) · [联合备份与验收](magic-paintbrush/PHASE_ONE.md)
 
 ## 家庭服务拓扑
