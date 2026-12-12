@@ -55,6 +55,8 @@ const AtlasCenter = (function () {
     ).join("")}</div>`;
   }
   function home() {
+    // A sync redraw must keep the open coach, its result and any in-flight request.
+    const previousCoach=lan && main.querySelector("[data-daily-coach]");
     const d=daily(), s=stats(), done=d.ids.filter(id=>answered(d,id)).length;
     const entries=mistakeBook(), plan=reviewPlan("",entries), due=plan.ids.length;
     const today=new Date(), date=today.toLocaleDateString("zh-CN",{month:"long",day:"numeric",weekday:"long"});
@@ -100,7 +102,13 @@ const AtlasCenter = (function () {
     const host=$("atlas-family-today"), summary=$("atlas-summary");
     const family=getData();
     globalThis.StudyPlan?.mount(main.querySelector("[data-study-plan]"),{done,goal:d.ids.length,preferred},family,plan,entries);
-    globalThis.DailyCoach?.mount(main.querySelector("[data-daily-coach]"));
+    const coach=main.querySelector("[data-daily-coach]");
+    const scope=JSON.stringify([owner,grade,dayKey()]);
+    if(previousCoach?.coachScope===scope) coach.replaceWith(previousCoach);
+    else {
+      coach.coachScope=scope;
+      globalThis.DailyCoach?.mount(coach);
+    }
     family.then(data=>{
       if (!host.isConnected) return;
       const chores=data.tasks.filter(t=>t.category==="chore"&&t.day===data.today), other=data.tasks.filter(t=>t.category!=="chore"&&t.day===data.today);

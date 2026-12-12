@@ -75,6 +75,7 @@ def check(context, base, password, path):
                                       <=document.querySelector('#mobile-nav').getBoundingClientRect().top""")
     coach = page.locator("[data-daily-coach]")
     coach.locator("summary").click()
+    page.evaluate("render()")
     expect(coach.locator("button")).to_be_visible()
     coach.locator("summary").click()
     plan.locator("[data-study-time]").select_option("5")

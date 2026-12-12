@@ -33,6 +33,9 @@ def check(browser, base, password, snapshots):
         student.locator("[data-daily-coach] summary").click()
         student.get_by_text("生成今日建议",exact=True).click()
         expect(student.locator("[data-daily-coach]")).to_contain_text("规则建议")
+        # Progress sync may redraw the home page after the daily plan is saved.
+        student.evaluate("render()")
+        expect(student.locator("[data-daily-coach] details[open]")).to_contain_text("规则建议")
         # A failed dependency must leave navigation and the retry control usable.
         student.route("**/bank.js?*",lambda route:route.abort(),times=1)
         student.goto(base+"/#mistakes")
