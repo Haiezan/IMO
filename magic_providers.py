@@ -55,7 +55,7 @@ class Unavailable(OSError):
 
 def checkpoint():
     value = os.getenv("MATHATLAS_MAGIC_SD_MODEL", "").lower()
-    if os.getenv("MATHATLAS_MAGIC_DIFFUSERS"):
+    if os.getenv("MATHATLAS_MAGIC_DIFFUSERS") or os.getenv("MATHATLAS_MAGIC_GPU_LINK"):
         import magic_diffusion
         return magic_diffusion.MODEL if value == magic_diffusion.UNET else ""
     return value if re.fullmatch("[a-f0-9]{10}", value) else ""
@@ -144,6 +144,9 @@ def foreground_candidate(sample, first, meter):
 
 
 def understand(raw, meter, *, check_only=False, style="hand", release=False):
+    if os.getenv("MATHATLAS_MAGIC_GPU_LINK"):
+        import magic_gpu_link
+        return magic_gpu_link.understand(raw, meter, check_only=check_only, style=style, release=release)
     props = {"安全": CHECK}
     instruction = SAFETY_INSTRUCTION
     if not check_only:
@@ -234,6 +237,9 @@ def img2img(raw, style, strength, expected, *, plan=None):
     from PIL import ImageOps
     if not expected or expected != checkpoint():
         raise Unavailable()
+    if os.getenv("MATHATLAS_MAGIC_GPU_LINK"):
+        import magic_gpu_link
+        return magic_gpu_link.generate(image(raw, 768), style, strength, plan)
     directory = os.getenv("MATHATLAS_MAGIC_DIFFUSERS")
     if directory:
         import magic_diffusion

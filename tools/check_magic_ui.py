@@ -112,6 +112,8 @@ def exercise(browser, base, dbpath, images):
         expect(page.locator(".mp-saving")).to_contain_text("已存作品馆")
         with closing(lan.connect(dbpath)) as db:
             assert db.execute("SELECT count(*) FROM magic_claims").fetchone()[0] == 1
+        expect(page.locator("[data-guess]")).not_to_be_checked()
+        page.locator("[data-guess]").check()
         cmd("done").click()
         expect(cmd("cancel")).to_be_visible()
         page.reload(wait_until="domcontentloaded", timeout=45000)

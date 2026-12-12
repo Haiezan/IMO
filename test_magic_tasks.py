@@ -90,6 +90,40 @@ class MagicTasks(TestCase):
         magic_works.write(self.db, self.account, dict(action="delete", id=self.work["id"],
                                                      revision=1, request="del1"))
 
+    def test_family_gpu_waits_without_attempt_and_resumes_after_reconnect(self):
+        import magic_diffusion
+        import magic_gpu_link
+        with (patch.dict(os.environ, MATHATLAS_MAGIC_GPU_LINK="fixture.key",
+                         MATHATLAS_MAGIC_SD_MODEL=magic_diffusion.UNET),
+              patch.object(magic_gpu_link, "ready", side_effect=[False, True]),
+              patch.object(magic_gpu_link, "understand", side_effect=[dict(guess="房子", uncertain=False), None]) as vision,
+              patch.object(magic_gpu_link, "generate", return_value=Image.new("RGB",(512,512),"pink")) as redraw):
+            task = self.submit(engine="img2img")
+            self.assertEqual(providers.checkpoint(), magic_diffusion.MODEL)
+            self.assertFalse(tasks.run_one(self.db))
+            self.assertEqual(self.db.execute("SELECT state,attempt FROM magic_tasks").fetchone(), ("Queued",0))
+            self.assertIn("等家庭电脑", self.detail(task)["task"]["stage"])
+            self.assertEqual(self.detail(task)["usage"]["reservedToday"], 1)
+            with self.db:
+                self.db.execute("UPDATE magic_tasks SET lease=0")
+            self.assertTrue(tasks.run_one(self.db))
+            self.assertEqual(self.detail(task)["task"]["state"], "Pending")
+            self.assertTrue(vision.call_args_list[0].kwargs["release"])
+            self.assertTrue(vision.call_args_list[1].kwargs["check_only"])
+            redraw.assert_called_once()
+            self.wire.assert_not_called()
+            tasks.review(self.db, "one", task["id"], True, "guardian")
+            self.assertEqual(self.detail(task)["usage"]["usedToday"], 1)
+
+    def test_disk_reserve_also_guards_generated_media(self):
+        task = self.submit()
+        with patch.object(magic_works, "DISK_RESERVE", 2**62):
+            self.assertTrue(tasks.run_one(self.db))
+        detail = self.detail(task)
+        self.assertEqual(detail["task"]["state"], "Failed")
+        self.assertEqual(detail["usage"]["reservedToday"], 0)
+        self.assertEqual(tasks.usage(self.db), 0)
+
     def test_vision_restart_unread_seen_and_isolation(self):
         task = self.submit(kind="vision")
         self.assertEqual(task["state"], "Queued")

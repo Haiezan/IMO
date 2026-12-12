@@ -407,6 +407,18 @@ def _claim(db):
     # An empty poll must not grab the writer lock.
     if not db.execute(query, (now, now, now, now - 90)).fetchone():
         return None
+    if os.getenv("MATHATLAS_MAGIC_GPU_LINK"):
+        import magic_gpu_link
+        # The bridge can be asleep for hours. Do not take a writer lock while
+        # probing it or spend the child's attempt on an offline computer.
+        if not magic_gpu_link.ready():
+            label = "正在等家庭电脑连接，可以先离开"
+            with db:
+                db.execute("""UPDATE magic_tasks SET stage=?, lease=?, updated=?
+                              WHERE state='Queued' AND lease<=? AND expires>?""",
+                           (label, now + 15, now, now, now))
+            return None
+        now = _now()
     with db:
         db.execute("BEGIN IMMEDIATE")
         rows = admin_console.rows(db, query, (now, now, now, now - 90))
@@ -466,7 +478,8 @@ def _call(db, row, stage, function, *, diffusion=False):
 
 def _render(db, row):
     raw = magic_works.image(db, row["owner"], row["work"], row["version"])
-    native = row["engine"] == "img2img" and bool(os.getenv("MATHATLAS_MAGIC_DIFFUSERS"))
+    native = row["engine"] == "img2img" and bool(os.getenv("MATHATLAS_MAGIC_DIFFUSERS")
+                                               or os.getenv("MATHATLAS_MAGIC_GPU_LINK"))
     result = _call(db, row, "正在理解你的绘画",
                    lambda meter: providers.understand(raw, meter, style=row["style"], release=native))
     if row["kind"] == "vision":
@@ -488,6 +501,7 @@ def _publish(db, row, result, png):
     path = None
     try:
         if png:
+            magic_works.check_free_space(db, len(png))
             candidate = _folder(db) / secrets.token_hex(24)
             with candidate.open("xb") as output_file:
                 path = candidate

@@ -349,7 +349,7 @@ window.mountMagic=function(host,{owner,showClock,live,parkClient,shelf=false,tas
       (mode==="daily"?'<div class="mp-banner">'+escape(today())+'</div>':"")+
       '<div class="mp-row mp-extra'+(importing?' mp-open':'')+'">'+btn("resume","连接并继续","mp-primary","hidden")+btn("fork","另存副本","","hidden")+
       btn("photo","拍照")+btn("file","导入图片")+btn("trace","从作品馆描摹")+btn("png","下载 PNG")+btn("help","帮助")+'</div>'+
-      (summary.policy.vision?'<label class="mp-guess"><input type="checkbox" data-guess checked> 画好后让家庭电脑猜一猜</label>':"")+
+      (summary.policy.vision?'<label class="mp-guess"><input type="checkbox" data-guess> 完成后把画面发给家庭电脑猜一猜</label>':"")+
       '<p class="mp-banner" data-guide '+(importing?"":"hidden")+'>只拍纸上的画，裁掉姓名和周围的人。可用手指或笔绘画，双指移动和缩放。选「保存作品」保留这一版，选「画好了」再试试魔法。</p>'+
       '<input type="file" data-local-file accept="image/png,image/jpeg,image/webp" hidden><input type="file" data-camera-file accept="image/*" capture="environment" hidden>'+
       '<div class="mp-board"></div><div class="mp-source"></div>';
@@ -433,7 +433,7 @@ window.mountMagic=function(host,{owner,showClock,live,parkClient,shelf=false,tas
       (can("beautify")?'<div class="mp-row"><label>风格 <select data-style>'+options(styles,t?.style||"book")+'</select></label>'+
        '<label>变化 <select data-strength>'+options(strengths,t?.strength||"light")+'</select></label>'+
        '<label>方法 <select data-engine>'+options(a.img2img?{img2img:"本地 AI 重绘",palette:"AI 配色"}:{palette:"AI 配色"},
-         t?.kind==="beautify"?t.engine:"palette")+'</select></label></div>'+
+         t?.kind==="beautify"?t.engine:a.img2img?"img2img":"palette")+'</select></label></div>'+
        '<p data-cost>'+quote+'</p><small data-method></small>'+
        '<div class="mp-row">'+btn("beautify","确认美化","mp-primary")+'</div>':'<p>美化还未开启，仍可保存和编辑原画。</p>')+'</div>':"");
     const strength=el("[data-strength]");
@@ -443,7 +443,7 @@ window.mountMagic=function(host,{owner,showClock,live,parkClient,shelf=false,tas
         const original=strength.value==="original", redraw=engine.value==="img2img";
         el("[data-cost]").textContent=original?"直接保留原画，不消耗能量。":quote;
         el("[data-method]").textContent=original?"":redraw?
-          "家庭电脑会根据这幅画重新画一张，细节可能变化。请只用测试画，等家长看过再收下。原画会保留。":
+          "家庭电脑会根据画面重绘，细节可能变化。请别画姓名和住址。等家长看过再收下，原画会保留。":
           "家庭电脑选择配色，程序调整现有色彩和线条。原画会保留。";
         const send=el('[data-mp="beautify"]');
         send.disabled=!original&&available<=0&&!(t?.hasImage&&t?.engine===engine.value);

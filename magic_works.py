@@ -22,8 +22,9 @@ import zipfile
 from family_growth import Invalid, choice, integer, require, text_value
 
 MIB = 1024**2
-OWNER_LIMIT = 512 * MIB
-HOUSEHOLD_LIMIT = 2048 * MIB
+OWNER_LIMIT = int(os.getenv("MATHATLAS_MAGIC_OWNER_MIB", "512")) * MIB
+HOUSEHOLD_LIMIT = int(os.getenv("MATHATLAS_MAGIC_HOUSEHOLD_MIB", "2048")) * MIB
+DISK_RESERVE = max(160, int(os.getenv("MATHATLAS_MAGIC_RESERVE_MIB", "160"))) * MIB
 MAX_BODY = 36 * MIB
 MAX_LAYER = 12 * MIB
 PNG_URL = "data:image/png;base64,"
@@ -122,9 +123,15 @@ def _used(db, owner=None):
     return used
 
 
+def check_free_space(db, added=0):
+    require(shutil.disk_usage(private_dir(db)).free >= DISK_RESERVE + added,
+            "家庭主机空间不足，请联系家长。", 507)
+
+
 def check_quota(db, owner, added):
     require(type(added) is int and added >= 0, "作品大小无效。")
     if added:
+        check_free_space(db)
         require(_used(db, owner) + added <= OWNER_LIMIT, "你的作品馆装满了，请先下载整理。", 507)
         require(_used(db) + added <= HOUSEHOLD_LIMIT, "家庭作品馆空间不足，请联系家长。", 507)
 
@@ -664,7 +671,7 @@ def write(db, account, data, *, authorize=None, finish=None):
         if previous is not None:
             return previous
         root = private_dir(db)
-        require(shutil.disk_usage(root).free >= 160 * MIB, "家庭主机空间不足，请联系家长。", 507)
+        check_free_space(db)
         with tempfile.TemporaryDirectory(prefix="upload-", dir=root) as name:
             folder = Path(name)
             prepared = _prepare(db, owner, data, folder)
