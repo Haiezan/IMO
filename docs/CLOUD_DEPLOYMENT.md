@@ -1,5 +1,15 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 12 日 · 你画我猜
+
+北京时间 15 时 27 分，云端家庭版已开启 `MATHATLAS_GUESS=1`。学生可从游戏乐园或 `/#guess` 进入[你画我猜](magic-paintbrush/DRAW_GUESS.md)。本次启用真人多人、混合房间、AI 简笔画和离线图形匹配。`MATHATLAS_GUESS_VISION=0`，画室、角色卡与 GPU 任务保持关闭。
+
+使用[游戏版本 cf4a109](https://github.com/Haiezan/IMO/commit/cf4a10971eb1e7b48062e979b180489a6a748fcb)及[独立运行适配 25ad0d0](https://github.com/Haiezan/IMO/commit/25ad0d01bda592eed4b03707f220f2aec5c30864)在站点现有程序上合并。新增 8 个文件，只对 `lan.py` 和 5 个学生端文件应用游戏接入改动。保留现有教材、题库及家庭成长设置。缓存版本为 `20261212-guess1`。此站尚未合并仓库其他独立开发内容，后续发布应以实际文件清单为基线，不能用整仓直接覆盖。
+
+上线前在站点副本演练文件切换和恢复。用独立库验证多账号、AI 画友、计分与回合转换，用正式库副本检查启动兼容性。停服备份后切换，启动前后 131 张表记录数一致，SQLite 完整性和外键检查通过。对公网学生和家长登录页、9 个静态资源摘要和未登录接口权限进行复核。使用部署后的程序和临时库再次跑通双人加 AI 对局，没有在正式库创建测试账号。
+
+本次受限发布目录为 `/opt/mathatlas/releases/guess-20261212-cf4a109`，保留 `manifest.json`、`site-change.diff`、`app.before`、`candidate`、`before.sqlite3` 及校验值。仅当此版本仍在线时，从该目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核对文件、开关、数据库和 HTTPS 入口。需要撤回本次发布时，确认没有活跃对局后在同目录执行 `/opt/mathatlas/venv/bin/python -B release.py rollback`。脚本会核对版本并备份最新数据库，恢复旧程序、移除本次新增的服务开关，保留上线后的学习数据。服务重启会清空临时房间。
+
 ## 可选的神笔马良试用
 
 本轮只在本机独立库验收，正式主机不要设置画室或角色开关。仅在测试主机按[本机 GPU 配置](magic-paintbrush/GPU_TRIAL.md)运行隔离的图生图执行器。切勿把权重、Python 环境、合成测试库、评审材料或私有资产目录打入发布包。角色卡的两张增量表由独立开关 `MATHATLAS_MAGIC_LIFE=1` 控制，[启用、测试和回退](magic-paintbrush/CHARACTERS.md)与模型配置分开。没有跨主机共享 SQLite 或远程重绘回退路径。

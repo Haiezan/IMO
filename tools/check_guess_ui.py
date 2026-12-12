@@ -100,11 +100,17 @@ def exercise(browser, base, clock, out):
     expect(a.locator(".gg-score strong")).to_have_text(["5","10"])
     clock[0] += 5
     expect(b.locator(".dg-writable")).to_be_visible()
+    # Clients poll independently. Wait for the observer to leave the first
+    # reveal before looking for ink or advancing the test clock a second time.
+    expect(a.locator("[data-answer]")).to_be_visible()
+    expect(a.locator(".gg-kicker")).to_contain_text("第 2 / 2 回合")
+    mark(a, False)
     b.locator(".dg-board canvas").tap(position=dict(x=60,y=60))
     mark(a, True)
     shot(b, "phone-artist")
     click(b, "pass")
     click(b, "pass")
+    expect(a.locator(".gg-kicker")).to_contain_text("即将公布成绩")
     expect(a.locator(".gg-task")).to_contain_text("答案是")
     clock[0] += 5
     expect(a.locator(".gg-podium")).to_contain_text("10 分")
@@ -160,12 +166,14 @@ def main():
           patch.dict(os.environ, MATHATLAS_MAGIC="", MATHATLAS_GUESS="1", MATHATLAS_GUESS_VISION=""),
           lan.lan_tls.FamilyServer(("127.0.0.1", 0), Quiet) as server):
         server.database = Path(directory)/"rooms.sqlite3"
+        server.family_growth = server.family_boxes = True
         host = f"127.0.0.1:{server.server_port}"
         server.hosts = {host}
         clock = [100.]
         server.guess_rooms = guess_rooms.Rooms(lambda: clock[0])
         lan.initialize(server.database)
         with closing(lan.connect(server.database)) as db, db:
+            lan.sticker_boxes.initialize(db)
             for name in ("画家甲", "画家乙"):
                 lan.insert_student(db, name, "test-game-pass", 3)
             db.execute("INSERT OR REPLACE INTO park_settings VALUES(1,1)")
