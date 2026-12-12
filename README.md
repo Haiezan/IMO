@@ -2,9 +2,9 @@
 
 数学习径是面向一至八年级学生和家长的家庭学习平台。学生可以完成原题与基础练习、记录作业和家务、练习英语口语、兑换家庭奖励，并进入游戏乐园。家长在独立后台安排任务、审核成果、查看成长记录并设置娱乐时间。
 
-家庭版默认保留原六款游戏。独立测试库可启用第七个入口「神笔马良」，体验分层绘画、照片描摹、私人作品馆、家庭电脑识物与 AI 配色。本机 GPU 已用合成画跑通真实扩散重绘，默认关闭，试验只用合成画。[试用手册](docs/magic-paintbrush/GUIDE.md) · [运行条件](docs/magic-paintbrush/AI_OPERATIONS.md) · [本地 GPU 配置](docs/magic-paintbrush/GPU_TRIAL.md) · [验收进度](docs/magic-paintbrush/GPU_ACCEPTANCE.md)
+家庭版的「神笔马良」可从游戏乐园或 `/#magic` 进入。支持分层绘画、照片描摹、私人作品馆、识物、AI 配色和本地 GPU 图生图。已授权的家庭站使用云端私有队列和家庭电脑，重绘给孩子看之前须经家长审核。其他新安装的站点默认关闭。[使用手册](docs/magic-paintbrush/GUIDE.md) · [云端发布与验证](docs/magic-paintbrush/FAMILY_GPU.md) · [独立试用](docs/magic-paintbrush/AI_OPERATIONS.md)
 
-[二期隔离试用](docs/magic-paintbrush/CHARACTERS.md)支持把已保存的原画变成私人角色卡、模板动图和可旋转的彩色浮雕。独立设置 `MATHATLAS_MAGIC_LIFE=1` 后随画室启用。试用不提供完整 AI 三维角色重建，未启用远程 GPU 派单。
+[生命魔法](docs/magic-paintbrush/CHARACTERS.md)支持把已保存的原画变成私人角色卡、模板动图和可旋转的彩色浮雕。独立设置 `MATHATLAS_MAGIC_LIFE=1` 后随画室启用。浏览器生成浮雕网格，尚不支持 AI 全身三维角色重建。
 
 [你画我猜](docs/magic-paintbrush/DRAW_GUESS.md)可在家庭版单独设置 `MATHATLAS_GUESS=1` 后从游戏乐园或 `/#guess` 进入。每间画室有 2–6 个座位，房主可邀请真人、添加最多 4 位 AI 画友，或单人和 AI 轮流画图猜词。默认离线匹配，另可按学生授权使用本机视觉模型。
 

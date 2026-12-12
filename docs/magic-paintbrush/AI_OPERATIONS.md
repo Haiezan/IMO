@@ -1,4 +1,6 @@
-# 神笔马良 · 一期 AI 服务运行手册
+# 神笔马良 · AI 服务运行手册
+
+当前家庭云站请先读[家庭 GPU 运行与恢复](FAMILY_GPU.md)。该站使用专用图像通道，画室不依赖通用 Ollama 转发。下方的独立测试流程、默认值和样本结果供从零搭建及复测使用。
 
 [返回专项方案](README.md) · [家庭主机部署](../CLOUD_DEPLOYMENT.md) · [选型与样本门槛](IMAGE_MODELS.md) · [验证计划](VALIDATION.md)
 
@@ -46,7 +48,7 @@ python magic_tasks.py --database $db
 
 也可使用 `python magic_tasks.py --database $db --once`，每次只尝试处理一个当前可领取的任务。没有任务时正常退出，一次进程退出不能证明任务已交付，需查看真实任务状态。主机未建库、功能未开或库中没有队列表时执行器拒绝启动。
 
-Linux 家庭主机应让独立进程沿用家庭服务的虚拟环境、私有工作目录、北京时间与同一受限系统账号。例 `/opt/mathatlas/.venv/bin/python /opt/mathatlas/magic_tasks.py --database /var/lib/mathatlas/lan.sqlite3`。执行器需要访问 SQLite、WAL 和同级 `.magic` 私有目录，勿向公网提供文件目录或模型端口。仅在主机完成迁移后启动，建议由服务管理器负责失败重启。不要给远端电脑共享可写 SQLite。正式云主机、服务账号与网络可用性尚需单独验收。
+Linux 家庭主机应让独立进程沿用家庭服务的虚拟环境、私有工作目录、北京时间与同一受限系统账号。当前站点使用 `/opt/mathatlas/venv/bin/python -B /opt/mathatlas/app/magic_tasks.py --database /var/lib/mathatlas/lan.sqlite3`。执行器需要访问 SQLite、WAL 和同级 `.magic` 私有目录，勿向公网提供文件目录或模型端口。仅在主机完成迁移后启动，由服务管理器负责失败重启。不要给远端电脑共享可写 SQLite。
 
 ## 额度、重试与处理异常
 

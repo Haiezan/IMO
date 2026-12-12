@@ -1,8 +1,12 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 12 日 18 时 08 分 · 神笔马良
+
+已在下方「你画我猜」版本之上启用学生画室、私人作品馆、家长管理与重绘审核、生命魔法和家庭 GPU 队列。正式站点缓存版本为 `20261212-magic4`，代码对应 [e1000a5](https://github.com/Haiezan/IMO/commit/e1000a56882848f7c37337179ab7a5d144105d04)。保留站点已有教材、家庭成长和猜画配置。当前步骤见[云端画室部署、验证和回退](magic-paintbrush/FAMILY_GPU.md)。下方早先的发布记录仅用于追溯，回退要按当前版本操作。
+
 ## 2026 年 12 月 12 日 · 你画我猜
 
-北京时间 15 时 27 分，云端家庭版已开启 `MATHATLAS_GUESS=1`。学生可从游戏乐园或 `/#guess` 进入[你画我猜](magic-paintbrush/DRAW_GUESS.md)。本次启用真人多人、混合房间、AI 简笔画和离线图形匹配。`MATHATLAS_GUESS_VISION=0`，画室、角色卡与 GPU 任务保持关闭。
+北京时间 15 时 27 分，云端家庭版已开启 `MATHATLAS_GUESS=1`。学生可从游戏乐园或 `/#guess` 进入[你画我猜](magic-paintbrush/DRAW_GUESS.md)。本次启用真人多人、混合房间、AI 简笔画和离线图形匹配。`MATHATLAS_GUESS_VISION=0`，该时点尚未开启画室。
 
 使用[游戏版本 cf4a109](https://github.com/Haiezan/IMO/commit/cf4a10971eb1e7b48062e979b180489a6a748fcb)及[独立运行适配 25ad0d0](https://github.com/Haiezan/IMO/commit/25ad0d01bda592eed4b03707f220f2aec5c30864)在站点现有程序上合并。新增 8 个文件，只对 `lan.py` 和 5 个学生端文件应用游戏接入改动。保留现有教材、题库及家庭成长设置。缓存版本为 `20261212-guess1`。此站尚未合并仓库其他独立开发内容，后续发布应以实际文件清单为基线，不能用整仓直接覆盖。
 
@@ -12,7 +16,7 @@
 
 ## 可选的神笔马良试用
 
-本轮只在本机独立库验收，正式主机不要设置画室或角色开关。仅在测试主机按[本机 GPU 配置](magic-paintbrush/GPU_TRIAL.md)运行隔离的图生图执行器。切勿把权重、Python 环境、合成测试库、评审材料或私有资产目录打入发布包。角色卡的两张增量表由独立开关 `MATHATLAS_MAGIC_LIFE=1` 控制，[启用、测试和回退](magic-paintbrush/CHARACTERS.md)与模型配置分开。没有跨主机共享 SQLite 或远程重绘回退路径。
+其他环境可按[本机 GPU 配置](magic-paintbrush/GPU_TRIAL.md)运行隔离的图生图执行器。切勿把权重、Python 环境、合成测试库、评审材料或私有资产目录打入发布包。角色卡的两张增量表由独立开关 `MATHATLAS_MAGIC_LIFE=1` 控制，[启用、测试和回退](magic-paintbrush/CHARACTERS.md)与模型配置分开。
 
 默认不设置 `MATHATLAS_MAGIC`，正常家庭服务不会添加画室表。仅在独立测试环境验证时设为 `1`，主机和单独的任务进程指向同一数据库。画室只连接本机回环服务。正式库启用前必须另行核实家庭隧道可用性、儿童作品处理范围、存储配额、备份和机型验收。停止任务进程并将主机设为 `archive` 可保留私有导出和删除入口。[本机配置和执行器](magic-paintbrush/AI_OPERATIONS.md) · [联合备份与验收](magic-paintbrush/PHASE_ONE.md)
 
