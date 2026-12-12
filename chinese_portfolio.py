@@ -134,9 +134,17 @@ def scope(db,uid,d):
 
 
 def works(db,uid):
-    return [dict(id=i,kind=k,title=t,version=v,day=d,stage=s,review=r) for i,k,t,v,d,s,r in db.execute("""
-        SELECT w.id,w.kind,w.title,w.version,w.day,v.stage,w.review FROM chinese_works w
-        JOIN chinese_work_versions v ON v.work=w.id AND v.version=w.version WHERE w.owner=? ORDER BY w.id DESC""",(uid,))]
+    records=[]
+    for i,k,t,v,d,s,r,b,raw in db.execute("""
+        SELECT w.id,w.kind,w.title,w.version,w.day,v.stage,w.review,w.book,
+               CASE WHEN w.kind='课内字词默写' THEN v.detail END FROM chinese_works w
+        JOIN chinese_work_versions v ON v.work=w.id AND v.version=w.version WHERE w.owner=? ORDER BY w.id DESC""",(uid,)):
+        record=dict(id=i,kind=k,title=t,version=v,day=d,stage=s,review=r,book=b)
+        if raw:
+            detail=json.loads(raw)
+            record.update(method=detail.get("method","键盘输入"),total=len(detail["rows"]))
+        records.append(record)
+    return records
 
 
 def stored(db,uid,work):
@@ -205,8 +213,12 @@ def compare_dictation(expected,text):
 
 def save(db,account,d):
     uid,grade=account[0],account[3]
-    key,rev,l=scope(db,uid,d)
     kind=d.get("kind")
+    multi="dictationLessons" in d
+    if multi:
+        require(kind=="课内字词默写" and d.get("mode")=="整词" and d.get("method") is not None,
+                "请选择听写内容和作答方式。")
+    key,rev,l=scope(db,uid,d)
     require(kind in ("书写","拼音手写","朗读","背诵","写作","句子表达","阅读回应","生字默写","背诵默写","课内字词默写"),"作品类型无效。")
     title=cat.string(d.get("title"),100)
     text=d.get("body","")
@@ -238,7 +250,7 @@ def save(db,account,d):
         else:
             unit,lessons=chinese_units.selected(db,uid,d)
             require(l["id"]==lessons[0]["anchor"],"默写课文与教材不一致。",409)
-            words=chinese_units.targets(lessons,d.get("mode"),d.get("sourceChars"))
+            words=chinese_units.whole_words(lessons,with_source=True) if multi else chinese_units.targets(lessons,d.get("mode"),d.get("sourceChars"))
             label=lessons[0]["title"] if d.get("first") else ""
         if d.get("method") is None:
             start=d.get("offset")
@@ -247,6 +259,8 @@ def save(db,account,d):
         else:
             allowed={w["text"] for w in words}
             limit=20 if retry or d["mode"]=="整词" else 8
+            if d["mode"]=="整词" and d["method"]=="键盘输入":
+                limit=50
             require(isinstance(expected,list) and 1<=len(expected)<=limit and
                     all(isinstance(w,str) and w in allowed for w in expected) and
                     len(set(expected))==len(expected),f"请选择本课或单元的 1 至 {limit} 个不同字词。")
@@ -272,9 +286,10 @@ def save(db,account,d):
                 all(type(i) is int and 0<=i<len(expected) for i in hinted),"提示题号无效。")
         for i in hinted:
             rows[i]["hinted"]=True
-        if retry:
-            for row,item in zip(rows,words):
-                row["source"]=item["source"]
+        if retry or multi:
+            sources={w["text"]:w["source"] for w in words}
+            for row in rows:
+                row["source"]=sources[row["target"]]
         from_lesson=retry or d.get("lessonOnly") is True
         detail=dict(rows=rows,unit=None if from_lesson else d.get("unit"),first=None if from_lesson else d.get("first"),
                     mode=d["mode"],method=method,offset=d.get("offset",0))

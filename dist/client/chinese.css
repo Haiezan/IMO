@@ -73,15 +73,34 @@
 .zh-answer-photo{display:block;max-width:100%;max-height:36rem;object-fit:contain}
 .zh-answer-photo[hidden]{display:none}
 
-.zh-dict-setup,.zh-dict-focus{padding:clamp(1rem,3vw,2.5rem);box-sizing:border-box}
+.zh-study [data-guided]{min-width:0;scroll-margin-top:5rem}
+.zh-guided-note:empty{display:none}
+.zh-guided-note{color:var(--warning);text-align:center}
+.zh-study .eng-session{box-sizing:border-box;overflow-wrap:anywhere}
+.zh-study .eng-top h1{margin:0 auto 0 0}
+.zh-dict-results h2,.zh-dict-records h2,.zh-dict-upload p,.zh-dict-focus p{margin:0}
+.zh-study .eng-top h1,.zh-dict-top h1{font-size:clamp(1.3rem,3vw,2rem)}
+.zh-dict-header{padding-bottom:1rem}
+.zh-dict-range .eng-map label:first-child{font-weight:700}
+.zh-dict-range .eng-map label:not(:first-child){margin:0;padding-inline-start:1rem}
+.zh-dict-range .eng-map label{box-sizing:border-box;cursor:pointer}
+.zh-dict-records{margin-top:1rem}
+.zh-dict-records .atlas-line>div,.zh-dict-results .atlas-line>div{display:grid;gap:.35rem;flex:1 1 9rem;min-width:0}
+.zh-dict-results .atlas-line strong{font-size:1.4rem}
+.zh-dict-results .atlas-line>div>span{color:var(--warning)}
+.zh-dict-records small,.zh-dict-results small,.zh-dict-setup small,.zh-dict-focus small,.zh-dict-upload small{color:var(--muted);line-height:1.6}
+.zh-dict-setup,.zh-dict-focus{padding:clamp(1rem,3vw,2.5rem)}
 .zh-dict-setup h2,.zh-dict-focus h2,.zh-dict-top h1{margin:0}
-.zh-dict-setup label{display:inline-flex;align-items:center;gap:.35rem}
-.zh-dict-setup input[type=number]{width:4.5rem}
-.zh-dict-setup details .zh-word-picks{margin-top:.5rem}
+.zh-dict-setup label{display:inline-flex;align-items:center;gap:.35rem;cursor:pointer}
+.zh-dict-setup input[type=number]{width:4.5rem;min-height:44px;padding-inline:.5rem}
+.zh-dict-setup summary{padding:.6rem 0;color:var(--brand);font-weight:650;cursor:pointer}
+.zh-dict-setup details .zh-word-picks{margin-top:.5rem;max-height:40vh;overflow:auto}
 .zh-dict-top{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:.5rem;margin-bottom:.85rem}
 .zh-dict-top progress{grid-column:1/-1;width:100%;height:.4rem;accent-color:var(--brand)}
 .zh-dict-focus{justify-items:center;align-content:center;min-height:24rem}
-.zh-dict-focus h2{font-size:1.15rem}
+.zh-dict-focus h2{font-size:clamp(1.25rem,3vw,1.85rem)}
+.zh-dict-focus [aria-pressed=true]{background:var(--brand);color:var(--brand-on)}
+.zh-dict-focus .eng-row:empty,.zh-dict-focus .eng-row:not(:has(>:not([hidden]))){display:none}
 .zh-dict-focus .eng-row,.zh-dict-focus .zh-dict-grids{justify-content:center}
 .zh-dict-focus .eng-feedback:empty{display:none}
 .zh-dict-focus .zh-dict-grids{width:100%}
@@ -89,7 +108,7 @@
 .zh-dict-focus .eng-row input{width:min(15rem,100%);box-sizing:border-box}
 .zh-dict-focus .eng-row:has(>input){width:100%}
 .zh-dict-focus .eng-row>input{min-height:44px;padding:.5rem .7rem}
-.zh-dict-focus button[hidden]{display:none}
+.zh-dict-focus button[hidden],.zh-dict-upload button[hidden]{display:none}
 .zh-word-group{flex:1 1 17rem;min-width:0;padding:.5rem 0;overflow-wrap:anywhere}
 .zh-word-group .zh-tools{margin-top:.5rem}
 .zh-term{border-top:1px solid color-mix(in srgb,currentColor 12%,transparent);padding:.8rem 0}

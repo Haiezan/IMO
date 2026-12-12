@@ -117,6 +117,101 @@ class UnitStudyTests(unittest.TestCase):
         self.assertTrue(skipped["versions"][0]["detail"]["rows"][0]["skipped"])
         self.assertEqual(self.action("unitTargets",unit="u1",mode="整词",sourceChars=["村"])["items"][0]["text"],"村口")
 
+    def test_selected_lessons_keep_textbook_order_and_per_word_sources(self):
+        index=json.loads(self.file.read_text("utf8"))
+        second=index["units"][0]["lessons"].pop()
+        second["words"].append("山路")
+        index["units"].append(dict(id="u2",title="第二单元",lessons=[second]))
+        self.file.write_text(json.dumps(index),encoding="utf8")
+        install(self.database,self.incoming)
+        query=dict(mode="整词",dictationLessons=[3,1])
+        selection=self.action("unitTargets",**query)
+        self.assertEqual(selection["anchor"],"p1")
+        self.assertEqual([i["text"] for i in selection["items"]],["山路","村口"])
+        self.assertNotIn("source",selection["items"][0])
+        form=dict(query,lesson="p1",kind="课内字词默写",title="听写",stage="练习记录",request="across",
+                  method="键盘输入",targets=["村口","山路"],answers=["错词","山路"])
+        self.action("workSave",409,**dict(form,lesson="p3"))
+        self.action("workSave",400,**dict(form,dictationLessons=[1]))
+        saved=self.action("workSave",**form)
+        rows=saved["versions"][0]["detail"]["rows"]
+        self.assertEqual([r["source"] for r in rows],[
+            dict(lesson="p3",unit="u2",first=3,mode="整词"),dict(lesson="p1",unit="u1",first=1,mode="整词")])
+        self.assertEqual(self.action("workSave",**form)["id"],saved["id"])
+        record,=self.action("workList")["works"]
+        self.assertEqual((record["book"],record["total"],record["method"]),(self.key,2,"键盘输入"))
+        self.assertEqual(self.action("workList",uid=self.other)["works"],[])
+        with self.db:
+            self.db.execute("INSERT INTO chinese_plans VALUES(?,?)",(self.uid,json.dumps(dict(book=self.key,units=["part1","part3"]))))
+        self.action("unitTargets",403,**query)
+        self.action("workSave",403,**dict(form,request="restricted"))
+        self.assertEqual([w["text"] for w in self.action("wordbook")["items"]],["村口"])
+        self.action("workSave",kind="课内字词默写",lesson="p3",mode="字词复习",title="复习",request="retry",
+                    method="键盘输入",targets=["村口"],answers=["村口"])
+        self.assertEqual(self.action("wordbook")["items"][0]["attempts"],2)
+
+    def test_reject_invalid_lesson_selections(self):
+        query=dict(mode="整词",dictationLessons=[1])
+        for invalid in ([],None,"1",[0],[-1],[1,1],[True],[1.0],["1"],[1,"p3"],[{}]):
+            self.action("unitTargets",400,**dict(query,dictationLessons=invalid))
+        self.action("unitTargets",403,**dict(query,dictationLessons=[2]))
+        self.action("unitTargets",409,revision="old",**query)
+        for other in (dict(mode="字"),dict(mode="字词复习"),dict(unit="u1"),dict(first=1),
+                      dict(lessonOnly=True),dict(sourceChars=["山"]),dict(offset=0)):
+            mixed=dict(query,**other)
+            self.action("unitTargets",400,**mixed)
+            self.action("workSave",400,lesson="p1",title="听写",kind="课内字词默写",request="mixed",
+                        method="键盘输入",targets=["山路"],answers=["山路"],**mixed)
+        self.action("unitAudio",400,**query)
+        self.action("unitTargets",400,lesson="p1",**query)
+        with patch("chinese_units.index_path",return_value=None):
+            self.action("unitTargets",404,mode="整词",dictationLessons=["p1"])
+
+    def test_original_book_lesson_selection_and_review(self):
+        book=json.loads(catalog.SAMPLE.read_text("utf8"))
+        parent=self.db.execute("SELECT owner FROM administrators").fetchone()[0]
+        with self.db:
+            stamp=catalog.admin_action(self.db,parent,dict(action="import",bookId=book["id"],book=book,version=0,original=True))
+            catalog.admin_action(self.db,parent,dict(action="publish",bookId=book["id"],**stamp))
+        query=dict(book=book["id"],revision=stamp["revision"],mode="整词",dictationLessons=["sprout","rain"])
+        data=self.action("unitTargets",**query)
+        self.assertEqual(data["anchor"],"rain")
+        terms=[w["text"] for w in data["items"]]
+        self.assertLess(terms.index("叶尖"),terms.index("嫩芽"))
+        self.assertNotIn("脚印",terms)
+        for invalid in (["rain","rain"],["rain",1],[True],[{}],[""]):
+            self.action("unitTargets",400,**dict(query,dictationLessons=invalid))
+        self.action("unitTargets",403,**dict(query,dictationLessons=["rain","missing"]))
+        payload=dict(query,lesson="rain",title="听写",kind="课内字词默写",request="original",
+                     method="键盘输入",targets=["嫩芽","叶尖"],answers=["嫩芽","叶子"])
+        self.action("workSave",400,**dict(payload,targets=["嫩芽","脚印"]))
+        self.action("workSave",**payload)
+        words=self.action("wordbook")["items"]
+        self.assertEqual({w["text"]:w["source"]["lesson"] for w in words},{"嫩芽":"sprout","叶尖":"rain"})
+        with self.db:
+            self.db.execute("INSERT INTO chinese_plans VALUES(?,?)",(self.uid,json.dumps(dict(book=book["id"],units=["window"]))))
+        self.action("unitTargets",403,**query)
+        self.action("workSave",403,**dict(payload,request="restricted"))
+        self.assertEqual([w["text"] for w in self.action("wordbook")["items"]],["叶尖"])
+
+    def test_only_regular_keyboard_whole_words_allow_fifty(self):
+        terms=["山"+chr(0x4e00+i) for i in range(51)]
+        index=json.loads(self.file.read_text("utf8"))
+        index["units"][0]["lessons"][0]["words"]=terms
+        self.file.write_text(json.dumps(index),encoding="utf8")
+        install(self.database,self.incoming)
+        form=dict(lesson="p1",kind="课内字词默写",mode="整词",title="听写",request="long",method="键盘输入",
+                  targets=terms[:50],answers=terms[:50])
+        self.action("workSave",400,unit="u1",**dict(form,targets=terms,answers=terms))
+        self.action("workSave",unit="u1",**form)
+        self.action("workSave",dictationLessons=[1],**dict(form,request="long-multi"))
+        self.action("workSave",400,**dict(form,mode="字词复习",request="long-retry",targets=terms[:21],answers=terms[:21]))
+        for method in ("纸笔拍照","田字格手写"):
+            paper=dict(form,method=method,dictationLessons=[1],request="long-paper",targets=terms[:21],skipped=list(range(21)))
+            del paper["answers"]
+            self.action("workSave",400,**paper)
+        self.action("workSave",**dict(paper,targets=terms[:20],skipped=list(range(20))))
+
     def test_import_rejects_overlaps_before_replacement(self):
         index=json.loads(self.file.read_text("utf8"))
         index["units"][0]["lessons"][0]["last"]=3

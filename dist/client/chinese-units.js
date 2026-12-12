@@ -1,12 +1,13 @@
 "use strict";
 
-function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct, lessonOnly, retry, repeat, wordbook}) {
+function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct, lessonOnly, retry, repeat, wordbook, dictationHome, settings}) {
   const scope={book:book.id,revision:book.revision};
   const node=(tag,text)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
-  const note=node("p");note.setAttribute("role","status");
+  const note=node("p");note.setAttribute("role","status");note.className="zh-guided-note";
   function screen(title,compact=false){
     chineseMedia.stop();host.replaceChildren(...(compact?[]:[node("h1",title),node("p",book.title)]),note);
     note.textContent="";
+    if(host.getBoundingClientRect().top<0)host.scrollIntoView({block:"start"});
   }
   function btn(parent,label,fn,symbol){
     const b=node("button");b.type="button";b.className="outline";
@@ -20,52 +21,73 @@ function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct,
   }
   let units,unit,lesson;
   const selection=()=>({...scope,unit:unit.id,first:lesson?.first??null});
-  function review(record){
+  const ui={host,book,node,btn,call,screen,home,review,settings,notice:message=>{note.textContent=message;}};
+  const shelf=()=>chineseDictationShelf(ui);
+  function review(record,fromList=false){
     const version=record.versions.at(-1),rows=version.detail.rows;
-    screen(record.title);
-    const graded=node("section");host.append(graded);
+    screen("听写结果",true);
+    const panel=node("section"),top=node("div"),graded=node("section"),actions=node("div");
+    panel.className="eng-session eng-stack zh-dict-results";top.className="eng-row eng-top";
+    graded.className="atlas-panel";actions.className="eng-row";
+    host.append(panel);panel.append(top,node("small",book.title+" · "+record.title+" · "+version.day),graded);
+    if(book.unitIndex||book.layout!=="pages")btn(top,"返回听写",shelf,"back");
+    top.append(node("h1","听写结果"));
     function results(list){
       graded.replaceChildren();
       const known=list.filter(r=>!r.skipped&&typeof r.correct==="boolean");
-      if(known.length)graded.append(node("h2","写对 "+known.filter(r=>r.correct).length+" / "+known.length));
-      const details=node("ol");
-      list.forEach(r=>details.append(node("li",r.skipped?"已跳过　→　"+r.target:r.correct===null?r.target+"　待复核":r.correct?r.target+"　✓":r.answer+"　→　"+r.target)));
-      graded.append(details);
+      const skipped=list.filter(r=>r.skipped).length,pending=list.length-known.length-skipped;
+      const summary=node("div");summary.className="eng-row";
+      summary.append(node("h2",known.length?"写对 "+known.filter(r=>r.correct).length+" / "+known.length:"已交卷"));
       const missed=known.filter(r=>!r.correct).map(r=>r.target);
-      if(missed.length&&repeat)btn(graded,"只练错词",()=>repeat(missed),"refresh");
-      if(wordbook)btn(graded,"查看生字词本",wordbook,"book");
+      if(missed.length&&repeat)btn(summary,"只练错词",()=>repeat(missed),"refresh");
+      if(wordbook)btn(summary,"查看生字词本",wordbook,"book");
+      graded.append(summary,node("p",[version.detail.method,"共 "+list.length+" 题",skipped&&"跳过 "+skipped+" 题",
+        pending&&"待复核 "+pending+" 题"].filter(Boolean).join(" · ")));
+      list.forEach((r,i)=>{
+        const row=node("article"),info=node("div");row.className="atlas-line";
+        const state=r.skipped?"已跳过":r.correct==null?"待复核":r.correct?"正确":"需要订正";
+        info.append(node("small","第 "+(i+1)+" 题 · "+state),node("strong",r.target));
+        if(!r.skipped&&r.correct===false)info.append(node("span","我的答案　"+r.answer));
+        row.append(info);graded.append(row);
+        btn(row,"听发音",()=>chineseMedia.speak(r.target,0.85,err=>{if(err)note.textContent="未能播放语音，请重试。";}),"speaker");
+      });
     }
     results(version.assessment?.rows||rows);
     if(version.mime){
       const photo=node("img");photo.className="zh-answer-photo";photo.alt="已提交的默写答卷";
-      photo.src="/api/chinese/attachment?"+new URLSearchParams({id:record.id,version:version.version});host.append(photo);
-      btn(host,"删除此版附件",async()=>{
+      photo.src="/api/chinese/attachment?"+new URLSearchParams({id:record.id,version:version.version});panel.append(photo);
+      btn(actions,"删除此版附件",async()=>{
         if(confirm("删除答卷图片及对应 AI 评价？")){
           await call("mediaDelete",{id:record.id,version:record.version,attachmentVersion:version.version});
-          review(await call("workRead",{id:record.id}));
+          review(await call("workRead",{id:record.id}),fromList);
         }
       });
     }
-    chineseAssessment.mount(host,call,version.assessment,updated=>{if(updated.rows)results(updated.rows);});
-    if(book.unitIndex)btn(host,"返回单元目录",directory,"book");
-    btn(host,"返回书架",home);
-    if(work)btn(host,"删除这份作品",async()=>{
+    chineseAssessment.mount(panel,call,version.assessment,updated=>{if(updated.rows)results(updated.rows);});
+    panel.append(actions);
+    if(book.unitIndex)btn(actions,"返回单元目录",directory,"book");
+    btn(actions,"返回书架",home);
+    if(work||fromList)btn(actions,"删除这份作品",async()=>{
       if(confirm("删除这份默写记录？")){await call("workDelete",{id:record.id,version:record.version});await home();}
     });
   }
   function retryDictation(){
     const byText=new Map(retry.items.map(item=>[item.text,item]));
-    chineseMixedDictation({host,items:retry.items,initialLimit:retry.items.length,node,btn,screen,review,
-      title:book.title+" · "+retry.title,notice:message=>{note.textContent=message;},back:wordbook,
+    chineseMixedDictation({...ui,items:retry.items,initialLimit:retry.items.length,
+      title:book.title+" · "+retry.title,back:wordbook,
       save:data=>call("workSave",{...scope,lesson:byText.get(data.targets[0]).source.lesson,mode:"字词复习",
         kind:"课内字词默写",title:"字词复习",stage:"练习记录",...data})});
   }
   async function dictation(){
-    const query=lessonOnly?{...scope,lesson:lessonOnly.id,lessonOnly:true,sourceChars:lessonOnly.sourceChars}:selection();
+    const back=lessonOnly?()=>openPage(lessonOnly.id):directory;
+    if(!lessonOnly?.sourceChars){
+      const ids=lessonOnly?[lessonOnly.id]:lesson?[lesson.first]:unit.lessons.map(l=>l.first);
+      return chineseDictationShelf(ui,{ids,back,contents:units});
+    }
+    const query={...scope,lesson:lessonOnly.id,lessonOnly:true,sourceChars:lessonOnly.sourceChars};
     const {items,anchor}=await call("unitTargets",{...query,mode:"整词"});
-    if(!items.length){screen("字词默写");note.textContent="这一范围暂时没有可核对的组词。";btn(host,"返回教材",lessonOnly?()=>openPage(lessonOnly.id):directory);return;}
-    chineseMixedDictation({host,items,node,btn,screen,review,title:[book.title,unit?.title,lessonOnly?.title||lesson?.title].filter(Boolean).join(" · "),
-      notice:message=>{note.textContent=message;},back:lessonOnly?()=>openPage(lessonOnly.id):directory,
+    if(!items.length){screen("听写");note.textContent="这一范围暂时没有可核对的组词。";btn(host,"返回教材",back);return;}
+    chineseMixedDictation({...ui,items,title:book.title+" · "+lessonOnly.title,back,
       save:data=>call("workSave",{...query,lesson:anchor,mode:"整词",kind:"课内字词默写",title:"字词默写",stage:"练习记录",...data})});
   }
   async function listen(){
@@ -110,5 +132,5 @@ function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct,
       btn(row,"教材原页",()=>openPage(l.anchor,l.first),"book");host.append(card);
     }
   }
-  return retry?retryDictation():work?review(work):lessonOnly?dictation():directory();
+  return dictationHome?shelf():retry?retryDictation():work?review(work):lessonOnly?dictation():directory();
 }

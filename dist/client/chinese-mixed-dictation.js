@@ -1,8 +1,11 @@
 "use strict";
 
-function chineseMixedDictation({host, title, items, node, btn, screen, notice, back, save, review, initialLimit=10}) {
-  const selected=new Set(items.map(item=>item.text)), kinds=new Set(["字","词"]);
-  let method="田字格手写",limit=initialLimit,shuffle=true,pack=[],index=0,ink=[],answers=[],skipped,checked,hinted,photo="",request,player,gap=20;
+function chineseMixedDictation({host,title,items,node,btn,screen,notice,back,home,save,review,initialLimit,settings,range,records}) {
+  const selected=new Set(items.map(item=>item.text));
+  const kinds=new Set(initialLimit?["字","词"]:settings.kinds||["字","词"]);
+  if(!items.some(item=>item.kinds.some(k=>kinds.has(k))))for(const item of items)for(const k of item.kinds)kinds.add(k);
+  let {method="键盘输入",shuffle=true,gap=20}=settings,limit=initialLimit??settings.limit??10;
+  let pack,index,ink,answers,skipped,checked,hinted,photo,request,player;
   const fieldset=title=>{const f=node("fieldset");f.append(node("legend",title));return f;};
   function option(parent,text,type,checked,change){
     const label=node("label"),input=node("input");input.type=type;input.checked=checked;
@@ -10,49 +13,66 @@ function chineseMixedDictation({host, title, items, node, btn, screen, notice, b
     label.append(input," "+text);parent.append(label);input.onchange=()=>change(input.checked);return input;
   }
   function setup(){
-    stop();screen("字词默写",true);
-    const panel=node("section");panel.className="atlas-panel eng-stack eng-dict eng-session zh-dict-setup";host.append(panel);
+    stop();screen("听写",true);
+    const top=node("div"),panel=node("section");
+    top.className="eng-session eng-row eng-top zh-dict-header";
+    btn(top,back===home?"返回书架":initialLimit?"返回生字词本":"返回教材",back,"back");top.append(node("h1","听写"));
+    if(range)btn(top,"学习范围",range,"select");
+    panel.className="atlas-panel eng-stack eng-dict eng-session zh-dict-setup";host.append(top,panel);
     panel.append(node("h2",title));
     const types=fieldset("听写内容 · 可多选"),modes=fieldset("作答方式");
     const available=()=>items.filter(item=>item.kinds.some(k=>kinds.has(k)));
     for(const [kind,label] of [["字","生字组词"],["词","课内词语"]]){
       const count=items.filter(item=>item.kinds.includes(kind)).length;
       if(count)option(types,label+" "+count,"checkbox",kinds.has(kind),enabled=>{
-        if(enabled)kinds.add(kind);else kinds.delete(kind);refresh();
+        if(enabled)kinds.add(kind);else kinds.delete(kind);
+        if(!initialLimit&&available().length)settings.kinds=[...kinds];
+        refresh();
       });
     }
-    for(const name of ["田字格手写","纸笔拍照","键盘输入"])option(modes,name,"radio",method===name,()=>{method=name;});
+    const maxCount=()=>method==="键盘输入"&&!initialLimit?50:20;
+    for(const name of ["键盘输入","纸笔拍照","田字格手写"])option(modes,name,"radio",method===name,()=>{
+      settings.method=method=name;
+      if(limit>maxCount())number.value=limit=maxCount();
+      update();
+    });
     const custom=node("details"),words=node("div");words.className="zh-word-picks";
-    custom.append(node("summary","自选词目"));btn(custom,"清空选择",()=>{selected.clear();refresh();},"close");custom.append(words);
+    custom.append(node("summary","自选词目"));
+    btn(custom,"全选",()=>{for(const item of available())selected.add(item.text);refresh();},"select");
+    btn(custom,"清空选择",()=>{selected.clear();refresh();},"close");custom.append(words);
+    custom.ontoggle=()=>{if(custom.open)refresh();};
     const countBox=node("div");countBox.className="eng-row";
-    const label=node("label","最多 "),number=node("input");number.type="number";number.min=1;number.max=20;number.value=limit;
+    const label=node("label","最多 "),number=node("input");number.type="number";number.min=1;number.required=true;
+    number.value=limit=Math.min(limit,maxCount());
     number.oninput=()=>{limit=number.valueAsNumber;update();};label.append(number," 题");countBox.append(label);
-    option(countBox,"乱序","checkbox",shuffle,x=>{shuffle=x;});
-    const info=node("small"),actions=node("div");actions.className="eng-row";
-    panel.append(types,modes,node("small","每题读三遍，听中文，写出整个词语。"),countBox,custom,info,actions);
+    option(countBox,"乱序","checkbox",shuffle,x=>{settings.shuffle=shuffle=x;});
+    const guide=node("small"),info=node("strong"),actions=node("div");actions.className="eng-row";
+    info.setAttribute("aria-live","polite");
+    panel.append(types,modes,guide,countBox,custom,actions);
     const chosen=()=>available().filter(item=>selected.has(item.text));
-    const start=btn(actions,"开始默写",()=>{
+    const start=btn(actions,"开始听写",()=>{
       pack=chosen();
       if(shuffle)for(let i=pack.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[pack[i],pack[j]]=[pack[j],pack[i]];}
       pack=pack.slice(0,limit);index=0;photo="";answers=pack.map(()=>"");skipped=new Set();checked=new Set();hinted=new Set();
       ink=pack.map(x=>Array.from(x.text,()=>[]));
       request=Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
       question();
-    },"next");start.className="primary";
-    btn(actions,"返回教材",back,"book");
+    },"next");start.className="primary";actions.append(info);
     function update(){
-      const n=chosen().length,valid=Number.isInteger(limit)&&limit>=1&&limit<=20;
-      start.disabled=!n||!valid;
-      info.textContent=!valid?"请输入 1 至 20 题。":"本轮 "+Math.min(n,limit)+" 题";
+      const max=maxCount(),n=chosen().length,valid=Number.isInteger(limit)&&limit>=1&&limit<=max;
+      number.max=max;start.disabled=!n||!valid;
+      if(!initialLimit&&valid)settings.limit=limit;
+      guide.textContent="每题自动读 3 遍，"+({"键盘输入":"输入答案后逐题核对。","纸笔拍照":"在纸上按题号作答，最后拍一张整页照片。","田字格手写":"每格写一个字，交卷后按题号批改。"}[method])+"每轮最多 "+max+" 题。";
+      info.textContent=!valid?"请输入 1 至 "+max+" 题。":!available().length?"请勾选听写内容。":!n?"请至少选择一个词目。":"本轮 "+Math.min(n,limit)+" 题";
     }
     function refresh(){
       words.replaceChildren();
-      for(const item of available())option(words,item.text,"checkbox",selected.has(item.text),enabled=>{
+      if(custom.open)for(const item of available())option(words,item.text,"checkbox",selected.has(item.text),enabled=>{
         if(enabled)selected.add(item.text);else selected.delete(item.text);update();
       });
       update();
     }
-    refresh();
+    refresh();records?.();
   }
   function stop(){player?.dispose();player=null;chineseMedia.stop();}
   function sheet(){
@@ -79,42 +99,53 @@ function chineseMixedDictation({host, title, items, node, btn, screen, notice, b
     review(await save(data));
   }
   function upload(){
-    stop();screen("拍照交卷");
-    host.append(node("p","把本轮 "+pack.length+" 题按题号写在一页纸上，再拍下整页答案。"));
-    const pick=node("div");pick.innerHTML='<button type="button" class="outline" data-camera>拍照</button> <button type="button" class="outline" data-gallery>从相册选择</button>';
+    stop();screen("拍照交卷",true);
+    const panel=node("section"),bar=node("div");
+    panel.className="eng-session atlas-panel eng-stack zh-dict-upload";bar.className="eng-row eng-top";
+    host.append(panel);panel.append(bar,node("p","共 "+pack.length+" 题。按题号拍一张整页答卷，只拍题号和答案，避开姓名和人脸。"));
+    bar.append(node("h1","拍照交卷"));
+    btn(bar,"回去重听",()=>{index=pack.length-1;question();},"previous");
+    const pick=node("div");pick.className="eng-row";pick.innerHTML='<button type="button" class="outline" data-camera>拍照</button> <button type="button" class="outline" data-gallery>从相册选择</button>';
     chineseActions.set(pick.querySelector("[data-camera]"),"拍照",{symbol:"camera"});
     chineseActions.set(pick.querySelector("[data-gallery]"),"从相册选择",{symbol:"photo"});
-    host.append(pick);
+    panel.append(pick);
     const img=node("img");img.className="zh-answer-photo";img.alt="本轮默写答卷";img.hidden=!photo;
-    if(photo)img.src=photo;host.append(img);
-    const send=btn(host,"上传并请 AI 批改",()=>submit(photo),"check");send.disabled=!photo;
+    if(photo)img.src=photo;panel.append(img);
+    const actions=node("div");actions.className="eng-row";
+    panel.append(node("small","照片会保存到我的作品集。交卷前离开页面，需要重新选择照片。"),actions);
+    const send=btn(actions,"上传并请 AI 批改",()=>submit(photo),"check");send.disabled=!photo;send.className="primary";
     let ticket=0;
+    const remove=btn(actions,"移除照片",()=>{
+      ticket++;photo="";img.removeAttribute("src");img.hidden=remove.hidden=send.disabled=true;
+    },"trash");remove.hidden=!photo;
     bindPhotoPickers(pick,async files=>{
       const version=++ticket;send.disabled=true;
       try{
         if(!files[0]||files[0].size>24*1024*1024)throw Error("请选择 24 MB 以内的一张答卷照片。");
         const data=await chineseMedia.photo(files[0]);
         if(!pick.isConnected||version!==ticket)return;
-        photo=data;img.src=photo;img.hidden=false;
+        notice("");photo=data;img.src=photo;img.hidden=remove.hidden=false;
       }catch(e){if(version===ticket)notice(e.message);}
       finally{if(version===ticket)send.disabled=!photo;}
     });
-    btn(host,"回去重听",question,"previous");
   }
   function question(autoplay=false){
     stop();screen("听写",true);
     const top=node("header"),progress=node("progress"),stage=node("section");
     top.className="eng-session zh-dict-top";stage.className="atlas-panel eng-session eng-focus eng-stack zh-studio zh-dict-focus";
-    progress.max=pack.length;progress.value=index;progress.setAttribute("aria-label","本轮已完成题数");
+    progress.max=pack.length;progress.value=index+1;progress.setAttribute("aria-label","当前题号");
     host.append(top,stage);
     btn(top,"暂停",()=>{
       stop();stage.replaceChildren(node("h2","听写已暂停"));
-      btn(stage,"继续默写",question,"play");btn(stage,"重新选题",setup,"book");
+      btn(stage,"继续听写",question,"play").className="primary";btn(stage,"重新选题",setup,"book");
       top.querySelector("button").disabled=true;
     },"pause");
-    top.append(node("h1","听写"),node("strong",(index+1)+" / "+pack.length),progress);
+    top.append(node("h1",method==="纸笔拍照"?"纸笔听写":"听写"),node("strong",(index+1)+" / "+pack.length),progress);
     const current=pack[index];
-    stage.append(node("small",method+" · 听写"),node("h2",current.text.length===1?"听提示，写出一个字":"听中文，写出整个词语"));
+    const paper=method==="纸笔拍照";
+    stage.append(node("small",method+" · "+(current.text.length===1?"生字":"词语")),
+      node("h2",paper?"第 "+(index+1)+" 题":current.text.length===1?"听提示，写出一个字":"听中文，写出整个词语"));
+    if(paper)stage.append(node("p","在纸上写好题号 "+(index+1)+"，再写出答案。"));
     const controls=node("div"),status=node("small");controls.className="eng-row";stage.append(controls,status);
     const last=index===pack.length-1;
     const pacing=node("div");pacing.className="eng-row";stage.append(pacing);
@@ -125,7 +156,7 @@ function chineseMixedDictation({host, title, items, node, btn, screen, notice, b
       const label=node("label","读完 3 遍等 "),select=node("select");
       for(const seconds of [10,20,30])select.add(new Option(seconds+" 秒",seconds));
       select.value=gap;label.append(select);pacing.append(label);
-      select.onchange=()=>{gap=Number(select.value);player.setGap(gap);};
+      select.onchange=()=>{settings.gap=gap=Number(select.value);player.setGap(gap);};
     }else pacing.append(node("small","最后一题，写完后交卷。"));
     player=chineseDictationPlayback({status,toggle,gap,word:current.cue,onNext:()=>{
       const typing=method==="键盘输入"&&(composing||(!checked.has(index)&&answers[index].trim().length<current.text.length));
@@ -136,10 +167,11 @@ function chineseMixedDictation({host, title, items, node, btn, screen, notice, b
       skipped.delete(index);
       index++;question(true);
     }});
-    btn(controls,"听发音",()=>player.play(),"speaker");
+    btn(controls,"重听",()=>player.play(0.85,1),"speaker");
     btn(controls,"慢速播放",()=>player.play(0.72,1),"play");
-    btn(controls,"停止",()=>player.pause(),"stop");
+    btn(controls,"停止",()=>player.pause(),"stop").className="textbtn";
     const answerRow=node("div");answerRow.className="eng-row";stage.append(answerRow);
+    if(index&&method!=="键盘输入")btn(answerRow,"上一题",()=>{index--;question();},"previous");
     let field,composing=false,drawing=false;
     if(method==="田字格手写"){
       const grids=node("div");grids.className="zh-dict-grids";answerRow.append(grids);
@@ -150,12 +182,11 @@ function chineseMixedDictation({host, title, items, node, btn, screen, notice, b
         const pad=chineseInk(box,[],lines);pad.mode.value="默写";pad.mode.hidden=true;pad.mode.onchange();
         ink[index][j]=pad.lines;
       });
-    }else if(method==="纸笔拍照"){
-      answerRow.append(node("p","请在本子上写下第 "+(index+1)+" 题的完整词语。"));
-    }else{
+    }else if(!paper){
       field=node("input");field.maxLength=32;field.autocomplete="off";field.placeholder="输入词语";
       field.setAttribute("aria-label","写下听到的词语");field.value=answers[index];
-      field.oncompositionstart=()=>{composing=true;};field.oncompositionend=()=>{composing=false;};
+      field.addEventListener("compositionstart",()=>{composing=true;});
+      field.addEventListener("compositionend",()=>{composing=false;});
       field.oninput=()=>{answers[index]=field.value;};answerRow.append(field);
     }
     async function advance(){
@@ -165,10 +196,11 @@ function chineseMixedDictation({host, title, items, node, btn, screen, notice, b
       else await submit(method==="田字格手写"&&skipped.size<pack.length?sheet():null);
     }
     const nextLabel=last?(method==="纸笔拍照"?"拍照交卷":"保存本轮"):"下一题";
-    const feedback=()=>answers[index].trim()===current.text?"写对了！":"需要订正，完整词语是「"+current.text+"」。";
+    const feedback=()=>answers[index].trim()===current.text?"写对了！":"需要订正。你写的是「"+answers[index].trim()+"」，正确答案是「"+current.text+"」。";
     const confirm=btn(answerRow,field?"确认答案":nextLabel,async()=>{
       if(method==="田字格手写"&&ink[index].some(lines=>!lines.length))throw Error("请在每个田字格写一个字。");
       if(field&&!checked.has(index)){
+        if(composing)return;
         if(!field.value.trim())throw Error("请先输入听到的词语。");
         if(!player.continuous)player.pause();
         field.readOnly=true;checked.add(index);skipped.delete(index);
@@ -177,16 +209,20 @@ function chineseMixedDictation({host, title, items, node, btn, screen, notice, b
       }
       skipped.delete(index);await advance();
     },field?"check":last?"save":"next");confirm.className="primary";
-    if(field)field.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();confirm.click();}};
+    if(field){
+      field.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing&&e.keyCode!==229&&!composing&&!e.repeat){e.preventDefault();confirm.click();}};
+      requestAnimationFrame(()=>{if(field.isConnected)field.focus({preventScroll:true});});
+    }
+    if(paper&&!last)btn(stage,"已经写完，去交卷",()=>{skipped.delete(index);upload();},"check").className="textbtn";
     const result=node("p");result.setAttribute("role","status");result.className="eng-feedback";stage.append(result);
-    const hint=btn(stage,"给我提示",()=>{
+    const extra=node("div");extra.className="eng-row";stage.append(extra);
+    const hint=btn(extra,"给我提示",()=>{
       hinted.add(index);
       result.textContent="这个词有 "+Array.from(current.text).length+" 个字。"+
         (current.chars.length?"里面有本课生字「"+current.chars[0]+"」。":"");
     },"hint");
-    const skip=btn(stage,"跳过这题",async()=>{skipped.add(index);answers[index]="";await advance();},"forward");
+    const skip=btn(extra,"跳过这题",async()=>{skipped.add(index);answers[index]="";await advance();},"forward");
     hint.className=skip.className="textbtn";
-    if(index&&method!=="键盘输入")btn(stage,"上一题",()=>{index--;question();},"previous");
     if(checked.has(index)){
       field.readOnly=true;hint.hidden=skip.hidden=true;result.textContent=feedback();
       chineseActions.set(confirm,nextLabel,{symbol:last?"save":"next"});
@@ -231,7 +267,7 @@ function chineseDictationPlayback({status,toggle,gap,word,onNext}){
       chineseMedia.speak(word,rate,err=>{
         if(ticket!==version||!active())return;
         if(err){cancel();status.textContent="暂时无法播放，可再听一次或更换网站中文音色。";return;}
-        if(n<times){timer=setTimeout(again,550);return;}
+        if(n<times){timer=setTimeout(again,1000);return;}
         phase=times===3?"finished":"idle";
         if(continuous)waitForNext();
       });

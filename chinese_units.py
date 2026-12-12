@@ -21,12 +21,16 @@ def load(path, modified):
     return json.loads(path.read_text("utf-8"))
 
 
-def sections(db, owner, data):
+def _current_book(db, data):
     key = catalog.identifier(data.get("book"))
     rev = catalog.published(db, key)
     require(rev == data.get("revision"), "教材已更新，请重新打开目录。", 409)
-    book = catalog.lookup(db, key, rev)
-    path = index_path(db, key)
+    return catalog.lookup(db, key, rev)
+
+
+def sections(db, owner, data):
+    book = _current_book(db, data)
+    path = index_path(db, book["id"])
     require(path and path.is_file(), "本册尚无单元索引。", 404)
     index = load(path, path.stat().st_mtime_ns)
     require(index["source"] == book.get("source"), "单元索引与原书不匹配。", 409)
@@ -41,15 +45,48 @@ def sections(db, owner, data):
     return units
 
 
+def _lesson_row(lesson):
+    from chinese_portfolio import dictation_characters
+    cues = dictation_characters(lesson)
+    return dict(title=lesson["title"], anchor=lesson["id"], chars=[c["char"] for c in cues],
+                words=[c["text"] for c in lesson["cards"] if 1 < len(c["text"]) <= 12],
+                cues={c["char"]: c["cue"] for c in cues})
+
+
+def _dictation_selection(db, owner, data):
+    require(data.get("mode") == "整词" and not any(k in data for k in
+            ("unit", "first", "lessonOnly", "sourceChars", "offset")), "请选择一种听写范围。")
+    requested = data["dictationLessons"]
+    require(isinstance(requested, list) and requested, "请选择要听写的课文。")
+    path = index_path(db, catalog.identifier(data.get("book")))
+    indexed = path and path.is_file()
+    if indexed:
+        require(all(type(n) is int and n > 0 for n in requested), "请选择有效的课文起始页。")
+    else:
+        for key in requested:
+            catalog.identifier(key)
+    wanted = set(requested)
+    require(len(wanted) == len(requested), "请勿重复选择课文。")
+    # Use textbook order for the anchor and for words shared by several lessons.
+    if indexed:
+        lessons = [dict(l, unit=u["id"]) for u in sections(db, owner, data)
+                   for l in u["lessons"] if l["first"] in wanted]
+    else:
+        book = _current_book(db, data)
+        require(book.get("layout") != "pages", "本册尚无单元索引，请从教材原页选择生字。", 404)
+        lessons = [_lesson_row(l) for l in learning.allowed(db, owner, book) if l["id"] in wanted]
+    require(len(lessons) == len(wanted), "课文不在当前学习范围。", 403)
+    title = lessons[0]["title"] if len(lessons) == 1 else f"自选 {len(lessons)} 篇课文"
+    return title, lessons
+
+
 def selected(db, owner, data):
+    if "dictationLessons" in data:
+        return _dictation_selection(db, owner, data)
     if data.get("lessonOnly") is True:
-        from chinese_portfolio import scope, dictation_characters
+        from chinese_portfolio import scope
         _, _, lesson = scope(db, owner, data)
-        cues = dictation_characters(lesson)
-        row = dict(title=lesson["title"], anchor=lesson["id"], chars=[c["char"] for c in cues],
-                   words=[c["text"] for c in lesson["cards"] if 1 < len(c["text"]) <= 12],
-                   cues={c["char"]: c["cue"] for c in cues})
-        return lesson["title"], [row]
+        return lesson["title"], [_lesson_row(lesson)]
     unit = next((u for u in sections(db, owner, data) if u["id"] == data.get("unit")), None)
     require(unit, "单元不在当前学习范围。", 403)
     first = data.get("first")
@@ -77,11 +114,14 @@ for _word in _COMMON_WORDS.split():
         _EXAMPLES.setdefault(_char, _word)
 
 
-def whole_words(lessons, source_chars=None):
+def whole_words(lessons, source_chars=None, *, with_source=False):
     from chinese_sources import characters
     pool = {}
     def add(word, kind, char=None):
         item = pool.setdefault(word, dict(text=word, cue=word, kinds=[], chars=[]))
+        if with_source and "source" not in item:
+            item["source"] = dict(lesson=lesson["anchor"], unit=lesson.get("unit"),
+                                  first=lesson.get("first"), mode="整词")
         if kind not in item["kinds"]:
             item["kinds"].append(kind)
         if char and char not in item["chars"]:
@@ -128,6 +168,8 @@ def targets(lessons, mode, source_chars=None):
 
 
 def action(db, owner, data):
+    if "dictationLessons" in data:
+        require(data["action"] == "unitTargets" and "lesson" not in data, "请选择一种听写范围。")
     if data["action"] == "unitContents":
         return {"units": [dict(id=u["id"], title=u["title"], lessons=[
             dict(canListen=bool(l["paragraphs"]), **{k:l[k] for k in ("title","first","last","anchor","chars","words")}) for l in u["lessons"]

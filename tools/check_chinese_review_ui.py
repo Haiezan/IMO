@@ -43,7 +43,7 @@ def check(browser, base, fixture):
     btn("字词默写").first.click()
     p.get_by_label("乱序", exact=True).uncheck()
     p.get_by_label("键盘输入", exact=True).check()
-    btn("开始默写").click()
+    btn("开始听写").click()
     for word, label in [("上路", "下一题"), ("村口", "保存本轮")]:
         p.get_by_label("写下听到的词语").fill(word)
         btn("确认答案").click()
@@ -52,7 +52,7 @@ def check(browser, base, fixture):
     btn("只练错词").click()
     expect(p.locator(".zh-dict-setup")).to_contain_text("本轮 1 题")
     p.get_by_label("键盘输入", exact=True).check()
-    btn("开始默写").click()
+    btn("开始听写").click()
     p.get_by_label("写下听到的词语").fill("山路")
     btn("确认答案").click()
     btn("保存本轮").click()

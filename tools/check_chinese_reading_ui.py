@@ -158,7 +158,7 @@ def check(p, base, password, ai):
     target=next(s.strip() for s in p.locator(".zh-word-picks label").all_text_contents() if "鹿" in s)
     p.get_by_label(target,exact=True).check()
     p.get_by_label("键盘输入").check()
-    with p.expect_response(lambda r:"/api/chinese/narrate" in r.url) as cue:button("开始默写").click()
+    with p.expect_response(lambda r:"/api/chinese/narrate" in r.url) as cue:button("开始听写").click()
     assert cue.value.ok
     expect(p.locator(".zh-studio")).not_to_contain_text("鹿")
     p.get_by_label("写下听到的词语").fill(target);button("确认答案").click()
@@ -186,7 +186,7 @@ def check(p, base, password, ai):
     p.get_by_text("自选本页生字默写",exact=True).click()
     p.get_by_label("输入要练的本页汉字").fill("山")
     button("开始生字默写").click();p.get_by_label("键盘输入").check()
-    button("开始默写").click();p.get_by_label("写下听到的词语").fill("山")
+    button("开始听写").click();p.get_by_label("写下听到的词语").fill("山")
     button("确认答案").click();expect(p.locator(".eng-feedback")).to_contain_text("需要订正")
     button("保存本轮").click();expect(p.get_by_role("heading",name="写对 0 / 1")).to_be_visible()
     login(p,base+"/admin#chinese","admin",password)

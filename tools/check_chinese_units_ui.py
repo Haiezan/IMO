@@ -78,7 +78,7 @@ def check(database,channel):
                         p.get_by_label("乱序",exact=True).uncheck()
                         p.get_by_label(method,exact=True).check()
                         with p.expect_response(lambda r:r.url.endswith("/api/chinese/narrate") and r.status==200) as cue:
-                            action("开始默写").click()
+                            action("开始听写").click()
                         assert cue.value.request.post_data_json["voice"]==name and cue.value.body()[:4]==b"RIFF"
                         assert cue.value.request.post_data_json["text"]==group[0]
                         return group
@@ -127,7 +127,7 @@ def check(database,channel):
                     for n,word in enumerate(group):
                         if not n:
                             action("给我提示").click();expect(p.locator(".eng-feedback")).to_contain_text("个字")
-                            action("暂停").click();action("继续默写").click()
+                            action("暂停").click();action("继续听写").click()
                             with p.expect_request(lambda r:r.url.endswith("/api/chinese/narrate") and r.post_data_json["rate"]==0.72):
                                 action("慢速播放").click()
                             action("停止").click()
@@ -154,27 +154,27 @@ def check(database,channel):
                     delay=p.get_by_label("读完 3 遍等")
                     delay.select_option("30")
                     action("连续听写").click()
-                    p.clock.run_for(1400)
+                    p.clock.run_for(2400)
                     expect(p.locator(".zh-dict-focus")).to_contain_text("30 秒后读下一个词")
                     action("暂停连续听写").click();p.clock.fast_forward(31000)
                     expect(p.locator(".zh-dict-top strong")).to_have_text("1 / 3")
-                    action("连续听写").click();p.clock.run_for(1400)
+                    action("连续听写").click();p.clock.run_for(2400)
                     p.evaluate("window.dispatchEvent(new Event('pagehide'))")
                     expect(action("连续听写")).to_have_attribute("aria-pressed","false")
                     p.clock.fast_forward(31000)
                     expect(p.locator(".zh-dict-top strong")).to_have_text("1 / 3")
                     p.get_by_label("写下听到的词语").fill(group[0][0])
-                    action("连续听写").click();p.clock.run_for(1400)
+                    action("连续听写").click();p.clock.run_for(2400)
                     delay.select_option("10");p.clock.fast_forward(10001)
                     expect(p.locator(".zh-dict-focus")).to_contain_text("请写完这个词")
                     p.get_by_label("写下听到的词语").fill(group[0])
-                    action("连续听写").click();p.clock.run_for(1400);p.clock.fast_forward(10001)
+                    action("连续听写").click();p.clock.run_for(2400);p.clock.fast_forward(10001)
                     expect(p.locator(".zh-dict-top strong")).to_have_text("2 / 3")
                     expect(action("暂停连续听写")).to_have_attribute("aria-pressed","true")
                     p.get_by_label("写下听到的词语").fill(group[1])
-                    p.clock.run_for(1400);p.clock.fast_forward(10001)
+                    p.clock.run_for(2400);p.clock.fast_forward(10001)
                     expect(p.locator(".zh-dict-top strong")).to_have_text("3 / 3")
-                    p.clock.run_for(1400);p.clock.fast_forward(31000)
+                    p.clock.run_for(2400);p.clock.fast_forward(31000)
                     expect(action("确认答案")).to_be_visible()
                     print("Passed audio, unit selection, dictation grading, saved work and mobile cross-device review.")
             finally:
