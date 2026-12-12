@@ -79,6 +79,9 @@ dialog.pi-root {
 .pi-route li:nth-child(4){background:#d5f0fa}
 .pi-shade{z-index:200;background:#10314d7a;display:grid;place-items:center;padding:16px;overscroll-behavior:contain}
 .pi-shade section{pointer-events:auto;max-width:430px;width:100%;max-height:100%;overflow:auto;text-align:center;padding:22px}
+.pi-metrics{margin-top:12px;text-align:left;background:#e4f6fa;padding:0 12px;border-radius:14px}
+.pi-metrics summary{padding:13px 0;cursor:pointer;font-weight:bold;color:var(--navy)}
+.pi-metrics button{margin-bottom:12px;width:100%}
 .pi-shade .duel-sound{display:flex;gap:10px;justify-content:center;margin:12px 0}
 .pi-shade section>button{margin-top:12px;width:100%}
 .pi-tools{display:flex;gap:6px;position:absolute;left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);z-index:36;
@@ -125,3 +128,22 @@ dialog.pi-root {
 }
 @media(max-width:350px){.pi-camp header strong{display:none}}
 @media(prefers-reduced-motion:reduce){.pi-root *{transition:none}}
+
+.pi-camp button.pl-invite,.pi-shade button.pl-main{
+  background:linear-gradient(120deg,#166773,#0b6d99);color:white;border-color:#dfffff;
+  box-shadow:0 4px #114966;width:100%;min-height:50px;letter-spacing:.02em
+}
+.pi-camp button.pl-invite{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px;padding:10px 16px}
+.pi-camp .pl-invite span{font-size:.82em;color:#cdfff1}
+.pi-shade .pl-card{padding:clamp(13px,3vw,25px);background:linear-gradient(#e0faf7,#fffef3 60%)}
+.pl-card small{color:#0e706b;font-weight:bold;letter-spacing:.12em}
+.pl-row,.pl-seat{display:flex;align-items:center;gap:8px;margin-top:14px}
+.pl-row input{font:inherit;font-size:18px;min-height:48px;color:#103f63;background:white;border-radius:14px;
+  flex:1;width:0;border:2px solid #7cc3d3;letter-spacing:.14em;text-align:center;user-select:text;touch-action:auto}
+.pl-row button{min-width:25%}
+.pl-lineup,.pl-code,.pl-seat{padding:11px;border-radius:16px;background:#dbf2f4;line-height:1.65}
+.pl-code{color:#104464;font-size:clamp(27px,6vw,40px);font-variant-numeric:tabular-nums;font-weight:900;letter-spacing:.17em;
+  text-indent:.17em;background:#fff;box-shadow:0 3px 0 #bddedf;user-select:text}
+.pl-seat{justify-content:space-between;font-size:.93em}
+.pl-seat strong{color:#006954}
+.pl-seat :is(b,strong){white-space:nowrap}

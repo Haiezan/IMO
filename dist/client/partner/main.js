@@ -26,7 +26,7 @@ export function openIsles(host){
   const camp=choose(root,".pi-camp"),shade=choose(root,".pi-shade"),note=choose(root,".pi-toast");
   const s={slot:host.slot,mode:"duel",map:"forest",level:"easy",control:"assist",tab:"play",
     team:[],profile:{},collection:[],balance:host.balance};
-  let engine,clock,available=false,playing=false,paused=false,closed=false,locked=false,version=0;
+  let engine,clock,live,available=false,playing=false,paused=false,closed=false,locked=false,version=0;
   let chain=Promise.resolve(),timer,toastTimer,reporting,world,battle,source,failed,enteredFull=false;
   const current=()=>s.profile.runs?.[s.slot];
   const audio=host.audio;
@@ -81,6 +81,7 @@ export function openIsles(host){
   function stop(){
     if(closed)return;
     if(playing&&!paused&&!reporting&&current())checkpoint("pause").catch(()=>{});
+    live?.close();live=null;
     closed=true;clearInterval(timer);clearTimeout(toastTimer);
     document.removeEventListener("visibilitychange",hide);
     window.removeEventListener("pagehide",hide);
@@ -120,17 +121,23 @@ export function openIsles(host){
   function settings(){
     if(reporting)return;
     pause();
+    const stats=engine.measure();
     const quality={auto:"自动",low:"低",medium:"中",high:"高"};
     const text=world==="explore"?"点任务带路，按 E 互动，空格跳跃，Q 换人。":"用招式蓄能，接力时抓住合击时机。";
     message(playing?"旅程暂停":"游戏设置", "拖动场景旋转视角，滚轮或双指缩放。"+(playing?"摇杆或 WASD 移动。"+text:""),
       '<div class="pi-row">'+Object.entries(quality).map(([k,v])=>'<button data-pi="quality" data-val="'+k+'" aria-pressed="'+(engine.preference===k)+'">'+v+'</button>').join("")+'</div>'+
       '<p>画质 · 当前'+quality[root.dataset.quality]+'　'+(clock?.remainingSeconds!=null?"剩余 "+Math.ceil(clock.remainingSeconds/60)+" 分钟":"")+'</p>'+
+      '<button data-pi="eco" aria-pressed="'+engine.eco+'">省电模式 · '+(engine.eco?'开，目标 30 帧':'关，目标 60 帧')+'</button>'+
+      (playing?'<details class="pi-metrics"><summary>本机表现 · '+(stats.seconds>=1?stats.fps.toFixed(1)+' FPS':'继续游玩后查看')+'</summary>'+
+        '<p>当前场景累计 '+stats.seconds.toFixed(1)+' 秒 · '+stats.width+' × '+stats.height+'<br>帧间隔第 95 百分位 '+(stats.p95===251?'超过 250':stats.p95)+' 毫秒 · 超过 50 毫秒的帧 '+stats.over50+
+        '<br>每帧约 '+stats.draws+' 次绘制 · '+stats.triangles+' 个三角形</p>'+
+        '<button data-pi="reset-metrics">重新测量</button></details>':'')+
       audio.controls()+'<button data-pi="full">切换全屏</button><button data-pi="resume">'+(playing?"继续旅程":"返回")+'</button>'+
       (playing?'<button data-pi="camp">保存并回营地</button>':""));
   }
-  function hide(){if(playing&&!reporting&&!paused&&document.hidden)settings();}
+  function hide(){if(live){live.visibility();return;}if(playing&&!reporting&&!paused&&document.hidden)settings();}
   document.addEventListener("visibilitychange",hide);window.addEventListener("pagehide",hide);
-  root.oncancel=e=>{e.preventDefault();if(!engine||!playing&&shade.hidden){stop();host.close();}
+  root.oncancel=e=>{e.preventDefault();if(live){live.escape();return;}if(!engine||!playing&&shade.hidden){stop();host.close();}
     else if(shade.hidden)settings();else if(!playing)shade.hidden=true;};
   function result(stats){
     if(reporting)return reporting;
@@ -206,7 +213,17 @@ export function openIsles(host){
       }else toast("已使用整个可视区域。");
       return;
     }
+    if(live){if(key==="options")live.pause();return;}
+    if(key==="live"){
+      const {openLive}=await import("./live.js");
+      if(!closed)live=openLive({root,host,engine,s,shade,cue,toast,
+        update:r=>{clock=r.playTime;if(r.balance!=null)s.balance=r.balance;host.update(r);},
+        back:()=>{live?.close();live=null;if(!closed)lobby();}});
+      return;
+    }
     if(key==="options"){settings();return;}
+    if(key==="eco"){engine.setEco(!engine.eco);settings();return;}
+    if(key==="reset-metrics"){engine.resetStats();settings();return;}
     if(key==="quality"){engine.configure(value);settings();return;}
     if(key==="resume"){
       if(playing){await send("resume");paused=false;engine.pause(false);audio.scene(true,world==="boss");}
@@ -246,6 +263,7 @@ export function openIsles(host){
       }
       return;
     }
+    if(button.dataset.live){live?.action(button.dataset.live);return;}
     if(button.dataset.audio){audio.toggle(button);return;}
     if(!button.dataset.pi)return;
     locked=true;
@@ -255,8 +273,8 @@ export function openIsles(host){
   };
   message("前往伙伴群岛","正在准备营地…",back);
   try{
-    engine=createEngine(root,{lost:()=>{pause();message("画面正在恢复","上一次进度已保留。",back);},
-      restored:()=>{if(playing)settings();else lobby();}});
+    engine=createEngine(root,{lost:()=>{if(live)live.pause();pause();message("画面正在恢复","上一次进度已保留。",back);},
+      restored:()=>{if(live){live.close();live=null;toast("请从好友实时赛接回比赛。");}if(playing)settings();else lobby();}});
     send("status").then(()=>{if(!closed)lobby();}).catch(err=>failure(err));
     timer=setInterval(()=>{
       if(closed||!playing||paused||locked||document.hidden||reporting)return;

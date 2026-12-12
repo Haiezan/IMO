@@ -13,7 +13,7 @@ export const ROSTER={
   thunder:{name:"磁羽鸮",element:"雷",role:"速攻",color:0xffc928,hp:80,attack:12,defense:3,speed:4.6,range:3.4,strong:"ice",
     skill:"鸣雷",description:"击晕并打断蓄力",effect:"stun",power:1.34,passive:"每次成功闪避额外获得 15 能量",
     ultimate:"极光磁暴",special:"延长眩晕，打断大招",burst:2.5},
-  ice:{name:"雪绒兔",element:"冰",role:"控制",color:0x7edfea,hp:88,attack:11,defense:5,speed:4.4,range:3.7,strong:"grass",
+  ice:{name:"雪绒兔",element:"冰",role:"控制",color:0x7edfea,hp:88,attack:11,defense:5,speed:4.4,range:3.7,strong:"crystal",
     skill:"冰晶弹",description:"减速 4 秒，减缓蓄力",effect:"freeze",power:1.38,passive:"不受冰面和减速影响",
     ultimate:"霜雪舞会",special:"冻结对手，打断蓄力",burst:2.5},
   rock:{name:"岩背犰",element:"岩",role:"防御",color:0xd49757,hp:109,attack:10,defense:10,speed:3.7,range:2.6,strong:"thunder",
@@ -24,7 +24,13 @@ export const ROSTER={
     ultimate:"虹光之歌",special:"全队增伤并获得护盾",burst:2.25},
   dark:{name:"夜翼蝠",element:"暗",role:"游击",color:0xba88ed,hp:84,attack:13,defense:4,speed:4.5,range:2.8,strong:"light",
     skill:"月影回旋",description:"回复本次伤害的一半",effect:"drain",power:1.35,passive:"生命不足一半时免伤 25%",
-    ultimate:"夜之幕",special:"吸收伤害并暂时获得护盾",burst:2.55}
+    ultimate:"夜之幕",special:"吸收伤害并暂时获得护盾",burst:2.55},
+  wind:{name:"云帆鼯",element:"风",role:"牵制",color:0x3ad7c2,hp:82,attack:11,defense:4,speed:4.8,range:3.8,strong:"rock",
+    skill:"掠风翻",description:"推开未守护的对手，重置闪避",effect:"gust",power:1.26,passive:"闪避时清除减速",
+    ultimate:"风眼回旋",special:"强风击退并打断蓄力，重置全队闪避",burst:2.32},
+  crystal:{name:"棱冠犀",element:"晶",role:"护卫",color:0xe47ebe,hp:102,attack:10,defense:8,speed:3.9,range:2.9,strong:"wind",
+    skill:"棱光壁",description:"获得 12 点护盾，每次成功守护额外加 2 点，最多 20 点",effect:"prism",power:1.18,passive:"主动接力时转交剩余护盾，合计上限 28 点",
+    ultimate:"双星结界",special:"全队各得 18 点护盾，重置接力",burst:2.2}
 };
 export const IDS=Object.keys(ROSTER);
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(x,hi));
@@ -77,6 +83,16 @@ function move(p,dx,dz,speed,dt,map){
   }
   if(p.hold<=0)pose(p,length<.02?"idle":speed*Math.min(length,1)<2.25?"walk":"run");
 }
+// Several short pushes use the walking collision rules even at a pillar.
+function repel(source,target,length,map){
+  if(target.guard||target.dodge||!target.hp)return;
+  const d=distance(source,target)||1;
+  const x=(target.x-source.x)/d,z=(target.z-source.z)/d,angle=target.facing;
+  const steps=Math.ceil(length/.25);
+  for(let i=0;i<steps;i++)move(target,x,z,length/steps,1,map);
+  target.facing=angle;
+  if(!target.hold)pose(target,"hit",.19);
+}
 // Nudge paths around a post in the direction of the less obstructed tangent.
 function approach(p,q,speed,dt,map){
   let dx=q.x-p.x,dz=q.z-p.z;
@@ -102,9 +118,27 @@ function advance(p,dt){
 const TIMERS=["lock","slow","stun","boost","ward","guard","dodge"];
 const STYLES={
   fire:"rush",water:"ranged",grass:"ranged",thunder:"skirmish",
-  ice:"ranged",rock:"guard",light:"guard",dark:"skirmish"
+  ice:"ranged",rock:"guard",light:"guard",dark:"skirmish",wind:"skirmish",crystal:"guard"
 };
 export const STANCE={rush:"突进",ranged:"远攻",skirmish:"游击",guard:"格挡"};
+export function commandRange(p,action){
+  return action==="attack"?ROSTER[p.id].range:action==="skill"?5.3:6.5;
+}
+// Both HUDs explain local input in the same terms. A live match is always
+// adjudicated by its host, including distance, cooldown and energy checks.
+export function commandReason(s,action){
+  const p=s.team[s.active];
+  if(s.delay>0||s.result)return "等待登场";
+  if(p.stun>0)return "眩晕中";
+  if(action==="swap")return !s.team[1-s.active]?.hp?"伙伴休息中":s.swap>0?"接力冷却中":p.dodge>0?"正在闪避":"";
+  if(p.cd[action]>0)return "正在冷却";
+  if(p.dodge>0)return "正在闪避";
+  if(action==="dodge"||action==="guard")return "";
+  if(p.guard>0||p.lock>0)return "稍等一下";
+  if(p.energy<COST[action])return "需要 "+COST[action]+" 能量";
+  if(distance(p,s.enemy)>commandRange(p,action))return "走近对手再出招";
+  return "";
+}
 const noop=()=>{};
 export class Combat {
   constructor({team=["fire","water"],profile={},level="easy",mode="duel",map="forest",control="assist",boss,saved,seed}={},emit=noop){
@@ -209,6 +243,14 @@ export class Combat {
       s.swaps++;
       s.link=s.chain>=2?3:0;
       if(q.id==="light")addEnergy(q,15);
+      if(p.id==="crystal"&&p.shield){
+        const amount=Math.min(p.shield,Math.max(0,28-q.shield));
+        if(amount){
+          this.shield(q,q.shield+amount);
+          p.shield-=amount;
+          this.emit("relayShield",q,amount);
+        }
+      }
     }else s.link=0;
     s.swap=COOLDOWN.swap;
     s.chain=s.chainTime=0;
@@ -216,20 +258,8 @@ export class Combat {
     this.emit("swap",q,s.link);
     return true;
   }
-  range(action){return action==="attack"?ROSTER[this.player.id].range:action==="skill"?5.3:6.5;}
-  reason(action){
-    const p=this.player,s=this.s;
-    if(s.delay>0||s.result)return "等待登场";
-    if(p.stun>0)return "眩晕中";
-    if(action==="swap")return !s.team[1-s.active]?.hp?"伙伴休息中":s.swap>0?"接力冷却中":p.dodge>0?"正在闪避":"";
-    if(p.cd[action]>0)return "正在冷却";
-    if(p.dodge>0)return "正在闪避";
-    if(action==="dodge"||action==="guard")return "";
-    if(p.guard>0||p.lock>0)return "稍等一下";
-    if(p.energy<COST[action])return "需要 "+COST[action]+" 能量";
-    if(distance(p,this.enemy)>this.range(action))return "走近对手再出招";
-    return "";
-  }
+  range(action){return commandRange(this.player,action);}
+  reason(action){return commandReason(this.s,action);}
   action(key,input){
     if(!Object.hasOwn(COOLDOWN,key)||this.reason(key))return false;
     if(key==="swap")return this.swap(false);
@@ -242,6 +272,7 @@ export class Combat {
       if(Math.hypot(dx,dz)<.05){dx=p.z-e.z;dz=e.x-p.x;}
       const dist=Math.hypot(dx,dz)||1;
       p.dx=dx/dist;p.dz=dz/dist;p.guard=0;p.dodge=.36;
+      if(p.id==="wind")p.slow=0;
       if(s.warning && distance(p,s.warning)<=s.warning.r)s.warning.dodged=s.active;
       pose(p,"dodge",.36);this.emit("dodge",p);
     }else{
@@ -288,6 +319,20 @@ export class Combat {
         for(const q of s.team){q.boost=5;if(ultimate)this.shield(q,14);}
         break;
       case "drain":this.heal(p,Math.round(dealt*.5));if(ultimate)this.shield(p,12);break;
+      case "gust":
+        repel(p,e,ultimate?2.4:1.15,this.map);
+        p.cd.dodge=0;
+        if(ultimate){
+          for(const q of s.team)q.cd.dodge=0;
+          stun=.85;
+        }
+        break;
+      case "prism":
+        if(ultimate){
+          for(const q of s.team)if(q.hp)this.shield(q,18);
+          s.swap=0;
+        }else this.shield(p,Math.min(20,12+2*s.guard));
+        break;
     }
     if(stun&&e.hp){
       e.stun=stun*(this.boss?.6:1);e.guard=0;
@@ -320,7 +365,10 @@ export class Combat {
     if(distance(p,w)<=w.r){
       const bonus=ROSTER[e.id].strong===p.id?1.23:1;
       const damage=e.attack*(w.strong?2.2:1.4)*bonus;
-      if(this.hurt(p,damage,e,"foe") && w.strong && !p.guard && p.id!=="ice")p.slow=2;
+      if(this.hurt(p,damage,e,"foe") && w.strong && !p.guard){
+        if(e.id==="wind")repel(e,p,1.65,this.map);
+        else if(p.id!=="ice")p.slow=2;
+      }
     }
     if(distance(p,w)>w.r && w.dodged===s.active){
       s.dodges++;addEnergy(p,p.id==="thunder"?25:10);
@@ -354,6 +402,7 @@ export class Combat {
       approach(e,p,speed,dt,this.map);
     }else if(((e.style==="guard"&&s.next>.3)||(this.hard&&s.chain>=1&&d<=4)) && e.cd.guard===0){
       e.guard=this.hard?.95:.68;e.cd.guard=this.hard?2.95:3.5;
+      if(e.id==="crystal")this.shield(e,6);
       pose(e,"guard",e.guard);
       this.emit("guard",e);
     }else if(e.style==="skirmish"||(this.hard&&s.side>0)){

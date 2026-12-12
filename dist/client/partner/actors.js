@@ -11,7 +11,9 @@ const coats = {
   ice:     [0x87ddff, 0x565ac5, 0xf897d7, 0xc799fc, 0x4159b8],
   rock:    [0xc28153, 0x694057, 0xffbe46, 0xdd8674, 0x475580],
   light:   [0xffdd72, 0xe46440, 0xff935a, 0xffae94, 0xd13868],
-  dark:    [0x8e6aea, 0x3c2a70, 0x6affda, 0x5371ca, 0x392f7d]
+  dark:    [0x8e6aea, 0x3c2a70, 0x6affda, 0x5371ca, 0x392f7d],
+  wind:    [0x3ad7c2, 0x155571, 0xffdc7b, 0xf8876e, 0x663859],
+  crystal: [0xe47ebe, 0x63398f, 0x8dfffa, 0x65b7f9, 0x494496]
 };
 const cream=0xfff6d9, ink=0x201d40, pearl=0xffffff, gold=0xffcf53;
 const sides=[-1,1], tau=2*Math.PI;
@@ -19,9 +21,11 @@ const templates=new Map();
 
 // One contour per row: centre, two radii, optional tint, optional blend to
 // second joint. Shared vertices along the seam keep the cheek normals smooth.
-function sculpt() {
+function sculpt(quality) {
   const position=[], color=[], index=[], skinIndex=[], skinWeight=[];
   const joints=[], ids=Object.create(null);
+  const ratio=quality==="low"?.67:quality==="medium"?.84:1;
+  const segments=n=>ratio===1?n:Math.min(n,Math.max(6,2*Math.round(n*ratio/2)));
   function joint(name,parent,x,y,z) {
     ids[name]=joints.length;
     joints.push({name,parent,x,y,z});
@@ -29,27 +33,34 @@ function sculpt() {
   const c=new THREE.Color();
   function loft(bone,paint,rows,n=12,{second=bone,back=false,yaw=0,across=false}={}) {
     const ca=Math.cos(yaw), sa=Math.sin(yaw);
-    const start=position.length/3;
+    n=segments(n);
+    let start=0, prev=0;
     for(let i=0;i<rows.length;i++){
       const [x,y,z,rx,depth,tint=paint,w=0]=rows[i];
       c.set(tint);
-      for(let j=0;j<n;j++){
-        const a=j*tau/n, u=Math.sin(a)*Math.max(rx,.0001), v=Math.cos(a)*Math.max(depth,.0001);
+      const r=Math.round(c.r*255),g=Math.round(c.g*255),b=Math.round(c.b*255);
+      const weight=Math.round(w*255), base=position.length/3;
+      // Share one tip across a fan instead of skinning a degenerate cap ring.
+      const count=rx<1e-6&&depth<1e-6?1:n;
+      for(let j=0;j<count;j++){
+        const a=j*tau/n, u=Math.sin(a)*rx, v=Math.cos(a)*depth;
         if(across) position.push(x,y-u,z+v);
         else if(back) position.push(x+u,y+v,z);
         else position.push(x+ca*u+sa*v,y,z+ca*v-sa*u);
-        color.push(c.r,c.g,c.b);
+        color.push(r,g,b);
         skinIndex.push(ids[bone],ids[second],0,0);
-        skinWeight.push(1-w,w,0,0);
-        if(i){
-          const p=start+(i-1)*n+j, q=j===n-1?p+1-n:p+1;
-          index.push(p,q,p+n,q,q+n,p+n);
-        }
+        skinWeight.push(255-weight,weight,0,0);
       }
+      if(i)for(let j=0;j<n;j++){
+        const next=(j+1)%n;
+        if(prev>1)index.push(start+j,start+next,count===1?base:base+j);
+        if(count>1)index.push(prev===1?start:start+next,base+next,base+j);
+      }
+      start=base;prev=count;
     }
   }
   function oval(bone,paint,x,y,z,rx,ry=rx,rz=rx,yaw=0,n=10) {
-    const rows=[], count=Math.ceil(n*.55);
+    const rows=[], count=Math.ceil(segments(n)*.55);
     for(let i=0;i<=count;i++){
       const t=Math.PI*(i/count-.5);
       rows.push([x,y+ry*Math.sin(t),z,rx*Math.cos(t),rz*Math.cos(t)]);
@@ -59,24 +70,26 @@ function sculpt() {
   function finish(){
     const geometry=new THREE.BufferGeometry();
     geometry.setAttribute("position",new THREE.Float32BufferAttribute(position,3));
-    geometry.setAttribute("color",new THREE.Float32BufferAttribute(color,3));
-    geometry.setAttribute("skinIndex",new THREE.Uint16BufferAttribute(skinIndex,4));
-    geometry.setAttribute("skinWeight",new THREE.Float32BufferAttribute(skinWeight,4));
+    geometry.setAttribute("color",new THREE.Uint8BufferAttribute(color,3,true));
+    geometry.setAttribute("skinIndex",new THREE.Uint8BufferAttribute(skinIndex,4));
+    geometry.setAttribute("skinWeight",new THREE.Uint8BufferAttribute(skinWeight,4,true));
     geometry.setIndex(index);
     geometry.computeVertexNormals();
+    const normal=Int8Array.from(geometry.attributes.normal.array,x=>Math.round(x*127));
+    geometry.setAttribute("normal",new THREE.BufferAttribute(normal,3,true));
     return {geometry,joints,refs:0};
   }
   return {joint,loft,oval,finish};
 }
 
-function model(id,stage,skin,variant) {
-  const {joint,loft,oval,finish}=sculpt();
+function model(id,stage,skin,variant,quality) {
+  const {joint,loft,oval,finish}=sculpt(quality);
   const palette=coats[id], hue=variant*.009;
   const fur=new THREE.Color(palette[skin?3:0]).offsetHSL(hue,0,0);
   const shade=new THREE.Color(palette[skin?4:1]).offsetHSL(hue,0,0);
   const trim=skin?0x8afff7:palette[2], scarf=skin?0x833990:0x143963;
-  const face=id==="dark" || id==="ice"?0xf4eaff:cream;
-  const bird=id==="thunder" || id==="light", stout=id==="rock";
+  const face=id==="dark" || id==="ice" || id==="crystal"?0xf4eaff:cream;
+  const bird=id==="thunder" || id==="light", stout=id==="rock" || id==="crystal";
   const w=stout?1.12:bird?1.04:id==="grass"?.91:1;
 
   joint("hips",null,0,.31,0);
@@ -90,7 +103,7 @@ function model(id,stage,skin,variant) {
     joint("leg"+s,"hips",s*.16,.32,0);
     joint("arm"+s,"chest",s*.316,.664,0);
     joint("paw"+s,"arm"+s,s*.415,.456,.08);
-    if(id==="dark") joint("wing"+s,"chest",s*.18,.647,-.224);
+    if(id==="dark" || id==="wind") joint("wing"+s,"chest",s*.18,.647,-.224);
     joint("ear"+s,"head",s*.30,1.39,0);
     joint("eye"+s,"head",s*.207,1.16,.47);
   }
@@ -159,7 +172,7 @@ function model(id,stage,skin,variant) {
   ],24);
   for(const s of sides){
     const eye="eye"+s;
-    const ex=s*.212*w, yaw=s*.36, eZ=bird?.497:.465;
+    const ex=s*.212*w, yaw=s*.36, eZ=bird?.497:id==="wind"?.479:.465;
     if(bird || id==="water"){
       oval("head",bird?face:shade,ex,1.134,.368,.256,.244,bird?.15:.122,yaw,14);
     }
@@ -205,6 +218,66 @@ function model(id,stage,skin,variant) {
 }
 
 const features={
+  wind({loft,oval,fur,shade,trim,face}){
+    for(const s of sides){
+      const wing="wing"+s, ear="ear"+s;
+      // A crescent of pale facial fur runs from the jaw up to each rounded ear.
+      loft("head",face,[[s*.122,.823,.31,0,0],[s*.197,.956,.401,.203,.074],
+        [s*.24,1.099,.398,.201,.105],[s*.269,1.229,.378,.172,.092],
+        [s*.354,1.329,.295,.128,.055],[s*.474,1.367,.202,0,0]],14,{yaw:s*.48});
+      oval(ear,shade,s*.413,1.435,-.015,.153,.202,.111,s*.45);
+      oval(ear,trim,s*.431,1.457,.054,.102,.138,.063,s*.45);
+      loft(ear,face,[[s*.416,1.482,.013,0,0],[s*.519,1.542,.031,.065,.043],
+        [s*.609,1.659,-.025,0,0]],8);
+      // The curved leading edge and two-colour sail share the same shoulder.
+      loft(wing,face,[[s*.235,.218,-.129,0,0],[s*.4,.299,-.149,.167,.074],
+        [s*.456,.426,-.154,.226,.086],[s*.493,.553,-.149,.289,.083,trim],
+        [s*.505,.679,-.14,.351,.077,fur],[s*.582,.745,-.126,.344,.066,shade],
+        [s*.83,.802,-.141,.158,.064,shade],[s*1.042,.869,-.155,0,0,trim]],12);
+      loft(wing,trim,[[s*.464,.31,-.139,0,0],[s*.603,.419,-.133,.06,.057],
+        [s*.738,.591,-.111,.064,.059],[s*.941,.755,-.13,.042,.036],
+        [s*1.042,.869,-.155,0,0,face]],7);
+    }
+    loft("head",shade,[[0,1.143,.496,0,0],[0,1.284,.429,.045,.018],
+      [0,1.426,.321,.079,.041],[0,1.514,.204,.067,.052],[0,1.566,.011,0,0]],8);
+    // The broad striped rudder is weighted to the base and tip for curved turns.
+    loft("tail",shade,[[0,.267,-.225,0,0],[0,.339,-.408,.123,.197],
+      [.103,.436,-.629,.196,.248,fur,.12],[.199,.574,-.797,.24,.271,fur,.29],
+      [.337,.779,-.921,.279,.255,shade,.53],[.419,.946,-.912,.275,.244,face,.71],
+      [.413,1.148,-.851,.262,.232,fur,.94],[.346,1.308,-.761,.194,.159,trim,1],
+      [.208,1.423,-.687,.117,.127,face,1],[.023,1.475,-.647,0,0,face,1]
+    ],14,{second:"tip"});
+  },
+  crystal({loft,oval,fur,shade,trim,face}){
+    // The prismatic muzzle horn is angled forward so it stays clear of the eyes.
+    loft("head",shade,[[0,1.032,.476,0,0],[0,1.067,.518,.088,.099],
+      [0,1.118,.543,.101,.111,shade],[0,1.153,.562,.089,.102,trim],
+      [0,1.298,.639,.063,.068,trim],[0,1.438,.748,0,0,pearl]],6);
+    for(const s of sides){
+      const ear="ear"+s, arm="arm"+s;
+      loft(ear,shade,[[s*.328,1.273,-.05,0,0],[s*.46,1.381,-.07,.139,.129],
+        [s*.557,1.51,-.086,.14,.11,fur],[s*.597,1.619,-.081,.093,.077,fur],
+        [s*.646,1.676,-.09,0,0,fur]],10);
+      loft(ear,face,[[s*.488,1.387,.024,0,0],[s*.56,1.496,.008,.088,.049],
+        [s*.62,1.603,-.013,0,0]],8);
+      oval("head",shade,s*.146,.994,.551,.021,.015,.013,s*.42,7);
+      loft(arm,shade,[[s*.345,.44,.066,0,0],[s*.417,.51,.072,.153,.162],
+        [s*.392,.582,.053,.164,.159,trim],[s*.383,.68,.027,.142,.131,shade],
+        [s*.308,.756,-.013,0,0,shade]],8);
+      for(let i=0;i<2;i++){
+        const x=.131+i*.228, z=-.249+i*.036;
+        loft("head",shade,[[s*x,1.31,z,0,0],[s*x,1.411,z,.131,.14],
+          [s*(x+.028),1.515,z-.035,.101,.117,trim],
+          [s*(x+.086),1.724-i*.11,z-.119,0,0,face]],6);
+        loft("chest",shade,[[s*x,.216,z,0,0],[s*x,.366,z-.063,.195,.184],
+          [s*x,.561,z-.139,.18,.205,shade],[s*(x+.047),.671,z-.176,.143,.142,fur],
+          [s*(x+.076),.816-i*.147,z-.347,0,0,trim]],7);
+      }
+    }
+    loft("tail",fur,[[0,.38,-.198,0,0],[0,.29,-.434,.067,.079],
+      [0,.193,-.631,.051,.055,shade,.58],[0,.219,-.755,.047,.058,shade,1],
+      [0,.253,-.844,.119,.117,trim,1],[0,.286,-.946,0,0,face,1]],7,{back:true,second:"tip"});
+  },
   fire({loft,fur,shade,trim,face}){
     for(const s of sides){
       const ear="ear"+s;
@@ -360,14 +433,25 @@ function rig(template,root,material) {
 
 const pulse=(time,duration)=>Math.sin(Math.min(1,time/duration)*Math.PI);
 
-export function createActor(id,{level=1,skin=false,variant=0}={}) {
+export function createActor(id,{level=1,skin=false,variant=0,quality="high"}={}) {
   if(!Object.hasOwn(coats,id)) throw new RangeError("Unknown companion: "+id);
   const stage=level>=5?2:level>=3?1:0;
   variant=(variant|0)%7;
   const key=[id,stage,!!skin,variant].join("/");
-  if(!templates.has(key))templates.set(key,model(id,stage,skin,variant));
-  const template=templates.get(key);
-  template.refs++;
+  function acquire(tier){
+    const name=key+"/"+tier;
+    if(!templates.has(name))templates.set(name,model(id,stage,skin,variant,tier));
+    const entry=templates.get(name);
+    entry.refs++;
+    return entry;
+  }
+  let template=acquire(quality);
+  function release(){
+    if(--template.refs===0){
+      templates.delete(key+"/"+quality);
+      template.geometry.dispose();
+    }
+  }
   const root=new THREE.Group();
   root.name="companion-"+id;
   const material=new THREE.MeshLambertMaterial({vertexColors:true,emissive:coats[id][0],emissiveIntensity:0});
@@ -376,7 +460,8 @@ export function createActor(id,{level=1,skin=false,variant=0}={}) {
   const {hips,chest,knot,head,tail,tip,mouth}=joints;
   const limbs=sides.map(s=>({s,eye:joints["eye"+s],ear:joints["ear"+s],
     leg:joints["leg"+s],arm:joints["arm"+s],paw:joints["paw"+s],wing:joints["wing"+s]}));
-  const winged=id==="light" || id==="thunder" || id==="dark";
+  const bird=id==="light" || id==="thunder";
+  const winged=bird || id==="dark" || id==="wind";
   function animate(action="idle",time=0){
     const t=time, breathe=Math.sin(3.25*t), sway=Math.sin(2.4*t);
     const run=action==="run", moving=run || action==="walk";
@@ -404,12 +489,15 @@ export function createActor(id,{level=1,skin=false,variant=0}={}) {
       .115*sway+.41*attack-.09*stride,.057*Math.cos(t*2.4)+hit*.201+fold*.264);
     tail.rotation.set(.07*breathe+.13*stride-.04*fold,.18*Math.sin(t*(moving?9:3.5))+.31*attack,.024*sway);
     tip.rotation.y=.157*Math.sin(5*t+.67);
-    mouth.scale.y=winged && id!=="dark"?1:win?1.42:lose?.51:.52+cast*.86+burst*.8+attack*.61+.064*breathe;
+    mouth.scale.y=bird?1:win?1.42:lose?.51:.52+cast*.86+burst*.8+attack*.61+.064*breathe;
     const blink=Math.max(0,1-Math.abs((t+variant*.28)%3.43-2.83)*13);
     const squint=Math.max(blink,hit,fold,cheer*.96);
     for(const part of limbs){
       const {s,leg,arm,paw,ear,eye,wing}=part;
-      if(wing)wing.rotation.set(.22*stride,s*(.28+flap),s*(.2*cheer+.2*burst-.4*fold));
+      if(id==="wind"){
+        const glide=Math.max(tuck,cheer,burst);
+        wing.rotation.set(.157*stride,s*(.69-.56*glide+.58*flap),s*(-.44+.54*glide-.33*fold));
+      }else if(wing)wing.rotation.set(.22*stride,s*(.28+flap),s*(.2*cheer+.2*burst-.4*fold));
       const step=s*stride, lift=moving?Math.max(0,s*Math.cos(phase)):0;
       leg.position.y=.01+lift*(run?.086:.062)-.012*breathe;
       leg.rotation.set(step*(run?.89:.57)+tuck*(.4+s*.44)+dodge*.47+fold*.81,
@@ -426,16 +514,23 @@ export function createActor(id,{level=1,skin=false,variant=0}={}) {
     material.emissiveIntensity=.34*hit+.32*burst+.135*cast;
   }
   let disposed=false;
+  // Topology changes keep joint indices and the live pose intact.
+  root.userData.setActorQuality=tier=>{
+    if(disposed || tier===quality)return;
+    const next=acquire(tier);
+    release();
+    quality=tier;
+    template=next;
+    mesh.geometry=next.geometry;
+  };
   function dispose(){
     if(disposed)return;
     disposed=true;
+    delete root.userData.setActorQuality;
     root.removeFromParent();
     mesh.skeleton.dispose();
     material.dispose();
-    if(--template.refs===0){
-      templates.delete(key);
-      template.geometry.dispose();
-    }
+    release();
   }
   animate();
   return {root,animate,dispose};

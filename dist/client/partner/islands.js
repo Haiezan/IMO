@@ -1,5 +1,5 @@
 import * as T from "../speed-chase/three.module.min.js";
-import {ISLANDS, BRIDGES, OBSTACLES, has, insideIsland} from "./quests.js";
+import {ISLANDS, BRIDGES, OBSTACLES, RAYS, has, insideIsland, spectrum} from "./quests.js";
 
 const gold=0xffc452, cream=0xffefa9, teal=0x40dfc6, indigo=0x555692;
 const tau=Math.PI*2;
@@ -42,6 +42,25 @@ function coastline(kit,island){
 function landmark(parts,i){
   const [x,z,r]=OBSTACLES[i];
   const tube=(color,y,w,h)=>parts.tube(color,x,y,z,w,h,w);
+  if(x<-24){
+    // Wind-sculpted stones, ivory spars and two streamers.
+    parts.gem(0x709eac,x,.37,z,1.64,.98,1.63)
+      .gem(0xc9f3df,x-.1,.79,z,1.41,.56,1.37);
+    tube(cream,1.89,.14,2.57);
+    parts.gem(gold,x,3.22,z,.32)
+      .box(0xe8675b,x-.65,2.87,z,1.38,.34,.09,0,0,.12)
+      .box(0xf8b456,x-.46,2.41,z,.97,.24,.09,0,0,.12);
+    return;
+  }
+  if(x>24){
+    for(let j=-1;j<=1;j++){
+      const h=(j===0?2.53:1.47)*r;
+      parts.gem(0x553f85,x+j*.49,.37,z,1.28,.92,1.22)
+        .gem(j===0?0xb494fa:0x8b6cd1,x+j*.72,h*.5,z,.81,h,.91,0,0,-j*.36)
+        .cone(j===0?0xffcdfa:0x9dcdfa,x+j*.91,h,z,.68,.91,.77,0,0,-j*.36);
+    }
+    return;
+  }
   if(i===5 || i===13){
     const clock=i===13;
     const paint=clock?0xd57355:0x7467b0;
@@ -105,6 +124,32 @@ function buildBridge(kit,{x,z,angle,needs}){
 function props(kit,id){
   const p=kit.pieces();
   switch(id){
+    case "kite":
+      p.box(0xf35867,0,0,0,1.13,1.13,.1,0,0,Math.PI/4)
+        .box(gold,0,0,.05,.74,.74,.045,0,0,Math.PI/4)
+        .box(cream,0,0,.08,1.7,.07,.06).box(cream,0,0,.08,.07,1.7,.06)
+        .box(0xffa24d,.06,-1.12,0,.053,.77,.07,0,0,.16)
+        .gem(teal,.1,-1.22,0,.44,.23,.12,0,0,.19)
+        .gem(cream,.14,-1.51,0,.42,.22,.12,0,0,-.2);
+      break;
+    case "launch":
+      p.tube(indigo,0,.06,0,2.8,.14,2.8).tube(teal,0,.17,0,2.52,.1,2.52);
+      for(const dx of [-.5,.24])for(const sign of [-1,1])
+        p.box(cream,dx,.24,sign*.31,.18,.06,.81,0,sign*.72);
+      break;
+    case "lens":
+      p.box(indigo,0,.38,0,.82,.84,.73)
+        .box(gold,0,.84,0,1.64,.22,1.1,.51)
+        .box(cream,0,.94,0,1.46,.09,1,.51);
+      for(let i=0;i<3;i++)
+        p.gem(Object.values(RAYS)[i].paint,(i-1)*.42,1.06,.06,.29,.25,.27);
+      break;
+    case "red":case "green":case "blue":
+      p.tube(indigo,0,.14,0,1.73,.3,1.73).tube(gold,0,.31,0,1.49,.1,1.49)
+        .tube(0x9185df,0,.72,0,.74,.83,.74).tube(RAYS[id].paint,0,1.18,0,1.23,.13,1.23)
+        .gem(RAYS[id].paint,0,1.97,0,.94,1.29,.94);
+      for(const sign of [-1,1])p.cone(cream,sign*.61,1.54,0,.25,.71,.28,0,0,-sign*.23);
+      break;
     case "seed":
       p.gem(gold,0,.65,0,.57,.95,.53).star(cream,0,1.26,0,.59,.59,.17);
       for(let i=-1;i<2;i+=2)p.ball(0x249d67,i*.25,.34,0,.83,.28,.44,0,0,i*.6);
@@ -147,6 +192,69 @@ function props(kit,id){
   return p.mesh();
 }
 
+function sideScenery(kit,points,shell,reduced){
+  const wind=new T.Group(),crystal=new T.Group();
+  shell.add(wind,crystal);
+  const kite=props(kit,"kite"),pad=props(kit,"launch");
+  pad.position.set(points.launch.x,0,points.launch.z);
+  wind.add(pad,kite);
+  const hoops=new T.Group();
+  const ring=kit.keep(new T.TorusGeometry(1.5,.105,6,26));
+  const brass=kit.keep(new T.MeshLambertMaterial({color:gold,emissive:0x99450a}));
+  for(let i=1;i<=2;i++){
+    const mesh=new T.Mesh(ring,brass);
+    mesh.rotation.y=Math.PI/2;
+    mesh.position.set(points.launch.x-8.15*i/3,2.91,points.launch.z);
+    hoops.add(mesh);
+  }
+  wind.add(hoops);
+  const {x,z}=points.crystal;
+  const lens=props(kit,"lens"),rays=[];
+  lens.position.set(points.lens.x,0,points.lens.z);
+  crystal.add(lens);
+  const jewel=kit.keep(new T.MeshLambertMaterial({color:cream}));
+  const prism=new T.Mesh(kit.forms.gem,jewel);
+  prism.position.set(x,1.41,z);
+  prism.scale.set(1.38,2.59,1.38);
+  crystal.add(prism);
+  const target=new T.Vector3(x,.085,z);
+  for(const [id,{paint,bit}] of Object.entries(RAYS)){
+    const pillar=props(kit,id),p=points[id];
+    pillar.position.set(p.x,0,p.z);
+    const a=new T.Vector3(p.x,.085,p.z);
+    const beam=new T.Mesh(kit.forms.box,kit.keep(new T.MeshBasicMaterial({color:paint})));
+    beam.position.lerpVectors(a,target,.5);
+    beam.scale.set(.13,.052,a.distanceTo(target));
+    beam.lookAt(target);
+    rays.push({beam,bit});
+    crystal.add(pillar,beam);
+  }
+  return function update(trip,flags,radius2,flight){
+    wind.visible=(trip.x+33)**2+(trip.z-11)**2<radius2;
+    crystal.visible=(trip.x-33)**2+(trip.z+11)**2<radius2;
+    const t=reduced?0:trip.clock;
+    if(wind.visible){
+      const done=has(flags,"wind") || trip.sail===2;
+      hoops.visible=pad.visible=!done;
+      kite.visible=!done;
+      if(flight)kite.position.set(trip.x-1.14,flight+1.36,trip.z-.14);
+      else {
+        const spot=trip.sail?points.launch:points.kite;
+        kite.position.set(spot.x,1.82+.15*Math.sin(t*2),spot.z-.4);
+      }
+      kite.rotation.set(.14,flight?Math.PI/5:.17*Math.sin(t),.16*Math.cos(t*2.7));
+    }
+    if(crystal.visible){
+      const mix=spectrum(trip);
+      const mask=has(flags,"crystal")?mix.mask:(trip.rays||0);
+      for(const {beam,bit} of rays)beam.visible=!!(mask&bit);
+      prism.visible=(mask&mix.mask)!==mix.mask;
+      jewel.color.set(trip.rays?mix.paint:0xbba8de);
+      prism.rotation.y=t*1.7;
+    }
+  };
+}
+
 export function createIslands(ctx,points){
   const {scene,kit,quality,reduced}=ctx;
   const simple=quality==="low";
@@ -164,13 +272,17 @@ export function createIslands(ctx,points){
   sea.rotation.x=-Math.PI/2;
   sea.position.y=-1.23;
   shell.add(sea);
-  const curls=kit.pieces(), banks=kit.pieces(), ground=kit.pieces();
+  // Foam and paving are flush with a surface. A plane and flat octagon
+  // avoid drawing hidden side and bottom faces on mobile GPUs.
+  kit.forms.foam=kit.keep(new T.PlaneGeometry().rotateX(-Math.PI/2));
+  kit.forms.paving=kit.keep(new T.CircleGeometry(.5,8).rotateX(-Math.PI/2));
+  const curls=kit.pieces(), banks=kit.pieces();
   for(let j=0;j<(simple?120:245);j++){
-    const x=(rng()-.5)*66,z=(rng()-.5)*66;
-    curls.box(j%2?0x82e1e7:0x67d7e4,x,-1.2,z,.2+rng()*1.25,.02,.06,0,rng()*.2);
+    const x=(rng()-.5)*96,z=(rng()-.5)*66;
+    curls.add("foam",j%2?0x82e1e7:0x67d7e4,x,-1.2,z,.2+rng()*1.25,1,.06,0,rng()*.2);
     if(j<22){
       const a=j*tau/22;
-      banks.gem(j%2?0x628897:0x669daa,31*Math.cos(a),-1,31*Math.sin(a),6+rng()*7,6+rng()*8,8);
+      banks.gem(j%2?0x628897:0x669daa,55*Math.cos(a),-1,36*Math.sin(a),6+rng()*7,6+rng()*8,8);
     }
   }
   const wake=curls.mesh();
@@ -178,37 +290,50 @@ export function createIslands(ctx,points){
   shell.add(wake);
   // Keep tall props separate so a tree or tower between the camera and the
   // hero can be cut away without changing the entire instanced landscape.
-  const tall=[];
+  const tall=[], patches=ISLANDS.map(island=>{
+    const base=new T.Group(),flowers=new T.Group();
+    shell.add(base,flowers);
+    return {island,base,flowers,ground:kit.pieces(),decor:kit.pieces()};
+  });
   OBSTACLES.forEach(([x,z,r],i)=>{
-    if(i>5 && i!==13){landmark(banks,i);return;}
+    if(i>5 && i!==13){
+      landmark(patches.find(p=>insideIsland(p.island,x,z)).decor,i);
+      return;
+    }
     const pieces=kit.pieces();
     landmark(pieces,i);
     const mesh=pieces.mesh();
     shell.add(mesh);
     tall.push({x,z,r,i,mesh});
   });
-  for(const island of ISLANDS){
+  for(const {island,ground,flowers} of patches){
+    const flora=kit.pieces();
     for(let n=0;n<(simple?29:64);n++){
       const x=island.x+(rng()-.5)*16, z=island.z+(rng()-.5)*16;
       if(!insideIsland(island,x,z))continue;
-      ground.tube(island.edge,x,.006,z,.28+rng()*.53,.008,.26+rng()*.45);
+      ground.add("paving",island.edge,x,.011,z,.28+rng()*.53,1,.26+rng()*.45);
       if(n%3 && !simple){
-        ground.cone(island.edge,x,.12,z,.15,.33,.25,0,0,-.39)
+        flora.cone(island.edge,x,.12,z,.15,.33,.25,0,0,-.39)
           .cone(island.edge,x-.14,.079,z,.12,.26,.24,0,0,.4);
-        if(n%2)ground.gem(n%5?cream:0xff9785,x,.29,z,.18);
+        if(n%2)flora.gem(n%5?cream:0xff9785,x,.29,z,.18);
       }
     }
+    flora.instances(flowers,false,true);
   }
   for(const [a,b,paving] of [["guide","seed",0xeed894],["guide","dew",0xeed894],
     ["guide","rescue",0xeed894],["beacon","fork",0xded0ec],["chime","crown",0xb6cfcb]]){
     const from=points[a],to=points[b];
+    const {ground}=patches.find(p=>insideIsland(p.island,from.x,from.z));
     for(let j=0;j<10;j++){
       const f=j/10;
-      ground.tube(paving,from.x+(to.x-from.x)*f+(j%2)*.25,.013,from.z+(to.z-from.z)*f,.84,.02,.57,0,rng()*.4);
+      ground.add("paving",paving,from.x+(to.x-from.x)*f+(j%2)*.25,.023,from.z+(to.z-from.z)*f,.84,1,.57,0,rng()*.4);
     }
   }
   banks.instances(shell,true,true);
-  ground.instances(shell,false,true);
+  for(const {base,ground,decor} of patches){
+    decor.instances(base,true,true);
+    ground.instances(base,false,true);
+  }
 
   // Crystal grotto behind the optional island's nocturnal guest.
   const cave=kit.pieces();
@@ -243,11 +368,12 @@ export function createIslands(ctx,points){
     shell.add(bridge);
     return bridge;
   });
-  const objects={};
+  const objects=[];
+  const updateSides=sideScenery(kit,points,shell,reduced);
   for(const id of ["seed","dew","rescue","chest","beacon","north","south","chime"]){
     const mesh=props(kit,id);
     mesh.position.set(points[id].x,0,points[id].z);
-    objects[id]=mesh;
+    objects.push({mesh,until:id==="north"||id==="south"?"sluice":id==="beacon"?null:id});
     shell.add(mesh);
   }
 
@@ -263,12 +389,21 @@ export function createIslands(ctx,points){
   const rain=shower.mesh();
   rain.castShadow=false;
   shell.add(rain);
-  function update(trip,flags,wins,target,weather){
+  function update(trip,flags,wins,target,weather,flight=0){
+    const low=(ctx.getQuality?.()??quality)==="low";
+    const radius2=low?19*19:29*29;
+    scene.fog.far=low?27:38;
+    updateSides(trip,flags,radius2,flight);
+    for(const {island,base,flowers} of patches){
+      const d2=(island.x-trip.x)**2+(island.z-trip.z)**2;
+      base.visible=d2<radius2;
+      flowers.visible=!low && d2<20*20;
+    }
     const dx=Math.sin(ctx.input.yaw),dz=Math.cos(ctx.input.yaw);
     for(const prop of tall){
       const x=prop.x-trip.x,z=prop.z-trip.z;
       const front=x*dx+z*dz;
-      prop.mesh.visible=front<=0 || front>prop.r*4.1 || Math.abs(x*dz-z*dx)>prop.r*1.11;
+      prop.mesh.visible=x*x+z*z<radius2 && (front<=0 || front>prop.r*4.1 || Math.abs(x*dz-z*dx)>prop.r*1.11);
     }
     grotto.visible=has(flags,"secretWay",wins) &&
       (Math.hypot(trip.x,trip.z)>3.2 || dz>-.35);
@@ -277,18 +412,21 @@ export function createIslands(ctx,points){
     scene.fog.color.copy(mist).lerp(night,fade);
     for(const {light,base} of lights)light.intensity=base*(1-.26*fade-(weather?.1:0));
     for(let i=0;i<bridges.length;i++)bridges[i].visible=has(flags,BRIDGES[i].needs,wins);
-    for(const id of ["seed","dew","rescue","chest","chime"])objects[id].visible=!has(flags,id);
-    objects.north.visible=objects.south.visible=!has(flags,"sluice");
+    for(const {mesh,until} of objects){
+      const {x,z}=mesh.position;
+      mesh.visible=(x-trip.x)**2+(z-trip.z)**2<radius2 && (!until || !has(flags,until));
+    }
     rain.visible=weather&&!reduced;
+    if(rain.visible)rain.geometry.setDrawRange(0,low?35*kit.forms.box.index.count:Infinity);
     if(!reduced){
       rain.position.set(trip.x,1-(t*6)%4,trip.z);
       mill.rotation.z=-t*.62;
       hand.rotation.z=-t*tau/60;
       wake.position.x=.52*Math.sin(t*.83);
     }
-    beam.visible=ring.visible=!!target;
+    beam.visible=ring.visible=!!target && !flight;
     if(target){
-      const y=target===points.chime?2.87:2.47;
+      const y=target===points.chime || target.side?3.08:2.47;
       beam.position.set(target.x,y+(reduced?0:.13*Math.sin(t*3.5)),target.z);
       beam.rotation.y=reduced?0:t;
       ring.position.set(target.x,.065,target.z);

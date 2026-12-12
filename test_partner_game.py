@@ -213,6 +213,8 @@ class PartnerGame(unittest.TestCase):
         with self.assertRaises(games.Rule):
             event("forkMoon")
         event("sluice")
+        event("wind")
+        event("crystal")
         event("chime")
         self.start(mode="boss", team=["grass", "water"])
         self.call("result", stats=report())
@@ -228,7 +230,7 @@ class PartnerGame(unittest.TestCase):
         profile = settled["profile"]
         self.assertEqual(set(profile["roster"]), set(partner_game.IDS))
         self.assertEqual((profile["wins"],profile["matches"]), (1,1))
-        self.assertEqual(set(profile["badges"]), {"crown", "secret", "first", "rescue", "boss"})
+        self.assertEqual(set(profile["badges"]), {"crown", "secret", "first", "rescue", "boss", "wind", "crystal"})
         self.call("leave", "expedition")
         restarted = self.start("expedition")["profile"]
         self.assertEqual(restarted["flags"], [])
@@ -323,6 +325,36 @@ class PartnerGame(unittest.TestCase):
         self.assertIn("reader", status["duelBadges"])
         self.assertEqual(status["expeditionCard"]["chapter"], 1)
         self.assertEqual(status["spent"], 6)
+
+
+    def test_existing_save_and_optional_isles(self):
+        self.free()
+        self.start("expedition")
+        old = self.call("pause","expedition",saved={"x":88})["profile"]
+        old["heroes"]["water"]["level"] = 4
+        for k in ("wind","crystal"):
+            del old["heroes"][k]
+        with self.db:
+            self.db.execute("UPDATE partner_profiles SET state=? WHERE owner='A'",(json.dumps(old),))
+        updated = self.call()["profile"]
+        self.assertEqual(updated["runs"],old["runs"])
+        self.assertEqual(updated["heroes"]["water"]["level"],4)
+        self.assertEqual(updated["heroes"]["wind"]["level"],1)
+        def unlock(k):
+            return self.call("event","expedition",flag=k)
+        for k in ("wind","crystal"):
+            with self.assertRaises(games.Rule):
+                unlock(k)
+        for k in ("guide","dew","seed","rescue"):
+            unlock(k)
+        self.assertEqual(unlock("wind")["earned"],5)
+        self.assertEqual(unlock("wind")["earned"],0)
+        for k in ("beacon","forkMoon","sluice"):
+            unlock(k)
+        self.assertEqual(unlock("crystal")["earned"],5)
+        self.assertEqual(unlock("crystal")["earned"],0)
+        self.assertTrue({"wind","crystal"} <= set(self.call()["profile"]["badges"]))
+        self.start("duel",team=["wind","crystal"])
 
 
 if __name__ == "__main__":

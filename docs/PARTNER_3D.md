@@ -1,5 +1,7 @@
 # 伙伴群岛 · 3D 对决与远征改造方案
 
+> 本文保留首版的设计与验收基线。当前版本的两位新伙伴、两处支线、平板专项与双人实时赛见[第二版开发与验收记录](PARTNER_3D_LIVE.md)。
+
 ## 一、基线与风险
 
 开发基线是 math-studio 家庭版。dist/client 下的原生脚本由 park-loader.js 按需加载，games.js 管理入口、轮询、触控和钱包。lan.py 把 /api/game 交给 games.command，SQLite 事务管理 games、game_members、game_requests 和 progress 中的 gamecost。game_time 管理家长限时、心跳、最近游戏，growth_awards 汇总徽章。账号跨年级收藏，游戏记录仍有年级归属。不要修改旧 JSON、迁移贴纸或让本地缓存直接写钱包。

@@ -15,6 +15,7 @@ import game_time
 import speed_chase
 import park_puzzles
 import partner_game
+import partner_live
 from park_puzzles import PAIR_COUNTS, maze_board
 from park_rules import Rule, require
 
@@ -33,7 +34,7 @@ def game_prices(now=None):
     return dict.fromkeys(PRICE, 0) if day == FREE_DAY else dict(PRICE)
 
 
-SCHEMA = partner_game.SCHEMA + skyline.SCHEMA + paper_flight.SCHEMA + game_time.SCHEMA + park_puzzles.SCHEMA + speed_chase.SCHEMA + """
+SCHEMA = partner_game.SCHEMA + partner_live.SCHEMA + skyline.SCHEMA + paper_flight.SCHEMA + game_time.SCHEMA + park_puzzles.SCHEMA + speed_chase.SCHEMA + """
 CREATE TABLE IF NOT EXISTS park_settings(id INTEGER PRIMARY KEY CHECK(id=1), entertainment INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS games(id TEXT PRIMARY KEY, state TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS game_members(owner TEXT, grade INTEGER, game TEXT,
@@ -667,6 +668,10 @@ def command(db,account,d,wallet,*,growth_preview=False):
             return revive_flight(db, uid, grade, d.get("token"), wallet,legacy_retry=True)
         entertainment = entertainment_enabled(db)
         prices = dict.fromkeys(PRICE, 0) if entertainment else game_prices()
+        if op == "partnerLive":
+            require(len(account)<4 or grade==account[3], "请选择账号所属年级。")
+            return partner_live.command(db, uid, grade, d, prices["friend"],
+                lambda who, year: eligibility(db,who,year,wallet), spent, roster, growth_preview or entertainment)
         if op == "partner":
             require(len(account)<4 or grade==account[3], "请选择账号所属年级。")
             return partner_game.command(db, uid, grade, d, prices,

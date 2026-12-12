@@ -46,6 +46,11 @@ def pointer_test(page, cdp):
     send("touchStart",(x+34,y-12),(action["x"]+20,action["y"]+22))
     page.wait_for_timeout(110)
     send("touchEnd")
+    send("touchStart",(x,y))
+    send("touchMove",(x+30,y+18))
+    send("touchCancel")
+    page.wait_for_timeout(100)
+    assert page.locator(".pi-stick i").evaluate("el=>!el.style.transform")
     send("touchStart",(174,352),(254,352))
     send("touchMove",(168,357),(270,351))
     send("touchEnd")
@@ -89,6 +94,7 @@ def run(browser, url, token, cookie, args, size):
         data=page.evaluate(SAMPLE, args.sample)
         assert data["frames"]>5, data
         print(w,h,label,data,flush=True)
+        return data
     try:
         press("[data-park=open-expedition]")
         assert not page.evaluate("performance.getEntriesByType('resource').some(e=>e.name.includes('three.module'))")
@@ -114,6 +120,17 @@ def run(browser, url, token, cookie, args, size):
         save("explore")
         if touch:
             pointer_test(page,ctx.new_cdp_session(page))
+            button("options")
+            assert "FPS" in page.inner_text(".pi-metrics summary")
+            press(".pi-metrics summary")
+            assert "三角形" in page.inner_text(".pi-metrics")
+            button("reset-metrics")
+            button("eco")
+            button("resume")
+            assert 0 < metric("eco")["fps"] <= 32
+            button("options")
+            button("eco")
+            button("resume")
             page.set_viewport_size(dict(width=h,height=w))
             page.wait_for_timeout(650)
             save("rotated")

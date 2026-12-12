@@ -25,7 +25,7 @@ function parkResource(file) {
       else {
         if (file==="speed-chase/main.js") tag.type="module";
         tag.async = false;
-        tag.src = file==="games.js" ? file+"?v=20261213-touch1" : file.startsWith("guess-") ? file+"?v=20261212-guess1" : file.startsWith("magic-") ? file+"?v=20261212-magic3" : url;
+        tag.src = file==="games.js" ? file+"?v=20261213-isles2" : file.startsWith("guess-") ? file+"?v=20261212-guess1" : file.startsWith("magic-") ? file+"?v=20261212-magic3" : url;
       }
       tag.onload = resolve;
       tag.onerror = () => { parkResources.delete(file); tag.remove(); reject(Error(file)); };

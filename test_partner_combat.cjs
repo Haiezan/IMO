@@ -1,8 +1,9 @@
 const {test,before}=require("node:test");
 const assert=require("node:assert/strict");
-let Combat,IDS,ROSTER,FIELDS,RADIUS,traits;
+let Combat,LiveCombat,IDS,ROSTER,FIELDS,RADIUS,traits;
 before(async()=>{
   ({Combat,IDS,ROSTER,FIELDS,RADIUS,traits}=await import("./dist/client/partner/combat.js"));
+  ({LiveCombat}=await import("./dist/client/partner/live-combat.js"));
 });
 function create(config={},emit){
   return new Combat({team:["fire","water"],seed:12345,control:"manual",...config},emit);
@@ -10,9 +11,9 @@ function create(config={},emit){
 function run(c,seconds,input){
   for(let i=0;i<Math.round(seconds*60)&&!c.s.result;i++)c.step(1/60,input);
 }
-test("all eight partners have a unique active, passive, ultimate and usable counter",()=>{
-  assert.equal(IDS.length,8);
-  for(const k of ["skill","passive","ultimate","element","name"])
+test("all ten partners have a unique active, passive, ultimate and usable counter",()=>{
+  assert.equal(IDS.length,10);
+  for(const k of ["skill","passive","ultimate","element","name","strong"])
     assert.equal(new Set(IDS.map(id=>ROSTER[id][k])).size,IDS.length);
   for(const id of IDS){
     const spec=ROSTER[id],base=traits(id);
@@ -32,6 +33,54 @@ test("all eight partners have a unique active, passive, ultimate and usable coun
     assert.ok(c.enemy.hp<before);
     assert.equal(c.player.energy,25);
   }
+});
+test("wind can reset a dodge, clear slow, interrupt a charge and push without crossing a post",()=>{
+  const cfg={mode:"boss",boss:"grass",team:["wind","crystal"]};
+  const c=create(cfg),p=c.player,e=c.enemy,ally=c.s.team[1];
+  p.slow=3;
+  assert.ok(c.action("dodge",{x:1,z:0}));
+  assert.equal(p.slow,0);
+  run(c,.4);
+  assert.ok(p.cd.dodge>0);
+  p.x=-.6;p.z=e.z=-2.4;e.x=2;
+  assert.ok(c.action("skill"));
+  assert.equal(p.cd.dodge,0);
+  assert.ok(e.x>2&&e.x<=3.4-1.06+1e-8);
+  run(c,.5);
+  c.telegraph();
+  p.x=-2;e.x=0;p.z=e.z=0;
+  p.energy=90;ally.cd.dodge=2;
+  assert.ok(c.action("ultimate"));
+  assert.equal(ally.cd.dodge,0);
+  assert.ok(e.x>=2.3&&e.stun>0);
+  assert.equal(c.s.warning,null);
+  const blocked=create(cfg);
+  blocked.enemy.guard=.8;
+  const start=blocked.enemy.x;
+  assert.ok(blocked.action("skill"));
+  assert.equal(blocked.enemy.x,start);
+});
+test("crystal shields scale with blocks, persist through saves, transfer only on voluntary relay and cap at 28",()=>{
+  const cfg={mode:"boss",boss:"wind",team:["crystal","wind"]};
+  const c=create(cfg);
+  c.s.guard=8;
+  assert.ok(c.action("skill"));
+  assert.equal(c.player.shield,20);
+  const copy=create({...cfg,saved:c.snapshot()});
+  run(c,.6);run(copy,.6);
+  assert.deepEqual(c.s,copy.s);
+  c.player.energy=90;c.s.swap=2;
+  assert.ok(c.action("ultimate"));
+  assert.equal(c.s.swap,0);
+  assert.equal(c.s.team[1].shield,18);
+  assert.ok(c.action("swap"));
+  assert.equal(c.player.shield,28);
+  assert.equal(c.s.team[0].shield,10);
+  assert.ok(copy.swap(true));
+  assert.equal(copy.player.shield,0);
+  c.s.next=10;
+  run(c,5.1);
+  assert.ok(c.s.team.every(q=>!q.shield));
 });
 test("close range, elemental advantage, cooldown and a two-hit relay window",()=>{
   const c=create({mode:"boss",boss:"grass"});
@@ -166,7 +215,7 @@ test("inactive reserve enters on knockout, loss cannot grant a wave",()=>{
 test("every map, rule set and difficulty resumes mid-match within the server save envelope",()=>{
   let i=0;
   for(const mode of ["duel","boss","survival"])for(const map of Object.keys(FIELDS))for(const level of ["easy","hard"]){
-    const config={mode,map,level,control:"auto",team:[IDS[i%8],IDS[(i+3)%8]],seed:++i*337};
+    const config={mode,map,level,control:"auto",team:[IDS[i%IDS.length],IDS[(i+3)%IDS.length]],seed:++i*337};
     const c=create(config);
     run(c,4);
     const encoded=JSON.stringify(c.snapshot());
@@ -180,5 +229,83 @@ test("every map, rule set and difficulty resumes mid-match within the server sav
     assert.ok(config.team.includes(r.mvp));
     for(const key of ["waves","damage","heal","guard","skills","dodges","swaps","seconds"])
       assert.ok(Number.isInteger(r[key])&&r[key]>=0);
+  }
+});
+function liveGame(side=0){
+  const players=[["fire","water"],["crystal","wind"]].map((ids,i)=>({
+    team:ids.map(id=>({id,hp:ROSTER[id].hp,maxHp:ROSTER[id].hp,energy:36,
+      cd:{attack:0,skill:0,ultimate:0,dodge:0,guard:0},lock:0,dodge:0,guard:0,stun:0})),
+    active:0,x:i?2.6:-2.6,z:0,pose:"idle",t:0,facing:i?-1:1,swap:0,chain:0,link:0
+  }));
+  const state={time:0,limit:120,players,orbs:[],result:null,events:[]};
+  const moves=[],actions=[],events=[];
+  const live={side,state:()=>state,move:(x,z)=>moves.push([x,z]),action:key=>actions.push(key)};
+  const game=new LiveCombat({live},(key,p,n)=>events.push([key,p.id,n?.id??n]));
+  return {state,game,moves,actions,events,live};
+}
+test("live inputs are intents, with no local health, cooldown, result or save mutation",()=>{
+  const {game,moves,actions,state}=liveGame(1);
+  const snapshot=structuredClone(state);
+  assert.equal(game.player.id,"crystal");
+  assert.equal(game.enemy.id,"fire");
+  assert.equal(game.snapshot(),null);
+  const input={x:-1,z:0};
+  assert.equal(game.action("attack",input),false);
+  assert.ok(game.action("skill",input));
+  assert.equal(game.action("skill",input),false);
+  assert.equal(game.action("other",input),false);
+  run(game,3,input);
+  assert.equal(game.s.time,0);
+  assert.equal(game.player.energy,36);
+  assert.equal(game.player.cd.skill,0);
+  assert.equal(game.enemy.hp,ROSTER.fire.hp);
+  assert.deepEqual(actions,["skill"]);
+  assert.deepEqual(moves.at(-1),[-1,0]);
+  assert.deepEqual(state,snapshot);
+  game.dispose();
+  assert.deepEqual(moves.at(-1),[0,0]);
+});
+test("live display interpolates positions, ignores stale frames, changes relay and deduplicates events",()=>{
+  const {state,game,events,live}=liveGame();
+  const p=state.players[0],e=state.players[1],old=game.player;
+  p.x=-1;
+  p.team[0].hp-=8;
+  state.time=.1;
+  state.events.push({id:1,kind:"skill",side:1},{id:2,kind:"hurt",side:0,value:8});
+  game.step(1/60,{x:0,z:0});
+  assert.ok(old.x>-2.6&&old.x<-1);
+  assert.equal(old.hp,p.team[0].hp);
+  assert.deepEqual(events,[["skill","crystal","fire"],["hurt","fire",8]]);
+  const resumed=[];
+  new LiveCombat({live},k=>resumed.push(k));
+  assert.deepEqual(resumed,[]);
+  state.time=.2;
+  e.active=1;
+  state.events.push({id:3,kind:"swap",side:1});
+  run(game,.5,{x:0,z:0});
+  assert.equal(game.player,old);
+  assert.equal(game.enemy.id,"wind");
+  assert.ok(Math.abs(old.x-p.x)<.001);
+  assert.equal(events.length,3);
+  state.time=.15;
+  e.active=0;
+  run(game,.1,{x:0,z:0});
+  assert.equal(game.enemy.id,"wind");
+  assert.equal(game.s.time,.2);
+});
+test("live finish at an unchanged host tick freezes both controls and results, including draws",()=>{
+  for(const [reason,winner] of [["ko",0],["left",1],["timeout",-1],["expired",-1],["limit",-1]]){
+    const {state,game,events,moves,actions}=liveGame();
+    state.result={winner,reason};
+    game.step(1/60,{x:0,z:1});
+    game.step(1/60,{x:0,z:1});
+    assert.equal(game.s.result.win,winner===0);
+    assert.equal(game.s.result.draw,winner===-1);
+    assert.equal(game.s.result.reason,reason);
+    assert.equal(game.action("skill",{x:0,z:0}),false);
+    assert.deepEqual(actions,[]);
+    assert.equal(events.length,1);
+    assert.equal(events[0][0],"finish");
+    assert.deepEqual(moves.at(-1),[0,0]);
   }
 });

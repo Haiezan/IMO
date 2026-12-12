@@ -1,5 +1,6 @@
 import * as T from "../speed-chase/three.module.min.js";
-import {Combat,FIELDS,MODES,ROSTER,STANCE,COST,COOLDOWN,distance} from "./combat.js";
+import {Combat,FIELDS,MODES,ROSTER,STANCE,COST,distance} from "./combat.js";
+import {LiveCombat} from "./live-combat.js";
 
 const TAU=Math.PI*2;
 const colors={
@@ -12,18 +13,20 @@ const colors={
 };
 function ring(ctx,r0,r1,color,opacity=1,arc=TAU){
   const {kit}=ctx;
-  const geo=kit.keep(new T.RingGeometry(r0,r1,64,1,0,arc).rotateX(-Math.PI/2));
+  const geo=kit.keep(new T.RingGeometry(r0,r1,ctx.quality==="low"?36:64,1,0,arc).rotateX(-Math.PI/2));
   const material=kit.keep(new T.MeshBasicMaterial({color,transparent:opacity<1,opacity,depthWrite:false,side:T.DoubleSide}));
+  // A flat effect never has two overlapping translucent faces.
+  material.forceSinglePass=true;
   return new T.Mesh(geo,material);
 }
 function place(parent,object,x=0,y=0,z=0){
   object.position.set(x,y,z);parent.add(object);return object;
 }
 function stadium(ctx){
-  const {kit,scene,map}=ctx, c=colors[map], low=ctx.quality==="low";
+  const {kit,scene,map}=ctx, c=colors[map];
   scene.background.set(c.sky);
   scene.fog=new T.Fog(c.sky,15,52);
-  const pieces=kit.pieces(), garden=kit.pieces();
+  const pieces=kit.pieces(), rim=kit.pieces(), extras=kit.pieces();
   // Stacked, bevelled stone plates and a five-point compass rose.
   const plate=(r,h,y,color)=>{
     const geo=kit.keep(new T.CylinderGeometry(r,r-.1,h,72));
@@ -60,8 +63,10 @@ function stadium(ctx){
     }
   }
   // Landscape is separate from the arena. Nothing in the foreground can hide
-  // either fighter. All static detail is instanced per primitive.
+  // either fighter. Alternating sectors let the engine reduce scenery without
+  // rebuilding meshes or leaving a gap when the player rotates the camera.
   for(let i=0;i<26;i++){
+    const garden=i%2?extras:rim;
     const a=TAU*i/26, x=Math.sin(a), z=Math.cos(a), r=14+(i%4)*2.5;
     const h=3.1+(1+Math.sin(52*i))*3.3;
     garden.hill(c.skyline,x*(r+7),-4,z*(r+7),10,h*2,10);
@@ -73,7 +78,7 @@ function stadium(ctx){
       garden.tube(0x7c5849,u,-.6,v,.4,3,.4);
       for(let j=0;j<3;j++){
         garden.hill(green,u+Math.sin(j*2.1),.33+j*.52,v+Math.cos(j*2.1),2.68,2.46,2.7);
-        if(!low)garden.ball(0xffc868,u+Math.sin(j*2.1)*1.97,.35+j*.52,v+Math.cos(j*2.1)*1.97,.34);
+        extras.ball(0xffc868,u+Math.sin(j*2.1)*1.97,.35+j*.52,v+Math.cos(j*2.1)*1.97,.34);
       }
     }else{
       for(let j=0;j<4;j++){
@@ -88,7 +93,9 @@ function stadium(ctx){
     }
   }
   pieces.instances(scene,true,true);
-  garden.instances(scene,false,false);
+  const detail=place(scene,new T.Group());
+  rim.instances(scene,false,false);
+  extras.instances(detail,false,false);
   const signs=[];
   for(const kind of ["heal","energy"]){
     const heal=kind==="heal",g=kit.pieces(),color=heal?0x07c58b:0xffb91b;
@@ -106,6 +113,7 @@ function stadium(ctx){
     signs.push({pedestal,icon});
   }
   return s=>{
+    detail.visible=(ctx.getQuality?.()??ctx.quality)!=="low";
     for(let i=0;i<signs.length;i++){
       const {pedestal,icon}=signs[i],orb=s.orbs[i];
       pedestal.visible=orb.cd<=0;
@@ -150,9 +158,10 @@ function puppet(ctx,ally,boss=false){
     if(id!==p.id){
       if(actor)actor.root.visible=false;
       id=p.id;
+      barrier.material.color.set(id==="crystal"?0xff9ee4:0x52ffef);
       actor=cache.get(id);
       if(!actor){
-        actor=ctx.actor(id,ally?{}:{level:boss?5:1,skin:false});
+        actor=ctx.actor(id,ctx.live?{level:1,skin:false,variant:0}:ally?{}:{level:boss?5:1,skin:false});
         cache.set(id,actor);
         base.add(actor.root);
       }
@@ -181,12 +190,14 @@ function skills(ctx){
     const geo=kit.keep(new T.IcosahedronGeometry(.23,1));
     const material=kit.keep(new T.MeshBasicMaterial());
     for(let i=0;i<5;i++)place(bolt,new T.Mesh(geo,material)).scale.setScalar(1-i*.18);
-    let x,z,dx,dz,age=2,size=1,basic=false;
+    let x,z,dx,dz,age=2,size=1,basic=false,wind=false,prism=false;
     return {
       fire(source,target,color,kind){
         x=source.x;z=source.z;dx=target.x-x;dz=target.z-z;
         age=0;size=kind==="ultimate"||kind==="link"||target.strong?1.7:1;
         basic=kind==="attack";
+        wind=!basic&&source.id==="wind";
+        prism=!basic&&source.id==="crystal";
         material.color.set(color);ripple.material.color.set(color);
         slash.material.color.set(color);
       },
@@ -196,16 +207,21 @@ function skills(ctx){
         if(!base.visible)return;
         const t=age/.49;
         const a=Math.atan2(dx,dz);
-        slash.visible=basic;
-        slash.position.set(x+.3*dx,.83,z+.3*dz);
-        slash.rotation.set(.28,a-t*1.76,0,"YXZ");
+        slash.visible=basic||wind;
+        const reach=wind?Math.min(1,t*1.8):.3;
+        slash.position.set(x+reach*dx,.83,z+reach*dz);
+        slash.rotation.set(.28,a-t*(wind?TAU:1.76),0,"YXZ");
         slash.material.opacity=.97*(1-t);
         slash.scale.setScalar((.54+.92*t)*size);
-        ripple.position.set(x+dx,.078,z+dz);
+        ripple.position.set(prism?x:x+dx,.078,prism?z:z+dz);
         ripple.scale.setScalar((.41+t)*size);
         ripple.material.opacity=1-t;
         bolt.visible=!basic&&t<.79;
+        if(!bolt.visible)return;
+        const light=ctx.reduced||(ctx.getQuality?.()??ctx.quality)==="low";
         for(let i=0;i<bolt.children.length;i++){
+          bolt.children[i].visible=!light||i<2;
+          if(!bolt.children[i].visible)continue;
           const v=Math.min(1,Math.max(0,t*2-i*.1));
           bolt.children[i].position.set(x+v*dx,.94+Math.sin(v*Math.PI)*.59,z+v*dz);
         }
@@ -231,7 +247,7 @@ const keys={swap:"Q",guard:"E",dodge:"空格",skill:"K",ultimate:"L",attack:"J"}
 const actionNames=Object.keys(labels);
 const controls={manual:"手动",assist:"辅助",auto:"自动"};
 const controlHelp={
-  manual:"移动到白圈内，再按普攻",
+  manual:"靠近对手，按住普攻可连续出招",
   assist:"自动靠近普攻，技能由你释放",
   auto:"伙伴会自己出招，随时可以接手"
 };
@@ -266,10 +282,11 @@ function updateBar(bar,p,ratio,caption){
 }
 function deck(hud,combat,act){
   const {s}=combat;
+  const live=s.mode==="live";
   hud.innerHTML='<div class="pa-stage">'+bars("hero")+bars("rival")+
     '<div class="pa-heading"><b></b><span></span></div>'+
     '<div class="pa-hint" role="status"></div>'+
-    '<div class="pa-actions"><button type="button" data-pa="control" aria-label="切换战斗控制"></button>'+
+    '<div class="pa-actions">'+(live?'<div class="pa-reserve"></div>':'<button type="button" data-pa="control" aria-label="切换战斗控制"></button>')+
     actionNames.map(key=>'<button type="button" class="pa-command" data-pa="'+key+'">'+
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+symbols[key]+'"/></svg>'+
       '<strong>'+labels[key]+'</strong><small></small><kbd>'+keys[key]+'</kbd><b></b></button>').join("")+'</div>'+
@@ -278,22 +295,56 @@ function deck(hud,combat,act){
   const by=selector=>stage.querySelector(selector);
   const ally=by(".pa-hero"), rival=by(".pa-rival"), head=by(".pa-heading");
   const hint=by(".pa-hint"), control=by("[data-pa=control]"), floats=by(".pa-floats");
+  const reserve=by(".pa-reserve");
   let help="",until=0;
-  const buttons=Object.fromEntries(actionNames.map(key=>[key,by("[data-pa="+key+"]")]));
+  const buttons=actionNames.map(key=>{
+    const button=by("[data-pa="+key+"]");
+    return {key,button,label:button.querySelector("strong"),info:button.querySelector("small"),timer:button.querySelector("b")};
+  });
+  let hold=null;
+  function release(){
+    if(!hold)return;
+    hold.button.classList.remove("pa-held");
+    hold=null;
+  }
+  const abort=new AbortController(),options={signal:abort.signal};
+  for(const type of ["blur","orientationchange","resize"])window.addEventListener(type,release,options);
+  document.addEventListener("visibilitychange",release,options);
+  hud.closest(".pi-root")?.querySelector(".pi-tools")?.addEventListener("pointerdown",release,options);
+  function repeat(dt){
+    if(!hold)return;
+    if(s.control!=="manual"||hold.player!==combat.player||s.delay||s.result)return release();
+    hold.wait-=dt;
+    if(hold.wait>0)return;
+    hold.wait=.1;
+    if(!combat.reason("attack"))act("attack");
+  }
   function say(text,duration=1.8){
     help=text;until=s.time+duration;
   }
-  control.onclick=()=>{
+  if(control)control.onclick=()=>{
+    release();
     s.control={manual:"assist",assist:"auto",auto:"manual"}[s.control];
     say(controlHelp[s.control],2.8);
     update();
   };
-  for(const [key,button] of Object.entries(buttons)){
+  for(const {key,button} of buttons){
     button.addEventListener("pointerdown",e=>{
       if(e.button!==0)return;
       e.preventDefault();
+      if(key==="attack"&&s.control==="manual"&&!hold&&e.isTrusted){
+        button.setPointerCapture(e.pointerId);
+        hold={button,id:e.pointerId,player:combat.player,wait:.3};
+        button.classList.add("pa-held");
+      }
       act(key);
     });
+    if(key==="attack"){
+      button.addEventListener("contextmenu",e=>e.preventDefault());
+      for(const type of ["pointerup","pointercancel","lostpointercapture"])button.addEventListener(type,e=>{
+        if(e.pointerId===hold?.id)release();
+      });
+    }
     // Keyboard and assistive-tech activation has no preceding pointerdown.
     button.onclick=e=>{if(!e.detail)act(key);};
   }
@@ -301,36 +352,45 @@ function deck(hud,combat,act){
     const p=combat.player,e=combat.enemy,w=s.warning,spec=ROSTER[p.id],bench=s.team[1-s.active];
     const warning=w?(w.pulse?"全场震波":w.strong?"蓄力重击":w.leap?"跳跃追击":"瞄准攻击")+" · "+w.left.toFixed(1)+" 秒":"";
     updateBar(ally,p,p.energy/100,"能量 "+Math.floor(p.energy)+" / 100"+(s.link?" · 合击就绪":s.chain?" · "+s.chain+" 连击":""));
-    updateBar(rival,e,w?1-w.left/w.duration:0,warning||STANCE[e.style]+"型 · "+
-      (spec.strong===e.id?"我方克制":ROSTER[e.id].strong===p.id?"对方克制":ROSTER[e.id].role));
+    const match=spec.strong===e.id?"我方克制":ROSTER[e.id].strong===p.id?"对方克制":ROSTER[e.id].role;
+    if(live){
+      const sub=s.rivalTeam[1-s.rivalActive];
+      updateBar(rival,e,e.energy/100,"对手能量 "+Math.floor(e.energy)+" · "+match);
+      set(reserve,"对手替补 · "+(sub.hp?ROSTER[sub.id].name+" "+sub.hp:"已离场"));
+    }else updateBar(rival,e,w?1-w.left/w.duration:0,warning||STANCE[e.style]+"型 · "+match);
     rival.classList.toggle("pa-aimed",!!w);
-    set(head.firstChild,combat.boss?"首领 · "+s.phase+" 阶":s.mode==="survival"?"第 "+Math.min(3,s.waves+1)+" 波":MODES[s.mode]);
-    set(head.lastChild,Math.max(0,Math.ceil(120-s.time))+" 秒");
+    set(head.firstChild,live?"好友切磋":combat.boss?"首领 · "+s.phase+" 阶":s.mode==="survival"?"第 "+Math.min(3,s.waves+1)+" 波":MODES[s.mode]);
+    set(head.lastChild,Math.max(0,Math.ceil((s.limit??120)-s.time))+" 秒");
     let text="";
-    if(intro>0)text=FIELDS[s.map].name+"　·　"+controlHelp[s.control];
+    if(live&&s.time<=0)text="准备！青色箭头是你，双方均为 1 级";
+    else if(intro>0)text=FIELDS[s.map].name+"　·　"+controlHelp[s.control];
     else if(s.delay)text="下一波即将登场　·　回复生命和能量";
     else if(w&&distance(p,w)<=w.r)text=w.left<.32?"现在守护！":"离开红圈，或在命中前闪避";
     else if(until>s.time)text=help;
     else if(s.link)text="合击！趁现在用技能或奥义";
     else if(s.time<3)text=controlHelp[s.control];
+    else if(live&&e.energy>=COST.ultimate)text="对手能量充足，小心奥义";
     else if(s.time<6)text=FIELDS[s.map].hint;
     else if(s.chain>=2&&bench?.hp&&s.swap<=0)text="接力换人，再用技能合击";
     else if(s.time<9)text="普攻回能，攒满 75 点释放奥义";
+    else if(p.id==="crystal"&&p.shield&&bench?.hp&&!s.swap)text="现在接力，能把护盾传给队友";
+    else if(p.id==="wind"&&p.slow&&!p.cd.dodge)text="闪避可解除减速";
     set(hint,text);hint.hidden=!text;
     hint.classList.toggle("pa-danger",!!w&&distance(p,w)<=w.r);
-    set(control,"操作 · "+controls[s.control]+"  ⇄");
-    for(const key of actionNames){
-      const b=buttons[key],cool=key==="swap"?s.swap:p.cd[key];
+    if(control)set(control,"操作 · "+controls[s.control]+"  ⇄");
+    for(const {key,button:b,label,info,timer} of buttons){
+      const cool=key==="swap"?s.swap:p.cd[key];
       const cost=COST[key],missing=cost&&p.energy<cost;
       const main=key==="skill"?spec.skill:key==="ultimate"?spec.ultimate:labels[key];
       const desc=cost?cost+" 能量":key==="swap"?(bench?.hp?ROSTER[bench.id].name+" "+bench.hp:"休息中"):"";
-      set(b.querySelector("strong"),main);
-      set(b.querySelector("small"),desc);
-      set(b.querySelector("b"),cool>0?(cool>1?Math.ceil(cool).toString():cool.toFixed(1)):"");
+      set(label,main);
+      set(info,desc);
+      set(timer,cool>0?(cool>1?Math.ceil(cool).toString():cool.toFixed(1)):"");
       b.classList.toggle("pa-spent",!!missing||!!cool||(key==="swap"&&!bench?.hp));
       b.classList.toggle("pa-ready",(!missing&&!cool&&(key==="ultimate"||key==="skill"&&s.link))||
         (key==="swap"&&!!bench?.hp&&s.swap<=0&&s.chain>=2));
-      b.title=main+(key==="skill"?" · "+spec.description:key==="ultimate"?" · "+spec.special:"");
+      const title=main+(key==="skill"?" · "+spec.description:key==="ultimate"?" · "+spec.special:"");
+      if(b.title!==title)b.title=title;
     }
   }
   update();
@@ -355,12 +415,12 @@ function deck(hud,combat,act){
       const el=slot.el;
       if(slot.remaining<=0){el.hidden=true;continue;}
       projected.copy(slot.where).project(camera);
-      el.style.left=(projected.x*50+50)+"%";
-      el.style.top=(50-projected.y*50+(reduced?0:(slot.remaining-.8)*10))+"%";
+      const x=projected.x*50+50,y=50-projected.y*50+(reduced?0:(slot.remaining-.8)*10);
+      el.style.transform="translate3d("+x+"vw,calc("+y+" * var(--pa-vh)),0) translate(-50%,-60%)";
       el.style.opacity=Math.min(1,slot.remaining*4);
     }
   }
-  return {stage,update,say,popup,draw};
+  return {stage,update,say,popup,draw,repeat,dispose(){release();abort.abort();}};
 }
 function advice(s){
   if(!s.result.win&&s.guard+s.dodges<2)return "红圈快填满时再按守护，能挡下冲击并反击。";
@@ -403,6 +463,28 @@ function report(ctx,s){
   }).catch(()=>set(prize,"请在网络恢复后重试保存"));
 }
 
+function liveReport(ctx,s){
+  const r=s.result;
+  const title=r.draw?"本场平局":r.win?"切磋胜利！":"切磋结束";
+  const explanation={
+    ko:"一支队伍的两位伙伴均已离场。",
+    timeout:"时间到，按两队剩余生命的百分比判定。",
+    left:r.win?"对手已认输，比赛结束。":"你已认输，比赛结束。",
+    expired:"连接中断超时，本场按平局结束。",
+    limit:"已达到游戏时长上限，本场按平局结束。"
+  }[r.reason]||"比赛结束。";
+  const standing=(team,side)=>'<div><strong>'+side+'</strong>'+
+    team.map(p=>'<span>'+ROSTER[p.id].name+'　'+p.hp+' / '+p.maxHp+'</span>').join("")+'</div>';
+  const panel=document.createElement("div");
+  panel.className="pa-result";
+  panel.innerHTML='<section role="dialog" aria-label="好友切磋结算"><div class="pa-score">'+(r.draw?"和":r.win?"胜":"负")+'</div>'+
+    '<div class="pa-summary"><small>风铃森林 · '+r.seconds+' 秒</small><h2>'+title+'</h2><strong>好友切磋 · 统一等级</strong></div>'+
+    '<div class="pa-tally pa-standings">'+standing(s.team,"我方生命")+standing(s.rivalTeam,"对方生命")+'</div>'+
+    '<p>'+explanation+'</p><div class="pa-prize">切磋不发放奖励，不计入单人战绩</div>'+
+    '<button type="button" data-pa="finish">返回营地</button></section>';
+  panel.querySelector("button").onclick=()=>ctx.finish();
+  ctx.hud.append(panel);
+}
 
 export function mountArena(ctx){
   const scene=ctx.scene;
@@ -412,8 +494,8 @@ export function mountArena(ctx){
   const hero=puppet(ctx,true), foe=puppet(ctx,false,ctx.mode==="boss");
   const trail=skills(ctx);
   let ending=0,finalized=false,disposed=false,zoom=0;
-  const combat=new Combat(ctx,event),s=combat.s;
-  let intro=ctx.saved||ctx.reduced?0:1.7,hudDelay=0;
+  const combat=ctx.live?new LiveCombat(ctx,event):new Combat(ctx,event),s=combat.s;
+  let intro=ctx.live||ctx.saved||ctx.reduced?0:1.7,hudDelay=0;
   function act(key){
     if(s.result||disposed)return;
     intro=0;
@@ -437,7 +519,7 @@ export function mountArena(ctx){
         ctx.burst(p.x,.6,p.z,0xffc84c,23);break;
       case "wave":ctx.cue("heal");break;
       case "heal":
-        if(p===combat.player)ui.popup(p,"+"+n,"green");
+        if(ctx.live||p===combat.player)ui.popup(p,"+"+n,"green");
         ctx.cue("heal");break;
       case "energy":ui.popup(p,"回能","gold");ctx.cue("heal");break;
       case "block":ui.popup(p,"格挡","blue");break;
@@ -445,17 +527,18 @@ export function mountArena(ctx){
       case "dodge":ctx.cue("dodge");break;
       case "evade":ui.popup(p,"闪避","blue");break;
       case "swap":ctx.burst(p.x,.7,p.z,ROSTER[p.id].color,18);ctx.cue("skill");break;
+      case "relayShield":ui.popup(p,"接盾 +"+n,"blue");break;
       case "stun":ui.say("眩晕 · 趁机进攻",1.1);break;
       case "guard":ctx.cue("guard");break;
       case "trap":ctx.burst(p.x,.3,p.z,ctx.map==="ice"?0x3fb4ff:0xff6327,18);break;
       case "strike":trail.foe.fire(p,n,ROSTER[p.id].color,"strike");break;
       case "link":case "skill":case "attack":case "ultimate":{
-        const color=ROSTER[p.id].color;
-        trail.own.fire(p,n,color,name);
+        const color=ROSTER[p.id].color,enemy=p===combat.enemy;
+        (enemy?trail.foe:trail.own).fire(p,n,color,name);
         const big=name==="ultimate"||name==="link";
         if(big){
           zoom=.52;
-          ui.say(name==="link"?"伙伴合击！":ROSTER[p.id].ultimate+"！",1.15);
+          ui.say((enemy?"对手 · ":"")+(name==="link"?"伙伴合击！":ROSTER[p.id].ultimate+"！"),1.15);
         }
         if(name!=="attack"){
           ctx.cue("skill");
@@ -464,7 +547,7 @@ export function mountArena(ctx){
         break;
       }
       case "finish":
-        ctx.cue(n.win?"win":"lose");
+        if(!n.draw)ctx.cue(n.win?"win":"lose");
         if(n.win)ctx.burst(p.x,2,p.z,0xffd665,42);
         ui.update();
         break;
@@ -476,19 +559,23 @@ export function mountArena(ctx){
       if(!finalized&&ending>=(ctx.reduced?.18:1.04)){
         finalized=true;
         ui.stage.hidden=true;
-        report(ctx,s);
+        if(ctx.live)liveReport(ctx,s);
+        else report(ctx,s);
       }
       return;
     }
     if(intro>0){
       intro=Math.max(0,intro-dt);
       if(Math.hypot(ctx.input.x,ctx.input.z)>.01)intro=0;
-    }else combat.step(dt,ctx.input);
+    }else {
+      ui.repeat(dt);
+      combat.step(dt,ctx.input);
+    }
     hudDelay-=dt;
     if(hudDelay<=0){hudDelay=.08;ui.update(intro);}
   }
   const target=new T.Vector3(),eye=new T.Vector3();
-  let dist=0;
+  let dist=0,aspect=0;
   function render(dt){
     const p=combat.player,e=combat.enemy,camera=ctx.camera;
     const portrait=camera.aspect<.85;
@@ -501,10 +588,14 @@ export function mountArena(ctx){
     const start=intro>0?Math.pow(intro/1.7,2):0;
     zoom=Math.max(0,zoom-dt);
     const wanted=framing+start*4-(ctx.reduced?0:Math.sin(Math.PI*zoom/.52)*.63);
-    const blend=ctx.reduced||!dist||!dt?1:1-Math.exp(-9*dt);
+    // Reframe on the first draw after rotation. A pinch can bring the ring
+    // closer but should leave both partners' faces inside the viewport.
+    const blend=ctx.reduced||aspect!==camera.aspect||!dt?1:1-Math.exp(-9*dt);
+    aspect=camera.aspect;
     dist+=(wanted-dist)*blend;
     eye.lerp(target,blend);
-    ctx.look(eye.x,eye.y,eye.z,dist,(portrait?.61:.49)+.16*start);
+    const near=(horizontal+(combat.boss?2.5:2))/(.77*aspect)+.45*depth+.55;
+    ctx.look(eye.x,eye.y,eye.z,Math.max(dist,near/(ctx.input.zoom||1)),(portrait?.61:.49)+.16*start);
     camera.updateMatrixWorld();
     field(s);warning(s.warning);trap(s.trap);
     hero.render(p,s.clock,ending);foe.render(e,s.clock,ending);
@@ -518,6 +609,8 @@ export function mountArena(ctx){
     snapshot:()=>combat.snapshot(),
     dispose(){
       disposed=true;
+      ui.dispose();
+      combat.dispose?.();
       hero.dispose();foe.dispose();
       ctx.hud.replaceChildren();
     }

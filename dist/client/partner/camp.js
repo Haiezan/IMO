@@ -3,8 +3,8 @@ import {randomSequence} from "../speed-chase/world-kit.js";
 import {ROSTER, FIELDS, MODES, traits, IDS} from "./combat.js";
 import {ISLANDS} from "./quests.js";
 
-export const BADGES={first:"擂台初胜",trio:"三波不倒",boss:"首领克星",streak:"三连胜",rescue:"林间救援",crown:"重鸣星钟",secret:"月影来客"};
-const hints={grass:"在镜谷救出芽角鹿",ice:"敲响钟楼的三声钟",thunder:"帮迷路的磁羽鸮回家",rock:"击败钟楼守卫",light:"赢得擂台首领挑战",dark:"在月影岛相遇"};
+export const BADGES={first:"擂台初胜",trio:"三波不倒",boss:"首领克星",streak:"三连胜",rescue:"林间救援",crown:"重鸣星钟",secret:"月影来客",wind:"乘风逐帆",crystal:"晶洞回声"};
+const hints={grass:"在镜谷救出芽角鹿",ice:"敲响钟楼的三声钟",thunder:"帮迷路的磁羽鸮回家",rock:"击败钟楼守卫",light:"赢得擂台首领挑战",dark:"在月影岛相遇",wind:"救援后去云帆崖",crystal:"开闸后探访晶辉洞窟"};
 const hex=id=>"#"+ROSTER[id].color.toString(16).padStart(6,"0");
 const name=id=>ROSTER[id].name;
 const button=(key,value,label,active=false,disabled=false)=>'<button type="button" data-pi="'+key+'" data-val="'+value+'" aria-pressed="'+active+'"'+(disabled?' disabled':'')+'>'+label+'</button>';
@@ -87,12 +87,18 @@ function details(state){
 }
 
 function records(p){
-  const mapNames=["起点","救出芽角鹿","选择航线","开启潮闸","擂台初胜后接任务"];
-  const seen=["","rescue",p.discoveries.includes("forkSun")?"forkSun":"forkMoon","sluice","secret"];
-  return '<h3>群岛图鉴 · '+p.roster.length+'/8 位伙伴</h3><p>'+ISLANDS.map((v,i)=>
-    (i===0||p.discoveries.includes(seen[i])?"◆ ":"◇ ")+v.name+" · "+mapNames[i]).join("<br>")+'</p>'+
+  const routes={
+    meadow:["","起点"],spire:["rescue","救出芽角鹿"],
+    tide:[p.discoveries.includes("forkSun")?"forkSun":"forkMoon","选择航线"],
+    clock:["sluice","开启潮闸"],moon:["secret","擂台初胜后接任务"],
+    wind:["wind","救援后造访"],crystal:["crystal","开启潮闸后造访"]
+  };
+  return '<h3>群岛图鉴 · '+p.roster.length+'/'+Object.keys(ROSTER).length+' 位伙伴</h3><p>'+ISLANDS.map(v=>{
+    const [key,hint]=routes[v.id];
+    return (!key||p.discoveries.includes(key)?"◆ ":"◇ ")+v.name+" · "+hint;
+  }).join("<br>")+'</p>'+
     '<h3>首领图鉴</h3><p>'+Object.values(FIELDS).map(f=>f.name+" · "+name(f.boss)+"　"+ROSTER[f.boss].skill).join("<br>")+
-    '<br>鸣星钟楼 · 岩背犰　琥珀甲</p><h3>纪念章 · '+p.badges.length+'/7</h3><div class="pi-ribbons">'+
+    '<br>鸣星钟楼 · 岩背犰　琥珀甲</p><h3>纪念章 · '+p.badges.length+'/'+Object.keys(BADGES).length+'</h3><div class="pi-ribbons">'+
     Object.entries(BADGES).map(([id,title])=>'<span class="'+(p.badges.includes(id)?"got":"")+'">'+title+'</span>').join("")+'</div>'+
     '<h3>近期战报</h3>'+(p.history.map(v=>'<p>'+v.day+'　'+(MODES[v.mode]||"钟楼守卫")+' · '+(v.win?"胜":"惜败")+' '+v.rank+
       '<br>'+name(v.mvp)+'　伤害 '+v.damage+'　治疗 '+v.heal+'　'+v.seconds+' 秒</p>').join("")||'<p>第一次对战后，这里会记录最佳伙伴和比赛结果。</p>');
@@ -106,7 +112,7 @@ export function campMarkup(state){
     '<h3>竞技场</h3>'+row("map",Object.fromEntries(Object.entries(FIELDS).map(([k,v])=>[k,v.name])),map)+
     '<p>'+FIELDS[map].hint+'</p>'+row("level",{easy:"入门",hard:"挑战"},level):
     '<h3>寻找消失的钟声</h3><p>镜谷的风铃停了。跟着守桥人的线索，帮芽角鹿脱困，再去唤醒远方的星钟。</p>'+
-    '<ol class="pi-route">'+ISLANDS.slice(0,4).map((v,i)=>'<li>'+v.name+'</li>').join("")+'</ol><p>点任务自动带路，沿途收集星砂。对决获胜后，可以去月影岛寻访夜翼蝠。</p>';
+    '<ol class="pi-route">'+ISLANDS.slice(0,4).map((v,i)=>'<li>'+v.name+'</li>').join("")+'</ol><p>点任务自动带路，救援后可去云帆崖，开闸后可探访晶辉洞窟。对决获胜后，可以去月影岛寻访夜翼蝠。</p>';
   return '<header><div class="pi-row">'+button("exit","","‹ 返回")+'<strong>伙伴群岛</strong></div>'+
     '<div class="pi-row"><span>✦ '+p.shards+' 星砂</span>'+button("options","","设置")+'</div></header>'+
     '<div class="pi-label"><b>'+name(state.chosen)+'</b>　'+ROSTER[state.chosen].element+'系 · '+ROSTER[state.chosen].role+'　Lv.'+p.heroes[state.chosen].level+'</div>'+
@@ -114,6 +120,7 @@ export function campMarkup(state){
     '<div class="pi-page">'+(tab==="team"?details(state)+'<p>收藏映射 · '+collection.length+' 张贴纸提供群岛出场资格和原色变化。胜利增加亲密度，每 3 点提高合击效果。</p>':
       tab==="records"?records(p):
       row("world",{duel:"伙伴对决",expedition:"伙伴远征"},slot)+'<p class="pi-score">'+tier+'段　'+p.wins+' 胜 / '+p.matches+' 场　连胜 '+p.streak+'　最佳 '+p.best+'</p>'+
+      (duel?'<button class="pl-invite" data-pi="live"><b>好友实时赛</b><span>双人同阶 · 创建或加入 ›</span></button>':"")+
       (run?'<h3>旅程已保存</h3><p>'+(duel?FIELDS[run.map].name+' · '+MODES[run.mode]:"已探索 "+p.flags.length+" 处线索")+'。继续游戏不会再次扣票。</p>'+button("abandon","","结束这次旅程"):
         play+'<h3>'+(duel?"操作方式":"首领战操作")+'</h3>'+row("control",{manual:"手动",assist:"辅助",auto:"自动"},control)+
         '<p>辅助模式会自动普攻。首次完成不同挑战可获得星砂。</p>')+

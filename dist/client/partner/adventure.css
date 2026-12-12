@@ -52,7 +52,7 @@
   right:max(18px, env(safe-area-inset-right));
   padding:4px;
   border-radius:20px;
-  width:124px;
+  width:144px;
   font-size:.82em;
 }
 .pq-map canvas {display:block;width:100%;border-radius:14px}
@@ -74,7 +74,7 @@
   opacity:.76;
   margin-top:5px;
 }
-.pq-actions button {padding:9px;font-size:.93em;min-height:50px;border-radius:26px}
+.pq-actions button {padding:9px;font-size:.93em;min-height:50px;border-radius:26px;touch-action:none;-webkit-touch-callout:none}
 .pq-actions .pq-swap {font-size:.83em}
 .pq-actions .pq-swap kbd {display:inline;margin-left:5px}
 .pq-actions .pq-jump,.pq-actions .pq-use {height:76px;font-size:1em}
@@ -102,6 +102,7 @@
   max-height:min(640px,calc(100% - 36px));
   overflow:auto;
   overscroll-behavior:contain;
+  touch-action:pan-y;
   border:3px solid #fff;
   background:#fffae7;
   color:var(--ink);
@@ -124,7 +125,8 @@
 .pq-dialog small {color:#267d7b;font-size:.85em}
 .pq-dialog h2 {font-size:1.54em;line-height:1.28;margin:8px 0 12px;color:var(--ink)}
 .pq-dialog p {font-size:1em;line-height:1.7;color:#385269;margin:0 0 16px;font-weight:500}
-.pq-chart {width:130px;float:left;margin:6px 14px 8px 0;border-radius:17px}
+.pq-chart {display:block;width:min(100%,65vh);margin:0 auto 10px;border-radius:17px}
+.pq-options + p {margin:15px 0 0;font-size:.9em;line-height:1.6}
 .pq-options {clear:both;display:flex;gap:12px;flex-wrap:wrap;padding:4px 0}
 .pq-options button {
   flex:1 0 auto;
@@ -138,8 +140,18 @@
 }
 .pq-options button:first-child {background:#ffc658;color:#543519;box-shadow:0 4px 0 #d18e34}
 .pq-options button:focus-visible {outline-color:#2a8c90}
-@media (pointer:coarse) {
+@media (any-pointer:coarse) {
   .pq-actions kbd,.pq-actions .pq-swap kbd {display:none}
+}
+@media (any-pointer:coarse) and (min-width:721px) and (min-height:511px) {
+  .pq-actions {
+    bottom:max(5vh,calc(env(safe-area-inset-bottom) + 14px));
+    right:max(3vw,calc(env(safe-area-inset-right) + 14px));
+    grid-template-columns:134px 120px;
+    gap:14px;
+  }
+  .pq-actions button,.pq-options button {min-height:54px}
+  .pq-actions .pq-jump,.pq-actions .pq-use {height:82px}
 }
 @media (max-width:720px),(max-height:510px) {
   .pq-hud {font-size:14px}
@@ -153,7 +165,6 @@
 @media (max-width:560px) {
   .pq-hud .pq-go,.pq-hud .pq-map {top:max(66px,calc(env(safe-area-inset-top) + 58px))}
   .pq-go strong {font-size:1.03em}
-  .pq-chart {width:106px}
 }
 @media (max-width:360px) {
   .pq-actions {grid-template-columns:96px 74px;right:7px;gap:6px}

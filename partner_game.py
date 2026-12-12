@@ -19,23 +19,29 @@ CREATE TABLE IF NOT EXISTS partner_badges(
 CREATE TABLE IF NOT EXISTS partner_tickets(
  owner TEXT, token TEXT, run TEXT, PRIMARY KEY(owner,token));
 """
-IDS = ("fire", "water", "grass", "thunder", "ice", "rock", "light", "dark")
+IDS = ("fire", "water", "grass", "thunder", "ice", "rock", "light", "dark", "wind", "crystal")
 PREREQUISITES = {
     "guide": (), "seed": ("guide",), "dew": ("guide",), "rescue": ("seed","dew"),
     "chest": ("rescue",), "beacon": ("rescue",), "owl": ("beacon",),
     "forkSun": ("beacon",), "forkMoon": ("beacon",), "sluice": ("beacon",),
-    "chime": ("sluice",), "secret": ("guide",)
+    "chime": ("sluice",), "secret": ("guide",), "wind": ("rescue",), "crystal": ("sluice",)
 }
-DISCOVER = {"rescue":"grass", "chime":"ice", "owl":"thunder", "secret":"dark", "crown":"rock"}
+DISCOVER = {"rescue":"grass", "chime":"ice", "owl":"thunder", "secret":"dark", "crown":"rock",
+            "wind":"wind", "crystal":"crystal"}
 BADGES = {"first":"擂台初胜", "trio":"三波不倒", "boss":"首领克星", "streak":"三连胜",
-          "rescue":"林间救援", "crown":"重鸣星钟", "secret":"月影来客"}
+          "rescue":"林间救援", "crown":"重鸣星钟", "secret":"月影来客",
+          "wind":"乘风逐帆", "crystal":"晶洞回声"}
 REGIONS = ("forest", "ice", "lava")
+
+
+def beginner():
+    return dict(level=1, bond=0, skin=False, gear="power")
 
 
 def fresh():
     return dict(schema=1, roster=["fire","water"], shards=0, flags=[], discoveries=[],
                 wins=0, streak=0, best=0, matches=0, history=[], badges=[], rewards=[],
-                heroes={k:dict(level=1, bond=0, skin=False, gear="power") for k in IDS},
+                heroes={k:beginner() for k in IDS},
                 runs={}, team=["fire","water"])
 
 
@@ -57,6 +63,10 @@ def command(db, uid, grade, data, prices, check, spent, roster, loan):
     client = data.get("parkClient","legacy")
     row = db.execute("SELECT version,state FROM partner_profiles WHERE owner=?", (uid,)).fetchone()
     version, state = (row[0], json.loads(row[1])) if row else (0, fresh())
+    # Old saves keep their active run, rewards and trained companions intact.
+    for key in IDS:
+        if key not in state["heroes"]:
+            state["heroes"][key] = beginner()
     runs = state["runs"]
     response = {}
     day = datetime.now(game_time.ZONE).date().isoformat()

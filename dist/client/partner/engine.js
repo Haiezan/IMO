@@ -3,14 +3,16 @@ import {createKit} from "../speed-chase/world-kit.js";
 import {createActor} from "./actors.js";
 import {controls} from "./input.js";
 
-const coarse=matchMedia("(pointer: coarse)").matches;
+import {startTier,pixelRatio,FrameStats,slowWindow} from "./performance.js";
+
+const coarse=matchMedia("(pointer: coarse)").matches||navigator.maxTouchPoints>1;
 const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
 const tiers=["low","medium","high"];
 const preferences={low:[.95,0],medium:[1.25,512],high:[1.7,1024]};
-const automatic=()=>coarse||navigator.hardwareConcurrency<=4?"medium":"high";
+const automatic=()=>startTier(coarse,navigator.hardwareConcurrency,navigator.deviceMemory);
 
 function particles(scene,kit) {
-  const n=reduced?16:96, pos=new Float32Array(n*3),rgb=new Float32Array(n*3);
+  const n=reduced?16:coarse?48:96, pos=new Float32Array(n*3),rgb=new Float32Array(n*3);
   const speeds=new Float32Array(n*3),life=new Float32Array(n),tint=new T.Color();
   const geo=kit.keep(new T.BufferGeometry()),mat=kit.keep(new T.PointsMaterial({
     vertexColors:true,size:.105,transparent:true,depthWrite:false,opacity:.91
@@ -58,15 +60,20 @@ export function createEngine(root,callbacks){
   const input=controls(canvas,root.querySelector(".pi-stick"),()=>paused||!active);
   let world,fx,scene,sun,kit,camera,frame,active=false,paused=false,stopped=false;
   let preference=localStorage.getItem("imo-isles-quality")||"auto";
-  let quality=tiers.includes(preference)?preference:automatic();
-  let width=0,height=0,then=0,lag=0,frames=0,ms=0,slow=0;
+  if(!tiers.includes(preference))preference="auto";
+  let quality=preference==="auto"?automatic():preference;
+  let width=0,height=0,then=0,lag=0,slow=0,scale=1,nextFrame=0;
+  let eco=localStorage.getItem("imo-isles-eco")==="1";
+  const total=new FrameStats(),recent=new FrameStats();
   function resize(){
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h||!camera)return;
+    if(width!==w||height!==h)input.clear();
     width=w;height=h;
-    const ratio=Math.min(devicePixelRatio,preferences[quality][0],
-      Math.sqrt(({high:3400000,medium:1680000,low:830000})[quality]/(w*h)));
-    renderer.setPixelRatio(ratio);renderer.setSize(w,h,false);
+    const ratio=pixelRatio(w,h,devicePixelRatio,quality,coarse,scale);
+    // One allocation even when orientation and pixel ratio change together.
+    if(canvas.width!==Math.floor(w*ratio)||canvas.height!==Math.floor(h*ratio))
+      renderer.setDrawingBufferSize(w,h,ratio);
     camera.aspect=w/h;camera.updateProjectionMatrix();
     draw();
   }
@@ -75,6 +82,7 @@ export function createEngine(root,callbacks){
     renderer.shadowMap.enabled=quality!=="low";
     root.dataset.quality=quality;
     if(!sun)return;
+    scene.traverse(o=>o.userData.setActorQuality?.(quality));
     sun.castShadow=renderer.shadowMap.enabled;
     const size=preferences[quality][1]||256;
     if(size!==sun.shadow.mapSize.width){
@@ -102,7 +110,8 @@ export function createEngine(root,callbacks){
     kit?.dispose();scene?.clear();renderer.renderLists.dispose();hud.replaceChildren();
   }
   function mount(factory,options,playing=true){
-    clear();active=playing;paused=false;lag=then=frames=ms=slow=0;
+    clear();active=playing;paused=false;lag=then=slow=nextFrame=0;
+    total.reset();recent.reset();
     kit=createKit(quality);scene=new T.Scene();scene.background=new T.Color(0x9bddf6);
     camera=new T.PerspectiveCamera(43,1,.08,150);
     sun=new T.DirectionalLight(0xfff0d2,2.1);
@@ -110,8 +119,8 @@ export function createEngine(root,callbacks){
     sun.shadow.normalBias=.035;sun.shadow.bias=-.00035;
     scene.add(sun,sun.target,new T.HemisphereLight(0xfffaff,0xc3b7d6,1.95));
     fx=particles(scene,kit);tune();
-    world=factory({...options,scene,kit,renderer,hud,camera,quality,reduced,input:input.state,
-      actor:(id,props)=>createActor(id,{...options.profile.heroes[id],...props}),
+    world=factory({...options,scene,kit,renderer,hud,camera,quality,getQuality:()=>quality,reduced,input:input.state,
+      actor:(id,props)=>createActor(id,{...options.profile.heroes[id],quality,...props}),
       bind:input.bind,burst:fx.burst,look});
     world.render(0);draw();
   }
@@ -121,9 +130,12 @@ export function createEngine(root,callbacks){
   function loop(now){
     if(stopped)return;
     frame=requestAnimationFrame(loop);
-    if(!world||document.hidden||paused){then=0;return;}
+    if(!world||document.hidden||paused){then=nextFrame=0;return;}
+    // Carry fractional deadlines across 60, 90 and 120 Hz refresh rates.
+    const interval=!active||eco?1000/30:1000/60;
+    if(then&&now+1<nextFrame)return;
+    nextFrame=nextFrame&&now-nextFrame<interval?nextFrame+interval:now+interval;
     const elapsed=then?now-then:0;
-    if(then&&!active&&elapsed<31)return;
     then=now;
     const dt=Math.min(.1,elapsed/1000);
     input.update();lag+=dt;
@@ -134,15 +146,21 @@ export function createEngine(root,callbacks){
     }
     current.render(dt);fx.tick(dt);draw();
     if(!active||!elapsed)return;
-    ms+=elapsed;frames++;
-    if(ms>2400){
-      const fps=frames*1000/ms;
-      root.dataset.fps=fps.toFixed(1);
-      if(preference==="auto"&&quality!=="low"){
-        slow=fps<(coarse?27:46)?slow+1:0;
-        if(slow>=2){quality=tiers[tiers.indexOf(quality)-1];tune();slow=0;}
+    total.add(elapsed,renderer.info.render);
+    recent.add(elapsed,renderer.info.render);
+    if(recent.ms>=2400){
+      const sample=recent.get();
+      root.dataset.fps=sample.fps.toFixed(1);
+      if(preference==="auto"){
+        slow=slowWindow(sample,coarse,eco)?slow+1:0;
+        if(slow>=2){
+          if(quality!=="low")quality=tiers[tiers.indexOf(quality)-1];
+          else if(scale>.72)scale=Math.max(.72,scale-.14);
+          else return recent.reset();
+          tune();slow=0;
+        }
       }
-      frames=ms=0;
+      recent.reset();
     }
   }
   function lost(e){e.preventDefault();callbacks.lost();}
@@ -151,11 +169,16 @@ export function createEngine(root,callbacks){
   canvas.addEventListener("webglcontextrestored",restored);
   frame=requestAnimationFrame(loop);
   return {mount, get preference(){return preference;},
+    get eco(){return eco;},
+    setEco(on){eco=on;nextFrame=then=0;localStorage.setItem("imo-isles-eco",on?"1":"0");recent.reset();},
+    measure(){return {...total.get(),width:canvas.width,height:canvas.height};},
+    resetStats(){total.reset();recent.reset();slow=0;},
     configure(value){
+      scale=1;slow=0;recent.reset();
       preference=value;quality=tiers.includes(value)?value:automatic();
       localStorage.setItem("imo-isles-quality",value);tune();
     },
-    pause(on){paused=on;then=lag=0;input.clear();},
+    pause(on){paused=on;then=lag=nextFrame=0;input.clear();},
     snapshot:()=>world?.snapshot?.(),
     dispose(){
       stopped=true;cancelAnimationFrame(frame);observer.disconnect();

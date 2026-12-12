@@ -2,7 +2,7 @@
 const {test,before}=require("node:test");
 const assert=require("node:assert/strict");
 let T, createActor;
-const species=["fire","water","grass","thunder","ice","rock","light","dark"];
+const species=["fire","water","grass","thunder","ice","rock","light","dark","wind","crystal"];
 const actions=["idle","walk","run","jump","attack","hit","guard","cast","win","lose","dodge","ultimate"];
 
 before(async()=>{
@@ -102,4 +102,56 @@ test("skins, growth and variants share only matching geometry and release on las
   assert.equal(nMat,6);
   assert.equal(nTexture,6);
   assert.equal(scene.children.length,0);
+});
+
+test("a quality change preserves the live pose, shares the destination and frees the old mesh",()=>{
+  for(const id of species){
+    const a=createActor(id,{level:5}),b=createActor(id,{level:5});
+    const [mesh]=a.root.children, original=mesh.geometry;
+    const {skeleton,material}=mesh;
+    let freed=0;
+    original.addEventListener("dispose",()=>freed++);
+    a.animate("cast",.22);
+    a.root.updateMatrixWorld(true);
+    skeleton.update();
+    const pose=skeleton.boneMatrices.slice();
+    a.root.userData.setActorQuality("medium");
+    const medium=mesh.geometry;
+    a.root.userData.setActorQuality("low");
+    const low=mesh.geometry;
+    assert.ok(low.index.count<medium.index.count && medium.index.count<original.index.count);
+    assert.equal(freed,0);
+    assert.equal(b.root.children[0].geometry,original);
+    b.root.userData.setActorQuality("low");
+    assert.equal(freed,1);
+    assert.equal(b.root.children[0].geometry,mesh.geometry);
+    assert.equal(mesh.material,material);
+    assert.equal(mesh.skeleton,skeleton);
+    a.root.updateMatrixWorld(true);
+    skeleton.update();
+    assert.deepEqual(skeleton.boneMatrices,pose);
+    b.dispose();a.dispose();
+  }
+});
+
+test("tablet meshes stay within the skin buffer budget and contain no collapsed cap triangles",()=>{
+  const v=new T.Vector3(),w=new T.Vector3(),u=new T.Vector3();
+  for(const id of species){
+    const actor=createActor(id,{quality:"low",level:5,skin:true});
+    const g=actor.root.children[0].geometry, {position,skinIndex,skinWeight,normal}=g.attributes;
+    const bytes=Object.values(g.attributes).reduce((sum,a)=>sum+a.array.byteLength,g.index.array.byteLength);
+    assert.ok(bytes<=65536,id+" uses "+bytes+" bytes");
+    assert.equal(skinIndex.normalized,false);
+    for(let i=0;i<position.count;i++){
+      assert.ok(Math.abs(skinWeight.getX(i)+skinWeight.getY(i)-1)<1e-6);
+      assert.ok(Math.abs(v.fromBufferAttribute(normal,i).length()-1)<.01);
+    }
+    for(let i=0;i<g.index.count;i+=3){
+      v.fromBufferAttribute(position,g.index.getX(i));
+      w.fromBufferAttribute(position,g.index.getX(i+1)).sub(v);
+      u.fromBufferAttribute(position,g.index.getX(i+2)).sub(v);
+      assert.ok(w.cross(u).lengthSq()>1e-15);
+    }
+    actor.dispose();
+  }
 });

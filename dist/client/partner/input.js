@@ -9,7 +9,7 @@ export function controls(canvas,stick,menu) {
   const state={x:0,z:0,yaw:0,zoom:1,tilt:0,run:false};
   const held=new Set(),touches=new Map(),knob=stick.firstElementChild;
   const abort=new AbortController(),options={signal:abort.signal};
-  let actions={},pointer=null,joyX=0,joyZ=0;
+  let actions={},pointer=null,pad,joyX=0,joyZ=0;
   const keys=["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowRight","ArrowLeft","ShiftLeft","ShiftRight"];
   function clear(){
     held.clear();touches.clear();pointer=null;joyX=joyZ=0;
@@ -17,6 +17,9 @@ export function controls(canvas,stick,menu) {
     knob.style.transform="";
   }
   window.addEventListener("blur",clear,options);
+  window.addEventListener("orientationchange",clear,options);
+  document.addEventListener("visibilitychange",clear,options);
+  for(const el of [stick,canvas])el.addEventListener("contextmenu",e=>e.preventDefault(),options);
   window.addEventListener("keydown",e=>{
     if(e.metaKey||e.ctrlKey||e.altKey||menu())return;
     if(!keys.includes(e.code)&&!Object.hasOwn(actions,e.code))return;
@@ -26,18 +29,19 @@ export function controls(canvas,stick,menu) {
   window.addEventListener("keyup",e=>held.delete(e.code),options);
   function move(e){
     if(e.pointerId!==pointer)return;
-    const r=stick.getBoundingClientRect(), radius=r.width*.31;
+    const r=pad, radius=r.width*.31;
     const x=e.clientX-r.left-r.width*.5,z=e.clientY-r.top-r.height*.5;
-    const d=Math.max(radius,Math.hypot(x,z));
-    joyX=x/d;joyZ=z/d;
+    const d=Math.hypot(x,z), dead=radius*.105;
+    const factor=d<=dead?0:Math.min(1,(d-dead)/(radius-dead))/d;
+    joyX=x*factor;joyZ=z*factor;
     knob.style.transform="translate("+(joyX*radius)+"px,"+(joyZ*radius)+"px)";
   }
   stick.addEventListener("pointerdown",e=>{
     if(pointer!==null)return;
-    pointer=e.pointerId;stick.setPointerCapture(pointer);move(e);
+    pad=stick.getBoundingClientRect();pointer=e.pointerId;stick.setPointerCapture(pointer);move(e);
   },options);
   stick.addEventListener("pointermove",move,options);
-  stick.addEventListener("lostpointercapture",e=>{
+  for(const type of ["pointerup","pointercancel","lostpointercapture"])stick.addEventListener(type,e=>{
     if(pointer===e.pointerId){pointer=null;joyX=joyZ=0;knob.style.transform="";}
   },options);
   const clampZoom=v=>state.zoom=Math.max(.7,Math.min(1.55,v));
@@ -47,7 +51,7 @@ export function controls(canvas,stick,menu) {
   canvas.addEventListener("pointerdown",e=>{
     canvas.setPointerCapture(e.pointerId);touches.set(e.pointerId,e);
   },options);
-  canvas.addEventListener("lostpointercapture",e=>touches.delete(e.pointerId),options);
+  for(const type of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(type,e=>touches.delete(e.pointerId),options);
   canvas.addEventListener("pointermove",e=>{
     const from=touches.get(e.pointerId);
     if(!from)return;

@@ -64,7 +64,7 @@ window.leaveGamePark = () => {
 async function parkRequest(level, data) {
   let res;
   try{
-    res=await fetch("/api/game",{method:"POST",keepalive:["skyClock","parkStop"].includes(data.op)||(data.op==="partner"&&data.action==="pause")||data.action==="plan",headers:{"Content-Type":"application/json"},
+    res=await fetch("/api/game",{method:"POST",signal:data.op==="partnerLive"&&AbortSignal.timeout?AbortSignal.timeout(4800):undefined,keepalive:(data.op==="partnerLive"&&data.cmd==="pause")||["skyClock","parkStop"].includes(data.op)||(data.op==="partner"&&data.action==="pause")||data.action==="plan",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({...data,grade:level,owner})});
   }catch{throw Error("暂时连不上家庭主机，连接后可重试。");}
   if(res.status===401)throw Error("账号登录已过期，请刷新页面并重新登录。");
@@ -1025,7 +1025,7 @@ async function gamePage() {
       const trigger=e.target.closest("button"), slot=screen;
       trigger.disabled=true;
       try{
-        const [game]=await Promise.all([import("./partner/main.js?v=20261213-isles1"),
+        const [game]=await Promise.all([import("./partner/main.js?v=20261213-isles2"),
           ...["isles","arena","adventure"].map(file=>parkResource("partner/"+file+".css"))]);
         if(!live()||!trigger.isConnected)return;
         clearTimeout(parkPriceTimer);
