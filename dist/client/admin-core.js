@@ -11,6 +11,26 @@ function node(tag,text,cls){
   return n;
 }
 function link(label,url){const a=node("a",label);a.href=url;return a;}
+// Share the study app's toolbar icons. Draw the navigation-only symbols locally.
+const adminPaths={
+  home:"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  accounts:"M15 20v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2m10-13a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm4-3a4 4 0 0 1 0 7m1 3a4 4 0 0 1 3 4v2",
+  family:"M8 5H5a1 1 0 0 0-1 1v15h16V6a1 1 0 0 0-1-1h-3M8 3h8v4H8zM8.5 14l2.5 2.5 5-5.5",
+  shop:"M3 9h18v4H3zM5 13v8h14v-8M12 9v12m0-12C4 10 4 3 8 3c3 0 4 6 4 6s1-6 4-6c4 0 4 7-4 6Z",
+  usage:"M3 20h18M5 16v-5m7 5V4m7 12V8",
+  settings:"M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm6 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z",
+  magic:"M3 18 15 6l3 3L6 21zM12 9l3 3M6 3v5M3.5 5.5h5M18 14v6m-3-3h6m-2-15v3m-1.5-1.5h3",
+  logout:"M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5",
+  chevron:"m9 6 6 6-6 6",plus:"M12 5v14M5 12h14"
+};
+function adminIcon(name){
+  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");
+  svg.setAttribute("class","admin-icon");svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");
+  const path=adminPaths[name],shape=document.createElementNS(ns,path?"path":"use");
+  if(path)shape.setAttribute("d",path);
+  else shape.setAttribute("href","/action-icons.svg#"+name);
+  svg.append(shape);return svg;
+}
 function routeUrl(section,params={}){
   const p=new URLSearchParams();
   for(const [k,v] of Object.entries(params))if(v!=="" && v!=null)p.set(k,v);
@@ -67,7 +87,8 @@ function pager(section,p,total,size=25){
 }
 function showDrawer(title,content){
   const d=document.querySelector("#drawer"),box=document.querySelector("#drawerBody");
-  box.replaceChildren(node("h2",title),content);if(!d.open)d.showModal();
+  const heading=node("h2",title);heading.id="drawerTitle";
+  box.replaceChildren(heading,content);d.scrollTop=0;if(!d.open)d.showModal();
 }
 async function showLesson(owner,question){
   const versions=await query("lesson",{owner,question}),box=node("div");
@@ -84,13 +105,25 @@ const scrollPositions=new Map();
 let previousRoute="";
 async function renderRoute(){
   if(previousRoute)scrollPositions.set(previousRoute,window.scrollY);
-  const current=location.hash||"#home";previousRoute=current;
+  const current=location.hash||"#home",changed=current!==previousRoute;previousRoute=current;
   const [section,search=""]=current.slice(1).split("?"),p=Object.fromEntries(new URLSearchParams(search));
   const main=document.querySelector("main"),view=node("div");
   main.replaceChildren(view);document.querySelector("#drawer").close();
-  for(const a of document.querySelectorAll("nav a")){if(a.hash==="#"+(section==="account"?"accounts":section))a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");}
+  if(changed)main.focus({preventScroll:true});
+  for(const a of document.querySelectorAll("nav a")){
+    if(a.hash==="#"+(section==="account"?"accounts":section)){
+      a.setAttribute("aria-current","page");
+      const nav=a.parentElement;
+      if(nav.scrollWidth>nav.clientWidth)nav.scrollLeft=a.offsetLeft-(nav.clientWidth-a.offsetWidth)/2;
+    }else a.removeAttribute("aria-current");
+  }
   const page={home:homeView,accounts:accountsView,account:accountView,family:familyView,shop:familyShopView,chinese:chineseAdminView,english:englishView,usage:usageView,magic:window.MagicAdmin?.show,"reward-rules":view=>ParentRewardRules.show(view),settings:settingsView}[section]||homeView;
+  const loading=node("p","正在加载…","muted");loading.setAttribute("role","status");main.append(loading);
   try{await page(view,p);}catch(e){errorAt(view,e);view.append(action("重试",renderRoute));}
-  if(view.isConnected){document.title=(view.querySelector("h1")?.textContent||"管理后台")+" · 数学习径";window.scrollTo(0,scrollPositions.get(current)||0);}
+  loading.remove();
+  if(view.isConnected){
+    document.title=(view.querySelector("h1,h2")?.textContent||"管理后台")+" · 数学习径";
+    window.scrollTo(0,scrollPositions.get(current)||0);
+  }
 }
 

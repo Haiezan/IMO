@@ -143,23 +143,67 @@ function addStudent(back){
   name.focus();
 }
 
+function validAccountPage(view,section,p,total){
+  if(!view.isConnected)return false;
+  const last=Math.max(1,Math.ceil(total/25));
+  if(!p.page||Number(p.page)<=last)return true;
+  // A review can remove the only pending item on the last page.
+  location.replace(routeUrl(section,{...p,page:last}));
+  return false;
+}
+
 async function accountsView(view,p){
   const back = new URLSearchParams(p).toString();
   const heading = node("div", null, "accounts-heading");
   const add = action("新增学生", () => addStudent(back));
   add.className = "primary";
-  heading.append(node("h1", "账号管理"), add);
-  view.append(heading);
+  const actions=node("div",null,"accounts-heading");
+  const refresh=action("刷新数据",renderRoute);
+  actions.append(refresh,add);
+  heading.append(node("h1", "账号管理"), actions);
+  const overview=p.view==="overview";
+  view.append(heading,tabs([
+    ["recent","近期练习",routeUrl("accounts",{...p,view:""})],
+    ["overview","账号总览",routeUrl("accounts",{...p,view:"overview"})]
+  ],overview?"overview":"recent"));
   const role=p.role??"student";
   const box=panel();
   const fields=[["搜索账号或姓名","search",null,p.search],["角色","role",[["all","全部角色"],...Object.entries(roleNames)],role],
     ["账号年级","grade",gradeChoices,p.grade],["练习时间","active",[["","全部"],["1","今天有作答"]],p.active],
-    ["排序","sort",[["recent","最近练习"],["name","账号名称"],["attempts","作答次数"]],p.sort||"recent"]];
-  box.append(filterForm("accounts",p,fields));view.append(box);
-  const data=await query("accounts",{...p,role:role==="all"?"":role});
-  box.append(table(["账号","角色","年级","最近练习日期","近 7 天作答","近 7 天正确率"],data.items.map(a=>[
-    link(parentStudentLabel(a),routeUrl("account",{id:a.id,back})),roleNames[a.role],a.grade,a.lastDay||"暂无",a.attempts,
-    a.attempts>(a.pending||0)?Math.round(100*a.correct/(a.attempts-(a.pending||0)))+"%":"—"])),pager("accounts",p,data.total));
+    ["排序","sort",[["recent","最近练习"],["name","账号名称"],["attempts","近 7 天作答次数"]],p.sort||"recent"]];
+  const filters=filterForm("accounts",p,fields);
+  filters.append(action("清除筛选",()=>{
+    const clean=routeUrl("accounts",{view:overview?"overview":""});
+    if(location.hash===clean)return renderRoute();
+    location.hash=clean;
+  }));
+  box.append(filters);view.append(box);
+  refresh.disabled=true;
+  const [data,totals]=await Promise.all([
+    query("accounts",{...p,role:role==="all"?"":role}),
+    overview?api("/api/admin/accounts"):null
+  ]).finally(()=>{refresh.disabled=false;});
+  if(!validAccountPage(view,"accounts",p,data.total))return;
+  if(!data.total){
+    const empty=role==="student"&&!p.search&&!p.grade&&!p.active;
+    box.append(node("p",empty?"暂无练习账号，点击「新增学生」即可创建。":"没有匹配的账号，请调整或清除筛选条件。","muted"));
+    return;
+  }
+  const labels=["账号","角色","年级"];
+  const identity=a=>[link(parentStudentLabel(a),routeUrl("account",{id:a.id,back})),roleNames[a.role],a.grade];
+  const accuracy=(correct,count)=>count>0?Math.round(100*correct/count)+"%":"—";
+  if(overview){
+    const byOwner=new Map(totals.map(row=>[row.id,row]));
+    box.append(table([...labels,"累计作答","累计正确率","累计积分","累计获星","贴图数量"],data.items.map(a=>{
+      const row=byOwner.get(a.id);
+      return [...identity(a),row?.attempts,accuracy(row?.correct,row?.attempts),row?.points,row?.stars,row?.draws];
+    })),node("p","累计正确率为答对次数除以各年级题库作答总次数，含重试和待复核手写。积分和星星按累计获得数统计。","muted"));
+  }else{
+    box.append(table([...labels,"最近练习日期","近 7 天作答","近 7 天正确率"],data.items.map(a=>[
+      ...identity(a),a.lastDay||"暂无",a.attempts,accuracy(a.correct,a.attempts-(a.pending||0))
+    ])),node("p","统计题库作答，含重试。近 7 天正确率仅计算已判定的作答。","muted"));
+  }
+  box.append(pager("accounts",p,data.total));
 }
 function manageAccount(a){
   const box=node("div"),gradeForm=node("form",null,"toolbar"),passwordForm=node("form",null,"toolbar");
@@ -375,8 +419,20 @@ async function accountView(view,p){
     return;
   }
   if(tab==="homework"){
-    box.append(filterForm("account",p,[["打卡年级","level",gradeChoices,p.level]]));
+    box.append(filterForm("account",p,[["打卡年级","level",gradeChoices,p.level],
+      ["评分状态","status",[["","全部评分状态"],["pending","待评分"]],p.status]]));
     const data=await query("homework",p);
+    if(!validAccountPage(view,"account",p,data.total))return;
+    if(p.status==="pending"&&!data.total){
+      box.append(node("p","当前条件下没有待评分的作业。","muted"),link("查看全部作业",routeUrl("account",{...base,tab})));
+      return;
+    }
+    if(p.status==="pending"){
+      box.append(table(["操作","日期","年级"],data.items.map(r=>[
+        action("查看与修正",()=>reviewHomework(r)),r.day+" · 第 "+r.slot+" 次",r.grade
+      ])),pager("account",p,data.total));
+      return;
+    }
     box.append(table(["日期","年级","当前评分","奖励","操作"],data.items.map(r=>[
       r.day+" · 第 "+r.slot+" 次",r.grade,
       r.score == null ? "待家长评分" : (r.parent_score == null ? "AI " : "家长 ")+r.score+" 分 · "+(r.score>=60?"达标":"未达标"),
@@ -389,8 +445,15 @@ async function accountView(view,p){
       ["结果","result",[["","全部结果"],["1","答对"],["0","答错"]],p.result],
       ["手写筛选","ink",[["","全部作答"],["all","全部手写"],["pending","待复核手写"]],p.ink],
       ["开始日期","from",null,p.from,"date"],["结束日期","to",null,p.to,"date"]]));
-    const result=await query("history",p),list=node("ol");list.start=((Number(p.page)||1)-1)*25+1;
+    const result=await query("history",p);
+    if(!validAccountPage(view,"account",p,result.total))return;
+    if(p.ink==="pending"&&!result.total){
+      box.append(node("p","当前条件下没有待复核的手写作答。","muted"),link("查看全部作答",routeUrl("account",{...base,tab})));
+      return;
+    }
+    const list=node("ol");list.start=((Number(p.page)||1)-1)*25+1;
     for(const row of result.items)list.append(questionById(row.id)?attemptRow(row,id=>showLesson(a.id,id),a.id):node("li",row.day+" · "+row.id));
+    if(p.ink==="pending")list.querySelector(".attempt")?.setAttribute("open","");
     box.append(result.total?list:node("p","当前条件下暂无作答记录"),pager("account",p,result.total));return;
   }
   const q="?id="+encodeURIComponent(a.id);

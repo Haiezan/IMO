@@ -1,14 +1,118 @@
-.family-week .week-top,.week-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.family-week .week-top h2{margin:0 auto 0 0}
-.family-week .week-top select{max-width:100%;min-width:0}
-.family-week .week-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:clamp(16px,3vw,38px);margin:12px 0 20px;overflow-wrap:anywhere}
-.family-week h3{margin:12px 0 6px}
-.family-week p{margin:8px 0 12px}
-.family-week .week-chart{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding:0;list-style:none;gap:clamp(4px,1vw,12px)}
-.week-chart li{display:grid;gap:.35rem;text-align:center;font-variant-numeric:tabular-nums}
-.week-chart li>div{display:flex;height:106px;border-radius:6px;background:var(--surface-2);align-items:end;overflow:hidden}
-.week-chart span{display:block;background:var(--brand);width:100%;border-radius:6px 6px 0 0}
-.week-chart small{font-size:clamp(10px,2.8vw,13px);white-space:nowrap}
-.week-actions a{padding:7px 10px;border-radius:7px;background:var(--surface-2)}
-.family-week [role=status]{margin-top:10px;line-height:1.7}
-@media(max-width:500px){.family-week .week-top h2{width:100%}.family-week .week-top select{flex:1}.family-week .metric{padding:10px}.family-week .metrics{gap:7px}}
+/* Independent columns keep the review queue usable during weekly report loads. */
+.admin-home{display:grid;gap:var(--board-gap)}
+.admin-home .panel{margin:0;padding:clamp(16px,1.65vw,25px)}
+.home-heading,.home-heading>div,.board-top,.board-top h2,.home-heading :is(a,button),.week-guidance button,.week-actions{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap
+}
+.home-heading,.board-top{justify-content:space-between}
+.home-heading{margin:2px 0 5px}
+.home-heading>div:first-child{gap:16px}
+.home-heading :is(h1,small),.board-top :is(h2,h3){margin:0}
+.home-heading small{font-size:14px}
+.home-heading :is(a,button),.week-guidance button{font-size:14px;min-height:40px;gap:7px;justify-content:center;font-weight:550}
+.home-heading .admin-icon,.week-guidance .admin-icon{width:17px;height:17px}
+.parent-shell .home-heading a.primary{background:var(--brand);color:var(--brand-on);padding:8px 16px;border-radius:8px}
+.day-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--board-gap)}
+.day-stats a{display:grid;grid-template-columns:auto 1fr auto;align-items:center;column-gap:clamp(10px,1.1vw,18px);padding:clamp(14px,1.5vw,24px);
+  background:var(--surface);border:var(--hairline);border-radius:var(--radius);box-shadow:var(--shadow)}
+.day-stats a:hover{border-color:var(--brand);text-decoration:none}
+.stat-icon,.review-icon,.admin-initial{display:grid;place-items:center;color:var(--brand);background:color-mix(in srgb,var(--brand) 10%,var(--surface))}
+.stat-icon{width:46px;height:46px;border-radius:14px;grid-row:1/3}
+.stat-icon .admin-icon{width:24px;height:24px}
+.day-stats a>span:nth-child(2){color:var(--muted);font-size:14px}
+.day-stats a>div{align-self:start;grid-column:2;line-height:1.15;margin-top:5px}
+.day-stats strong{font:650 clamp(26px,2.25vw,36px)/1.12 "Segoe UI",var(--font);color:var(--ink);margin-right:6px}
+.day-stats a>.admin-icon{grid-column:3;grid-row:1/3;width:16px;color:var(--muted)}
+.day-stats a:nth-child(2) .stat-icon,.review-icon.homework,.recent-list a:nth-child(3n+2) .admin-initial{color:light-dark(#3666a3,#a4caf2);background:light-dark(#eaf1fb,#263f54)}
+.day-stats a:nth-child(3) .stat-icon,.review-icon.redemptions,.recent-list a:nth-child(3n+3) .admin-initial{color:var(--warning);background:light-dark(#fff1db,#4b3d28)}
+.day-stats a:nth-child(4) .stat-icon,.review-icon.ink{color:light-dark(#7950a4,#d5b8f9);background:light-dark(#f1ebfb,#40364f)}
+.board-columns,.board-side{display:grid;gap:var(--board-gap);min-width:0;align-items:start}
+.board-columns{grid-template-columns:minmax(0,1.72fr) minmax(325px,1fr)}
+.board-side{align-content:start}
+.board-top h2{font-size:clamp(17px,1.4vw,20px)}
+.board-top>a,.board-top select{font-size:14px}
+.parent-shell .board-top select{min-width:0;max-width:100%;padding:5px 9px;min-height:36px}
+.board-top+div.scroll{margin-top:16px}
+.model-failures th:nth-child(n+7),.model-failures td:nth-child(n+7){display:none}
+.review-count{font-size:13px;color:var(--warning);background:color-mix(in srgb,var(--accent) 27%,var(--surface));padding:2px 9px;border-radius:1em}
+.review-count.clear{color:var(--good);background:var(--surface-2)}
+.review-list,.recent-list{margin:12px -6px -8px}
+.review-list{max-height:340px;overflow:auto;scrollbar-width:thin}
+.admin-home :is(.review-list,.recent-list) a{display:grid;align-items:center;grid-template-columns:auto 1fr auto auto;gap:10px;padding:12px 6px;color:var(--ink)}
+.admin-home :is(.review-list,.recent-list) a+a{border-top:var(--hairline)}
+.admin-home :is(.review-list,.recent-list) a:hover{background:var(--surface-2);text-decoration:none}
+.review-list a:focus-visible{outline-offset:-3px}
+.review-icon,.admin-initial{width:36px;height:36px;border-radius:11px;font-weight:650}
+.admin-initial{border-radius:50%}
+.review-list small,.recent-list small{display:block;font-size:13px}
+.admin-home :is(.review-list,.recent-list) a>.admin-icon{width:16px;color:var(--muted)}
+.admin-home :is(.review-list,.recent-list) a>span:nth-child(3){font-size:14px;color:var(--brand);font-weight:600}
+.board-empty{display:grid;justify-items:center;gap:8px;padding:20px;text-align:center}
+.board-empty>.admin-icon{width:32px;height:32px;color:var(--brand)}
+.family-week .week-top select{max-width:58%}
+.family-week .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin:20px 0 22px}
+.family-week .metric{padding:0 0 0 clamp(10px,1.4vw,22px);min-height:0;border-radius:0;border:0;box-shadow:none}
+.family-week .metric:first-child{padding:0}
+.family-week .metric+.metric{border-left:var(--hairline)}
+.family-week .metric strong{font-size:clamp(21px,1.85vw,28px);margin-top:2px}
+.week-chart{display:flex;gap:2%;list-style:none;margin:14px 0 10px;padding:0;
+  background:repeating-linear-gradient(to top,var(--line) 0 1px,transparent 1px 33.33%) 0 calc(100% - 30px)/100% 135px no-repeat}
+.week-chart li{flex:1;min-width:0}
+.parent-shell .week-chart button{display:block;width:100%;padding:0;border:0;background:transparent;line-height:1.4;font-size:14px}
+.week-track{height:160px;display:flex;align-items:end;justify-content:center;padding-top:25px}
+.week-track>span{position:relative;display:block;width:65%;max-width:42px;border-radius:7px 7px 0 0;background:color-mix(in srgb,var(--brand) 45%,var(--surface-2))}
+.week-track b{position:absolute;bottom:calc(100% + 3px);width:max-content;left:50%;transform:translateX(-50%);font-weight:600}
+.week-chart small{display:block;white-space:nowrap;line-height:30px;font-size:13px}
+.week-chart [aria-pressed=true] .week-track span{background:var(--brand)}
+.week-chart [aria-pressed=true] :is(b,small){color:var(--brand);font-weight:bold}
+.week-detail,.subject-counts{display:flex;align-items:center;flex-wrap:wrap;gap:4px 16px;font-size:13px;margin:10px 0}
+.week-detail{border-radius:8px;padding:9px 12px;background:var(--surface-2)}
+.subject-counts{margin:14px 0 5px}
+.family-week details,.subject-counts,.week-guidance p{color:var(--muted)}
+.family-week summary{font-size:13px;font-weight:400;padding-block:4px}
+.week-guidance{border-top:var(--hairline);margin-top:16px;padding-top:14px}
+.week-guidance p{margin:6px 0;font-size:14px}
+.week-guidance p:empty{display:none}
+.parent-shell .week-guidance button{color:var(--brand);min-height:36px;border-color:color-mix(in srgb,var(--brand) 35%,var(--line))}
+.week-actions{margin-top:12px;gap:4px 16px;font-size:14px}
+.week-actions a{padding:5px 0}
+@media(max-width:1190px){
+  .day-stats a{grid-template-columns:auto 1fr}
+  .day-stats a>.admin-icon{display:none}
+  .stat-icon{width:38px;height:38px;border-radius:10px}
+  .board-columns{grid-template-columns:minmax(0,1.6fr) minmax(286px,1fr)}
+  .family-week .metric span{font-size:13px}
+}
+@media(max-width:985px) and (min-width:791px),(max-width:745px){
+  .board-columns{grid-template-columns:minmax(0,1fr)}
+  .board-side{display:contents}
+  .board-side>:first-child{grid-row:1}
+  .day-stats a{display:block;position:relative;padding:12px}
+  .stat-icon{position:absolute;right:10px;bottom:10px;width:28px;height:28px;border-radius:9px}
+  .stat-icon .admin-icon{width:17px;height:17px}
+}
+@media(max-width:790px){
+  .model-failures :is(th,td):nth-child(n+4){display:none}
+  .model-failures td{white-space:normal;overflow-wrap:anywhere}
+  .model-failures td button{padding:5px;font-size:13px;max-width:10em}
+  .home-heading>div:first-child{gap:8px}
+  .home-heading small{font-size:13px}
+  .parent-shell .board-top select,.week-guidance button,.home-heading :is(a,button){min-height:44px}
+}
+@media(max-width:640px){
+  .home-heading{margin:0}
+  .home-heading>div{width:100%;justify-content:space-between;gap:6px}
+  .home-heading :is(a,button){padding-inline:9px;gap:4px}
+  .day-stats{grid-template-columns:1fr 1fr;gap:10px}
+  .family-week .metric strong{font-size:20px}
+  .week-chart small{font-size:12px}
+}
+@media(max-width:415px){
+  .family-week .metric{padding-left:7px}
+  .family-week .metric strong{font-size:18px}
+  .family-week .metric span{font-size:12px}
+  .home-heading button .admin-icon{display:none}
+  .home-heading button{flex:1;padding-inline:4px}
+  .week-chart small{font-size:11px}
+  .family-week .week-top select{max-width:100%;flex:1;min-width:112px}
+}

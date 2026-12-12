@@ -315,7 +315,7 @@ def estimate(db, owner, day, remaining):
     return week_range(totals,remaining) if observed_start else None
 
 
-def snapshot(db, owner, params, day, points, stars):
+def snapshot(db, owner, params, day, points, stars, *, pending_only=False):
     grade = family.current_grade(db,owner)
     rewards = rows(db,"SELECT " + PRODUCT_FIELDS + """,EXISTS(SELECT 1 FROM family_redemptions c
             WHERE c.reward=r.id AND c.buyer=? AND c.status='pending') AS pending,
@@ -339,11 +339,15 @@ def snapshot(db, owner, params, day, points, stars):
     page = page_number(params,"redemptionPage")
     source = """ FROM family_redemptions c JOIN family_rewards r ON c.reward=r.id
         LEFT JOIN family_delivery_corrections x ON x.redemption=c.id WHERE c.buyer=?"""
+    if pending_only:
+        source += " AND c.status='pending'"
+    count, = db.execute("SELECT count(*)"+source,(owner,)).fetchone()
+    if pending_only:
+        page = min(page, max(1, ceil(count / family.PAGE_SIZE)))
     history = rows(db,"""SELECT c.id,c.day,c.status,c.reward,c.currency,coalesce(c.title,r.title) title,coalesce(c.cost,r.cost) cost,
         c.grade,c.version,c.approvedOn,c.dueDay,c.closedOn,c.cancelAskedOn,c.wish,c.instructions,c.feedback,
         x.reason AS correction,x.refunded,x.restocked""" + source
         + " ORDER BY c.id DESC LIMIT ? OFFSET ?",(owner,family.PAGE_SIZE,(page-1)*family.PAGE_SIZE))
-    count, = db.execute("SELECT count(*)"+source,(owner,)).fetchone()
     wish_page = page_number(params,"wishPage")
     past = rows(db,"""SELECT w.id,w.reward,w.title,w.grade,w.endedOn,x.reason AS correction FROM growth_wishes w
         JOIN family_redemptions c ON c.wish=w.id AND c.status='fulfilled'

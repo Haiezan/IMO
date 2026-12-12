@@ -571,6 +571,17 @@ function familyApprovals(owner,data,p){
   return box;
 }
 
+function familyOrders(owner,data,p){
+  const pending=p.redemptionScope==="pending";
+  const box=panel(pending?"待处理兑换":"奖励兑现");
+  box.append(familyList(data.redemptions,(li,r)=>familyOrderRow(li,r,owner,data.today),
+      pending?"没有待确认或待兑现的申请。":"暂无兑换申请。"),
+    familyPager("redemptionPage",data.redemptionPage,data.redemptionTotal,p));
+  if(!pending)box.append(link("只看待处理兑换",routeUrl("family",{owner,redemptionScope:"pending"})),
+    "　",link("管理全家奖励商店",routeUrl("shop")));
+  return box;
+}
+
 function familyCheckinHistory(data,p){
   const section = node("section",null,"family-checkins");
   const all = p.checkinScope==="all";
@@ -824,8 +835,21 @@ async function familyView(view,p){
   }
   const owner=p.owner,params=new URLSearchParams(p);
   const [account,data]=await Promise.all([query("accounts",{id:owner}),api("/api/admin/family?"+params)]);
-  view.append(link("核对英语学习记录",routeUrl("english",{tab:"activity",owner,days:7})));
-  view.append(link("← 选择其他孩子",routeUrl("family")),node("h2",account.items[0]?parentStudentLabel(account.items[0]):"孩子的计划"),
+  const name=account.items[0]?parentStudentLabel(account.items[0]):"孩子的计划";
+  if(p.review==="checkins"||p.redemptionScope==="pending"){
+    const orders=p.redemptionScope==="pending";
+    const total=orders?data.redemptionTotal:data.reviewTotal;
+    const key=orders?"redemptionPage":"reviewPage",last=Math.max(1,Math.ceil(total/25));
+    if(Number(p[key])>last){
+      if(view.isConnected)location.replace(routeUrl("family",{...p,[key]:last}));
+      return;
+    }
+    view.append(node("h2",name),link("← 工作台",routeUrl("home")),"　",link("全部家庭任务与兑换",routeUrl("family",{owner})),
+      orders?familyOrders(owner,data,p):familyApprovals(owner,data,p));
+    return;
+  }
+  view.append(link("核对英语学习记录",routeUrl("english",{tab:"activity",owner,days:7})),"　");
+  view.append(link("← 选择其他孩子",routeUrl("family")),node("h2",name),
     metrics([["积分",data.summary.points],["累计经验",data.summary.xp],
              ["今日已完成",data.summary.completedToday+" / "+data.summary.plannedToday],["待审核打卡",data.reviewTotal]]));
   const columns=node("div",null,"family-columns"),plans=panel("当前计划");
@@ -834,11 +858,7 @@ async function familyView(view,p){
       t.growthPolicy==="B1"?familySources[t.settlementSource]:"",t.startDay,t.repeat==="daily"?"每天":"一次",t.review?"家长审核":familyAutoReview].filter(Boolean).join(" · ")),
       familyAction("归档",owner,{action:"archiveTask",task:t.id},"归档这项计划？新的打卡将关闭，历史记录会保留。"));
   },"还没有计划，可先分配一件孩子原本就要做的事。"));
-  const history=panel("奖励兑现");
-  history.append(familyList(data.redemptions,(li,r)=>familyOrderRow(li,r,owner,data.today),"暂无兑换申请。"),
-    familyPager("redemptionPage",data.redemptionPage,data.redemptionTotal,p));
-  history.append(link("管理全家奖励商店",routeUrl("shop")));
-  columns.append(familyTaskEditor(owner,data),familyApprovals(owner,data,p),plans,history);
+  columns.append(familyTaskEditor(owner,data),familyApprovals(owner,data,p),plans,familyOrders(owner,data,p));
   view.append(columns,familyScaleEditor(owner,data.pointScale),familyBudgetPreview(owner,data),familyTrends(data,p));
   const ledger=panel("家庭任务与兑换流水");
   ledger.append(table(["日期","记录时年级","项目","原因","积分变化","经验变化","星数变化"],data.ledger.map(e=>[e.day,e.grade,e.title,e.reason,e.points,e.xp,e.stars])),

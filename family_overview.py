@@ -161,7 +161,8 @@ def overview(db, owner, params, day, parent):
                    streak=streak,completedToday=sum(t["status"]=="approved" for t in today_tasks),plannedToday=len(today_tasks))
     result = dict(today=day,period=period,summary=summary,tasks=tasks,trend=trend,achievements=badges,
                   distribution=distribution,ledger=entries,ledgerPage=ledger_page,ledgerTotal=ledger_total)
-    result.update(family_shop.snapshot(db,owner,params,day,points,balance["stars"]))
+    result.update(family_shop.snapshot(db,owner,params,day,points,balance["stars"],
+                  pending_only=parent and params.get("redemptionScope")=="pending"))
     if parent:
         from growth_budget import trial_active
         result["growthPolicy"] = "B1" if trial_active(db,owner,day) else "A"

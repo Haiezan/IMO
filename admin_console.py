@@ -5,6 +5,7 @@ import io
 import json
 
 BEIJING = timezone(timedelta(hours=8))
+PENDING_HOMEWORK = "ai_graded=0 AND parent_score IS NULL"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS account_labels(owner TEXT PRIMARY KEY REFERENCES users(id));
 CREATE TABLE IF NOT EXISTS admin_audit(id INTEGER PRIMARY KEY, actor TEXT REFERENCES users(id),
@@ -58,21 +59,41 @@ def accounts(db, params):
             WHEN l.owner IS NOT NULL THEN 'test' ELSE 'student' END AS role,
             MAX(day) AS lastDay,COUNT(CASE WHEN day BETWEEN ? AND ? THEN 1 END) AS attempts,
             COUNT(CASE WHEN day BETWEEN ? AND ? AND ok THEN 1 END) AS correct,
-            COUNT(CASE WHEN day BETWEEN ? AND ? AND pending THEN 1 END) AS pending
+            COUNT(CASE WHEN day BETWEEN ? AND ? AND pending THEN 1 END) AS pending,
+            COUNT(CASE WHEN day=? THEN 1 END) AS todayAttempts
         FROM users u LEFT JOIN administrators a ON a.owner=u.id LEFT JOIN account_labels l ON l.owner=u.id
         LEFT JOIN profile_photo_access photo ON photo.owner=u.id LEFT JOIN student_profile_controls c ON c.owner=u.id LEFT JOIN activity t ON t.owner=u.id GROUP BY u.id)
         SELECT * FROM accounts WHERE instr(lower(name || char(10) || coalesce(studentName,'')),lower(?))>0"""
-    args = [since, today.isoformat()] * 3 + [params.get("search","")]
+    args = [since, today.isoformat()] * 3 + [today.isoformat(), params.get("search","")]
     for key in ("role","grade","id"):
         if params.get(key):
             base += f" AND {key}=?"
             args.append(params[key])
     if params.get("active"):
-        base += " AND lastDay=?"
-        args.append(today.isoformat())
+        base += " AND todayAttempts>0"
     order = {"name":"name COLLATE NOCASE","recent":"lastDay DESC,name","attempts":"attempts DESC,name"}.get(params.get("sort"),"lastDay DESC,name")
     total = db.execute("SELECT COUNT(*) FROM ("+base+")", args).fetchone()[0]
     return dict(items=rows(db,base+" ORDER BY "+order+" LIMIT 25 OFFSET ?",[*args,(page_number(params)-1)*25]),total=total)
+
+
+def pending_reviews(db):
+    """All outstanding work, including older submissions, for ordinary students."""
+    return rows(db, f"""WITH pending(owner,kind) AS (
+        SELECT t.owner,'checkin' FROM family_checkins c JOIN family_tasks t ON t.id=c.task
+            WHERE c.status='pending'
+        UNION ALL SELECT owner,'homework' FROM homework_checkins WHERE {PENDING_HOMEWORK}
+        UNION ALL SELECT owner,'ink' FROM progress
+            WHERE name LIKE 'attempt:%' AND json_extract(value,'$.inkPending')=1
+        UNION ALL SELECT buyer,'redemption' FROM family_redemptions WHERE status='pending'
+    )
+    SELECT u.id,u.name,s.student_name AS studentName,u.grade,
+        sum(p.kind='checkin') AS checkins,sum(p.kind='homework') AS homework,
+        sum(p.kind='ink') AS ink,sum(p.kind='redemption') AS redemptions
+    FROM pending p JOIN users u ON p.owner=u.id
+    LEFT JOIN student_profile_controls s ON s.owner=u.id
+    WHERE NOT EXISTS (SELECT 1 FROM administrators WHERE owner=u.id)
+      AND NOT EXISTS (SELECT 1 FROM account_labels WHERE owner=u.id)
+    GROUP BY u.id ORDER BY count(*) DESC,u.name COLLATE NOCASE,u.id""")
 
 
 METRICS = """COUNT(c.id) calls,COUNT(CASE WHEN status='failed' THEN 1 END) failed,
@@ -133,6 +154,8 @@ def read(db, name, params):
         if params.get("level"):
             where += " AND grade=?"
             args.append(params["level"])
+        if params.get("status") == "pending":
+            where += " AND " + PENDING_HOMEWORK
         items = rows(db,"SELECT "+FIELDS+where+" ORDER BY day DESC,slot DESC LIMIT 25 OFFSET ?",
                      [*args,(page_number(params)-1)*25])
         for item in items:
@@ -211,7 +234,8 @@ def read(db, name, params):
         counts=rows(db,"""SELECT COUNT(*) attempts,COUNT(DISTINCT owner) students FROM progress
             WHERE name LIKE 'attempt:%' AND json_extract(value,'$.day')=?""",(today,))[0]
         return dict(**counts, english=english, usage=usage(db,{"days":"1"})["total"],recent=accounts(db,{"active":"1"})["items"][:8],
-                    failures=usage(db,{"days":"1","status":"failed"})["items"][:8],today=today)
+                    failures=usage(db,{"days":"1","status":"failed"})["items"][:8],today=today,
+                    reviews=pending_reviews(db))
     if name == "audit":
         return dict(total=db.execute("SELECT COUNT(*) FROM admin_audit").fetchone()[0],
             items=rows(db,"""SELECT a.action,a.detail,a.stamp,u.name actor,t.name target FROM admin_audit a
