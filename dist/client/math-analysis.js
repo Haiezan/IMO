@@ -221,6 +221,7 @@ function mathMistakeRow(item,due) {
       </select></label>
       <button type="button" class="outline" data-redo="${escapeHtml(id)}">${due ? "复习此题" : "重练此题"}</button>
     </div>
+    ${lan ? '<div data-coach-drill="'+escapeHtml(id)+'"><button type="button" class="textbtn">分析错因并练同类题</button></div>' : ""}
     <details class="ma-record"><summary>作答记录 · 答错 ${item.wrong} 次 · 答对 ${item.right} 次</summary>
       <p>首次答错 ${escapeHtml(mathWhen(firstWrong))} · ${mathAnalysis.mode(firstWrong.key)}<br>
         最近答错 ${escapeHtml(mathWhen(lastWrong))} · ${mathAnalysis.mode(lastWrong.key)}</p>

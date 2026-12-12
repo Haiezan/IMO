@@ -333,6 +333,8 @@ def main():
         print(prefix, count, sum(v is not None for v, _ in answers.values()), flush=True)
     assert len(bank) == len({q["id"] for q in bank}) == 1360
     rate_questions(bank)
+    from tools.bank_index import build
+    (DIST / "bank-index.js").write_text(build(bank), encoding="utf8", newline="\n")
     (DIST / "bank.js").write_text("window.BANK=" + json.dumps(bank, ensure_ascii=False, separators=(",", ":")) + ";\n", encoding="utf-8")
     print("Automatic:", sum(q["answer"] is not None for q in bank), Counter(q["topic"] for q in bank))
 

@@ -41,6 +41,15 @@ def signature():
     return source_hash(tuple((s.st_mtime_ns,s.st_size) for s in (p.stat() for p in SOURCES)))
 
 
+def core_catalog():
+    return os.getenv("MATHATLAS_BASIC_CATALOG") == "core"
+
+
+def core_question(qid):
+    """Restrict recommendations only. All old IDs still resolve and can be reviewed."""
+    return not re.search(r"-(?:(?:more|skill)\d+|(?:gap|spell|listen)(?:[2-9]\d|\d{3,}))$", qid)
+
+
 def cache_dir():
     override = os.getenv("MATHATLAS_BASIC_CACHE")
     if override:

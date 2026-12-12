@@ -17,7 +17,7 @@ const chineseActions=(()=>{
     scan:["识别本页文字","识别为文字"],undo:["撤销一笔"],trash:["移除本次附件","删除此版附件","删除这份作品"],
     check:["提交答案","核对并保存","选好故事线索","用这个题目"],save:["保存到作品集"],
     select:["选择全册","选择本单元","固定使用这本","选单元练习"],close:["清空选择"],calendar:["今日学习","开始今日学习","期中范围","期末综合"],
-    history:["智能复习"],games:["趣味语文"],folder:["我的作品集","打开作品"],
+    history:["智能复习","查看复习安排","去复习"],games:["趣味语文"],folder:["我的作品集","打开作品","生字词本","查看生字词本"],
     report:["查看语文报告","查看本次完成情况"]
   };
   for(const [symbol,labels] of Object.entries(names))for(const label of labels)symbols.set(label,symbol);

@@ -25,11 +25,14 @@ import ipaddress
 import oral
 import english_api
 import chinese_study
+import study_plan
+import family_insights
 import host_speech
 import review_cards
 import model_usage
 from reward_wallet import family_balances, grade_wallet, question_assets, reward_assets
 from reward_wallet import account_snapshot, account_snapshots, exchange, initialize_accounts
+import progress_sync
 from progress_validation import exam_attempts, validated
 from explanation import explain
 from ink_recognition import recognize_ink
@@ -219,6 +222,19 @@ def account_overview(db):
             for w in sorted(accounts.values(),key=lambda w:w["name"].casefold())]
 
 
+def progress_summary(db, account):
+    uid = account[0]
+    return {"owner":uid, "username":account[1], "grade":account[3],
+            "identity":student_profile.read(db,account),"profilePresets":student_profile.PRESETS,
+            "wallet":{**account_snapshot(db,uid),
+                      "policy":"B" if growth_trial.is_active(db,uid) else "A",
+                      "customPractice":True},
+            "chineseStudy":chinese_study.learning_days(db,uid),
+            "englishStudy":english_api.learning_days(db,uid),
+            "familyPoints":family_balances(db,uid), "oralStars":oral.totals(db,uid),
+            "homework":homework.snapshot(db,uid)}
+
+
 class Handler(SimpleHTTPRequestHandler):
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js":"text/javascript", ".css":"text/css"}
 
@@ -335,6 +351,26 @@ class Handler(SimpleHTTPRequestHandler):
                               WHERE w.owner=? AND w.id=? AND v.version=? AND media IS NOT NULL""",
                                (uid,params.get("id"),params.get("version"))).fetchone()
                 return self.send(200,*row) if row else self.reply(404,{})
+        if path == "/api/admin/learning-week":
+            with closing(connect(self.server.database)) as db:
+                db.execute("BEGIN")
+                account=self.account(db)
+                if not account or not account[2]:
+                    return self.reply(403 if account else 401,{})
+                students=family_insights.students(db)
+                owner=parse_qs(urlsplit(self.path).query).get("owner",[students[0]["id"] if students else None])[0]
+                child=next((x for x in students if x["id"]==owner),None)
+                if owner and not child:
+                    return self.reply(404,{"error":"请重新选择学生。"})
+                summary=family_insights.week(db,owner,child["grade"]) if child else None
+                return self.reply(200,dict(students=students,owner=owner,week=summary))
+        if path == "/api/study-plan":
+            with closing(connect(self.server.database)) as db:
+                db.execute("BEGIN")
+                account=self.account(db)
+                if not account or account[2]:
+                    return self.reply(403 if account else 401,{})
+                return self.reply(200,study_plan.summary(db,account))
         if path == "/api/profile/photo":
             with closing(connect(self.server.database)) as db:
                 account=self.account(db)
@@ -420,6 +456,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply(404, {})
             return super().do_GET()
         with closing(connect(self.server.database)) as db:
+            if path == "/api/progress":
+                status, result = progress_sync.read(self, db, homework.today, progress_summary)
+                return self.reply(status, result)
             account = self.account(db)
             if path in ("/api/family", "/api/admin/family"):
                 if not account or bool(account[2]) != self.admin_entry():
@@ -474,26 +513,14 @@ class Handler(SimpleHTTPRequestHandler):
                 rows = db.execute("""SELECT value FROM progress WHERE owner=? AND name LIKE 'attempt:%'
                     ORDER BY stamp DESC,name DESC""",(uid,))
                 return self.reply(200,[json.loads(row[0]) for row in rows])
-            if path == "/api/progress":
-                if not account:
-                    return self.reply(401, {})
-                db.execute("BEGIN")
-                rows = db.execute("SELECT name,stamp,value FROM progress WHERE owner=? AND name NOT LIKE 'draft:%' ORDER BY stamp,name", (account[0],))
-                return self.reply(200, {"owner":account[0], "username":account[1], "grade":account[3],
-                    "identity":student_profile.read(db,account),"profilePresets":student_profile.PRESETS,
-                    "wallet":{**account_snapshot(db,account[0]),
-                              "policy":"B" if growth_trial.is_active(db,account[0]) else "A",
-                              "customPractice":True},
-                    "chineseStudy":chinese_study.learning_days(db,account[0]),
-                    "englishStudy":english_api.learning_days(db,account[0]),
-                    "familyPoints":family_balances(db,account[0]), "oralStars":oral.totals(db,account[0]), "homework":homework.snapshot(db,account[0]), "rows":[
-                    {"name":n, "stamp":s, "value":json.loads(v)} for n,s,v in rows if n != "grade"]})
         if not account or (path == "/admin" and not account[2]):
             html = AUTH_PAGE.read_bytes()
             if not self.registration_allowed():
                 html = html.replace(b'data-registration="open"', b'data-registration="closed"', 1)
             return self.send(200, html, "text/html; charset=utf-8")
         preview = b' data-growth-preview="1"' if getattr(self.server,"growth_preview",False) else b""
+        if basic_grading.core_catalog():
+            preview += b' data-basic-catalog="core"'
         if self.family_feature("family_growth"):
             preview += b' data-family-growth="1"'
         if self.family_feature("family_boxes"):
@@ -668,6 +695,11 @@ class Handler(SimpleHTTPRequestHandler):
             account = self.account(db)
             if not account:
                 return self.reply(401, {})
+            if self.path in ("/api/coach","/api/admin/coach"):
+                try:
+                    return self.reply(*family_insights.coach(db,account,data,self.admin_entry()))
+                except family_growth.Invalid as err:
+                    return self.reply(err.status,{"error":str(err)})
             if self.path == "/api/profile/wardrobe":
                 return self.reply(*profile_collection.transact(db,account,data))
             if self.path == "/api/profile/photo/remove":
@@ -904,12 +936,13 @@ class Handler(SimpleHTTPRequestHandler):
             if not isinstance(rows, list) or len(rows) > 50:
                 return self.reply(400, {})
             batch, exams, retries = [], [], []
-            for r in rows:
+            for position, r in enumerate(rows):
+                invalid = {"error":"练习记录格式有误，请核对日期和作答。", "invalidRow":position}
                 if not isinstance(r,dict):
-                    return self.reply(400,{})
+                    return self.reply(400,invalid)
                 n,s,v = r.get("name"),r.get("stamp"),r.get("value")
                 if not isinstance(n,str) or len(n)>320 or not ROW.fullmatch(n) or not isinstance(s,str) or len(s)>100:
-                    return self.reply(400,{})
+                    return self.reply(400,invalid)
                 try:
                     value = validated(n, v, question_assets()[1])
                     if n.startswith("attempt:"):
@@ -920,7 +953,7 @@ class Handler(SimpleHTTPRequestHandler):
                     encoded.encode("utf-8")
                     s.encode("utf-8")
                 except (ValueError, RecursionError):
-                    return self.reply(400, {"error":"练习记录格式有误，请核对日期和作答。"})
+                    return self.reply(400, invalid)
                 if n.startswith("math-session:") and value["session"].get("mode"):
                     exams.append((n, s, value, encoded))
                 elif n.startswith("attempt:") and value.get("tryNo", 1) > 1 and value["id"] in question_assets()[1]:
@@ -1136,7 +1169,7 @@ if __name__ == "__main__":
     port = server.server_port
     server.hosts = {f"{host}:{port}"}
     loopback_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
-    with server, chinese_study.assessment.worker(args.database):
+    with server, progress_sync.observe(server), chinese_study.assessment.worker(args.database):
         if not args.bind and host != "127.0.0.1":
             with lan_tls.FamilyServer(("127.0.0.1", port), Handler) as local:
                 local.tls = server.tls
@@ -1145,6 +1178,7 @@ if __name__ == "__main__":
                 local.family_boxes = family_boxes
                 local.growth_preview = args.growth_preview
                 local.hosts = loopback_hosts
+                local.progress_revisions = server.progress_revisions
                 threading.Thread(target=local.serve_forever, daemon=True).start()
                 print(f"http://{host}:{port}  http://127.0.0.1:{port}", flush=True)
                 try:

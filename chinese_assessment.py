@@ -186,13 +186,13 @@ def assess(db,row):
                     return dict(result="需复核",comment="照片中没有清楚可辨的作答。",suggestion="请对准写有答案的区域重新拍照。",basis="照片清晰度检查")
             basis="作答照片";image=base64.b64encode(raw).decode()
         if kind=="课内字词默写":
-            rows=d["rows"]
+            rows=[{k:v for k,v in row.items() if k!="source"} for row in d["rows"]]
             if image:
                 fields={str(i+1):{"type":"string","maxLength":32} for i,r in enumerate(rows) if not r.get("skipped")}
                 read=infer(db,owner,"按题号逐题抄录学生实际写下的汉字词语。每个字段只填该题汉字，不含题号。"
                            "缺题、无法确定题号或看不清写「待复核」。禁止推测或补写。",
                            {"题号":list(fields)},fields,image) if fields else {}
-                rows=[r if r.get("skipped") else dict(target=r["target"],answer=a,correct=None if a=="待复核" else a==r["target"])
+                rows=[r if r.get("skipped") else dict(target=r["target"],answer=a,correct=None if a in ("","待复核","需复核") else a==r["target"])
                       for i,r in enumerate(rows) for a in [read.get(str(i+1),"").strip()]]
                 correct=sum(r["correct"] is True for r in rows)
                 uncertain=sum(r["correct"] is None for r in rows)

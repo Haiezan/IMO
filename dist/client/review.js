@@ -42,17 +42,17 @@ function mistakeBook() {
 }
 
 let reviewSubject='';
-function reviewPlan(subject='') {
+function reviewPlan(subject='', entries=mistakeBook()) {
   const today = dayKey(), key = "review-" + grade + "-" + today;
   const unfinished = logs().filter(a => a.key === key && !answered({key}, a.id)).map(a => a.id);
-  const due = mistakeBook().filter(entry => entry.due <= today).map(entry => entry.id);
+  const due = entries.filter(entry => entry.due <= today).map(entry => entry.id);
   const ids = [...new Set([...unfinished, ...due])].filter(id => !answered({key}, id) && (!subject || subjectOf(questionById(id))===subject));
   return {key, ids, title:"错题复习"};
 }
 
 function mistakePage() {
   solutionCards.stop();
-  const entries = mistakeBook().filter(e=>!reviewSubject || subjectOf(questionById(e.id))===reviewSubject), plan = reviewPlan(reviewSubject), today = dayKey();
+  const entries = mistakeBook().filter(e=>!reviewSubject || subjectOf(questionById(e.id))===reviewSubject), plan = reviewPlan(reviewSubject,entries), today = dayKey();
   main.innerHTML = head("错题集", cn[grade] + "年级 · 共 " + entries.length + " 道待巩固题目") +
     '<label>科目 <select id="review-subject"><option value="">全部科目</option>'+Object.entries(subjectNames).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("")+'</select></label><section class="card"><div class="cardtop"><h2>今日复习</h2><button class="primary" id="start-review" ' +
     (plan.ids.length ? "" : "disabled") + '>开始复习（' + plan.ids.length + ' 题）</button></div>' +
@@ -69,9 +69,33 @@ function mistakePage() {
         '<div class="solution-body"></div></details>' : '');
     }).join("") || '<p class="empty">目前没有待巩固的错题。</p>') + '</section>';
   main.insertAdjacentHTML("beforeend", '<section class="card sectiongap" id="saved-lessons" hidden></section>');
-  if(lan && (!reviewSubject || reviewSubject==="zh")) chinesePractice.summary(true);
+  if(lan && (!reviewSubject || reviewSubject==="zh")) ChineseReport.summary(true);
   if(lan || localServer) solutionCards.archive($("saved-lessons"),new Set(entries.map(e=>e.id)),reviewSubject);
   main.querySelectorAll("[data-explain]").forEach(solutionCards.bind);
   $("review-subject").value=reviewSubject; $("review-subject").onchange=e=>{reviewSubject=e.target.value;mistakePage();};
   $("start-review").onclick = () => {session = plan; render();};
 }
+
+// Lightweight summary for shared reports, including when study media is unavailable.
+const ChineseReport=(()=>{
+  async function request(account, action, values={}) {
+    const r = await fetch("/api/chinese",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({...values,owner:account,action})});
+    const data = await r.json();
+    if (!r.ok) throw Error(data.error || "读取失败，请重新进入语文练习。");
+    return data;
+  }
+  function totals(r) {
+    return "完成 "+r.done+" 题 · 答对 "+r.correct+" 题 · 获得 "+r.points+" 积分";
+  }
+  function summary(mistakes) {
+    const box=document.createElement("section");
+    box.className="card sectiongap";
+    box.innerHTML="<h2>"+(mistakes?"语文教材错题":"语文教材 · 近七天")+'</h2><p role="status">正在读取…</p>'+navbutton("进入语文练习","chinese");
+    main.append(box);
+    request(owner,"report").then(r=>{
+      box.querySelector("p").textContent=mistakes?(r.mistakes.length?"待巩固："+r.mistakes.map(m=>m.skill).join("、"):"目前没有待巩固的教材错题。"):totals(r);
+    }).catch(e=>{box.querySelector("p").textContent=e.message;});
+  }
+  return {request,totals,summary};
+})();

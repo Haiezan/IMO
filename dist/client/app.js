@@ -201,7 +201,13 @@ const pageScroll = new Map();
 function legacyRewardSection(route) {
   return lan && ({shop:"奖励商店", badges:"成长徽章"})[route];
 }
-function go(next, fromHistory = false, nextSession = null) {
+let subjectEntry;
+document.addEventListener("click",e=>{
+  if(e.target.closest("[data-zh-park]"))sessionStorage.setItem("zh-open-games","yes");
+},true);
+function go(next, fromHistory = false, nextSession = null, subjectRequest = undefined) {
+  const toReview=lan && ["chinese-review","english-review"].includes(next);
+  if(toReview) next=next.split("-")[0];
   const section = legacyRewardSection(next);
   if (section) { rewardView.section = section; next = "rewards"; }
   if (!navs.some(([key]) => key === navSection(next))) return;
@@ -218,6 +224,7 @@ function go(next, fromHistory = false, nextSession = null) {
     if (next==="games") sessionStorage.setItem(cacheKey+":park-page","1");
     else sessionStorage.removeItem(cacheKey+":park-page");
   }
+  subjectEntry=toReview?"review":subjectRequest;
   page = next;
   session = nextSession;
   render();
@@ -248,7 +255,7 @@ function navbutton(label, target) {
 function render() {
   leaveMathQuestion();
   if (page !== "oral") oralClass.leave();
-  if (lan && page !== "english") englishPractice.leave();
+  if (lan && page !== "english" && typeof englishPractice!=="undefined") englishPractice.leave();
   const section = navSection(page);
   narration.stop("voice-preview");
   solutionCards.stop();
@@ -279,6 +286,7 @@ function render() {
   $("grade").value = grade;
   AtlasCenter.mobileNav();
   document.title = $("place").textContent + " · 数学习径";
+  if (!StudyLoader.prepare(page)) return;
   if (session) {
     practice();
     return;
@@ -293,8 +301,11 @@ function render() {
   if (page === "profile") AtlasCenter.profile();
   if (page === "basic") foundationPage();
   if (page === "oral") oralClass.open();
-  if (page === "chinese") chinesePractice.open();
-  if (page === "english") englishPractice.open();
+  if (page === "chinese" || page === "english") {
+    const entry=subjectEntry;
+    subjectEntry=undefined;
+    (page==="chinese"?chinesePractice:englishPractice).open(entry);
+  }
   if (page === "overview") overview();
   if (page === "math") mathHome();
   if (page === "daily-history") mathDailyHistory();
@@ -815,7 +826,7 @@ function reportPage() {
       rows.length + ' 次作答）</summary><div class="time-history">' + rows.join("") + '</div></details>');
   }
   if (lan) {
-    chinesePractice.summary(false);
+    ChineseReport.summary(false);
     main.insertAdjacentHTML("beforeend",'<section class="card sectiongap"><h2>英语教材 · 近七天</h2><p id="english-week" role="status">正在读取…</p>'+navbutton("进入英语练习","english")+"</section>");
     const summary = $("english-week");
     fetch("/api/english",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner,action:"report"})})

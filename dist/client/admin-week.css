@@ -1,0 +1,14 @@
+.family-week .week-top,.week-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.family-week .week-top h2{margin:0 auto 0 0}
+.family-week .week-top select{max-width:100%;min-width:0}
+.family-week .week-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:clamp(16px,3vw,38px);margin:12px 0 20px;overflow-wrap:anywhere}
+.family-week h3{margin:12px 0 6px}
+.family-week p{margin:8px 0 12px}
+.family-week .week-chart{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding:0;list-style:none;gap:clamp(4px,1vw,12px)}
+.week-chart li{display:grid;gap:.35rem;text-align:center;font-variant-numeric:tabular-nums}
+.week-chart li>div{display:flex;height:106px;border-radius:6px;background:var(--surface-2);align-items:end;overflow:hidden}
+.week-chart span{display:block;background:var(--brand);width:100%;border-radius:6px 6px 0 0}
+.week-chart small{font-size:clamp(10px,2.8vw,13px);white-space:nowrap}
+.week-actions a{padding:7px 10px;border-radius:7px;background:var(--surface-2)}
+.family-week [role=status]{margin-top:10px;line-height:1.7}
+@media(max-width:500px){.family-week .week-top h2{width:100%}.family-week .week-top select{flex:1}.family-week .metric{padding:10px}.family-week .metrics{gap:7px}}

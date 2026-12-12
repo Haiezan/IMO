@@ -1,6 +1,6 @@
 "use strict";
 
-function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct, lessonOnly}) {
+function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct, lessonOnly, retry, repeat, wordbook}) {
   const scope={book:book.id,revision:book.revision};
   const node=(tag,text)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
   const note=node("p");note.setAttribute("role","status");
@@ -26,11 +26,14 @@ function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct,
     const graded=node("section");host.append(graded);
     function results(list){
       graded.replaceChildren();
-      const known=list.filter(r=>r.correct!==null);
+      const known=list.filter(r=>!r.skipped&&typeof r.correct==="boolean");
       if(known.length)graded.append(node("h2","写对 "+known.filter(r=>r.correct).length+" / "+known.length));
       const details=node("ol");
       list.forEach(r=>details.append(node("li",r.skipped?"已跳过　→　"+r.target:r.correct===null?r.target+"　待复核":r.correct?r.target+"　✓":r.answer+"　→　"+r.target)));
       graded.append(details);
+      const missed=known.filter(r=>!r.correct).map(r=>r.target);
+      if(missed.length&&repeat)btn(graded,"只练错词",()=>repeat(missed),"refresh");
+      if(wordbook)btn(graded,"查看生字词本",wordbook,"book");
     }
     results(version.assessment?.rows||rows);
     if(version.mime){
@@ -49,6 +52,13 @@ function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct,
     if(work)btn(host,"删除这份作品",async()=>{
       if(confirm("删除这份默写记录？")){await call("workDelete",{id:record.id,version:record.version});await home();}
     });
+  }
+  function retryDictation(){
+    const byText=new Map(retry.items.map(item=>[item.text,item]));
+    chineseMixedDictation({host,items:retry.items,initialLimit:retry.items.length,node,btn,screen,review,
+      title:book.title+" · "+retry.title,notice:message=>{note.textContent=message;},back:wordbook,
+      save:data=>call("workSave",{...scope,lesson:byText.get(data.targets[0]).source.lesson,mode:"字词复习",
+        kind:"课内字词默写",title:"字词复习",stage:"练习记录",...data})});
   }
   async function dictation(){
     const query=lessonOnly?{...scope,lesson:lessonOnly.id,lessonOnly:true,sourceChars:lessonOnly.sourceChars}:selection();
@@ -100,5 +110,5 @@ function chineseUnitStudy(host, {book, call, openPage, home, work, page, direct,
       btn(row,"教材原页",()=>openPage(l.anchor,l.first),"book");host.append(card);
     }
   }
-  return work?review(work):lessonOnly?dictation():directory();
+  return retry?retryDictation():work?review(work):lessonOnly?dictation():directory();
 }

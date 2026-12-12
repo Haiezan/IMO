@@ -20,6 +20,25 @@ run(`const byId=new Map(), state={logs:[]};
      let today="2026-11-26";
      const dayKey=()=>today;`);
 
+test("core recommendations preserve the full catalog for reviews and resumed answers",()=>{
+  const result=run(`
+    (()=>{
+      globalThis.document={documentElement:{dataset:{basicCatalog:"core"}}};
+      const original=basicSubject;
+      try {
+        basicSubject="math";
+        const math=basicPool();
+        basicSubject="en";
+        const english=basicPool();
+        return [math.length,english.some(q=>q.id==="basic-en-3-gap19"),
+          english.some(q=>q.id==="basic-en-3-gap20"),!!questionById("basic-en-3-gap20"),
+          !!questionById("basic-math-3-more1")];
+      }finally{basicSubject=original;delete globalThis.document;}
+    })()
+  `);
+  assert.deepEqual(Array.from(result),[20,true,false,true,true]);
+});
+
 test("scheduled reviews pay on success, including retries, once per question and day",()=>{
   const result=run(`(()=>{
     const id="2025-ihc-1-17";

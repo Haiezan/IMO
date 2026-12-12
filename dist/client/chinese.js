@@ -1,5 +1,4 @@
 "use strict";
-document.addEventListener("click",e=>{if(e.target.closest("[data-zh-park]"))sessionStorage.setItem("zh-open-games","yes");},true);
 const chinesePractice = (() => {
   const esc = value => escapeHtml(value);
   const button = (label, act, value="", primary=false) => {
@@ -10,28 +9,10 @@ const chinesePractice = (() => {
     const content=["token","learnChar","saved","game","fromShelf"].includes(act)?esc(label):chineseActions.markup(label,compact,icon,caption);
     return '<button type="button" class="'+(primary?"primary":"outline")+'" data-zh="'+act+'" data-key="'+esc(value)+'"'+((compact||toggle)?' title="'+esc(label)+'" aria-label="'+esc(label)+'"':'')+(toggle?' aria-pressed="false"':'')+'>'+content+'</button>';
   };
-  async function request(account, action, values={}) {
-    const r = await fetch("/api/chinese",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({...values,owner:account,action})});
-    const data = await r.json();
-    if (!r.ok) throw Error(data.error || "读取失败，请重新进入语文练习。");
-    return data;
-  }
-  function totals(r) {
-    return "完成 "+r.done+" 题 · 答对 "+r.correct+" 题 · 获得 "+r.points+" 积分";
-  }
-  function summary(mistakes) {
-    const box=document.createElement("section");
-    box.className="card sectiongap";
-    box.innerHTML="<h2>"+(mistakes?"语文教材错题":"语文教材 · 近七天")+'</h2><p role="status">正在读取…</p>'+navbutton("进入语文练习","chinese");
-    main.append(box);
-    request(owner,"report").then(r=>{
-      box.querySelector("p").textContent=mistakes?(r.mistakes.length?"待巩固："+r.mistakes.map(m=>m.skill).join("、"):"目前没有待巩固的教材错题。"):totals(r);
-    }).catch(e=>{box.querySelector("p").textContent=e.message;});
-  }
-  function open() {
+  const {request,totals}=ChineseReport;
+  function open(entry="") {
     const existing=main.querySelector(".zh-study");
-    if(existing?.dataset.owner===owner&&existing.dataset.grade===String(grade))return;
+    if(existing?.dataset.owner===owner&&existing.dataset.grade===String(grade)&&!entry)return;
     const account=owner, root=document.createElement("div");
     root.className="zh-study";root.dataset.owner=account;root.dataset.grade=String(grade);
     main.replaceChildren(root);
@@ -62,19 +43,26 @@ const chinesePractice = (() => {
     }
     async function loadHome() {
       current=null;home=await call("home");
-      const {match,report,books}=home;
+      const {match,report,books,daily}=home;
       book=books.find(b=>b.id===match.book);
       selected.clear();
-      const sameSession=home.active.find(s=>s.book===book?.id);
+      const sameSession=home.active.find(s=>s.id===daily?.session)||home.active.find(s=>s.book===book?.id);
       const mark=home.bookmark,continueHere=mark&&mark.book===book?.id;
       const first=book?.units.flatMap(u=>u.lessons)[0];
       const scope=gradeName(match.grade)+" · "+match.term;
       const mode={locked:"家长指定",manual:"手选教材",auto:"按年级和学期匹配"}[match.source];
       const empty=!books.length?"书架还是空的。请家长在管理后台导入并发布教材。":match.source==="locked"?"家长指定的教材暂不可用。":match.source==="manual"?"手选教材已撤回，请重新选书或恢复自动匹配。":gradeName(match.grade)+"教材尚未发布，可手选其他年级。";
+      const reviews=report.learning.reviews;
+      const dailyAction=primary=>daily?.complete?
+        (reviews.total?button("去复习","due","",primary):button("加练一组","extra","",primary)):
+        daily?.total?button(daily.session?"继续今日学习":"开始今日学习","daily","",primary):"";
       const primary=sameSession?button("继续练习","resume",sameSession.id,true):continueHere?button("继续读上次课文","bookmark","",true):
-        book?.skills.length?button("开始今日学习","daily","",true):first?button("开始阅读",book.unitIndex?"guided":"read",first.id,true):"";
+        daily?.total?dailyAction(true):first?button("开始阅读",book.unitIndex?"guided":"read",first.id,true):"";
       const day=report.days.find(d=>d.day===home.day)||{done:0,points:0};
-      const goal=report.learning.settings.count;
+      const progress=daily?.total?
+        '<p><strong>'+daily.cursor+' / '+daily.total+'</strong> 题 · '+(daily.complete?"今日学习已完成":"今日学习")+'</p>'+
+        '<progress aria-label="今日练习进度" value="'+daily.cursor+'" max="'+daily.total+'"></progress>':
+        daily?'<p>本册没有符合今日专项的题目，可读课文或练字词。</p>':"";
       const cover=match.cover?
         '<img class="zh-book-cover" alt="" src="/api/chinese/page?'+esc(new URLSearchParams({book:book.id,page:1}).toString())+'">':"";
       const other=home.active.filter(s=>s!==sameSession);
@@ -82,16 +70,17 @@ const chinesePractice = (() => {
       const chooser=books.length?'<section class="card zh-shelf" data-shelf><h2 tabindex="-1">我的教材</h2>'+
         (match.source==="locked"?'<p>家长已指定本次学习范围。</p>':'<div class="zh-options"><label>筛选年级 <select data-filter-grade><option value="">全部年级</option>'+gradeOptions.map(g=>'<option value="'+g+'" '+(g===(book?.grade||match.grade)?"selected":"")+'>'+gradeName(g)+'</option>').join("")+'</select></label><label>筛选册别 <select data-filter-term><option value="">全部册别</option><option>上册</option><option>下册</option></select></label><label>选择教材 <select data-book></select></label>'+
         (match.source==="manual"?button("恢复自动匹配","autoBook"):book?button("固定使用这本","pinBook"):"")+'</div>')+'<div data-units></div></section>':"";
-      const routes=[["专项与拓展","special"],["分级阅读","readingShelf"],...(books.some(b=>b.id==="primary-recitations")?[["小学必背诗文","recitations"]]:[]),["趣味语文","games"],["智能复习","due"],["我的作品集","works"]];
+      const routes=[["专项与拓展","special"],["分级阅读","readingShelf"],...(books.some(b=>b.id==="primary-recitations")?[["小学必背诗文","recitations"]]:[]),["趣味语文","games"],["智能复习","due"],["生字词本","wordbook"],["我的作品集","works"]];
       const studyRoutes=first?'<section><h2>跟着教材学</h2><div class="zh-home-routes">'+(book.unitIndex?button("按单元学习","guided","",true):"")+button(book.layout==="pages"?"翻阅教材":"学习课文","read",first.id)+
-        (book.skills.length?button("选单元练习","shelf"):"")+((sameSession||continueHere)&&book.skills.length?button("开始今日学习","daily"):"")+'</div></section>':"";
+        (book.skills.length?button("选单元练习","shelf"):"")+((sameSession||continueHere)&&(!sameSession||sameSession.id!==daily?.session)?dailyAction(false):"")+'</div></section>':"";
       draw('<div class="zh-home-head">'+title("语文练习",scope)+(books.length?button("我的教材","shelf"):"")+'</div>'+
         '<div class="zh-columns"><section class="zh-home-hero"><div><p>'+esc(mode)+'</p><h2>'+esc(book?.title||"我的语文学习")+'</h2><p>'+
         esc(!book?empty:sameSession?"本次练习已完成 "+sameSession.cursor+" / "+sameSession.total+" 题":(book.id==="primary-recitations"?"小学全年级":gradeName(book.grade)+book.term))+'</p>'+primary+
         (sameSession&&continueHere?button("继续读上次课文","bookmark"):"")+'</div>'+cover+'</section>'+
-        '<section class="card zh-footprint"><h2>今日足迹</h2><p><strong>'+day.done+'</strong> / '+goal+' 题</p><progress aria-label="今日练习进度" value="'+Math.min(day.done,goal)+'" max="'+goal+'"></progress><p>今日获得 '+day.points+' 积分</p>'+button("查看语文报告","report")+'</section></div>'+
+        '<section class="card zh-footprint"><h2>今日足迹</h2>'+progress+'<p>今日累计 '+day.done+' 题 · 听写 '+reviews.todayWords+' 个字词 · '+day.points+' 积分</p>'+
+        (reviews.total?'<p>可复习 '+reviews.total+' 项</p>':"")+button("查看语文报告","report")+'</section></div>'+
         (other.length||mark&&!continueHere?'<section class="card"><h2>之前的学习</h2>'+(mark&&!continueHere?button("继续读上次课文","bookmark"):"")+other.map(s=>button(s.title+" · "+s.cursor+"/"+s.total,"resume",s.id)).join(" ")+'</section>':"")+
-        studyRoutes+(books.length?'<section><h2>更多练法</h2><div class="zh-home-routes">'+routes.filter(([_,act])=>book||!["games","special","due"].includes(act)).map(([label,act])=>button(label,act)).join("")+'</div></section>':"")+chooser);
+        studyRoutes+(books.length?'<section><h2>更多练法</h2><div class="zh-home-routes">'+routes.filter(([_,act])=>book||!["games","special"].includes(act)).map(([label,act])=>button(label,act)).join("")+'</div></section>':"")+chooser);
       if(book)drawUnits();
       if(root.querySelector("[data-book]"))filterShelf();
     }
@@ -137,9 +126,10 @@ const chinesePractice = (() => {
       draw('<div data-studio></div>');const render=["生字默写","背诵默写"].includes(kind)?chineseDictation:chineseStudio;
       render(root.querySelector("[data-studio]"),{call,book,lesson:source,kind,work,game,back:()=>readLesson(lesson.id)});
     }
-    function guided(work,page,direct,lessonOnly){
+    function guided(work,page,direct,lessonOnly,retry){
       draw('<section data-guided></section>');
-      return chineseUnitStudy(root.querySelector("[data-guided]"),{book,call,openPage:readLesson,home:loadHome,work,page,direct,lessonOnly});
+      return chineseUnitStudy(root.querySelector("[data-guided]"),{book,call,openPage:readLesson,home:loadHome,work,page,direct,lessonOnly,
+        retry,wordbook:showWordbook,repeat:terms=>practiceWords(book.id,"selected",terms)});
     }
     async function draft(choice){
       const r=await call("draft",{session:current.id,slot:current.cursor,version:current.version,choice});
@@ -155,7 +145,8 @@ const chinesePractice = (() => {
         return;
       }
       if(!s.question) {
-        draw(title("本组已完成",s.title)+'<section class="card"><p>已保存全部 '+s.total+' 道题的学习记录。</p>'+button("查看语文报告","report","",true)+" "+button("返回书架","home")+'</section>');
+        draw(title("本组已完成",s.title)+'<section class="card"><p>已保存全部 '+s.total+' 道题的学习记录。</p>'+
+          (s.mode==="到期"||s.mode==="每日"?button("查看复习安排","due","",true)+" ":"")+button("查看语文报告","report")+" "+button("返回书架","home")+'</section>');
         return;
       }
       const q=s.question;
@@ -197,13 +188,70 @@ const chinesePractice = (() => {
       if(s.draft!==null)root.querySelector(".zh-status").textContent="已恢复选项，可继续作答。";
     }
     async function start(scope) {
-      const signature=JSON.stringify(scope);
+      const signature=JSON.stringify([book.id,book.revision,scope]);
       if(startRequest?.signature!==signature) {
         const token=Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16)).join("-");
         startRequest={signature,token};
       }
       const s=await call("start",{book:book.id,revision:book.revision,request:startRequest.token,...scope});
       startRequest=null;renderSession(s);
+    }
+    const levels=["需要复习","初步认识","正在巩固","基本掌握","熟练掌握","熟练掌握"];
+    function reviewCount(){
+      const cap=home.report.learning.settings.count;
+      return Math.min(cap,Math.max(1,globalThis.StudyPlan?.takeCount("chinese")||cap));
+    }
+    function showReviews(){
+      const r=home.report.learning.reviews;
+      const sections=home.books.map(b=>{
+        const n=r.skills[b.id]||0,w=r.words[b.id]||0;
+        if(!n&&!w)return "";
+        return '<section class="card"><h2>'+esc(b.title)+'</h2><div class="zh-tools">'+
+          (n?button("复习知识点 · "+n+" 项","dueSkills",b.id,true):"")+
+          (w?button("听写到期字词 · "+w+" 个","dueWords",b.id,!n):"")+'</div></section>';
+      }).join("");
+      draw(button("返回书架","home")+title("智能复习",r.total?"当前可复习 "+r.total+" 项，按教材分组":"当前学习范围没有到期内容。")+
+        sections+'<section class="card"><h2>生字词本</h2><p>已练 '+r.wordCount+' 个字词 · 待订正 '+r.wrong+' 个 · 已掌握 '+r.mastered+' 个</p>'+
+        button("查看生字词本","wordbook")+'</section>');
+    }
+    let wordList=[];
+    async function showWordbook(){
+      const {items,day}=await call("wordbook");
+      wordList=items;
+      const now=items.filter(x=>x.due<=day),wrong=items.filter(x=>x.wrong);
+      const filters=[["全部",items],["今日到期",now],["待订正",wrong],["已掌握",items.filter(x=>x.stage>=3)]];
+      draw(button("返回书架","home")+title("生字词本","按教材记录已核对的听写。跳过或待复核的字词不计入。")+
+        '<section class="card"><div class="zh-tools">'+home.books.filter(b=>items.some(x=>x.book===b.id)).map(b=>{
+          const due=now.filter(x=>x.book===b.id).length,bad=wrong.filter(x=>x.book===b.id).length;
+          return due||bad?'<div class="zh-word-group"><strong>'+esc(b.title)+'</strong><div class="zh-tools">'+
+            (due?button("复习到期字词 · "+due,"dueWords",b.id,true):"")+(bad?button("只练错词 · "+bad,"wrongWords",b.id,!due):"")+'</div></div>':"";
+        }).join("")+'</div><p class="meta">到期后独立写对，才会进入下一阶段。复习间隔为 1、3、7、14、30 天。当天订正后，次日再练。</p>'+
+        (items.length?'<div class="zh-tools"><label>查看 <select data-word-filter>'+filters.map(([name,results],i)=>'<option value="'+i+'">'+name+'（'+results.length+'）</option>').join("")+'</select></label>'+
+        '<label>查找 <input type="search" data-word-search placeholder="输入字词"></label></div><div data-word-list></div>':
+        '<p>还没有已核对的字词。先到课文或单元里做一次字词默写吧。</p>')+'</section>');
+      if(!items.length)return;
+      const selector=root.querySelector("[data-word-filter]"),search=root.querySelector("[data-word-search]"),list=root.querySelector("[data-word-list]");
+      const titles=new Map(home.books.map(b=>[b.id,b.title]));
+      const ids=new Map(items.map((x,i)=>[x,i]));
+      function render(limit=30){
+        const results=filters[Number(selector.value)][1].filter(x=>x.text.includes(search.value.trim()));
+        list.innerHTML=results.slice(0,limit).map(x=>'<div class="zh-row zh-term"><div><strong>'+esc(x.text)+'</strong> · '+levels[x.stage]+
+          (x.wrong?" · 待订正":"")+'<p class="meta">'+esc(titles.get(x.book))+' · 写对 '+x.correct+' / '+x.attempts+' 次 · '+
+          (x.due<=day?"已到期":"下次复习 "+esc(x.due))+'</p></div>'+button("再听写","singleWord",ids.get(x))+'</div>').join("")||'<p>没有符合条件的字词。</p>';
+        if(results.length>limit){
+          const next=document.createElement("button");next.className="outline";next.textContent="查看更多";
+          next.onclick=()=>render(limit+30);list.append(next);
+        }
+      }
+      selector.onchange=search.oninput=()=>render();render();
+    }
+    async function practiceWords(bookId,filter,selectedTerms=[]){
+      const {items,day}=await call("wordbook");
+      const terms=items.filter(x=>x.book===bookId&&(filter==="due"?x.due<=day:filter==="wrong"?x.wrong:selectedTerms.includes(x.text)));
+      book=home.books.find(b=>b.id===bookId);
+      if(!book||!terms.length)throw Error("这组字词已不在当前范围，请刷新生字词本。");
+      const limit=Math.min(20,filter==="due"?reviewCount():terms.length);
+      return guided(null,null,false,null,{items:terms.slice(0,limit),title:filter==="due"?"到期复习":filter==="wrong"?"只练错词":"再次听写"});
     }
     async function showReport() {
       const r=await call("report");
@@ -225,7 +273,8 @@ const chinesePractice = (() => {
       const metrics='<section class="card"><h2>我的语文成长</h2><p>今天有学习记录的分钟数 '+l.activeMinutes+' · 到期知识点 '+l.due+' · 作品 '+records.length+' 份</p>'+
         [...byKind].map(([k,[c,n,skills]])=>graph(k+" · "+skills.size+" 个知识点",c,n)+(skills.size<3?"<small>样本尚少</small>":"")).join("")+
         '<h3>教材进度</h3>'+(l.progress?.units||[]).map(u=>graph(u.book+" · "+u.title,u.done,u.total)).join("")+
-        '<h3>知识点复习</h3>'+l.mastery.map(m=>'<p>'+esc(m.skill)+' · '+["需要复习","初步认识","正在巩固","基本掌握","熟练掌握","熟练掌握"][m.stage]+' · '+m.due+'</p>').join("")+
+        '<h3>生字词本</h3><p>已练 '+l.reviews.wordCount+' 个 · 待订正 '+l.reviews.wrong+' 个 · 已掌握 '+l.reviews.mastered+' 个</p>'+button("查看生字词本","wordbook")+
+        '<h3>知识点复习</h3>'+button("查看复习安排","due")+l.mastery.map(m=>'<p>'+esc(m.skill)+' · '+levels[m.stage]+' · '+m.due+'</p>').join("")+
         '<h3>我的字词收藏</h3>'+l.saved.map((w,i)=>button(w.word,"saved",i)).join(" ")+
         '<h3>成长徽章</h3>'+l.badges.map(b=>'<p>'+esc(b.name)+' · '+esc(b.day)+'</p>').join("")+'</section>';
       root.querySelector(".zh-status").insertAdjacentHTML("beforebegin",metrics);
@@ -293,11 +342,16 @@ const chinesePractice = (() => {
           root.querySelector("[data-order]").textContent=order.map((i,n)=>(current.question.pairs?.[n]?current.question.pairs[n]+"—":"")+current.question.options[i]).join("　");
           if(order.length===current.question.options.length)await draft(order);return;
         }
-        if((zh==="daily"||zh==="due")&&(!book||!book.skills?.length)){
-          if(zh==="due")return showReport();
-          throw Error("这册教材可按原页学习，请点「开始阅读」。");
+        if(zh==="due"){await loadHome();return showReviews();}
+        if(zh==="wordbook")return showWordbook();
+        if(zh==="singleWord"){const w=wordList[+key];return practiceWords(w.book,"selected",[w.text]);}
+        if(zh==="dueWords"||zh==="wrongWords")return practiceWords(key,zh==="dueWords"?"due":"wrong");
+        if(zh==="dueSkills"){
+          book=home.books.find(b=>b.id===key);
+          return start({lessons:allLessons(),mode:"到期",kind:"综合",count:reviewCount()});
         }
-        if(zh==="daily"||zh==="due")return start({lessons:allLessons(),mode:zh==="daily"?"每日":"到期",kind:zh==="daily"?home.report.learning.settings.goal:"综合",count:home.report.learning.settings.count});
+        if(zh==="daily"||zh==="extra")return start({lessons:allLessons(),mode:zh==="daily"?"每日":"乱序",kind:home.report.learning.settings.goal,
+          count:zh==="daily"?home.report.learning.settings.count:home.daily.total});
         if(zh==="extractPage"){
           const s=await call("pageText",{book:book.id,lesson:lesson.id,revision:book.revision});
           if(!s.text)throw Error("这页未识别到文字，可继续翻阅原页。");
@@ -383,7 +437,7 @@ const chinesePractice = (() => {
       });
     };
     draw(title("语文练习")+"<p>正在读取教材…</p>");
-    run(async()=>{await loadHome();if(sessionStorage.getItem("zh-open-games")==="yes"){sessionStorage.removeItem("zh-open-games");queueMicrotask(()=>setTimeout(()=>root.querySelector('[data-zh="games"]')?.click(),0));}});
+    run(async()=>{await loadHome();if(entry?.session)return renderSession(await call("resume",{session:entry.session}));if(entry==="review")return showReviews();if(sessionStorage.getItem("zh-open-games")==="yes"){sessionStorage.removeItem("zh-open-games");queueMicrotask(()=>setTimeout(()=>root.querySelector('[data-zh="games"]')?.click(),0));}});
   }
-  return {open,summary};
+  return {open};
 })();

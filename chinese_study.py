@@ -11,6 +11,7 @@ import chinese_catalog as catalog
 import growth_trial
 import chinese_sources as sources
 import chinese_learning as learning
+import chinese_review
 import chinese_portfolio as portfolio
 import chinese_coach as coach
 import chinese_assessment as assessment
@@ -48,6 +49,11 @@ def initialize(db):
 
 def questions(book):
     return {q["id"]: q for lesson in catalog.lesson_list(book) for q in lesson["questions"]}
+
+
+def available_reviews(db, owner):
+    """Count actionable skills and due dictation terms without assembling the full report."""
+    return chinese_review.summary(db, owner)["total"]
 
 
 def learning_days(db, owner):
@@ -115,6 +121,52 @@ def session_view(db, owner, sid):
     return view, book, ids
 
 
+def _scope(key, revision, lesson_ids, kind, count, review, data):
+    parts=[key,revision,sorted(set(lesson_ids)),kind,count,review]
+    extras={k:data[k] for k in ("mode","game","difficulty","skill","reserve","variantOf") if k in data}
+    return catalog.encode(parts+([extras] if extras else []))
+
+
+def _daily_signature(scope, cfg):
+    plan={k:v for k,v in cfg.items() if k!="preferredBook"}
+    return hashlib.sha256((scope+catalog.encode(plan)).encode()).hexdigest()
+
+
+def match_book(books, grade, cfg, day):
+    term="下册" if 2<=date.fromisoformat(day).month<=7 else "上册"
+    same_grade=[b for b in books if b["grade"]==grade and b["id"]!="primary-recitations"]
+    recommended=min(same_grade,key=lambda b:(b["term"]!=term,b["rights"]!="家庭本地学习",b["id"]),default=None)
+    default=recommended["id"] if recommended else None
+    source="locked" if cfg["book"] else "manual" if cfg.get("preferredBook") else "auto"
+    chosen=cfg["book"] or cfg.get("preferredBook") or default
+    return dict(source=source,grade=grade,term=term,defaultBook=default,
+                book=next((b["id"] for b in books if b["id"]==chosen),None))
+
+
+def daily_card(db, owner, selected, cfg, day):
+    """Read the exact homepage set, including completions omitted by the resume list."""
+    if not selected or selected.get("skills")==[]:
+        return None
+    book=catalog.lookup(db,selected["id"],selected["revision"])
+    lessons=learning.allowed(db,owner,book)
+    if not any(l["questions"] for l in lessons):
+        return None
+    kind=cfg["goal"]
+    scope=_scope(book["id"],selected["revision"],[l["id"] for l in lessons],
+                 kind,cfg["count"],None,{"mode":"每日"})
+    existing=db.execute("""SELECT s.id,s.cursor,s.total FROM chinese_daily_sets d
+        JOIN chinese_sessions s ON s.id=d.session AND s.owner=d.owner
+        WHERE d.owner=? AND d.day=? AND d.signature=?""",
+        (owner,day,_daily_signature(scope,cfg))).fetchone()
+    if existing:
+        sid,cursor,total=existing
+    else:
+        sid,cursor=None,0
+        candidates=sum(1 for l in lessons for q in l["questions"] if kind=="综合" or q["kind"]==kind)
+        total=min(learning.daily_limit(cfg),candidates)
+    return dict(session=sid,cursor=cursor,total=total,complete=total>0 and cursor==total)
+
+
 def start(db, account, data):
     owner, grade = account[0], account[3]
     key = catalog.identifier(data.get("book"))
@@ -130,9 +182,7 @@ def start(db, account, data):
         catalog.identifier(review)
     count = data.get("count", 20)
     require(type(count) is int and 1 <= count <= 80, "题量应为 1 至 80。")
-    parts=[key,data.get("revision"),sorted(set(lesson_ids)),kind,count,review]
-    extras={k:data[k] for k in ("mode","game","difficulty","skill","reserve","variantOf") if k in data}
-    scope=catalog.encode(parts+([extras] if extras else []))
+    scope=_scope(key,data.get("revision"),lesson_ids,kind,count,review,data)
     old = db.execute("SELECT id,scope FROM chinese_sessions WHERE owner=? AND request=?", (owner,request)).fetchone()
     if old:
         require(old[1] == scope, "开题请求已用于另一范围。", 409)
@@ -147,9 +197,7 @@ def start(db, account, data):
         require(lesson_ids and set(lesson_ids) <= {l["id"] for l in lessons}, "请选择本册课文。")
     daily_signature=None
     if data.get("mode")=="每日":
-        plan_settings=learning.settings(db,owner)
-        plan_settings.pop("preferredBook",None)
-        daily_signature=hashlib.sha256((scope+catalog.encode(plan_settings)).encode()).hexdigest()
+        daily_signature=_daily_signature(scope,learning.settings(db,owner))
         existing=db.execute("SELECT session FROM chinese_daily_sets WHERE owner=? AND day=? AND signature=?",(owner,today(),daily_signature)).fetchone()
         if existing: return session_view(db,owner,existing[0])[0]
     candidates = [q for l in lessons if review or l["id"] in lesson_ids for q in l["questions"]
@@ -263,6 +311,8 @@ def student_action(db, account, data):
     action = data.get("action")
     if action == "report":
         return report(db,owner)
+    if action == "wordbook":
+        return dict(day=today(),items=chinese_review.words(db,owner))
     if action in ("unitContents", "unitAudio", "unitTargets", "unitInkInput"):
         import chinese_units
         return chinese_units.action(db,owner,data)
@@ -299,18 +349,13 @@ def student_action(db, account, data):
         bookmark=db.execute("SELECT book,lesson,page FROM chinese_bookmarks WHERE owner=?",(owner,)).fetchone()
         visible=bookmark and any(b["id"]==bookmark[0] and any(l["id"]==bookmark[1] for u in b["units"] for l in u["lessons"]) for b in books)
         day=today()
-        term="下册" if 2<=date.fromisoformat(day).month<=7 else "上册"
-        grade=account[3]
-        same_grade=[b for b in books if b["grade"]==grade and b["id"]!="primary-recitations"]
-        recommended=min(same_grade,key=lambda b:(b["term"]!=term,b["rights"]!="家庭本地学习",b["id"]),default=None)
-        default=recommended["id"] if recommended else None
-        source="locked" if cfg["book"] else "manual" if cfg.get("preferredBook") else "auto"
-        chosen=cfg["book"] or cfg.get("preferredBook") or default
-        match=dict(source=source,grade=grade,term=term,defaultBook=default,book=next((b["id"] for b in books if b["id"]==chosen),None))
+        match=match_book(books,account[3],cfg,day)
         match["cover"]=bool(match["book"] and not cfg["units"] and db.execute(
             "SELECT 1 FROM chinese_sources WHERE 'src-'||substr(id,1,20)=? AND extension IN ('.pdf','.jpg','.jpeg','.png')",
             (match["book"],)).fetchone())
-        return {"books":books,"match":match,"day":day,"active":active,"bookmark":dict(zip(("book","lesson","page"),bookmark)) if visible else None,
+        selected=next((b for b in books if b["id"]==match["book"]),None)
+        return {"books":books,"match":match,"day":day,"daily":daily_card(db,owner,selected,cfg,day),
+                "active":active,"bookmark":dict(zip(("book","lesson","page"),bookmark)) if visible else None,
                 "report":report(db,owner)}
     if action=="bookmark":
         key,rev,l=portfolio.scope(db,owner,data)
@@ -423,7 +468,8 @@ def handle(db, account, data, admin=False):
             with db:
                 require(db.execute("UPDATE chinese_sources SET status='queued',error='' WHERE id=? AND status='failed'",(data.get("id"),)).rowcount,"仅失败任务可重试。")
             return 200,{"ok":True}
-        read = data.get("action") in ("home","report","library","draft","lesson","resume","sample","recitationSample","unitReader")
+        read = data.get("action") in ("home","report","library","draft","lesson","resume","sample","recitationSample","unitReader",
+                                      "wordbook","workRead","workList","unitContents","unitAudio","unitTargets","unitInkInput")
         if not admin and data.get("action")=="draft":
             read = False
         with db:

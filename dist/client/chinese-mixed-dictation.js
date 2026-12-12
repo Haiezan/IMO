@@ -1,8 +1,8 @@
 "use strict";
 
-function chineseMixedDictation({host, title, items, node, btn, screen, notice, back, save, review}) {
+function chineseMixedDictation({host, title, items, node, btn, screen, notice, back, save, review, initialLimit=10}) {
   const selected=new Set(items.map(item=>item.text)), kinds=new Set(["字","词"]);
-  let method="田字格手写",limit=10,shuffle=true,pack=[],index=0,ink=[],answers=[],skipped,checked,photo="",request,player,gap=20;
+  let method="田字格手写",limit=initialLimit,shuffle=true,pack=[],index=0,ink=[],answers=[],skipped,checked,hinted,photo="",request,player,gap=20;
   const fieldset=title=>{const f=node("fieldset");f.append(node("legend",title));return f;};
   function option(parent,text,type,checked,change){
     const label=node("label"),input=node("input");input.type=type;input.checked=checked;
@@ -34,7 +34,7 @@ function chineseMixedDictation({host, title, items, node, btn, screen, notice, b
     const start=btn(actions,"开始默写",()=>{
       pack=chosen();
       if(shuffle)for(let i=pack.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[pack[i],pack[j]]=[pack[j],pack[i]];}
-      pack=pack.slice(0,limit);index=0;photo="";answers=pack.map(()=>"");skipped=new Set();checked=new Set();
+      pack=pack.slice(0,limit);index=0;photo="";answers=pack.map(()=>"");skipped=new Set();checked=new Set();hinted=new Set();
       ink=pack.map(x=>Array.from(x.text,()=>[]));
       request=Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
       question();
@@ -74,6 +74,7 @@ function chineseMixedDictation({host, title, items, node, btn, screen, notice, b
   async function submit(media){
     stop();
     const data={method,targets:pack.map(x=>x.text),skipped:[...skipped],request};
+    if(hinted.size)data.hinted=[...hinted];
     if(media)Object.assign(data,{media:media.split(",")[1],mime:"image/jpeg"});else data.answers=answers;
     review(await save(data));
   }
@@ -113,7 +114,7 @@ function chineseMixedDictation({host, title, items, node, btn, screen, notice, b
     },"pause");
     top.append(node("h1","听写"),node("strong",(index+1)+" / "+pack.length),progress);
     const current=pack[index];
-    stage.append(node("small",method+" · 听写"),node("h2","听中文，写出整个词语"));
+    stage.append(node("small",method+" · 听写"),node("h2",current.text.length===1?"听提示，写出一个字":"听中文，写出整个词语"));
     const controls=node("div"),status=node("small");controls.className="eng-row";stage.append(controls,status);
     const last=index===pack.length-1;
     const pacing=node("div");pacing.className="eng-row";stage.append(pacing);
@@ -179,6 +180,7 @@ function chineseMixedDictation({host, title, items, node, btn, screen, notice, b
     if(field)field.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();confirm.click();}};
     const result=node("p");result.setAttribute("role","status");result.className="eng-feedback";stage.append(result);
     const hint=btn(stage,"给我提示",()=>{
+      hinted.add(index);
       result.textContent="这个词有 "+Array.from(current.text).length+" 个字。"+
         (current.chars.length?"里面有本课生字「"+current.chars[0]+"」。":"");
     },"hint");

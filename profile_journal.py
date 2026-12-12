@@ -36,7 +36,7 @@ def save(db,uid,action,data):
     prefs=data.get("preferences")
     require(isinstance(prefs,dict) and set(prefs)==set(FIELDS[2:]),"请检查学习偏好。")
     subject,quantity,review,rate,reminder=(prefs[k] for k in FIELDS[2:])
-    require(subject in ("math","english") and type(quantity) is int and quantity in (3,5,10)
+    require(subject in ("math","english","chinese") and type(quantity) is int and quantity in (3,5,10)
             and review in ("standard","due") and rate in ("0.72","0.94","1.1")
             and isinstance(reminder,str) and (not reminder or re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]",reminder)),
             "偏好选项无效，请重新选择。")

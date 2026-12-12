@@ -35,7 +35,7 @@ const englishPractice = (() => {
     synchronize();
   }
 
-  function open() {
+  function open(entry) {
     if(active?.live()) return;
     leave();
     main.innerHTML = '<div class="eng"></div>';
@@ -554,7 +554,16 @@ const englishPractice = (() => {
     screen(head("英语练习","",false)+btn("home","刷新教材"));
     const reserved=goalSession;
     goalSession=null;
-    task(async()=>{await on.home();if(reserved && live()) await on.resume(reserved);});
+    const reviewCount=entry==="review" && globalThis.StudyPlan?.takeCount("english");
+    task(async()=>{
+      if(entry==="review" && !reviewCount && !reserved) return on.review();
+      await on.home();
+      if(!live()) return;
+      if(reserved) return on.resume(reserved);
+      if(reviewCount && home.book && home.today.due && available("mixed")) {
+        await start({filter:"due",count:reviewCount});
+      }
+    });
   }
   function openGoal(id) {goalSession=id;go("english");}
   return {open,leave,openGoal};

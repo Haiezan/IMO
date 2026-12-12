@@ -90,3 +90,10 @@
 .zh-dict-focus .eng-row:has(>input){width:100%}
 .zh-dict-focus .eng-row>input{min-height:44px;padding:.5rem .7rem}
 .zh-dict-focus button[hidden]{display:none}
+.zh-word-group{flex:1 1 17rem;min-width:0;padding:.5rem 0;overflow-wrap:anywhere}
+.zh-word-group .zh-tools{margin-top:.5rem}
+.zh-term{border-top:1px solid color-mix(in srgb,currentColor 12%,transparent);padding:.8rem 0}
+.zh-term>div{flex:1 1 12rem;min-width:0;overflow-wrap:anywhere}
+.zh-term strong{font-size:1.2rem}
+.zh-term p{margin:.3rem 0 0}
+.zh-study input[data-word-search]{max-width:100%;min-height:2.5rem}

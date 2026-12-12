@@ -88,6 +88,7 @@ class UnitStudyTests(unittest.TestCase):
         self.assertEqual(self.action("workSave",**payload)["id"],work["id"])
         version=work["versions"][0]
         self.assertIsNone(version["detail"]["rows"][0]["correct"])
+        self.assertEqual(self.action("wordbook")["items"],[])
         job=version["assessment"]["id"]
         with patch.object(chinese_assessment,"infer",return_value={"1":"山路","2":"待复核"}) as reader:
             self.assertTrue(chinese_assessment.run_one(self.db))
@@ -95,8 +96,10 @@ class UnitStudyTests(unittest.TestCase):
         feedback=self.action("assessmentStatus",id=job)
         self.assertEqual([r["correct"] for r in feedback["rows"]],[True,None])
         self.assertEqual(feedback["result"],"需复核")
+        self.assertEqual([w["text"] for w in self.action("wordbook")["items"]],["山路"])
         self.action("assessmentStatus",404,uid=self.other,id=job)
         self.action("mediaDelete",id=work["id"],version=1,attachmentVersion=1)
+        self.assertEqual(self.action("wordbook")["items"],[])
         self.action("assessmentStatus",404,id=job)
         self.assertIsNone(self.action("workRead",id=work["id"])["versions"][0]["mime"])
 

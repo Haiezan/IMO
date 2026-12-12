@@ -1,5 +1,9 @@
 async function homeView(view){
   view.append(node("h1","工作台"));
+  const weekly=panel("家庭学习周报");
+  weekly.classList.add("family-week");
+  view.append(weekly);
+  FamilyWeek.render(weekly);
   const data=await query("dashboard"),practice=routeUrl("accounts",{active:1,role:"all"});
   view.append(node("p","今日概况 · "+data.today+"（北京时间）","muted"),metrics([
     ["练习人数",data.students,practice],["作答次数",data.attempts,practice],["模型调用",data.usage.calls,routeUrl("usage",{days:1,tab:"calls"})],

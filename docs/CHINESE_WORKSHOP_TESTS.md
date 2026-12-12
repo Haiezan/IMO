@@ -85,11 +85,20 @@ python -m tools.check_chinese_ui
 python -m tools.check_chinese_ui --channel webkit
 python tools/check_chinese_workshop_ui.py --channel chrome
 python tools/check_chinese_workshop_ui.py --channel webkit
+python -m unittest test_chinese_review test_chinese_units
+python tools/check_chinese_review_ui.py --channel chrome
+python tools/check_chinese_review_ui.py --channel webkit
 & $py tools/check_chinese_book.py $gradeOnePdf
 & $py tools/check_chinese_models.py
 ```
 
 相关回归脚本位于 `tools/` 的 `check_navigation.py`、`check_math_center.py`、`check_english_ui.py`、`check_family_ui.py`、`check_sync_reload.py`、`check_ink_ui.py` 和 `check_park_ui.py`。使用文件路径运行这些脚本时可设置 `$env:PYTHONPATH=(Get-Location).Path`。
+
+### 每日进度、错词再练与到期复习
+
+以上 `check_chinese_review_ui.py` 命令会创建临时家庭，使用三页模拟教材和内置练习题。手机宽度为 390 像素，依次检查 8 题、2 分钟下的 4/4 完成状态、加练入口、键盘听写、只练错词、生字词本搜索、报告、跨科入口和到期听写。不需要私有教材、在线语音或模型服务。语音接口模拟暂不可用，真实音质和识读质量另行验收。
+
+服务端测试覆盖题量不足、换设备续练、切换家长范围、旧版单字订正和删除、词目去重、重复提交、提示、间隔复习与掌握度。照片测试在临时库使用固定识读结果，验证待复核项排除和删除附件后的重新统计。
 
 ### 2026-12-09 字词混选、手写与纸笔交卷
 

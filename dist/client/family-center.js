@@ -55,7 +55,8 @@ const AtlasCenter = (function () {
     ).join("")}</div>`;
   }
   function home() {
-    const d=daily(), s=stats(), done=d.ids.filter(id=>answered(d,id)).length, due=reviewPlan().ids.length;
+    const d=daily(), s=stats(), done=d.ids.filter(id=>answered(d,id)).length;
+    const entries=mistakeBook(), plan=reviewPlan("",entries), due=plan.ids.length;
     const today=new Date(), date=today.toLocaleDateString("zh-CN",{month:"long",day:"numeric",weekday:"long"});
     const points=Array.from({length:7},(_,i)=>{
       const t=new Date(today); t.setDate(t.getDate()-6+i);
@@ -63,9 +64,11 @@ const AtlasCenter = (function () {
       return {day,count:logs().filter(a=>a.day===day).length+(state.englishStudy?.week?.[day]||0)+(state.chineseStudy?.week?.[day]||0)};
     });
     const student=$("account-name").textContent;
-    const englishFirst=lan && studentProfile.preferences?.subject==="english";
+    const preferred=lan && studentProfile.preferences?.subject;
+    const firstSubject=({english:"英语",chinese:"语文"})[preferred];
     main.innerHTML = `<div class="atlas-intro"><div><p>${esc(date)} <span>·</span> ${cn[grade]}年级</p><h1 data-profile-greeting>${student?esc(student)+"，你好！":"我的成长中心"}</h1></div></div>
-      <section class="atlas-hero"><div><p>${icon("compass")} 今日探索</p><h2>${englishFirst?"教材英语":"每日奥数挑战"}</h2><p>${englishFirst?"进入教材学习与复习":"今天已完成 "+done+" / "+d.ids.length+" 道精选真题"}</p><button class="atlas-start" data-go="${englishFirst?"english":"daily"}">${englishFirst?"进入英语练习":done===d.ids.length?"查看今日成果":done?"继续练习":"开始今日练习"} <span aria-hidden="true">→</span></button></div></section>
+      <section class="atlas-hero"><div><p>${icon("compass")} 今日探索</p><h2>${firstSubject?"教材"+firstSubject:"每日奥数挑战"}</h2><p>${firstSubject?"进入教材学习与复习":"今天已完成 "+done+" / "+d.ids.length+" 道精选真题"}</p><button class="atlas-start" data-go="${firstSubject?preferred:"daily"}">${firstSubject?"进入"+firstSubject+"练习":done===d.ids.length?"查看今日成果":done?"继续练习":"开始今日练习"} <span aria-hidden="true">→</span></button></div></section>
+      ${lan?`<section class="atlas-panel study-plan" data-study-plan aria-label="今日学习计划" aria-busy="true" ${due?"data-review-queued":""}><p class="meta">正在整理今日学习计划…</p></section><div data-daily-coach></div>`:""}
       <div data-study-reminder class="atlas-panel" hidden></div><div class="atlas-homegrid"><section class="atlas-panel">${sectionHead("今天的安排",editTarget)}
       ${routeRow("shape","奥数练习",`每日任务已完成 ${done} / ${d.ids.length} 题`,"math")}
       ${lan?routeRow("calc","基础练习","按科目选择练习","basic")+routeRow("book","语文练习","读课文、认生字、练词语","chinese","amber"):""}
@@ -95,7 +98,10 @@ const AtlasCenter = (function () {
       start.onclick=()=>open(g?"goals":"learning");
     });
     const host=$("atlas-family-today"), summary=$("atlas-summary");
-    getData().then(data=>{
+    const family=getData();
+    globalThis.StudyPlan?.mount(main.querySelector("[data-study-plan]"),{done,goal:d.ids.length,preferred},family,plan,entries);
+    globalThis.DailyCoach?.mount(main.querySelector("[data-daily-coach]"));
+    family.then(data=>{
       if (!host.isConnected) return;
       const chores=data.tasks.filter(t=>t.category==="chore"&&t.day===data.today), other=data.tasks.filter(t=>t.category!=="chore"&&t.day===data.today);
       const describe = list => list.length?`已完成 ${list.filter(t=>t.status==="approved").length} / ${list.length} 项`:"今天暂无安排";
@@ -143,7 +149,7 @@ const AtlasCenter = (function () {
         ${t.separateWork?`<p>独立作品 · ${esc(t.separateWork)}</p>`:""}${t.linkedGoal?"<p>已关联学习目标，达成后自动记录。</p>":""}
         ${t.note?`<p class="atlas-note">我的记录 · ${esc(t.note)}</p>`:""}${checkinMedia(t)}${checkinScores(t)}</div>
         <div class="atlas-actions"><span class="atlas-status" data-status="${t.status}">${labels[t.status]||"待完成"}</span>
-        ${day&&t.category==="english"?navbutton("去练英语","english"):""}
+        ${day&&["english","chinese","math"].includes(t.category)?navbutton("去练"+category[t.category],t.category):""}
         ${check?button("打卡","checkin","primary"):""}${undo?button("撤销","undo","textbtn"):""}</div></article>`;
     }).join("");
     return inputs+(rows||'<p class="atlas-empty">这个类别还没有任务。</p>')+(pages>1?`<div class="atlas-pager">${taskPage>1?button("上一页任务","prevTask"):""}第 ${taskPage} / ${pages} 页${taskPage<pages?button("下一页任务","nextTask"):""}</div>`:"");

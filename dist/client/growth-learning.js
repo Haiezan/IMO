@@ -1,7 +1,7 @@
 "use strict";
 
 globalThis.GrowthLearning = (() => {
-  const titles={new:"新学",review:"到期巩固"}, domains={original:"奥数原题",basic:"基础练习",english:"教材英语"};
+  const titles={new:"新学",review:"到期巩固"}, domains={original:"奥数原题",basic:"基础练习",english:"教材英语",chinese:"教材语文"};
   const make = (tag,text) => {const node=document.createElement(tag); if(text!=null)node.textContent=text; return node;};
   function button(label,click) {
     const b=make("button",label); b.type="button";b.className="outline";b.addEventListener("click",click);return b;
@@ -58,7 +58,15 @@ globalThis.GrowthLearning = (() => {
             } else if (!parent) {
               tile.append(make("p","这次预约的奖励 · "+activityRewardText(goal.reward)));
               tile.append(button("进入这组练习",()=>{
-                if (goal.domain==="english") {englishPractice.openGoal(goal.session);return;}
+                if (goal.domain==="english") {
+                  StudyLoader.load("english").then(()=>{if(tile.isConnected)englishPractice.openGoal(goal.session);})
+                    .catch(()=>{if(tile.isConnected)msg.textContent="英语资源加载失败，请重试。";});
+                  return;
+                }
+                if (goal.domain==="chinese") {
+                  go("chinese",false,null,{session:goal.session});
+                  return;
+                }
                 const ids=goal.items.map(i=>i.item);
                 if (goal.domain==="basic") basicSubject=subjectOf(questionById(ids[0]));
                 const target={key:goal.session,title:label+"学习目标",ids};

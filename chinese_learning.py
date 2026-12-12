@@ -127,6 +127,10 @@ def badge(db,uid,name):
     db.execute("INSERT OR IGNORE INTO chinese_badges VALUES(?,?,?)",(uid,name,today()))
 
 
+def daily_limit(cfg):
+    return min(cfg["count"], max(1, 2 * cfg["minutes"]))
+
+
 def pick(db,uid,b,qs,d):
     mode=d.get("mode","顺序")
     require(mode in ("顺序","乱序","每日","到期","薄弱","游戏"),"练习模式无效。")
@@ -148,12 +152,16 @@ def pick(db,uid,b,qs,d):
         def rank(q):
             s=states.get((q["skill"],q["kind"]))
             return (0 if s and s[1]<=day else 1 if s and s[0]<2 else 2 if not s else 3)
-        if mode=="到期": qs=[q for q in qs if rank(q)==0]
+        if mode=="到期":
+            # A single answer reschedules the entire skill, not just one prompt.
+            unique={}
+            for q in qs:
+                if rank(q)==0: unique.setdefault((q["skill"],q["kind"]),q)
+            qs=list(unique.values())
         if mode=="薄弱": qs=[q for q in qs if (q["skill"],q["kind"]) in states and states[(q["skill"],q["kind"])][0]<2]
         qs.sort(key=rank)
         if mode=="每日":
-            cfg=settings(db,uid)
-            qs=qs[:min(cfg["count"],max(1,2*cfg["minutes"]))]
+            qs=qs[:daily_limit(settings(db,uid))]
     if mode in ("乱序","游戏"): random.SystemRandom().shuffle(qs)
     return qs
 
@@ -182,10 +190,12 @@ def progress(db,uid):
 
 
 def snapshot(db,uid):
+    import chinese_review
+    reviews=chinese_review.summary(db,uid)
     mastery=[dict(skill=s,kind=k,stage=st,attempts=n,correct=c,due=d,book=b) for s,k,st,n,c,d,b in
              db.execute("SELECT skill,kind,stage,attempts,correct,due,book FROM chinese_mastery WHERE owner=? ORDER BY due,skill",(uid,))]
     badges=[dict(name=n,day=d) for n,d in db.execute("SELECT name,day FROM chinese_badges WHERE owner=? ORDER BY day,name",(uid,))]
     saved=[dict(book=b,lesson=l,word=w) for b,l,w in db.execute("SELECT book,lesson,word FROM chinese_saved WHERE owner=? ORDER BY day DESC,word",(uid,))]
     counts=db.execute("""SELECT count(DISTINCT minute) FROM chinese_clock WHERE owner=? AND day=?""",(uid,today())).fetchone()[0]
     return dict(progress=progress(db,uid),trial=growth_trial.is_active(db,uid),mastery=mastery,badges=badges,saved=saved,activeMinutes=counts,settings=settings(db,uid),
-                due=sum(x["due"]<=today() for x in mastery),games=GAMES)
+                due=sum(reviews["skills"].values()),reviews=reviews,games=GAMES)

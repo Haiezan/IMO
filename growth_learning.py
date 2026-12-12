@@ -94,7 +94,10 @@ def math_choices(db,owner,grade,day):
         catalog=basic_grading.identities(grade,subject)
         used={catalog[q] for q in seen if q in catalog}
         basic=[]
+        core=basic_grading.core_catalog()
         for qid,content in catalog.items():
+            if core and not basic_grading.core_question(qid):
+                continue
             if content in used or "basic:"+content in known:
                 continue
             used.add(content)

@@ -382,7 +382,7 @@ async function gamePage() {
           '<span>'+item.description+'</span><small class="park-record">'+(best[key]||(hubRecords?"尚无通关纪录":hubFailed?"纪录暂未读取":"正在读取纪录…"))+'</small></span>'+
           '<span class="park-entry-foot"><small>'+(key==="flight"?"免费":priceLabel(["duel","skyline"].includes(key)?"ai":key)+" / 局")+'</small>'+
           (hubRecords?.recent[key]?'<small>上次 '+dateLabel(hubRecords.recent[key])+'</small>':'')+'<b aria-hidden="true">↗</b></span></button>').join("")+'</div>'+
-        (typeof chinesePractice!=="undefined"&&lan?'<div class="zh-launch"><button type="button" data-go="chinese" data-zh-park>趣味语文</button></div>':'')+
+        (lan?'<div class="zh-launch"><button type="button" data-go="chinese" data-zh-park>趣味语文</button></div>':'')+
         (hubFailed?'<p role="status">个人纪录暂时无法读取。 '+btn("重试","retry-hub")+'</p>':'')+
         '<label class="park-audio-level">播放音量 <input type="range" min="0" max="100" step="5" value="'+duelAudio.volume+'"><output>'+duelAudio.volume+'%</output></label></section>';
       const slider=box.querySelector(".park-audio-level input");

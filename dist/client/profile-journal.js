@@ -18,7 +18,7 @@ const profileJournal=(()=>{
       input.value=String(prefs[name]);wrap.append(input);form.append(wrap);
     }
     form.append(el("h2","个人设置"),el("p","学习偏好随账号保存。"));
-    select("首页首选练习","subject",[["math","每日奥数"],["english","教材英语"]]);
+    select("首页首选练习","subject",[["math","每日奥数"],["chinese","教材语文"],["english","教材英语"]]);
     select("奥数专项默认题量","quantity",[[3,"3 题"],[5,"5 题"],[10,"10 题"]]);
     select("英语首页推荐","review",[["standard","按学习计划"],["due","优先到期复习"]]);
     select("英语课文默认语速","rate",[["0.72","慢"],["0.94","标准"],["1.1","快"]]);
@@ -81,7 +81,7 @@ const profileJournal=(()=>{
         }
         cursor=result.next;more.hidden=!cursor;more.textContent="加载更多";
         status.textContent=shown.size?"":"完成一次学习后，这里会留下第一条足迹。";
-        if(!shown.size)status.append(button("去练习",()=>{dialog.close();go(p.style.personalization.subject==="english"?"english":"math");}));
+        if(!shown.size)status.append(button("去练习",()=>{dialog.close();go(p.style.personalization.subject);}));
       }catch(error){status.textContent=error.message;more.hidden=false;more.textContent="重试";}
       finally{more.disabled=false;loading=false;}
     }

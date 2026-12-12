@@ -90,7 +90,10 @@ function basicSlots(subject, today = dayKey()) {
 let basicSubject="math", basicTopic="";
 function subjectOf(q){return q?.subject || "math";}
 function basicPool(today=dayKey()) {
-  const bank=subjectBank(grade,basicSubject);
+  // Keep every ID in subjectBank for restored sessions, the wallet and reviews.
+  const all=subjectBank(grade,basicSubject);
+  const bank=globalThis.document?.documentElement?.dataset?.basicCatalog==="core"
+    ? all.filter(q=>!/-((more|skill)\d+|(gap|spell|listen)([2-9]\d|\d{3,}))$/.test(q.id)):all;
   if(basicSubject!=="math")return bank;
   const daily=Array.from({length:BASIC_LIMIT},(_,i)=>questionById("basic-"+today+"-"+grade+"-"+(i+1)));
   return daily.concat(bank);

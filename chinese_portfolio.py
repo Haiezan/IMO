@@ -228,17 +228,25 @@ def save(db,account,d):
     if kind=="课内字词默写":
         import chinese_units
         require(not d.get("id"),"请新开一轮字词默写。")
-        unit,lessons=chinese_units.selected(db,uid,d)
-        require(l["id"]==lessons[0]["anchor"],"默写课文与教材不一致。",409)
-        words=chinese_units.targets(lessons,d.get("mode"),d.get("sourceChars"))
         expected=d.get("targets")
+        retry=d.get("mode")=="字词复习"
+        if retry:
+            import chinese_review
+            require(d.get("method") is not None,"请选择复习方式。")
+            words=chinese_review.review_pool(db,uid,key,l["id"],expected)
+            unit,label="生字词本","复习"
+        else:
+            unit,lessons=chinese_units.selected(db,uid,d)
+            require(l["id"]==lessons[0]["anchor"],"默写课文与教材不一致。",409)
+            words=chinese_units.targets(lessons,d.get("mode"),d.get("sourceChars"))
+            label=lessons[0]["title"] if d.get("first") else ""
         if d.get("method") is None:
             start=d.get("offset")
             require(type(start) is int and 0<=start<len(words) and start%8==0,"默写组次无效。")
             require(expected==[w["text"] for w in words[start:start+8]],"教材字词已更新，请重开本组。",409)
         else:
             allowed={w["text"] for w in words}
-            limit=20 if d["mode"]=="整词" else 8
+            limit=20 if retry or d["mode"]=="整词" else 8
             require(isinstance(expected,list) and 1<=len(expected)<=limit and
                     all(isinstance(w,str) and w in allowed for w in expected) and
                     len(set(expected))==len(expected),f"请选择本课或单元的 1 至 {limit} 个不同字词。")
@@ -259,8 +267,17 @@ def save(db,account,d):
             text=""
         for i in skipped:
             rows[i].update(answer="",correct=False,skipped=True)
-        detail=dict(rows=rows,unit=d.get("unit"),first=d.get("first"),mode=d["mode"],method=method,offset=d.get("offset",0))
-        label=lessons[0]["title"] if d.get("first") else ""
+        hinted=d.get("hinted",[])
+        require(isinstance(hinted,list) and len(hinted)<=len(expected) and
+                all(type(i) is int and 0<=i<len(expected) for i in hinted),"提示题号无效。")
+        for i in hinted:
+            rows[i]["hinted"]=True
+        if retry:
+            for row,item in zip(rows,words):
+                row["source"]=item["source"]
+        from_lesson=retry or d.get("lessonOnly") is True
+        detail=dict(rows=rows,unit=None if from_lesson else d.get("unit"),first=None if from_lesson else d.get("first"),
+                    mode=d["mode"],method=method,offset=d.get("offset",0))
         title=" · ".join(filter(None,(unit,label,"字词默写")))[:100]
     elif kind=="生字默写":
         char=d.get("char")

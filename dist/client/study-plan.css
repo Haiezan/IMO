@@ -1,0 +1,54 @@
+.study-plan {margin-top:var(--gap);min-height:194px}
+.study-plan[aria-busy] {min-height:268px}
+.study-plan[aria-busy][data-review-queued] {min-height:340px}
+.study-plan button,[data-daily-coach] :is(button,summary) {scroll-margin-block:12px calc(72px + env(safe-area-inset-bottom))}
+[data-daily-coach] summary {font-weight:600;color:var(--brand);padding-block:10px;margin-block:-10px}
+[data-daily-coach] details[open] p {margin-block:.6rem}
+[data-daily-coach] [role="status"]:not(:empty) {margin-top:.65rem}
+.study-plan .atlas-section {flex-wrap:wrap;gap:8px}
+.study-goals {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:10px}
+.study-goals button {display:grid;grid-template-columns:1fr auto;gap:.55rem;color:var(--ink);background:var(--surface-2);text-align:left;align-items:center;padding:12px 14px;border:1px solid transparent;border-radius:10px;font-size:.9rem}
+.study-goals button:hover {border-color:var(--brand)}
+.study-goals b {font-size:.82rem;color:var(--brand);font-variant-numeric:tabular-nums}
+.study-goals progress {grid-column:1/-1;height:7px;width:100%;accent-color:var(--brand)}
+.study-plan>small {display:block;margin-top:8px}
+.study-review {margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
+.study-review h3 {font-size:1rem}
+.study-review .atlas-section {margin:0 0 5px}
+.study-review label {font-size:.875rem;color:var(--muted)}
+.study-review select {padding:5px 8px;min-height:36px}
+.study-review [data-study-list] {display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:8px}
+.study-row {display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:.6rem 0}
+.study-row small {display:block;font-size:.8rem;line-height:1.5;margin-top:4px}
+.study-row button {flex:none;font-size:.9rem}
+@media(min-width:641px) {
+  html[data-lan] #main[aria-busy=true]~.sound-preference {visibility:hidden}
+  .study-review [data-study-list]:has(.study-row+.study-row) {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(184px,100%),1fr));gap:14px}
+  .study-row:not(:only-child) {flex-direction:column;align-items:start;gap:12px}
+  .study-row:not(:only-child) button {width:100%}
+}
+@media(max-width:790px) {
+  html[data-lan] .stage>header .account-strip {min-height:30px;gap:6px}
+  html[data-lan] #account-name {flex:1 1 18px;min-width:0}
+  html[data-lan] #mobile-nav {min-height:58px}
+}
+@media(max-width:640px) {
+  html[data-lan] #main>.atlas-hero {min-height:166px;padding:15px 19px}
+  html[data-lan] #main>.atlas-hero h2 {margin:3px 0;font-size:25px}
+  html[data-lan] #main>.atlas-hero .atlas-start {margin-top:10px}
+  .study-plan {padding:13px;margin-top:12px}
+  .study-plan[aria-busy][data-review-queued] {min-height:420px}
+  .study-plan>.atlas-section {margin-bottom:8px}
+  .study-goals {grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .study-goals button {grid-template-columns:1fr;gap:4px;padding:9px 10px}
+  .study-review {padding-top:8px;margin-top:10px}
+  .study-row {padding:.35rem 0}
+  .study-row button {font-size:.8rem;padding:.45rem .55rem}
+  .study-row strong {font-size:.9rem}
+  .study-row small {font-size:.75rem}
+  .study-row + .study-row {border-top:1px solid var(--line)}
+}
+@media(min-width:355px) and (max-width:640px) {
+  .study-goals button {grid-template-columns:1fr auto;padding:10px 8px}
+  .study-goals b {font-size:.76rem}
+}
