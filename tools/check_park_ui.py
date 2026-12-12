@@ -45,7 +45,8 @@ def run(browser, url, cookie, token, idle_only):
             page.get_by_role("button",name="策略",exact=True).click()
             expect(page.locator(".park-entry")).to_have_count(2)
             page.get_by_role("button",name="全部",exact=True).click()
-            expect(page.locator(".park-entry")).to_have_count(6)
+            expect(page.locator(".park-entry")).to_have_count(7)
+            expect(page.locator('[data-park="open-chase"]')).to_be_visible()
             for width,height in [(1366,900),(768,1024),(390,844)]:
                 page.set_viewport_size(dict(width=width,height=height))
                 assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")

@@ -44,6 +44,8 @@ python -m venv .venv
 
 ## 家庭任务、积分和游戏时间
 
+家庭版在「游戏乐园 → 生死时速」提供[三维打字追逐](docs/games/speed-chase.md)，也可直接访问 `/#chase`。浏览器需要支持 WebGL 2。手机和平板可直接点按屏幕键盘，触屏和实体键盘分别统计成绩。普通打字只积累游戏金币和成就。教材盲拼按英语练习原规则结算，家长设置的教材范围、入园条件和游戏时长继续生效。
+
 - **批量安排。** 管理员进入「家庭任务 → 批量安排任务」，勾选多个孩子或全选学生。全选包含所有普通学生，管理员和测试账号不在名单内。可以手动添加任务，也可以填写提示词和生成数量。例如输入「每天阅读 10 分钟、练英语口语 5 分钟、整理书桌 5 分钟」，选择生成 3 项。每批最多 10 项。模型不可用时会提供模板草稿，请逐项核对完成条件、开始日期、重复方式和审核要求。
 - **核对分配。** 先点「核对分配」，检查名单和任务，再点「确认分配」。每名孩子收到同一份任务清单，按自己的积分规则独立打卡和计分。若任一孩子分配后超过 30 项有效计划，整批都不会分配。可以减少任务、调整名单或先归档该孩子的旧计划。
 - **家长安排。** 在「家庭任务」选择孩子，填写任务名称、可检查的完成条件、预计用时、起始日和难度。可安排一次或每天重复。「家长审核」要求家长逐次确认。「AI 达标自动确认」仅在 AI 判定达标时自动确认，其余交给家长。「根据日程起草一个小任务」会结合当天安排与剩余时间，用本机 Ollama 生成可修改的草稿。模型不可用时会标明使用了规则建议。只有家长分配后孩子才会看到。
@@ -74,6 +76,8 @@ python tools/check_family_insights.py
 python tools/check_navigation.py
 python tools/check_math_center.py
 python tools/check_park_ui.py
+python tools/check_speed_chase.py
+python tools/check_speed_chase.py --touch
 python tools/check_magic_board.py
 python tools/check_magic_ui.py
 python tools/check_magic_admin.py

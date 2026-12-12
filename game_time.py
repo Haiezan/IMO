@@ -59,6 +59,14 @@ def clock_source(db, owner, client):
     return tuple(row) if row else None
 
 
+def register_source(db, owner, client, source, now):
+    """Associate a tab with an accepted activity, without starting its timer."""
+    require(isinstance(client, str) and 1 <= len(client) <= 80, "请重新进入游戏乐园。")
+    db.execute("INSERT OR REPLACE INTO park_clock_sources VALUES(?,?,?,?,?)",
+               (owner, client, *source, now))
+    db.execute("DELETE FROM park_clock_sources WHERE owner=? AND touched<?", (owner, now - 86400))
+
+
 def heartbeat(db, owner, grade, client, activity, stop):
     require(isinstance(client, str) and 1 <= len(client) <= 80, "请重新进入游戏乐园。")
     require(activity is None or (isinstance(activity, str) and 1 <= len(activity) <= 80), "请重新进入游戏乐园。")
@@ -72,7 +80,7 @@ def heartbeat(db, owner, grade, client, activity, stop):
         known = clock_source(db, owner, client)
         if known and known[0] == grade:
             activity = known[1]
-    if activity in ("skyline-district", "skyline-tower"):
+    if activity in ("skyline-district", "skyline-tower", "chase"):
         # A late pulse from the previous mode must not take over this tab's current clock.
         if clock_source(db, owner, client) != (grade, activity):
             return
@@ -107,9 +115,7 @@ def pulse(db, owner, client, stop=False, *, source=None, stop_room=False):
     elif previous and previous[0] == client and active_source == source and now <= previous[2] - LEASE//2:
         return
     elif source:
-        db.execute("INSERT OR REPLACE INTO park_clock_sources VALUES(?,?,?,?,?)",
-                   (owner, client, *source, now))
-        db.execute("DELETE FROM park_clock_sources WHERE owner=? AND touched<?", (owner, now - 86400))
+        register_source(db, owner, client, source, now)
     if previous:
         for day, seconds in intervals(previous[1], min(now, previous[2])):
             db.execute("""INSERT INTO park_time_days VALUES(?,?,?) ON CONFLICT(owner,day)

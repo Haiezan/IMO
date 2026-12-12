@@ -5,6 +5,7 @@ const parkApps = {
   draw_guess:{name:"你画我猜",group:"创作",tags:["多人"],difficulty:"2–6 人",description:"轮流画，抢着猜！邀请朋友，或者请 AI 画友一起玩。"},
   skyline:{name:"摩天之城",group:"建造",tags:["休闲"],difficulty:"两种玩法",description:"经营河畔街区，或在摩天大楼挑战单塔高度。"},
   flight:{name:"纸翼穿风",group:"反应",tags:["休闲"],difficulty:"渐进挑战",description:"轻点抬升纸飞机，在彩纸门之间找到飞行节奏。"},
+  chase:{name:"生死时速",group:"打字",tags:["反应"],difficulty:"三维追逐",description:"敲对按键，冲过六大街区。扮演警察追捕，或背上行囊逃跑。"},
   pairs:{name:"翻牌配对",group:"记忆",difficulty:"三级可选",description:"记住翻开的伙伴，找齐每一对相同的图案。"},
   maze:{name:"伙伴迷宫",group:"益智",difficulty:"两条路线",description:"带伙伴取钥匙出迷宫，也可以挑战双目标，比较先走哪一站更省步。"},
   duel:{name:"伙伴对决",group:"策略",difficulty:"实时与回合",description:"双伙伴出战 3D 擂台，也可和好友轮流过招。"},
@@ -110,24 +111,29 @@ async function gamePage() {
   function clockActivity(){
     if(data?.game?.phase==="play")return data.game.id;
     if(box.querySelector(".flight-stage"))return "flight";
+    if(box.querySelector(".sc-game"))return "chase";
     const skyline=box.querySelector(".sky-game");
     if(skyline)return skyline.dataset.skyMode?"skyline-"+skyline.dataset.skyMode:"skyline";
   }
   async function syncPlayClock(){
     if(!live()||clockBusy)return;
-    const active=!document.hidden && ((data?.game?.phase==="play" && !data.game.paused) || Boolean(box.querySelector('.sky-game[data-playing="true"],.flight-pause:not([hidden])')));
+    const active=!document.hidden && ((data?.game?.phase==="play" && !data.game.paused) || Boolean(box.querySelector('.sky-game[data-playing="true"],.sc-game[data-playing="true"],.flight-pause:not([hidden])')));
     if(!active&&!lastClockActive)return;
     if(active)lastClockActivity=clockActivity();
     clockBusy=true;lastClockActive=active;
     try{
       const value=await requestGame({op:active?"parkPulse":"parkStop",clockActivity:lastClockActivity});
-      if(live()&&data){data.playTime=value;showClock(value);}
+      if(live()&&data){
+        data.playTime=value;showClock(value);
+        if(active && value.remainingSeconds===0)
+          box.querySelector('.sc-game[data-playing="true"]')?.dispatchEvent(new Event("park-limit"));
+      }
     }catch{/* The host enforces the limit again at the next game action. */}
     finally{clockBusy=false;}
   }
   const meterTimer=setInterval(syncPlayClock,8000);
   const stopClock=()=>{
-    if(lastClockActive||data?.game?.phase==="play"||box.querySelector('.sky-game[data-playing="true"],.flight-pause:not([hidden])')){
+    if(lastClockActive||data?.game?.phase==="play"||box.querySelector('.sky-game[data-playing="true"],.sc-game[data-playing="true"],.flight-pause:not([hidden])')){
       lastClockActive=false;requestGame({op:"parkStop",clockActivity:clockActivity()||lastClockActivity}).catch(()=>{});
     }
   };
@@ -368,9 +374,17 @@ async function gamePage() {
         (key!=="magic_paintbrush" || data.magicPaintbrush) && (key!=="draw_guess" || data.drawGuess));
       const groups=["全部",...new Set(library.flatMap(([,item])=>[item.group,...(item.tags||[])]))];
       const pairs=Object.entries(data.pairBests||{}).filter(([,score])=>score);
+      const chase=hubRecords?.chase;
+      let touch=matchMedia("(pointer:coarse)").matches;
+      try{
+        const mode=JSON.parse(localStorage.getItem(cacheKey+":chase-settings"))?.inputMode;
+        if(mode)touch=mode==="touch";
+      }catch{}
+      const stage=touch?chase?.touchStage:chase?.stage, wpm=touch?chase?.touchBestWpm:chase?.bestWpm;
       const best={
         magic_paintbrush:data.magicPaintbrush==="archive"?"仅查看和下载":"原画与新图分别存放",
         draw_guess:"私人房间 · 可添加 AI 画友",
+        chase:chase?(touch?"触屏":"键盘")+"第 "+(stage||1)+" 阶段 · "+(wpm?"最佳 "+wpm+" WPM":"尚无速度纪录"):"",
         pairs:pairs.map(([key,n])=>pairTitles[key]+"最佳 "+n+" 次配对").join(" · "),
         flight:hubRecords?.flight!=null?"个人最佳 "+hubRecords.flight+" 分":flightBest?"本机最佳 "+flightBest+" 分":"",
         skyline:[hubRecords?.population?"街区 "+hubRecords.population+" 人":"",hubRecords?.towerHeight?"单塔 "+hubRecords.towerHeight+" 米":""].filter(Boolean).join(" · "),
@@ -387,7 +401,7 @@ async function gamePage() {
         '<div class="park-shelf">'+items.map(([key,item])=>'<button type="button" class="park-app park-entry" data-park="open-'+key+'">'+
           '<span class="park-cover">'+appIcon(key)+'</span><span class="park-summary"><small>'+item.group+' · '+item.difficulty+'</small><strong>'+item.name+'</strong>'+
           '<span>'+item.description+'</span><small class="park-record">'+(best[key]||(hubRecords?"尚无通关纪录":hubFailed?"纪录暂未读取":"正在读取纪录…"))+'</small></span>'+
-          '<span class="park-entry-foot"><small>'+(key==="magic_paintbrush"?"绘画免门票":["draw_guess","flight"].includes(key)?"免费":priceLabel(["duel","skyline"].includes(key)?"ai":key)+" / 局")+'</small>'+
+          '<span class="park-entry-foot"><small>'+(key==="chase"?"免费 · 继续游戏":key==="magic_paintbrush"?"绘画免门票":["draw_guess","flight"].includes(key)?"免费":priceLabel(["duel","skyline"].includes(key)?"ai":key)+" / 局")+'</small>'+
           (hubRecords?.recent[key]?'<small>上次 '+dateLabel(hubRecords.recent[key])+'</small>':'')+'<b aria-hidden="true">↗</b></span></button>').join("")+'</div>'+
         (lan?'<div class="zh-launch"><button type="button" data-go="chinese" data-zh-park>趣味语文</button></div>':'')+
         (hubFailed?'<p role="status">个人纪录暂时无法读取。 '+btn("重试","retry-hub")+'</p>':'')+
@@ -398,6 +412,23 @@ async function gamePage() {
         hubPending=true;
         requestGame({op:"hub"}).then(reply=>{hubRecords=reply;}).catch(()=>{hubFailed=true;}).finally(()=>{
           hubPending=false;if(live()&&!screen&&box.querySelector(".park-library"))lobby();
+        });
+      }
+      return;
+    }
+    if(screen==="chase"){
+      if(!box.querySelector(".sc-game")){
+        box.setAttribute("aria-live","off");
+        const report=Boolean(sessionStorage.getItem(cacheKey+":chase-report"));
+        sessionStorage.removeItem(cacheKey+":chase-report");
+        releaseMiniGame=window.mountSpeedChase(box,{
+          request:requestGame,live,report,clock:syncPlayClock,stopClock,
+          speech:async volume=>{
+            if(typeof StudyLoader!=="undefined")await StudyLoader.load("chaseSpeech");
+            return englishMedia.create(owner,volume);
+          },
+          storageKey:cacheKey+":chase-settings",
+          settled:result=>{if(result.points||result.xp)synchronize();}
         });
       }
       return;

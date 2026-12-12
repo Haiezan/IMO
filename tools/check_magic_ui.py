@@ -68,7 +68,7 @@ def exercise(browser, base, dbpath, images):
         login()
         page.goto(base)
         page.locator('nav [data-go="games"]:visible').first.click()
-        expect(page.locator(".park-entry")).to_have_count(7)
+        expect(page.locator(".park-entry")).to_have_count(8)
         page.locator('[data-park="open-magic_paintbrush"]').click()
         expect(cmd("free")).to_be_visible()
         check_viewport("home")

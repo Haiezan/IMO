@@ -43,7 +43,7 @@ def sample(browser, url, token, enabled):
         nav.click()
         page.wait_for_function("Number.isFinite(window.parkReadyMs)")
         page.wait_for_load_state("networkidle")
-        assert page.locator(".park-entry").count() == (7 if enabled else 6)
+        assert page.locator(".park-entry").count() == (8 if enabled else 7)
         page.wait_for_function("!syncing && !pendingRows().length")
         with page.expect_response(lambda r: r.request.method=="GET" and r.url.endswith("/api/progress")) as result:
             stats = page.evaluate("""async () => {

@@ -90,6 +90,16 @@ const studentProfile = (() => {
     const [edit,avatar] = host.querySelectorAll("button");
     edit.onclick = () => editor(host,p,false);
     avatar.onclick = () => editor(host,p,true);
+    if(lan){
+      const report=document.createElement("button");
+      report.type="button";report.className="outline";report.textContent="打字报告";
+      report.onclick=()=>{
+        sessionStorage.setItem(cacheKey+":park-app:"+grade,"chase");
+        sessionStorage.setItem(cacheKey+":chase-report","1");
+        go("games");
+      };
+      host.querySelector(".profile-actions").append(report);
+    }
     if(document.documentElement.dataset.magic){
       const shelf=document.createElement("button");
       shelf.type="button";shelf.className="outline";shelf.textContent="我的魔法作品馆";

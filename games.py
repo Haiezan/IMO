@@ -12,6 +12,7 @@ import expedition_field
 import expedition_combo
 import duel_strategy
 import game_time
+import speed_chase
 import park_puzzles
 import partner_game
 from park_puzzles import PAIR_COUNTS, maze_board
@@ -32,7 +33,7 @@ def game_prices(now=None):
     return dict.fromkeys(PRICE, 0) if day == FREE_DAY else dict(PRICE)
 
 
-SCHEMA = partner_game.SCHEMA + skyline.SCHEMA + paper_flight.SCHEMA + game_time.SCHEMA + park_puzzles.SCHEMA + """
+SCHEMA = partner_game.SCHEMA + skyline.SCHEMA + paper_flight.SCHEMA + game_time.SCHEMA + park_puzzles.SCHEMA + speed_chase.SCHEMA + """
 CREATE TABLE IF NOT EXISTS park_settings(id INTEGER PRIMARY KEY CHECK(id=1), entertainment INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS games(id TEXT PRIMARY KEY, state TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS game_members(owner TEXT, grade INTEGER, game TEXT,
@@ -618,6 +619,15 @@ def command(db,account,d,wallet,*,growth_preview=False):
     grade, op = d.get("grade"),d.get("op")
     require(type(grade) is int and 1<=grade<=8,"年级无效。")
     require(isinstance(op,str),"请选择有效的游戏操作。")
+    if op in ("chaseStatus", "chaseStart", "chaseSettle", "chaseEnglish"):
+        from family_growth import Invalid
+        require(len(account)<4 or grade==account[3], "请选择账号所属年级。")
+        with db:
+            db.execute("BEGIN" if op in ("chaseStatus", "chaseEnglish") else "BEGIN IMMEDIATE")
+            try:
+                return speed_chase.command(db,uid,grade,d,lambda: eligibility(db,uid,grade,wallet)[0])
+            except Invalid as error:
+                raise Rule(str(error)) from error
     if op in ("skyName", "skyRename"):
         require(len(account)<4 or grade==account[3], "请选择账号所属年级。")
         return skyline.skyline_plaques.command(db, (uid, grade), d, skyline.district_windows, skyline.grade_offset)
@@ -627,7 +637,7 @@ def command(db,account,d,wallet,*,growth_preview=False):
         with db:
             db.execute("BEGIN")
             if op == "hub":
-                return game_time.hub(db, uid, grade)
+                return dict(game_time.hub(db, uid, grade), chase=speed_chase.summary(db,uid))
             if op == "flightResume":
                 return paper_flight.command(db,uid,grade,d,wallet,eligibility,revive_flight)
             require(len(account)<4 or grade==account[3], "请选择账号所属年级。")
@@ -852,7 +862,7 @@ def command(db,account,d,wallet,*,growth_preview=False):
         album=[display_keepsake(card) for card in expedition.keepsakes(db,uid)]
         return dict(duelFormats=DUEL_FORMATS,duelRules=DUEL_RULES,pairBests=pair_bests,walked=walked,expandedSkills=True,elementalEnabled=True,relayEnabled=True,entertainmentMode=entertainment,prices=prices,freeUntil=int(datetime(2026,11,27,tzinfo=BEIJING).timestamp()) if not entertainment and prices["ai"]==0 else None,
                     puzzleBests=park_puzzles.records(db,uid,grade),puzzleRules=park_puzzles.PUBLIC_RULES,
-                    skylineEnabled=True,challenge=challenge,game=display_room(db,g,i) if g else None, unlocked=unlocked,balance=balance,
+                    skylineEnabled=True,chaseEnabled=True,challenge=challenge,game=display_room(db,g,i) if g else None, unlocked=unlocked,balance=balance,
                     duelBadges=[r[0] for r in db.execute("SELECT DISTINCT badge FROM duel_badges WHERE owner=? ORDER BY badge",(uid,))],
                     lessonUsed=bool(db.execute("SELECT 1 FROM progress WHERE owner=? AND name=?",(uid,f"lesson:{grade}")).fetchone()),
                     expeditionCard=album[0] if album else None,expeditionCards=album,expeditionBoons=expedition.BOON_DESCRIPTIONS,

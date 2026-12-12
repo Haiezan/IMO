@@ -9,6 +9,7 @@ const parkAppFiles = {
   duel:["duel-effects.js"],
   expedition:["duel-effects.js","expedition-story.js","expedition-effects.js","expedition-preview.js","expedition-field.js","expedition.js"],
   flight:["paper-flight.css","paper-flight-scenery.js","paper-flight-gates.js","paper-flight.js"],
+  chase:["speed-chase/game.css","speed-chase/main.js"],
   skyline:["skyline.css","skyline-scenery.js","skyline-art.js","skyline-voyage.js","skyline-map.js","skyline.js"]
 };
 const readyParkApps = new Set();
@@ -18,9 +19,14 @@ function parkResource(file) {
       const css = file.endsWith(".css");
       const tag = document.createElement(css ? "link" : "script");
       const url=parkAppFiles.skyline.includes(file) ? file+"?v=20261212-skyline2" :
+        parkAppFiles.chase.includes(file) ? file+"?v=20261213-touch1" :
         parkAppFiles.flight.includes(file) ? file+"?v=20261212-flight1" : file;
       if (css) { tag.rel = "stylesheet"; tag.href = url; }
-      else { tag.async = false; tag.src = file==="games.js" ? file+"?v=20261213-isles1" : file.startsWith("guess-") ? file+"?v=20261212-guess1" : file.startsWith("magic-") ? file+"?v=20261212-magic3" : url; }
+      else {
+        if (file==="speed-chase/main.js") tag.type="module";
+        tag.async = false;
+        tag.src = file==="games.js" ? file+"?v=20261213-touch1" : file.startsWith("guess-") ? file+"?v=20261212-guess1" : file.startsWith("magic-") ? file+"?v=20261212-magic3" : url;
+      }
       tag.onload = resolve;
       tag.onerror = () => { parkResources.delete(file); tag.remove(); reject(Error(file)); };
       document.head.append(tag);

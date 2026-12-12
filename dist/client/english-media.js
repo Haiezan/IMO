@@ -22,7 +22,7 @@ const englishMedia = (() => {
       "识别出的单词和原文一致。";
   }
 
-  function create(account) {
+  function create(account, volume = () => 1) {
     const events=new AbortController(), cache=new Map(), synth=window.speechSynthesis;
     let current, capture, recording, permission, transfer, replay;
     let online=false, player;
@@ -63,6 +63,7 @@ const englishMedia = (() => {
       return new Promise((resolve,reject)=>{
         const file=typeof value==="string";
         const sound=file?player||new Audio(value):value;
+        sound.volume=Math.max(0,Math.min(1,volume()));
         if(file&&player)player.src=value;
         let done=false;
         function finish(error) {
