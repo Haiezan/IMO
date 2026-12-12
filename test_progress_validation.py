@@ -82,6 +82,9 @@ class HttpChecks(unittest.TestCase):
             def log_message(self, format, *args):
                 pass
         server = ThreadingHTTPServer(("127.0.0.1", 0), Quiet)
+        # Wait for handlers to close their SQLite connections before removing
+        # the shared family fixture. Reading the response can finish first.
+        server.daemon_threads = False
         self.addCleanup(server.server_close)
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval":0.01}, daemon=True)
         thread.start()

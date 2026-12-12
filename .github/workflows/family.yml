@@ -40,7 +40,7 @@ jobs:
       - name: Browser flows
         if: matrix.suite == 'browser'
         run: |
-          foreach ($check in 'navigation','math_center','english_ui','chinese_review_ui','study_plan','family_insights','progress_sync') {
+          foreach ($check in 'navigation','math_center','english_ui','chinese_review_ui','study_plan','family_insights','progress_sync','magic_board','magic_ui','magic_admin') {
             python "tools/check_$check.py"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }

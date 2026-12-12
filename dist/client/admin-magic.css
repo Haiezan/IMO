@@ -1,0 +1,27 @@
+.magic-admin .toolbar label {min-width:0;color:var(--muted)}
+.magic-admin :is(button,select,input):not([type=checkbox]), .magic-review button {min-height:44px;max-width:100%}
+.magic-admin .tabs a[aria-current=page] {background:var(--surface-2);color:var(--ink)}
+.magic-admin .tabs {border-color:var(--line)}
+.magic-admin .metrics {grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:16px}
+.magic-admin .metric strong {font-size:clamp(18px,2vw,26px);overflow-wrap:anywhere}
+.magic-admin .magic-options {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:10px}
+.magic-admin .magic-options label {display:flex;align-items:center;gap:9px;cursor:pointer;border:1px solid var(--line);border-radius:8px;min-height:52px;padding:7px 12px}
+.magic-admin .magic-options input {margin:0;width:22px;height:22px;min-height:0;accent-color:var(--brand);cursor:pointer}
+.magic-admin .magic-options label:has(input:checked) {background:var(--surface-2)}
+.magic-admin .magic-options label:has(input:disabled) {color:var(--muted);cursor:default}
+.magic-admin input:disabled {opacity:.7}
+.magic-admin .magic-notice {margin:auto 0;max-width:100%}
+.magic-admin .magic-gallery {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,265px),1fr));gap:16px}
+.magic-admin .magic-gallery article {margin:0;min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column}
+.magic-admin .magic-gallery img {display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:var(--surface-2);border:1px solid var(--line);border-radius:6px}
+.magic-admin .magic-gallery h3 {margin:12px 0 4px}
+.magic-admin .magic-gallery small {margin-bottom:12px}
+.magic-admin .magic-gallery .toolbar {margin:auto 0 0;gap:6px}
+.magic-review img {display:block;max-width:100%;max-height:60vh;margin:auto}
+@media(max-width:920px) {
+  .magic-admin .metrics {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .magic-admin .metric {padding:12px;min-height:0}
+  .magic-admin .metric span {font-size:14px}
+  .magic-admin .tabs {gap:4px}
+  .magic-admin .tabs a {padding:10px 8px}
+}

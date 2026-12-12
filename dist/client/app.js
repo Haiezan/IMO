@@ -949,7 +949,7 @@ document.addEventListener("click", (e) => {
 window.addEventListener("storage", (e) => {
   if (cacheKey && e.key === cacheKey) {
     state = read();
-    if (page === "games" && document.querySelector("main .sky-stage")) {
+    if (page === "games" && document.querySelector("main .sky-stage, main .magic-studio")) {
       updateHeaderWallet();
       return;
     }
@@ -963,6 +963,12 @@ window.addEventListener("storage", (e) => {
 function startApp() {
 const soundPreference = document.querySelector(".sound-preference");
 if (!soundPreference.querySelector(".voice-settings")) soundPreference.prepend(narration.settings(["zh-CN","en-US"]));
+if(lan && document.documentElement.dataset.magic && location.hash==="#magic"){
+  sessionStorage.setItem(cacheKey+":park-app:"+grade,"magic_paintbrush");
+  history.replaceState(null,"",location.pathname);
+  go("games");
+  return;
+}
 if (lan && ["#flight","#skyline"].includes(location.hash)) {
   sessionStorage.setItem(cacheKey+":park-app:"+grade,location.hash.slice(1));
   history.replaceState(null,"",location.pathname);

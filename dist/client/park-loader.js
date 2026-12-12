@@ -2,6 +2,7 @@
 const parkResources = new Map();
 const parkFiles = ["game-hub.css","games.js"];
 const parkAppFiles = {
+  magic_paintbrush:["magic-board.css","magic-studio.css","magic-board.js","magic-studio.js"],
   duel:["duel-effects.js"],
   expedition:["duel-effects.js","expedition-story.js","expedition-effects.js","expedition-preview.js","expedition-field.js","expedition.js"],
   flight:["paper-flight.css","paper-flight.js"],
@@ -14,7 +15,7 @@ function parkResource(file) {
       const css = file.endsWith(".css");
       const tag = document.createElement(css ? "link" : "script");
       if (css) { tag.rel = "stylesheet"; tag.href = file; }
-      else { tag.async = false; tag.src = file==="games.js" || file==="paper-flight.js" ? file+"?v=20261212-study1" : file; }
+      else { tag.async = false; tag.src = file==="games.js" || file.startsWith("magic-") ? file+"?v=20261212-magic1" : file==="paper-flight.js" ? file+"?v=20261212-study1" : file; }
       tag.onload = resolve;
       tag.onerror = () => { parkResources.delete(file); tag.remove(); reject(Error(file)); };
       document.head.append(tag);
@@ -28,6 +29,35 @@ async function loadParkApp(app) {
   readyParkApps.add(app);
 }
 let parkLoadEpoch = 0;
+async function openMagicShelf(trigger, tasks=false){
+  trigger.disabled=true;
+  try{
+    await loadParkApp("magic_paintbrush");
+    if(!trigger.isConnected)return;
+    const modal=document.createElement("dialog");
+    modal.className="magic-modal";modal.setAttribute("aria-label","我的魔法作品馆");
+    document.body.append(modal);modal.showModal();
+    const teardown=mountMagic(modal,{owner,live:()=>modal.open,shelf:true,tasks});
+    modal.onclose=()=>{teardown();modal.remove();trigger.focus();};
+  }catch{alert("作品馆暂时无法打开，请检查网络后重试。");}
+  finally{trigger.disabled=false;}
+}
+window.refreshMagicNotice=async()=>{
+  if(!owner||!document.documentElement.dataset.magic)return;
+  try{
+    const r=await fetch("/api/magic/summary?"+new URLSearchParams({owner}));
+    if(!r.ok)return;
+    const {unread}=await r.json();
+    let n=document.getElementById("magic-notice");
+    if(!unread){n?.remove();return;}
+    if(!n){
+      n=document.createElement("button");n.type="button";n.className="textbtn";n.id="magic-notice";
+      n.onclick=()=>openMagicShelf(n,true);
+      document.getElementById("header-wallet").after(n);
+    }
+    n.textContent="魔法消息 "+unread;
+  }catch{/* The next family sync will retry. */}
+};
 async function loadGamePark() {
   const epoch = ++parkLoadEpoch;
   if (typeof gamePage === "function") { gamePage(); return; }

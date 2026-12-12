@@ -1,0 +1,72 @@
+/* Shared by the park and the profile's private gallery. */
+main:has(#park .magic-studio) > .intro {display:none}
+#park:has(.magic-studio){padding:0;border:0;background:none;box-shadow:none}
+.magic-modal{color:var(--ink);background:var(--surface);border:none;border-radius:22px;padding:20px;width:min(1000px,96vw);max-height:90dvh;overscroll-behavior:contain}
+.magic-modal::backdrop{background:#1237388c}
+.magic-studio{color:var(--ink);container-type:inline-size;text-align:left;line-height:1.55}
+.magic-studio [hidden]{display:none!important}
+.magic-studio :is(.mp-main,.mp-panel,.mp-stamps){display:grid;min-width:0;grid-template-columns:minmax(0,1fr);align-content:start;gap:14px}
+.magic-studio :is(h2,h3,p,figure){margin:0;overflow-wrap:anywhere}
+.magic-studio .mp-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.magic-studio .mp-top{padding-block:3px}
+.magic-studio .mp-row :is(h2,h3,.mp-title){flex:1 1 148px;min-width:0}
+.magic-studio .mp-title{font-weight:700}
+.magic-studio .mp-guess{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:40px;margin-block:-9px;justify-self:start}
+.magic-studio .mp-guess input{width:20px;height:20px;accent-color:#106453}
+.magic-studio :is(input.mp-title,input.mp-subject,input[type=search],select){background:var(--surface);border:1px solid var(--line);font:inherit;border-radius:12px;min-height:44px;padding:6px 12px;max-width:100%;color:var(--ink)}
+.magic-studio .mp-row label{max-width:100%}
+:is(#park,.magic-modal) .magic-studio :is(button[data-mp],a.mp-btn,.mp-row>button){
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;margin:0;
+  min-height:46px;min-width:46px;touch-action:manipulation;font:inherit;font-weight:650;
+  border-radius:14px;padding:8px 14px;border:1px solid var(--line);background:var(--surface);
+  color:var(--ink);line-height:1.4;text-decoration:none;box-shadow:0 2px 0 #164c4210
+}
+:is(#park,.magic-modal) .magic-studio button.mp-gold{background:#ffdb76;border-color:#ffdb76;color:#35311f}
+:is(#park,.magic-modal) .magic-studio button.mp-primary{background:#106453;border-color:#106453;color:white}
+:is(#park,.magic-modal) .magic-studio :is(button[data-mp],a.mp-btn,.mp-row>button):is(:hover,:focus-visible){outline:3px solid #e49726;outline-offset:1px}
+.magic-studio .mp-hero{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:1em;align-items:center;
+  color:#fffaf0;background:radial-gradient(ellipse at 77% 66%,#337f72,transparent 48%),linear-gradient(122deg,#114c4b,#12685e);
+  border-radius:26px;padding:clamp(18px,3cqw,40px);overflow:hidden}
+.magic-studio .mp-hero img{display:block;width:100%;max-height:256px}
+.magic-studio .mp-hero h2,.magic-studio .mp-panel p{text-wrap:balance}
+.magic-studio .mp-hero h2{color:#fffaf0;font-size:clamp(1.4rem,3.4cqw,2.2rem);line-height:1.35;letter-spacing:.025em;margin:12px 0 20px}
+.magic-studio .mp-hero small{color:#ffe4a8;font-weight:bold;letter-spacing:.06em}
+.magic-studio .mp-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.magic-studio :is(.mp-panel,.mp-stamps,.mp-banner){background:var(--surface);border:1px solid var(--line);padding:16px;border-radius:18px;gap:8px}
+.magic-studio .mp-stamps{background:var(--surface-2);grid-template-columns:1fr auto}
+.magic-studio .mp-stamps :is(progress,small){grid-column:1/-1;width:100%;accent-color:#d49019}
+.magic-studio .mp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(196px,100%),1fr));gap:12px}
+:is(#park,.magic-modal) .magic-studio .mp-grid .mp-tile{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;text-align:left;padding:10px;overflow:hidden}
+.magic-studio .mp-tile strong{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.magic-studio :is(.mp-tile img,.mp-view){display:block;width:100%;aspect-ratio:4/3;object-fit:contain;border-radius:10px;background:#fff}
+.magic-studio .mp-view{max-height:56dvh;border:1px solid var(--line)}
+.magic-studio figcaption{text-align:center;margin-top:6px}
+.magic-studio .mp-status:empty,.magic-studio .mp-source:empty{display:none}
+.magic-studio .mp-status{position:sticky;bottom:10px;z-index:5;background:#e2f5e9;color:#164e3e;
+  padding:10px 16px;border-radius:12px;box-shadow:0 3px 12px #163c3620;margin:12px 0;overflow-wrap:anywhere}
+.magic-studio .mp-error{color:#7e2c1e;background:#ffe6d1}
+.magic-studio .mp-spark{display:inline-block;color:#d49019}
+@container (min-width:681px){
+  .magic-studio button.mp-tools{display:none!important}
+  .magic-studio .mb-board:not(:fullscreen,.mb-focus) .mb-viewport{min-height:clamp(320px,min(58cqi,100dvh - 465px),620px)}
+}
+@media(prefers-reduced-motion:no-preference){.mp-spark{animation:mp-twinkle 1.5s infinite alternate}}
+@keyframes mp-twinkle{to{transform:rotate(35deg) scale(1.35)}}
+@container (max-width:680px){
+  .magic-studio .mp-pair{grid-template-columns:1fr}
+  .magic-studio .mp-hero{grid-template-columns:1fr;position:relative}
+  .magic-studio .mp-hero img{position:absolute;width:29%;right:4px;top:12px;pointer-events:none}
+  .magic-studio .mp-hero h2{max-width:72%;font-size:1.25rem}
+  .magic-studio .mp-top h2{order:-1;flex-basis:100%}
+  .magic-studio .mp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  :is(#park,.magic-modal) .magic-studio :is(button[data-mp],a.mp-btn,.mp-row>button){padding:7px 10px;font-size:.94rem}
+  .magic-studio .mp-top .mp-title{flex-basis:48%}
+  .magic-studio .mp-extra:not(.mp-open):not(:has(:is([data-mp=resume],[data-mp=fork]):not([hidden]))){display:none}
+  .magic-studio .mp-saving{flex:1 1 48px;font-size:.78rem}
+}
+@media(max-width:760px){
+  main:has(#park .magic-studio){padding:8px 8px 20px}
+  .stage:has(.mp-board) header .release-strip{display:none}
+  #park .mp-status{bottom:calc(72px + env(safe-area-inset-bottom))}
+  .magic-modal{padding:12px}
+}

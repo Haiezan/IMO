@@ -2,6 +2,7 @@
 import argparse
 import basic_grading
 import admin_console
+import magic_api
 import family_growth
 import family_media
 import growth_history
@@ -136,6 +137,7 @@ def initialize(path):
         db.executescript(profile_collection.SCHEMA)
         db.executescript(profile_collection.profile_journal.SCHEMA)
         initialize_accounts(db)
+        magic_api.initialize(db)
 
 
 def provision_admin(path, password):
@@ -338,6 +340,8 @@ class Handler(SimpleHTTPRequestHandler):
         return row
 
     def do_GET(self):
+        if self.path.startswith(("/api/magic/","/api/admin/magic/")):
+            return magic_api.handle(self,connect,write=False)
         path = urlsplit(self.path).path
         if path in ("/api/chinese/page","/api/admin/chinese/page","/api/chinese/attachment","/api/admin/chinese/attachment"):
             with closing(connect(self.server.database)) as db:
@@ -519,6 +523,8 @@ class Handler(SimpleHTTPRequestHandler):
                 html = html.replace(b'data-registration="open"', b'data-registration="closed"', 1)
             return self.send(200, html, "text/html; charset=utf-8")
         preview = b' data-growth-preview="1"' if getattr(self.server,"growth_preview",False) else b""
+        if magic_api.mode():
+            preview += b' data-magic="1"' if magic_api.mode()=="1" else b' data-magic="archive"'
         if basic_grading.core_catalog():
             preview += b' data-basic-catalog="core"'
         if self.family_feature("family_growth"):
@@ -627,6 +633,8 @@ class Handler(SimpleHTTPRequestHandler):
             expected_origin = ("https://" if self.secure_session() else "http://") + host
         if self.headers.get_all("Origin") != [expected_origin]:
             return self.reply(403, {})
+        if self.path.startswith(("/api/magic/","/api/admin/magic/")):
+            return magic_api.handle(self,connect,write=True)
         if self.path == "/api/register" and not self.registration_allowed():
             return self.reply(403, {"error":"学生注册已关闭，请使用已有家庭账号登录。"})
         if urlsplit(self.path).path == "/api/admin/chinese/upload":
@@ -909,6 +917,8 @@ class Handler(SimpleHTTPRequestHandler):
                     if self.path == "/api/game":
                         result = games.command(db, account, data, account_snapshot,
                                                growth_preview=getattr(self.server,"growth_preview",False))
+                        if magic_api.mode() and data.get("op")=="status":
+                            result["magicPaintbrush"]=magic_api.mode()
                     else:
                         grade, slot = data.get("grade"), data.get("slot")
                         games.require(type(grade) is int and 1<=grade<=8 and type(slot) is int and 1<=slot<2**31,"兑换参数无效。")

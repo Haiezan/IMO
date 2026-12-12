@@ -383,6 +383,7 @@ async function synchronize() {
         logout.textContent = "退出";
         logout.title = "退出账号 " + snapshot.username;
         logout.onclick = async () => {
+          await window.magicFlush?.();
           checkpointMathTime();
           await synchronize();
           if (pendingRows().length) { statusText("请在同步完成后退出"); return; }
@@ -422,7 +423,7 @@ async function synchronize() {
     const changed = !idle && applyRows(snapshot.rows, snapshot.grade, snapshot.homework, snapshot.oralStars, snapshot.familyPoints,snapshot.englishStudy,snapshot.wallet,snapshot.chineseStudy,removed);
     if (lan) remoteProgress = snapshot;
     if (changed && lan) AtlasCenter.clearCache();
-    if (mounted && lan && grade !== snapshot.grade) { location.reload(); return; }
+    if (mounted && lan && grade !== snapshot.grade) { await window.magicFlush?.(); location.reload(); return; }
     if (!mounted) {
       grade = Number(state.grade) || 3;
       $("grade").disabled = lan;
@@ -432,12 +433,13 @@ async function synchronize() {
     } else if (!idle) {
       const editing = reportBusy || $("dialog").open || document.querySelector(
         "#answerform :focus, #answerform input:checked, #ink-pad[data-started], .voice-dialog[open], " +
-        "main .sky-game, main .flight-stage, main form :focus, main select:focus, main textarea:focus");
+        "main .sky-game, main .flight-stage, main .magic-studio, main form :focus, main select:focus, main textarea:focus");
       if (refreshMathSession() || (changed && !editing)) {
         if (page === "daily" && session?.key === "daily-"+grade+"-"+dayKey()) session = mathDailySession(daily(),true);
         render();
       }
     }
+    if(lan && document.documentElement.dataset.magic) window.refreshMagicNotice?.();
     dailyCelebration();
     // startApp/render can queue a plan and arm another timer during this sync.
     clearTimeout(syncTimer);

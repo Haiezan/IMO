@@ -1,0 +1,127 @@
+/* Tool controls reflow by actual drawing column width, including split screen. */
+.mb-board {
+  display:flex; flex-direction:column; gap:10px; min-width:0; width:100%;
+  container-type:inline-size; color:var(--ink); text-align:left;
+}
+.mb-board *, .mb-board {box-sizing:border-box}
+.mb-board [hidden], .mb-board .mb-prompt:empty, .mb-board .mb-settings:empty, .mb-board .mb-error:empty {display:none}
+.mb-board p,.mb-board h3 {margin:0}
+.mb-board .mb-actions,.mb-board .mb-row,.mb-board .mb-hint,
+.mb-board .mb-prompt,.mb-board .mb-settings {display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+.mb-board .mb-prompt {padding:6px 10px; background:var(--surface-2); border-radius:12px}
+.mb-board .mb-prompt>span {flex:1 1 140px}
+.mb-board button, #park .mb-board button {
+  display:inline-flex; justify-content:center; align-items:center; gap:6px; font:inherit; font-size:.93rem;
+  font-weight:600; color:var(--ink); background:var(--surface); padding:6px 12px; border:1px solid var(--line);
+  min-height:48px; min-width:48px; cursor:pointer; touch-action:manipulation; border-radius:12px; margin:0;
+}
+.mb-board button:disabled {cursor:default;opacity:.48}
+.mb-board button:enabled:hover, #park .mb-board button:enabled:hover {border-color:var(--brand)}
+.mb-board button svg {
+  width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;
+}
+.mb-board button:is([aria-pressed=true],.mb-primary),#park .mb-board button:is([aria-pressed=true],.mb-primary) {
+  color:var(--brand-on); background:var(--brand);border-color:var(--brand);
+}
+.mb-board button.mb-danger,#park .mb-board button.mb-danger {color:var(--error)}
+.mb-board :is(input,select),#park .mb-board :is(input,select) {margin:0;accent-color:var(--brand);min-width:0}
+.mb-board input[type=color],#park .mb-board input[type=color] {
+  width:48px;height:48px;padding:5px;cursor:pointer;border:1px solid var(--line);border-radius:12px;
+}
+.mb-board .mb-actions button:last-child,#park .mb-board .mb-actions button:last-child {margin-inline-start:auto}
+.mb-board .mb-workspace {display:flex;align-items:stretch;gap:10px;min-width:0}
+.mb-board.mb-right .mb-workspace {flex-direction:row-reverse}
+.mb-board .mb-tools {display:grid; gap:8px; width:72px;align-content:start;grid-template-columns:1fr}
+.mb-board .mb-tools button,#park .mb-board .mb-tools button {
+  flex-direction:column;font-size:.82rem;font-weight:600;gap:4px;padding:6px 4px;line-height:1.12;
+}
+.mb-board .mb-viewport {
+  display:grid;place-items:center;position:relative;flex:1;min-width:0;overflow:hidden;isolation:isolate;
+  border-radius:14px;background:radial-gradient(#8ea69a55 1px,transparent 1.3px) 0 0 / 16px 16px,var(--surface-2);
+  min-height:clamp(340px,58cqi,620px);touch-action:none;overscroll-behavior:contain;
+  -webkit-touch-callout:none;user-select:none;-webkit-user-select:none;cursor:crosshair;
+}
+.mb-board .mb-hand {cursor:grab}
+.mb-board .mb-viewport canvas.mb-paper {
+  display:block;position:absolute;max-width:none;max-height:none;transform-origin:center;
+  box-shadow:0 2px 10px #1237271a;touch-action:none;background:#fff;
+}
+.mb-board .mb-palette {display:flex;align-items:center;gap:2px;overflow:auto;scrollbar-width:thin;padding-bottom:2px}
+.mb-board .mb-palette>* {flex-shrink:0}
+.mb-board button.mb-color, #park .mb-board button.mb-color,
+.mb-board button.mb-color[aria-pressed=true], #park .mb-board button.mb-color[aria-pressed=true] {
+  background:transparent;border:0;min-width:48px;width:48px;height:48px;padding:0;position:relative;
+}
+.mb-board .mb-color::before {
+  content:"";display:block;width:31px;height:31px;background:var(--swatch);border-radius:50%;border:1px solid #193b371f;
+}
+.mb-board button.mb-color[aria-pressed=true]::after {
+  content:"";position:absolute;inset:3px;border-radius:50%;border:2px solid var(--brand);
+}
+.mb-board .mb-range {display:grid; grid-template-columns:auto minmax(54px,1fr) 52px;
+  gap:6px; align-items:center; font-size:.88rem; min-height:44px;flex:1 1 212px;
+}
+.mb-board .mb-range input {width:100%;height:40px}
+.mb-board .mb-range span:last-child {text-align:end;color:var(--muted);font-variant-numeric:tabular-nums}
+.mb-board .mb-check {display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
+.mb-board .mb-check input {width:22px;height:22px}
+.mb-board .mb-hint {justify-content:space-between;color:var(--muted);font-size:.88rem}
+.mb-board .mb-hint button,#park .mb-board .mb-hint button {padding:4px 8px;min-width:46px;min-height:46px}
+.mb-board .mb-modal {
+  width:min(500px,96vw);max-width:96vw;max-height:92dvh;overflow:auto;overscroll-behavior:contain;
+  padding:16px; border:1px solid var(--line); border-radius:18px; color:var(--ink);background:var(--surface);
+}
+.mb-board .mb-modal::backdrop {background:#102d3680}
+.mb-board .mb-modal>.mb-row {justify-content:space-between;margin-bottom:14px}
+.mb-board .mb-form,.mb-board .mb-stack {display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.mb-board .mb-form .mb-row input[type=text] {flex:1;min-height:48px;width:100%;padding:.4rem .6rem}
+.mb-board .mb-form .mb-row .mb-layer {justify-content:flex-start;min-width:64px;flex:1}
+.mb-board .mb-layer span {overflow-wrap:anywhere}
+.mb-board .mb-layer canvas {border:1px solid var(--line);background:white;border-radius:4px;flex-shrink:0}
+.mb-board .mb-form>.mb-row {gap:6px}
+.mb-board .mb-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(112px,100%),1fr));gap:8px}
+.mb-board .mb-grid button {flex-direction:column}
+.mb-board .mb-grid canvas {display:block;background:#fff;border-radius:8px;max-width:100%;height:auto}
+.mb-board .mb-form .mb-error {color:var(--error)}
+.mb-board .mb-import {width:min(780px,96vw)}
+.mb-board .mb-pair {display:grid;gap:6px 20px;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr))}
+.mb-board .mb-image {display:grid;gap:8px;font-size:.9rem;justify-items:center;align-content:start}
+.mb-board .mb-image canvas {max-width:100%;max-height:34dvh;display:block;border-radius:4px;box-shadow:0 0 0 2px var(--line)}
+.mb-board canvas.mb-crop {cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none}
+.mb-board:is(:fullscreen,.mb-focus) {
+  position:fixed;inset:0;z-index:1100;background:var(--surface);padding:max(8px,env(safe-area-inset-top))
+  max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+  height:100dvh;overflow:auto;
+}
+body:has(.mb-board.mb-focus){overflow:hidden}
+.mb-board:is(:fullscreen,.mb-focus) .mb-workspace {flex:1}
+.mb-board:is(:fullscreen,.mb-focus) .mb-viewport {min-height:180px}
+.mb-board:is(:fullscreen,.mb-focus) .mb-palette {flex-shrink:0}
+@container (max-width:690px) {
+  .mb-board .mb-workspace,.mb-board.mb-right .mb-workspace {flex-direction:column-reverse;gap:8px}
+  .mb-board .mb-tools {display:flex;width:100%;overflow:auto;scrollbar-width:thin;gap:5px}
+  .mb-board .mb-tools button,#park .mb-board .mb-tools button {flex:1 0 48px}
+  .mb-board .mb-viewport {min-height:clamp(202px,74cqi,520px)}
+  .mb-board .mb-actions {gap:4px}
+  .mb-board .mb-actions button,#park .mb-board .mb-actions button {padding:5px 7px;font-size:.85rem}
+  .mb-board .mb-settings {gap:0 10px}
+  .mb-board .mb-hint {gap:4px}
+  .mb-board .mb-status {flex:1 1 112px}
+  .mb-board .mb-hint .mb-row {gap:4px}
+}
+@container (max-width:460px) {
+  .mb-board .mb-actions button svg {display:none}
+  .mb-board .mb-actions button,#park .mb-board .mb-actions button {padding:5px 3px;flex:1;white-space:nowrap}
+  .mb-board .mb-actions button:nth-child(3),#park .mb-board .mb-actions button:nth-child(3) {flex:1.6}
+  .mb-board .mb-settings .mb-range {min-height:36px}
+  .mb-board .mb-range input {height:36px}
+  .mb-board .mb-form .mb-row {gap:5px}
+}
+@media (orientation:landscape) and (max-height:610px) {
+  .mb-board .mb-workspace {flex-direction:row}
+  .mb-board.mb-right .mb-workspace {flex-direction:row-reverse}
+  .mb-board .mb-tools {display:grid;grid-template-columns:repeat(2,52px);width:auto;gap:5px}
+  .mb-board .mb-viewport {min-height:260px}
+  .mb-board:is(:fullscreen,.mb-focus) {gap:4px}
+  .mb-board:is(:fullscreen,.mb-focus) .mb-hint {display:none}
+}

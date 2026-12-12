@@ -90,6 +90,12 @@ const studentProfile = (() => {
     const [edit,avatar] = host.querySelectorAll("button");
     edit.onclick = () => editor(host,p,false);
     avatar.onclick = () => editor(host,p,true);
+    if(document.documentElement.dataset.magic){
+      const shelf=document.createElement("button");
+      shelf.type="button";shelf.className="outline";shelf.textContent="我的魔法作品馆";
+      shelf.onclick=()=>openMagicShelf(shelf);
+      host.querySelector(".profile-actions").append(shelf);
+    }
     if(p.style) profileCollection.mount(host,p,{face,equip:(id,source)=>save(payload(source,{avatar:id})),changed:value=>{
       const unchanged=current?.version===value.version;
       accept(value);

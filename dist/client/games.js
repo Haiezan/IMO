@@ -1,6 +1,7 @@
 /* The LAN service owns game state, hidden moves and point transactions. */
 const parkNames = {pairs:"翻牌配对",maze:"伙伴迷宫",ai:"AI 陪练",challenge:"每日试炼",friend:"好友对决",lesson:"伙伴对决教学",expedition:"伙伴远征"};
 const parkApps = {
+  magic_paintbrush:{name:"神笔马良",group:"创作",difficulty:"自由绘画",description:"画出自己的伙伴，给它取名字，把原画变成一幅绘本。"},
   skyline:{name:"摩天之城",group:"建造",tags:["休闲"],difficulty:"两种玩法",description:"经营河畔街区，或在摩天大楼挑战单塔高度。"},
   flight:{name:"纸翼穿风",group:"反应",tags:["休闲"],difficulty:"渐进挑战",description:"轻点抬升纸飞机，在彩纸门之间找到飞行节奏。"},
   pairs:{name:"翻牌配对",group:"记忆",difficulty:"三级可选",description:"记住翻开的伙伴，找齐每一对相同的图案。"},
@@ -355,15 +356,16 @@ async function gamePage() {
     const rest=data.playTime?.remainingSeconds===0;
     const flightKey=cacheKey+":flight-best:"+level;
     const flightBest=Number(localStorage.getItem(flightKey))||0;
-    const appIcon=key=>key==="flight"?'<span class="flight-icon" aria-hidden="true"><i></i></span>':key==="expedition"?'<span class="exp-icon" aria-hidden="true">'+portrait("pokemon-25")+portrait("pokemon-7")+'</span>':'<img loading="lazy" width="80" height="80" src="game-icons/'+key+'.webp" alt="">';
+    const appIcon=key=>key==="magic_paintbrush"?'<img width="86" height="76" src="magic-cat.svg" alt="">':key==="flight"?'<span class="flight-icon" aria-hidden="true"><i></i></span>':key==="expedition"?'<span class="exp-icon" aria-hidden="true">'+portrait("pokemon-25")+portrait("pokemon-7")+'</span>':'<img loading="lazy" width="80" height="80" src="game-icons/'+key+'.webp" alt="">';
     const balance='<p>当前可用 '+data.balance+' 积分 '+(!data.unlocked?navbutton("去打卡","daily"):"")+'</p>';
     const app=parkApps[screen];
     if(!app) {
       box.setAttribute("aria-live","off");
-      const library=Object.entries(parkApps);
+      const library=Object.entries(parkApps).filter(([key])=>key!=="magic_paintbrush" || data.magicPaintbrush);
       const groups=["全部",...new Set(library.flatMap(([,item])=>[item.group,...(item.tags||[])]))];
       const pairs=Object.entries(data.pairBests||{}).filter(([,score])=>score);
       const best={
+        magic_paintbrush:data.magicPaintbrush==="archive"?"仅查看和下载":"原画与新图分别存放",
         pairs:pairs.map(([key,n])=>pairTitles[key]+"最佳 "+n+" 次配对").join(" · "),
         flight:hubRecords?.flight!=null?"个人最佳 "+hubRecords.flight+" 分":flightBest?"本机最佳 "+flightBest+" 分":"",
         skyline:[hubRecords?.population?"街区 "+hubRecords.population+" 人":"",hubRecords?.towerHeight?"单塔 "+hubRecords.towerHeight+" 米":""].filter(Boolean).join(" · "),
@@ -380,7 +382,7 @@ async function gamePage() {
         '<div class="park-shelf">'+items.map(([key,item])=>'<button type="button" class="park-app park-entry" data-park="open-'+key+'">'+
           '<span class="park-cover">'+appIcon(key)+'</span><span class="park-summary"><small>'+item.group+' · '+item.difficulty+'</small><strong>'+item.name+'</strong>'+
           '<span>'+item.description+'</span><small class="park-record">'+(best[key]||(hubRecords?"尚无通关纪录":hubFailed?"纪录暂未读取":"正在读取纪录…"))+'</small></span>'+
-          '<span class="park-entry-foot"><small>'+(key==="flight"?"免费":priceLabel(["duel","skyline"].includes(key)?"ai":key)+" / 局")+'</small>'+
+          '<span class="park-entry-foot"><small>'+(key==="magic_paintbrush"?"绘画免门票":key==="flight"?"免费":priceLabel(["duel","skyline"].includes(key)?"ai":key)+" / 局")+'</small>'+
           (hubRecords?.recent[key]?'<small>上次 '+dateLabel(hubRecords.recent[key])+'</small>':'')+'<b aria-hidden="true">↗</b></span></button>').join("")+'</div>'+
         (lan?'<div class="zh-launch"><button type="button" data-go="chinese" data-zh-park>趣味语文</button></div>':'')+
         (hubFailed?'<p role="status">个人纪录暂时无法读取。 '+btn("重试","retry-hub")+'</p>':'')+
@@ -392,6 +394,13 @@ async function gamePage() {
         requestGame({op:"hub"}).then(reply=>{hubRecords=reply;}).catch(()=>{hubFailed=true;}).finally(()=>{
           hubPending=false;if(live()&&!screen&&box.querySelector(".park-library"))lobby();
         });
+      }
+      return;
+    }
+    if(screen==="magic_paintbrush"){
+      if(!box.querySelector(".magic-studio")){
+        box.setAttribute("aria-live","off");
+        releaseMiniGame=mountMagic(box,{owner,showClock,live,parkClient});
       }
       return;
     }
@@ -804,6 +813,9 @@ async function gamePage() {
     const g=data.game;
     const isDuel=g && ["friend","ai","lesson","challenge"].includes(g.kind);
     const showRoom=g && (g.phase!=="done"||localStorage.getItem(dismissed)!==g.id);
+    if(screen==="magic_paintbrush"&&!data.magicPaintbrush){
+      screen=null;sessionStorage.removeItem(screenKey);
+    }
     const app=showRoom?(isDuel?"duel":g.kind):screen;
     waitingForAssets=typeof parkAppFiles!=="undefined"&&Object.hasOwn(parkAppFiles,app)&&!readyParkApps.has(app);
     if(waitingForAssets){
