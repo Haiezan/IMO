@@ -4,6 +4,8 @@ from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import threading
 from unittest import TestCase
@@ -13,6 +15,21 @@ import game_time
 import lan
 import magic_policy
 from test_public_origin import QuietHandler
+
+
+class StandalonePark(TestCase):
+    def test_guess_imports_and_offline_game_without_studio_modules(self):
+        # Check cold imports independently of the current test process's module cache.
+        subprocess.run([sys.executable, "-B", "-c", """
+import sys
+for key in ("magic_api", "magic_policy", "magic_providers"):
+    sys.modules[key] = None
+import guess_api, guess_rooms, guess_bots
+rooms = guess_rooms.Rooms()
+room = rooms.act("user", "画友", dict(action="create", bots=1))
+assert len(room["players"]) == 2
+assert guess_bots.rank(guess_bots.draw("汽车"))[0] == "汽车"
+"""], cwd=Path(__file__).resolve().parent, check=True, timeout=45)
 
 
 class GuessAPI(TestCase):

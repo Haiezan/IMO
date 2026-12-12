@@ -9,9 +9,6 @@ from http.client import HTTPException
 import io
 from math import cos, pi, sin
 
-import magic_providers
-
-
 # First name is shown in the word bank. Match only complete, known answers.
 _GROUPS = {
     "动物": (
@@ -430,6 +427,7 @@ def vision(strokes):
     if not strokes:
         return ""
     try:
+        import magic_providers
         picture = _canvas(strokes)
         if not magic_providers.has_lines(picture):
             return ""

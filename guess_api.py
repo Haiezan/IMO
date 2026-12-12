@@ -4,8 +4,6 @@ import threading
 
 import games
 import game_time
-import magic_api
-import magic_policy
 from park_rules import Rule, require
 
 APP = "draw_guess"
@@ -48,11 +46,19 @@ def command(server, db, account, data):
             game_time.pulse(db, owner, client, stop=True, source=source)
         return 200, {}
     engine = rooms(server)
-    policy = magic_policy.settings(db, owner) if magic_api.mode() else {}
+    # Standalone park installations need neither the studio modules nor its tables.
+    # If the studio is enabled, never bypass a missing or broken parental policy.
+    studio, policy = "", {}
+    if os.environ.get("MATHATLAS_MAGIC"):
+        import magic_api
+        import magic_policy
+        studio = magic_api.mode()
+        if studio:
+            policy = magic_policy.settings(db, owner)
     try:
         if action != "leave":
             game_time.allow_next(db, owner)
-            require(magic_api.mode() != "archive" and policy.get("drawing", True),
+            require(studio != "archive" and policy.get("drawing", True),
                     "家长已暂停绘画，请稍后再来。")
             # No admission fee. Read only the park entry conditions on each poll.
             allowed, _ = games.eligibility(db, owner, grade, lambda *_: {"points": 0})
@@ -63,7 +69,7 @@ def command(server, db, account, data):
             game_time.pulse(db, owner, client, stop=True, source=source)
         return 403, {"error": str(error)}
     available = bool(os.environ.get("MATHATLAS_GUESS_VISION") == "1" and
-                     magic_api.mode() == "1" and policy.get("vision"))
+                     studio == "1" and policy.get("vision"))
     try:
         result = engine.act(owner, nickname(owner), data, vision=available and data.get("vision") is True)
     except ValueError as error:
