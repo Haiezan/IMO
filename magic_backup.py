@@ -33,6 +33,15 @@ def _resources(snapshot):
         _check(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "数据库完整性检查失败。")
         _check(not db.execute("PRAGMA foreign_key_check").fetchone(), "数据库外键检查失败。")
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "magic_tasks" in tables:
+            # A discarded completed image has no result or object. A review
+            # or a delivered image still carrying a result needs its file.
+            invalid = db.execute("""SELECT 1 FROM magic_tasks WHERE
+                (object_key IS NULL AND (bytes<>0 OR content_hash IS NOT NULL OR state='Pending'
+                    OR (state='Completed' AND kind='beautify' AND result IS NOT NULL)))
+                OR (object_key IS NOT NULL AND (kind<>'beautify' OR state NOT IN ('Pending','Completed')))
+                LIMIT 1""").fetchone()
+            _check(not invalid, "生成任务的图片记录不完整，请先核对待审核和已交付结果。")
         for table, directory, column, length in (
             ("magic_assets", "objects", "digest", 32),
             ("magic_tasks", "tasks", "content_hash", 48)
@@ -45,7 +54,9 @@ def _resources(snapshot):
                 _check(isinstance(key, str) and len(key) == length and re.fullmatch("[0-9a-f]+", key)
                        and type(size) is int and size > 0 and isinstance(digest, str)
                        and re.fullmatch("[0-9a-f]{64}", digest), "作品资源索引无效。")
-                references[f"{directory}/{key}"] = {"bytes": size, "sha256": digest}
+                path = f"{directory}/{key}"
+                _check(path not in references, "多个独立资源指向同一文件，请先核对资源引用。")
+                references[path] = {"bytes": size, "sha256": digest}
         if "magic_work_versions" in tables:
             # Foreign keys alone cannot tell whether a required layer row is missing.
             for owner, work, version, manifest in db.execute(

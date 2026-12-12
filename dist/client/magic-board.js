@@ -270,6 +270,15 @@
     ctx.restore();
   }
 
+  // A fresh sheet has null bounds. Unknown sources (including loaded PNGs,
+  // templates and merged layers) must always be composited.
+  function mayHavePixels(bounds,rect) {
+    if(bounds===undefined)return true;
+    if(bounds===null)return false;
+    return bounds[0]<rect[0]+rect[2] && rect[0]<bounds[0]+bounds[2] &&
+           bounds[1]<rect[1]+rect[3] && rect[1]<bounds[1]+bounds[3];
+  }
+
   async function mount(container,options={}) {
     const doc=options.document, mode=options.mode || "free";
     const width=doc?.width ?? 1536, height=doc?.height ?? 1152;
@@ -290,12 +299,18 @@
     let tool=mode==="color"?"bucket":"crayon", color=mode==="color"?"#f48b39":"#253a39", pen="crayon";
     let shape="圆形", solid=false, stamp="猫咪", angle=0, reference=mode==="color";
     let background=doc?.background || "#ffffff", active=0, layers=[], ink=[], step=0, pressure=true, penOnly=false;
-    let recent=[];
+    let recent=[], maskStyle="";
+    const coverage=new WeakMap();
     const savedInk=new WeakSet(), snapshots=new WeakMap(), pointers=new Map(), undo=[],redo=[];
     const prefs=Object.fromEntries(Object.entries(brushes).map(([k,[,size,alpha]])=>[k,{size,alpha}]));
     const report=msg=>{if(!dead){note.textContent=msg; options.onError?.(msg);}};
     function makeLayer(name,kind="paint",locked=false) {
       return {name,kind,locked,opacity:1,visible:true,ctx:surface(width,height,true)};
+    }
+    function blankLayer(name) {
+      const layer=makeLayer(name);
+      coverage.set(layer.ctx,null);
+      return layer;
     }
     if(doc) {
       for (const item of doc.layers) {
@@ -312,8 +327,8 @@
       }
       if(Array.isArray(doc.ink))ink=doc.ink.slice(-64).map(({points})=>({points,ctx:layers[active].ctx}));
     } else {
-      layers=[makeLayer(mode==="family"?"我画的":mode==="color"?"我的颜色":"画纸")];
-      if (mode==="family")layers.push(makeLayer("一起画的"));
+      layers=[blankLayer(mode==="family"?"我画的":mode==="color"?"我的颜色":"画纸")];
+      if (mode==="family")layers.push(blankLayer("一起画的"));
       if (["color","complete","story"].includes(mode)) {
         const ref=makeLayer({color:"小猫线稿",complete:"半个圆",story:"故事分格"}[mode],"template",true);
         template(ref.ctx,mode); layers.push(ref);
@@ -321,8 +336,13 @@
     }
     const current=()=>layers[active];
     const copyState=()=>({layers:layers.map(l=>({...l})),active,background,ink:ink.slice()});
-    function emit(reason) {
-      refresh();
+    function updateHistoryButtons() {
+      undoButton.disabled=!undo.length; redoButton.disabled=!redo.length;
+    }
+    function emit(reason,pixelsOnly=false) {
+      // Finishing a stroke changes history, not the tool settings or palette.
+      if(pixelsOnly)updateHistoryButtons();
+      else refresh();
       options.onChange?.(reason);
     }
     function addHistory(swap,bytes=0) {
@@ -356,9 +376,12 @@
         [ink,evidence]=[evidence,ink]; active=index;
         current().url=null;
       },pixels.data.byteLength);
+      // Coverage only grows for the lifetime of the layer canvas. Undo, redo
+      // and erasing can therefore never hide pixels restored from history.
+      if(coverage.has(ctx))coverage.set(ctx,union(coverage.get(ctx),rect));
       modify(ctx);
       current().url=null;
-      draw(rect); emit(reason);
+      draw(rect); emit(reason,true);
     }
     function canEdit() {
       if(current().visible && !current().locked && current().opacity>0) return true;
@@ -371,11 +394,14 @@
       ctx.fillStyle=background;ctx.fillRect(x,y,w,h);
       layers.forEach((layer,i)=>{
         if(!layer.visible || !layer.opacity)return;
+        const painting=preview && active===i;
+        const hasSource=mayHavePixels(coverage.get(layer.ctx),rect);
+        if(!hasSource && !painting)return;
         ctx.globalAlpha=layer.opacity;
         let src=layer.ctx.canvas;
-        if (preview && active===i) {
+        if (painting) {
           scratch.clearRect(x,y,w,h);
-          scratch.drawImage(src,...rect,...rect);
+          if(hasSource)scratch.drawImage(src,...rect,...rect);
           applyMask(scratch,rect);
           src=scratch.canvas;
         }
@@ -510,7 +536,7 @@
             ink=[...ink.slice(-63),{points,ctx}];
           }
         },tool);
-        if(tool!=="eraser" && !palette.some(c=>c[1]===color)){
+        if(tool!=="eraser" && recent[0]!==color && !palette.some(c=>c[1]===color)){
           recent=[color,...recent.filter(c=>c!==color)].slice(0,4);
           showColors();
         }
@@ -549,7 +575,12 @@
       }else if (e.clientX>=rect.left && e.clientX<=rect.right && e.clientY>=rect.top && e.clientY<=rect.bottom && (tool==="drop"||canEdit())) {
         gesture={kind:tool,start:p,points:[]};
         if(tool!=="bucket"&&tool!=="drop"){
-          mask.strokeStyle=mask.fillStyle=brushStyle(tool,color);
+          // Reuse the current deterministic texture. Stamp drawing saves and
+          // restores the mask's styles, and pressure only changes line width.
+          if(maskStyle!==tool+color){
+            mask.strokeStyle=mask.fillStyle=brushStyle(tool,color);
+            maskStyle=tool+color;
+          }
           mask.lineCap=mask.lineJoin="round";
           updateStroke(p);
         }
@@ -627,7 +658,7 @@
         body.replaceChildren(el("p","","也会清空锁定图层、背景和线稿。确定清空吗？"),btn("保留这幅画",close),
           btn("确认清空",()=>{
             close();
-            structural(()=>{layers=[makeLayer("画纸")]; active=0;ink=[];background="#ffffff";},layers.length*areaBytes);
+            structural(()=>{layers=[blankLayer("画纸")]; active=0;ink=[];background="#ffffff";},layers.length*areaBytes);
           },"mb-danger"));
       },"mb-danger");
       body.append(el("p","","清空以后可以撤销。"),one,whole);
@@ -646,7 +677,7 @@
         title.onkeydown=e=>{if(e.key==="Enter")rename.click();};
         row.append(title,rename);
         const add=btn("＋ 新建图层",()=>action(()=>{
-          layers.splice(active+1,0,makeLayer("图层 "+(layers.length+1)));active++;
+          layers.splice(active+1,0,blankLayer("图层 "+(layers.length+1)));active++;
         },areaBytes));
         add.disabled=layers.length>=MAX_LAYERS;
         for(let i=layers.length-1;i>=0;i--){
@@ -765,7 +796,7 @@
     }
     function refresh() {
       if(dead)return;
-      undoButton.disabled=!undo.length; redoButton.disabled=!redo.length;
+      updateHistoryButtons();
       layerButton.lastChild.textContent="图层 "+(active+1)+"/"+layers.length;
       const label={shape,stamp}[tool]||brushes[tool][0];
       for (const button of rail.children){
@@ -979,7 +1010,7 @@
               if(locked){
                 layers.unshift(layer);active++;
                 if((current().locked||!current().visible)&&layers.length<MAX_LAYERS){
-                  layers.push(makeLayer("描摹层"));active=layers.length-1;
+                  layers.push(blankLayer("描摹层"));active=layers.length-1;
                 }
               }else { layers.splice(active+1,0,layer);active++; }
             },areaBytes);
@@ -1039,5 +1070,5 @@
     return {snapshot,markSaved,png,importFile,destroy};
   }
   if(typeof window!=="undefined")window.MagicBoard=Object.freeze({mount});
-  else if(typeof module!=="undefined")module.exports={checkImage,project};
+  else if(typeof module!=="undefined")module.exports={checkImage,project,mayHavePixels};
 })();

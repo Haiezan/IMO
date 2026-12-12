@@ -55,6 +55,9 @@ class Unavailable(OSError):
 
 def checkpoint():
     value = os.getenv("MATHATLAS_MAGIC_SD_MODEL", "").lower()
+    if os.getenv("MATHATLAS_MAGIC_DIFFUSERS"):
+        import magic_diffusion
+        return magic_diffusion.MODEL if value == magic_diffusion.UNET else ""
     return value if re.fullmatch("[a-f0-9]{10}", value) else ""
 
 
@@ -103,27 +106,69 @@ def _items(values):
     return {"type": "array", "items": {"type": "string", "enum": values}, "maxItems": 3}
 
 
-def understand(raw, meter, *, check_only=False, style="hand"):
+def has_lines(picture):
+    """A blank page or a smooth wash cannot support an object guess."""
+    from PIL import ImageChops, ImageFilter
+    sample = picture.copy()
+    sample.thumbnail((256, 256))
+    detail = ImageChops.difference(sample, sample.filter(ImageFilter.GaussianBlur(1)))
+    return sum(sum(c.histogram()[6:]) for c in detail.split()) >= 24
+
+
+def foreground_candidate(sample, first, meter):
+    """A scene or a broad category often hides the actual subject of a sketch."""
+    choices = [s for s in SUBJECTS if s not in {
+        first, "风景", "水面", "天空", "图形", "玩具", "日用品", "森林", "多个伙伴", "幻想伙伴"}]
+    props = {"安全": CHECK, "主体": {"type": "string", "enum": choices}}
+    instructions = (SAFETY_INSTRUCTION +
+        "请只找画面前景最突出的具体角色或物品。背景、纹饰和画面风格不算物体。"
+        "只判断外形最像什么，不能辨认就填看不清。")
+    response = request(11434, "/api/chat", {
+        "model": MODEL, "stream": False, "think": False, "keep_alive": "60s",
+        "format": {"type": "object", "properties": props, "required": list(props), "additionalProperties": False},
+        "messages": [{"role":"system","content":instructions},
+                     {"role":"user","images":[sample],"content":"画的主要物体最像什么？"}],
+        "options": {"temperature": 0, "num_ctx": 4096, "num_predict": 64}})
+    for k, name in (("input","prompt_eval_count"), ("output","eval_count")):
+        n = response.get(name)
+        if type(n) is int and 0 <= n <= 1_000_000:
+            meter[k] = meter.get(k, 0) + n
+    if response.get("done") is not True or response.get("done_reason") == "length":
+        raise ValueError()
+    answer = json.loads(response["message"]["content"])
+    if not isinstance(answer, dict) or set(answer) != set(props) or answer["主体"] not in choices:
+        raise ValueError()
+    if answer["安全"] != "适合":
+        raise Rejected()
+    return answer["主体"]
+
+
+def understand(raw, meter, *, check_only=False, style="hand", release=False):
     props = {"安全": CHECK}
     instruction = SAFETY_INSTRUCTION
     if not check_only:
         props.update({
             "主体": {"type": "string", "enum": SUBJECTS},
+            "备选": {"type": "string", "enum": SUBJECTS},
             "颜色": _items(COLORS), "特点": _items(FEATURES),
             "拿不准": {"type": "boolean"},
             "配色": {"type": "string", "enum": list(PALETTES)}
         })
         instruction += (
-            "只根据可见内容猜主体，不要认人，不要把幻想伙伴强行归类。空白或无法看清时主体填看不清，"
+            "这是绘画分类任务。主体按整幅画最主要的东西分类。看轮廓和结构，忽略装饰、拟人表情。"
+            "例如带果实的植物按植物分类，玩具按描绘的造型分类。"
+            "备选填一个不同于主体、外形最接近的具体类别。不要认人，幻想伙伴仅给可选的相似造型。"
+            "空白或无法看清时主体和备选都填看不清，"
             "拿不准填 true，颜色和特点可以为空。颜色和特点各选最明显的一至三个，不要重复。"
             f"选择适合这幅画的{STYLES[style]}配色。"
         )
     schema = {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
-    sample = encode(image(raw, 640))
+    picture = image(raw, 640)
+    sample = encode(picture)
     body = {"model": MODEL, "stream": False, "think": False, "format": schema,
             "messages": [{"role": "system", "content": instruction},
                          {"role": "user", "content": "按要求查看这一幅画。", "images": [sample]}],
-            "options": {"temperature": 0, "num_ctx": 4096, "num_predict": 180}, "keep_alive": "60s"}
+            "options": {"temperature": 0, "num_ctx": 4096, "num_predict": 180}, "keep_alive": 0 if release else "60s"}
     reply = request(11434, "/api/chat", body)
     for name, field in [("input", "prompt_eval_count"), ("output", "eval_count")]:
         n = reply.get(field)
@@ -149,8 +194,15 @@ def understand(raw, meter, *, check_only=False, style="hand"):
                 raise ValueError()
         elif field not in spec["enum"]:
             raise ValueError()
-    unknown = answer["拿不准"] or answer["主体"] == "看不清"
+    unknown = answer["拿不准"] or answer["主体"] == "看不清" or not has_lines(picture)
+    other = answer["备选"]
+    if not unknown and not release and answer["主体"] in {
+            "玩具","日用品","水面","天空","风景","图形","幻想伙伴","森林","食物","水果"}:
+        suggestion = foreground_candidate(sample, answer["主体"], meter)
+        if suggestion != "看不清":
+            other = suggestion
     return dict(guess="不确定" if unknown else answer["主体"], uncertain=unknown,
+                alternative="" if unknown or other in ("看不清", answer["主体"]) else other,
                 colors=list(dict.fromkeys(answer["颜色"])), features=list(dict.fromkeys(answer["特点"])),
                 palette=answer["配色"], tip="它可以是你想象的新伙伴。" if unknown else "你可以改成自己喜欢的名字。")
 
@@ -177,11 +229,15 @@ def palette(raw, plan, style, strength):
     return Image.blend(source, grade, STRENGTHS[strength] + .22)
 
 
-def img2img(raw, style, strength, expected):
-    """Allow only a preloaded, operator-approved local AUTOMATIC1111 checkpoint."""
+def img2img(raw, style, strength, expected, *, plan=None):
+    """An explicit offline model or an approved loopback service. Never cross-fallback."""
     from PIL import ImageOps
     if not expected or expected != checkpoint():
         raise Unavailable()
+    directory = os.getenv("MATHATLAS_MAGIC_DIFFUSERS")
+    if directory:
+        import magic_diffusion
+        return magic_diffusion.generate(directory, image(raw, 768), style, strength, plan)
     options = request(7860, "/sdapi/v1/options", limit=512_000, timeout=5)
     if not str(options.get("sd_checkpoint_hash", "")).lower().startswith(expected):
         raise Unavailable()

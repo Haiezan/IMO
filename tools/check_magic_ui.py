@@ -38,7 +38,10 @@ def seed(path):
 
 def exercise(browser, base, dbpath, images):
     page = browser.new_page(viewport=dict(width=1280, height=920), has_touch=True)
-    page.set_default_timeout(15000)
+    # Functional readiness includes launching the lazy park and restoring
+    # encrypted local layers. Separate performance checks time both paths.
+    page.set_default_timeout(45000)
+    expect.set_options(timeout=30000)
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("response", lambda r: print("HTTP", r.status, r.url) if r.status >= 400 else None)
@@ -82,8 +85,8 @@ def exercise(browser, base, dbpath, images):
                 page.mouse.down()
         page.mouse.up()
         expect(page.locator(".mp-saving")).to_contain_text("已存本机")
-        page.reload()
-        expect(canvas).to_be_visible()
+        page.reload(wait_until="domcontentloaded", timeout=45000)
+        expect(canvas).to_be_visible(timeout=45000)
         expect(page.locator(".mp-title")).to_have_value("我的小屋")
         # Deliver a real write to the host, then lose the reply and reconnect.
         # WebKit can retry an aborted request at the transport layer. Lose the
@@ -103,15 +106,16 @@ def exercise(browser, base, dbpath, images):
         cmd("save").click()
         expect(page.locator(".mp-saving")).to_contain_text("还没同步", timeout=15000)
         assert page.evaluate("window.droppedVersion") >= 1
-        page.reload()
-        expect(canvas).to_be_visible()
+        page.reload(wait_until="domcontentloaded", timeout=45000)
+        expect(canvas).to_be_visible(timeout=45000)
         cmd("save").click()
         expect(page.locator(".mp-saving")).to_contain_text("已存作品馆")
         with closing(lan.connect(dbpath)) as db:
             assert db.execute("SELECT count(*) FROM magic_claims").fetchone()[0] == 1
         cmd("done").click()
         expect(cmd("cancel")).to_be_visible()
-        page.reload()
+        page.reload(wait_until="domcontentloaded", timeout=45000)
+        expect(cmd("tasks")).to_be_visible(timeout=45000)
         cmd("tasks").click()
         cmd("task").click()
         expect(cmd("cancel")).to_be_visible()

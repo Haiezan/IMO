@@ -183,6 +183,59 @@ def check(browser):
     expect(page.locator(".mb-modal")).to_have_count(0)
     assert page.evaluate("board.importFile(new File([], 'empty.png'))") is False
     page.evaluate('document.getElementById("mount").inert=false')
+    # A new top layer still previews over the right part of a painted bottom
+    # layer. Empty intermediate layers must not participate in a frame.
+    page.evaluate("restart('free')")
+    button("蜡笔").click()
+    button("钢笔").click()
+    button("朱红").click()
+    stroke((.2,.28),(.8,.28))
+    button("图层 1/1").click()
+    for _ in range(5):
+        button("＋ 新建图层").click()
+    page.get_by_label("图层不透明度").fill("50")
+    button("回去画画").click()
+    button("海蓝").click()
+    trial = page.evaluate("""async()=>{
+        const c=document.querySelector('.mb-paper'), ctx=c.getContext('2d');
+        const view=document.querySelector('.mb-viewport'), r=c.getBoundingClientRect();
+        const control=document.querySelector('.mb-settings input');
+        const picker=document.querySelector('.mb-palette input');
+        const send=(type,x,y)=>view.dispatchEvent(new PointerEvent('pointer'+type,{
+            pointerId:77,pointerType:'pen',pressure:.6,button:0,bubbles:true,cancelable:true,
+            clientX:r.left+x*r.width,clientY:r.top+y*r.height
+        }));
+        const frame=()=>new Promise(ok=>requestAnimationFrame(ok));
+        const draw=ctx.drawImage;
+        let copies=0;
+        ctx.drawImage=function(...args){copies++;return draw.apply(this,args);};
+        try {
+            send('down',.2,.68);send('move',.8,.68);await frame();
+            const disjoint=copies, preview=pixel(.5,.68);
+            send('cancel',.8,.68);
+            const cancelled=pixel(.5,.68);
+            copies=0;
+            send('down',.5,.1);send('move',.5,.8);await frame();
+            const overlap=copies, mixed=pixel(.5,.28);
+            send('up',.5,.8);
+            return {disjoint,preview,cancelled,overlap,mixed,
+                    unchanged:control.isConnected && picker.isConnected,
+                    ink:(await board.snapshot()).ink.length};
+        }finally{ctx.drawImage=draw;}
+    }""")
+    assert trial["disjoint"] == 1 and trial["overlap"] == 2, trial
+    assert trial["preview"] != [255]*4 and trial["cancelled"] == [255]*4, trial
+    assert trial["unchanged"] and trial["ink"] == 2, trial
+    assert trial["mixed"] not in (red,blue) and page.evaluate("pixel(.5,.28)") == trial["mixed"], trial
+    for _ in range(4):
+        button("撤销").click()
+        assert page.evaluate("pixel(.5,.28)") == red
+        button("重做").click()
+        restored = page.evaluate("pixel(.5,.28)")
+        # WebKit rounds a half-opacity channel differently on the full canvas
+        # redraw. Compare every round to the original, so drift cannot compound.
+        assert restored[3] == 255 and max(abs(x-y) for x,y in zip(
+            restored, trial["mixed"])) <= 1, (restored, trial)
     for width, height in ((1366,900), (820,1024), (844,390), (390,844), (320,690)):
         page.set_viewport_size(dict(width=width,height=height))
         page.evaluate("() => new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)))")

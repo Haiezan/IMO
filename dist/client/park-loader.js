@@ -15,7 +15,7 @@ function parkResource(file) {
       const css = file.endsWith(".css");
       const tag = document.createElement(css ? "link" : "script");
       if (css) { tag.rel = "stylesheet"; tag.href = file; }
-      else { tag.async = false; tag.src = file==="games.js" || file.startsWith("magic-") ? file+"?v=20261212-magic1" : file==="paper-flight.js" ? file+"?v=20261212-study1" : file; }
+      else { tag.async = false; tag.src = file==="games.js" || file.startsWith("magic-") ? file+"?v=20261212-magic2" : file==="paper-flight.js" ? file+"?v=20261212-study1" : file; }
       tag.onload = resolve;
       tag.onerror = () => { parkResources.delete(file); tag.remove(); reject(Error(file)); };
       document.head.append(tag);
@@ -42,10 +42,21 @@ async function openMagicShelf(trigger, tasks=false){
   }catch{alert("作品馆暂时无法打开，请检查网络后重试。");}
   finally{trigger.disabled=false;}
 }
+// Poll only the unread counter outside of the learning synchronization path.
+// A local edit can trigger several consecutive progress posts.
+let magicNoticeTimer;
+window.startMagicNotices=()=>{
+  clearTimeout(magicNoticeTimer);
+  const tick=async()=>{
+    if(!document.hidden&&!syncing)await window.refreshMagicNotice();
+    magicNoticeTimer=setTimeout(tick,syncing?1800:27000);
+  };
+  magicNoticeTimer=setTimeout(tick,1800);
+};
 window.refreshMagicNotice=async()=>{
   if(!owner||!document.documentElement.dataset.magic)return;
   try{
-    const r=await fetch("/api/magic/summary?"+new URLSearchParams({owner}));
+    const r=await fetch("/api/magic/notice?"+new URLSearchParams({owner}),{cache:"no-store"});
     if(!r.ok)return;
     const {unread}=await r.json();
     let n=document.getElementById("magic-notice");
@@ -56,7 +67,7 @@ window.refreshMagicNotice=async()=>{
       document.getElementById("header-wallet").after(n);
     }
     n.textContent="魔法消息 "+unread;
-  }catch{/* The next family sync will retry. */}
+  }catch{/* Retry on the next notice poll. */}
 };
 async function loadGamePark() {
   const epoch = ++parkLoadEpoch;

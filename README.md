@@ -2,7 +2,7 @@
 
 数学习径是面向一至八年级学生和家长的家庭学习平台。学生可以完成原题与基础练习、记录作业和家务、练习英语口语、兑换家庭奖励，并进入游戏乐园。家长在独立后台安排任务、审核成果、查看成长记录并设置娱乐时间。
 
-家庭版默认保留原六款游戏。可在独立测试库启用第七个入口「神笔马良」，体验分层绘画、照片描摹、私人作品馆、家庭电脑识物与 AI 配色。扩散重绘尚未完成实机验收。[试用手册](docs/magic-paintbrush/GUIDE.md) · [运行条件](docs/magic-paintbrush/AI_OPERATIONS.md) · [实际范围和验收记录](docs/magic-paintbrush/PHASE_ONE.md)
+家庭版默认保留原六款游戏。独立测试库可启用第七个入口「神笔马良」，体验分层绘画、照片描摹、私人作品馆、家庭电脑识物与 AI 配色。本机 GPU 已用合成画跑通真实扩散重绘，默认关闭，试验只用合成画。[试用手册](docs/magic-paintbrush/GUIDE.md) · [运行条件](docs/magic-paintbrush/AI_OPERATIONS.md) · [本地 GPU 配置](docs/magic-paintbrush/GPU_TRIAL.md) · [验收进度](docs/magic-paintbrush/GPU_ACCEPTANCE.md)
 
 家庭版的「成长中心」汇总今日进度，按可用时间安排奥数、基础题、语文和英语复习。家长打开「工作台」即可查看每个孩子最近七天的学习周报。[今日计划、学习教练与周报](docs/DAILY_LEARNING.md) · [生字词本](docs/CHINESE_WORKSHOP.md#生字词本和智能复习) · [同步异常恢复](docs/PROGRESS_SYNC.md)
 

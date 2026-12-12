@@ -73,11 +73,13 @@ def admin(db,account,route,d,write):
     raise Invalid(404,"找不到这个操作。")
 
 
-def student(db,account,route,d,write):
+def student(db,account,route,d,write,*,current_account=None):
     owner=account[0]
     require(d.get("owner")==owner,"账号已切换，请重新登录。",403)
     if route=="summary" and not write:
         return summary(db,owner)
+    if route=="notice" and not write:
+        return dict(unread=magic_tasks.unread(db,owner))
     if route=="recovery" and not write:
         return policy.recovery(db,owner)
     if route=="session" and write:
@@ -85,7 +87,11 @@ def student(db,account,route,d,write):
     if route=="works":
         if not write:
             return magic_works.read(db,owner,d)
-        result=magic_works.write(db,account,d,authorize=policy.authorize,finish=policy.finish)
+        def authorize(conn, original, payload):
+            if current_account:
+                require(current_account(conn)==original,"会话已变化，请重新登录。",401)
+            policy.authorize(conn, original, payload)
+        result=magic_works.write(db,account,d,authorize=authorize,finish=policy.finish)
         return {**result,"growth":policy.progress(db,owner)}
     if route=="tasks":
         if not write:
@@ -131,7 +137,8 @@ def handle(handler,connect,*,write):
                 data={k:v[0] for k,v in parse_qs(path.query,max_num_fields=20).items()}
                 if route!="recovery":
                     db.execute("BEGIN")
-            response=(admin if is_admin else student)(db,account,route,data,write)
+            response=(admin(db,account,route,data,write) if is_admin else
+                      student(db,account,route,data,write,current_account=handler.account))
         if isinstance(response,tuple):
             mime,raw=response
             return handler.send(200,raw,mime)

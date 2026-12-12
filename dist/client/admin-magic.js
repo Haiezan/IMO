@@ -85,7 +85,7 @@
     };
     result.dataset.student = owner;
     form.append(flags, node("p", "暂停绘画会同时关闭识物和美化，已保存的作品仍可查看。入园条件和每日游戏时长沿用游戏乐园设置。","muted"),
-      limits, node("p", "美化每次预留 1 点能量，成功后结算，未完成会释放。识物单独限次。仅每日首次符合条件的原创绘画可得积分和经验。","muted"));
+      limits, node("p", "美化每次预留 1 点能量，成功后结算，未完成会释放。识物单独限次。仅每日首次符合条件的原创绘画可得积分和经验，累计积分还可能触发家庭赠星。","muted"));
     if (!archive) form.append(status);
     sync();
     box.append(form);

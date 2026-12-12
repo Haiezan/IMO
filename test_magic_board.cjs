@@ -1,7 +1,19 @@
 // Run with node --test test_magic_board.cjs. No DOM or image files needed.
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {project,checkImage}=require("./dist/client/magic-board.js");
+const {project,checkImage,mayHavePixels}=require("./dist/client/magic-board.js");
+
+test("only skip known empty and disjoint layer regions",()=>{
+  const changed=[12,20,8,5];
+  assert.equal(mayHavePixels(undefined,changed),true,"restored image has unknown coverage");
+  assert.equal(mayHavePixels(null,changed),false,"new, unpainted layer");
+  for(const bounds of [[11,20,1,3],[20,20,5,3],[12,14,4,6],[12,25,4,6]]){
+    assert.equal(mayHavePixels(bounds,changed),false,"no shared pixel");
+  }
+  for(const bounds of [changed,[0,0,13,21],[19,24,1,1],[13,22,2,2],[0,0,1536,1152]]){
+    assert.equal(mayHavePixels(bounds,changed),true,"overlap must be drawn");
+  }
+});
 
 test("the paper correction sends each corner to the selected source corner",()=>{
   const corners=[{x:23,y:30},{x:417,y:9},{x:393,y:365},{x:8,y:401}];

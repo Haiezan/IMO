@@ -57,6 +57,7 @@ DDL = (
        model TEXT NOT NULL,stage TEXT NOT NULL,started INTEGER NOT NULL,elapsed_ms INTEGER,
        input_tokens INTEGER,output_tokens INTEGER,status TEXT NOT NULL)""",
     "CREATE INDEX IF NOT EXISTS magic_task_metrics ON magic_task_calls(task)",
+    "CREATE INDEX IF NOT EXISTS magic_call_active ON magic_task_calls(task) WHERE status='running'",
     """CREATE TABLE IF NOT EXISTS magic_task_trash(object_key TEXT PRIMARY KEY)""",
 )
 
@@ -119,6 +120,11 @@ def _budget(db, owner, policy):
     return result, attempts
 
 
+def can_review(db, owner):
+    return bool(db.execute("SELECT 1 FROM magic_guardians WHERE owner=? AND scope='review'",
+                           (owner,)).fetchone())
+
+
 def _response(db, owner, key=None, work=None):
     policy = magic_policy.settings(db, owner)
     sql = "SELECT * FROM magic_tasks WHERE owner=?"
@@ -128,7 +134,8 @@ def _response(db, owner, key=None, work=None):
         args.append(_id(work))
     rows = admin_console.rows(db, sql + " ORDER BY updated DESC,rowid DESC LIMIT 50", args)
     result = dict(tasks=[_public(r) for r in rows], usage=_budget(db, owner, policy)[0],
-                  unread=unread(db, owner), img2img=bool(providers.checkpoint() and policy["beautify"]))
+                  unread=unread(db, owner), img2img=bool(providers.checkpoint() and policy["beautify"]
+                                                         and can_review(db, owner)))
     if key:
         result["task"] = _public(_row(db, owner, key))
     return result
@@ -183,9 +190,11 @@ def _submit(db, account, data):
         require(retry["retryable"], "请直接查看原任务。", 409)
     magic_policy.eligible(db, account)
     require(policy[intent["kind"]], "这项魔法还未开启，请先保留原画。", 403)
+    if intent["engine"] == "img2img":
+        require(can_review(db, owner), "请家长先安排新图审核。", 403)
     proof = magic_works.evidence(db, owner, intent["work"], intent["version"])
     require(not proof["draft"], "请先保存一份完成的画。", 409)
-    cache = _digest([intent, policy["revision"], "safety-1"])
+    cache = _digest([intent, policy["revision"], "vision-3"])
     prior = db.execute("""SELECT id FROM magic_tasks WHERE owner=? AND digest=?
                           AND (state IN ('Pending','Queued','Running')
                             OR (state='Completed' AND (kind='vision' OR object_key IS NOT NULL))) LIMIT 1""",
@@ -216,10 +225,17 @@ def _submit(db, account, data):
     return key
 
 
+def _interrupt_calls(db, key):
+    # The caller holds the write lock. No new attempt can start until this
+    # transaction commits. Unknown elapsed time and token counts stay NULL.
+    db.execute("UPDATE magic_task_calls SET status='interrupted' WHERE task=? AND status='running'", (key,))
+
+
 def _terminal(db, row, state, error="", retryable=False):
     """Only called with a write lock. Accounting is independent of media retention."""
     key = row["id"]
     spent = state == "Completed"
+    _interrupt_calls(db, key)
     db.execute("""UPDATE magic_tasks SET state=?,stage=?,updated=?,error=?,token=NULL,lease=0,
                   retryable=?,seen=? WHERE id=?""",
                (state, STATES[state], _now(), error, int(retryable), int(state == "Cancelled"), key))
@@ -311,7 +327,8 @@ def preview(db, owner, taskid):
 def _allowed(db, row):
     policy = magic_policy.settings(db, row["owner"])
     return policy[row["kind"]] and policy["revision"] == row["policy"] and (
-        row["engine"] != "img2img" or row["model"] == providers.checkpoint())
+        row["engine"] != "img2img" or (row["model"] == providers.checkpoint()
+                                      and can_review(db, row["owner"])))
 
 
 def review(db, owner, taskid, approved, actor):
@@ -333,9 +350,20 @@ def cleanup(db):
     """Release stale reservations and collect only unreferenced private outputs."""
     now = _now()
     # Do not routinely write an empty queue. Other modules watch data_version.
+    # Repair calls left by a killed worker or earlier versions, including
+    # attempts whose source work was deleted. Recheck after obtaining the lock.
+    stale = """status='running' AND NOT EXISTS (
+        SELECT 1 FROM magic_tasks t WHERE t.id=magic_task_calls.task
+        AND t.state='Running' AND t.lease>? AND t.expires>?)"""
+    if db.execute("SELECT 1 FROM magic_task_calls WHERE " + stale + " LIMIT 1", (now, now)).fetchone():
+        with db:
+            db.execute("UPDATE magic_task_calls SET status='interrupted' WHERE " + stale, (now, now))
     candidates = admin_console.rows(db, """SELECT t.id FROM magic_tasks t LEFT JOIN magic_policy p ON p.owner=t.owner
         WHERE t.state IN ('Pending','Queued','Running') AND
-              (t.expires<=? OR p.revision IS NULL OR t.policy!=p.revision)""", (now,))
+              (t.expires<=? OR p.revision IS NULL OR t.policy!=p.revision OR
+               (t.engine='img2img' AND (t.model!=? OR NOT EXISTS
+                (SELECT 1 FROM magic_guardians g WHERE g.owner=t.owner AND g.scope='review'))))""",
+        (now, providers.checkpoint()))
     for candidate in candidates:
         with db:
             db.execute("BEGIN IMMEDIATE")
@@ -391,6 +419,7 @@ def _claim(db):
         if row["attempt"] >= 3 or (row["state"] == "Running" and row["engine"] == "img2img"):
             _terminal(db, row, "Failed", "上一次绘图被中断，请检查家庭电脑后再试。", True)
             return None
+        _interrupt_calls(db, row["id"])
         token = secrets.token_hex(24)
         db.execute("""UPDATE magic_tasks SET state='Running',lease=?,token=?,updated=?,stage=?,attempt=attempt+1
                       WHERE id=?""", (now + 300, token, now, STATES["Running"], row["id"]))
@@ -431,19 +460,20 @@ def _call(db, row, stage, function, *, diffusion=False):
     finally:
         with db:
             db.execute("""UPDATE magic_task_calls SET elapsed_ms=?,input_tokens=?,output_tokens=?,status=?
-                          WHERE id=?""", (round((time.monotonic() - start) * 1000), meter.get("input"),
+                          WHERE id=? AND status='running'""", (round((time.monotonic() - start) * 1000), meter.get("input"),
                                           meter.get("output"), status, uid))
 
 
 def _render(db, row):
     raw = magic_works.image(db, row["owner"], row["work"], row["version"])
+    native = row["engine"] == "img2img" and bool(os.getenv("MATHATLAS_MAGIC_DIFFUSERS"))
     result = _call(db, row, "正在理解你的绘画",
-                   lambda meter: providers.understand(raw, meter, style=row["style"]))
+                   lambda meter: providers.understand(raw, meter, style=row["style"], release=native))
     if row["kind"] == "vision":
         return result, None
     if row["engine"] == "img2img":
         im = _call(db, row, "家庭电脑正在重新绘制", lambda meter: providers.img2img(
-            raw, row["style"], row["strength"], row["model"]), diffusion=True)
+            raw, row["style"], row["strength"], row["model"], plan=result), diffusion=True)
         result["tip"] = "本地模型重绘，原画仍在作品馆里。"
     else:
         _live(db, row)

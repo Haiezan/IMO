@@ -430,6 +430,7 @@ async function synchronize() {
       if (lan) $("grade").title = "所在年级由管理员修改";
       startApp();
       mounted = true;
+      if(lan && document.documentElement.dataset.magic) window.startMagicNotices?.();
     } else if (!idle) {
       const editing = reportBusy || $("dialog").open || document.querySelector(
         "#answerform :focus, #answerform input:checked, #ink-pad[data-started], .voice-dialog[open], " +
@@ -439,7 +440,6 @@ async function synchronize() {
         render();
       }
     }
-    if(lan && document.documentElement.dataset.magic) window.refreshMagicNotice?.();
     dailyCelebration();
     // startApp/render can queue a plan and arm another timer during this sync.
     clearTimeout(syncTimer);

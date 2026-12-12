@@ -120,6 +120,7 @@ class MagicAPI(TestCase):
 
         self.assertFalse(self.db.execute("SELECT 1 FROM sqlite_master WHERE name GLOB 'magic_*'").fetchall())
         self.get(self.a, "summary", 404)
+        self.get(self.a, "notice", 404)
         self.get("admin", "students", 404)
         self.open_board(404)
         self.assertNotIn("magicPaintbrush", park())
@@ -132,6 +133,8 @@ class MagicAPI(TestCase):
             self.assertIn(b'data-magic="1"', self.get(actor, url))
         self.assertEqual(self.get("admin", "students")["students"][0]["id"], self.a)
         policy = self.get(self.a, "summary")["policy"]
+        self.assertEqual(self.get(self.a, "notice"), {"unread": 0})
+        self.get(self.a, "notice", 403, owner=self.b)
         self.assertTrue(policy["drawing"])
         self.assertFalse(any(policy[key] for key in ("vision", "beautify", "rewards")))
         self.assertEqual(self.db.execute("SELECT stamp,value FROM progress WHERE owner=?", (self.a,)).fetchall(),

@@ -98,7 +98,17 @@ def recovery(db, owner):
     return dict(key=base64.b64encode(row[0]).decode("ascii"))
 
 
+def _current_student(db, account):
+    # The account was read before potentially slow PNG decoding or queueing.
+    # Recheck under the writer lock before attributing a visit, version or award.
+    row = db.execute("""SELECT grade FROM users WHERE id=?
+                        AND NOT EXISTS(SELECT 1 FROM administrators WHERE owner=users.id)""",
+                     (account[0],)).fetchone()
+    require(bool(row) and row[0] == account[3], "账号或年级已变更，请重新打开画室。", 409)
+
+
 def eligible(db, account):
+    _current_student(db, account)
     owner, grade = account[0], account[3]
     require(settings(db,owner)["drawing"],"家长已暂停画室，作品仍可查看和下载。",403)
     game_time.allow_next(db,owner)
@@ -144,6 +154,8 @@ def verify_session(db,account,data,*,stop=False,save=False):
     if stop:
         return
     require(not row[1] and row[0]>=time.time()-3,"画板需要重新连接，请继续。",409)
+    if save:
+        _current_student(db, account)
     if save and (not settings(db,account[0])["drawing"] or game_time.status(db,account[0])["remainingSeconds"]==0):
         db.execute("UPDATE magic_sessions SET final=1 WHERE owner=? AND client=?",(account[0],client))
         return
@@ -156,6 +168,8 @@ def authorize(db, account, data):
         verify_session(db,account,data,save=True)
     elif data["action"] == "copy":
         eligible(db,account)
+    else:
+        _current_student(db, account)
 
 
 def progress(db, owner):

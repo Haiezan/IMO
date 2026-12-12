@@ -1,6 +1,6 @@
 # 家庭版第一阶段实施记录
 
-2026-12-12 · 独立测试库 · 代码基线 `1282f47`
+2026-12-12 · 首版独立测试库 · 代码基线 `1282f47` · [后续实机验收](GPU_ACCEPTANCE.md)
 
 [学生和家长手册](GUIDE.md) · [模型与工作进程](AI_OPERATIONS.md) · [总体方案](README.md) · [六个跨期验收案例](VALIDATION.md)
 
@@ -23,7 +23,7 @@
 
 | 路径前缀 | 读 | 写 |
 | --- | --- | --- |
-| `/api/magic/` | `summary`、`recovery`、`works` 的 list / detail / version / receipt、`asset` 的 image / thumb / bundle、`tasks` 的 list / detail、`result` | `session` 的 open / pulse / stop，`works` 的 save / rename / favorite / copy / adopt / delete，`tasks` 的 submit / cancel / retry / seen / discard |
+| `/api/magic/` | `summary`、`notice`（当前学生未读数）、`recovery`、`works` 的 list / detail / version / receipt、`asset` 的 image / thumb / bundle、`tasks` 的 list / detail、`result` | `session` 的 open / pulse / stop，`works` 的 save / rename / favorite / copy / adopt / delete，`tasks` 的 submit / cancel / retry / seen / discard |
 | `/api/admin/magic/` | `students` 返回已授权对象，`settings` 返回策略和用量，`works`、`asset`、`review`、`preview` 分别按权限读取 | `settings` 要求最新 revision，`review` 提交任务号和布尔审核结果 |
 
 启动入口执行可重复的迁移函数。未设置 `MATHATLAS_MAGIC` 时不运行画室迁移。`1` 启用，`archive` 仅保留查看、取回、删除作品以及取消任务和已读操作。现有学习数据表无需改名、删列或重建。首次启用按以下顺序增加实体。
@@ -56,6 +56,6 @@
 
 ## 尚未验收
 
-**只提供家庭试用，暂不在正式站开启。** [原实施计划](ROLLOUT.md)要求真实图生图验收。当前 AI 配色有视觉模型参与，像素调整由本地程序完成，不能当作生成式重绘。AUTOMATIC1111 接口已准备，但本机没有获准的运行实例和检查点。未开通付费服务，未安装新模型，未外发儿童数据。
+**只提供隔离试用，暂不在正式站开启。** AI 配色由视觉模型选择配色方案，再由本地程序调整像素。新增的[本地扩散适配器](GPU_TRIAL.md)使用独立进程、固定权重和真实生成管线。未开通付费服务，未外发儿童数据。AUTOMATIC1111 路径未作实机验证。
 
-上线前仍需完成实际图生图的来源、许可和审核核对，合成样本批测、儿童安全和隐私评估、真实 iPad / Apple Pencil 与 Android 拍照和弱网测试、低内存长时间绘画、真实云端代理容量和恢复演练，核实家庭两档成长权益。自动主体抠图、语音输入、自由改图、多供应商切换、GPU 节点、三维、动图、可玩游戏生成、电影与世界均未在本次提供。跨期六个验收故事仍按[验收计划](VALIDATION.md)逐期执行。
+上线前仍需双人独立盲评与合规审查、真实 iPad / Apple Pencil 与 Android 拍照及弱网测试、真实云端代理容量和恢复演练。详见[最新实机验收](GPU_ACCEPTANCE.md)、[家庭与账务测试](HOUSEHOLD_QA.md)、[平板测试](TABLET_QA.md)。跨期六个验收故事按[验收计划](VALIDATION.md)逐期执行。

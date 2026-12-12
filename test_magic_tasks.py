@@ -37,7 +37,7 @@ def scripted(port, path, body=None, **options):
             return {"sd_checkpoint_hash": "abcdef1234"}
         return {"images": body["init_images"], "info": json.dumps({"sd_model_hash": "abcdef1234"})}
     fields = body["format"]["properties"]
-    value = {"安全": "适合", "主体": "房子", "颜色": ["红色", "黄色"], "特点": ["有屋顶"],
+    value = {"安全": "适合", "主体": "房子", "备选": "城堡", "颜色": ["红色", "黄色"], "特点": ["有屋顶"],
              "拿不准": False, "配色": "暖阳"}
     return {"message": {"content": json.dumps({key: value[key] for key in fields})},
             "done": True, "prompt_eval_count": 1200, "eval_count": 34}
@@ -73,7 +73,7 @@ class MagicTasks(TestCase):
         self.work = magic_works.write(self.db, self.account, args)["work"]
         self.intent = dict(action="submit", work=self.work["id"], version=1, kind="beautify",
                            style="book", strength="creative", subject="天空小屋", request="r1")
-        env = patch.dict(os.environ, MATHATLAS_MAGIC_SD_MODEL="")
+        env = patch.dict(os.environ, MATHATLAS_MAGIC_SD_MODEL="", MATHATLAS_MAGIC_DIFFUSERS="")
         env.start()
         self.addCleanup(env.stop)
         fake = patch.object(providers, "request", side_effect=scripted)
@@ -179,6 +179,8 @@ class MagicTasks(TestCase):
         self.assertEqual(self.wire.call_count, 1)
         self.assertEqual(self.detail(another)["task"]["state"], "Cancelled")
         self.assertEqual(self.detail(another)["usage"]["reservedToday"], 0)
+        self.assertEqual(self.db.execute("SELECT status,elapsed_ms,input_tokens FROM magic_task_calls").fetchall(),
+                         [("interrupted", None, None)])
         with self.assertRaises(Invalid):
             tasks.asset(self.db, "one", another)
 
@@ -218,6 +220,22 @@ class MagicTasks(TestCase):
             with self.assertRaises(Invalid):
                 tasks.review(self.db, "one", task["id"], True, "guardian")
 
+    def test_diffusion_review_required_throughout_job(self):
+        with patch.dict(os.environ, MATHATLAS_MAGIC_SD_MODEL="abcdef1234"):
+            job = self.submit(engine="img2img")
+            tasks.run_one(self.db)
+            self.assertGreater(tasks.usage(self.db), 0)
+            with self.db:
+                self.db.execute("DELETE FROM magic_guardians WHERE scope='review'")
+            tasks.cleanup(self.db)
+            result = self.detail(job)
+            self.assertFalse(result["img2img"])
+            self.assertFalse(result["usage"]["reservedToday"])
+            self.assertEqual(result["task"]["state"], "Cancelled")
+            self.assertEqual(tasks.usage(self.db), 0)
+            with self.assertRaises(Invalid):
+                self.submit(engine="img2img", request="new-diffusion")
+
     def test_expiration_and_lost_worker_lease(self):
         task = self.submit()
         abandoned = tasks._claim(self.db)
@@ -234,6 +252,48 @@ class MagicTasks(TestCase):
         tasks.cleanup(self.db)
         self.assertEqual(self.detail(task2)["task"]["state"], "Expired")
         self.assertEqual(self.detail(task2)["usage"]["visionToday"], 0)
+
+    def test_lease_takeover_closes_old_call_before_late_return(self):
+        task = self.submit(kind="vision")
+        old = tasks._claim(self.db)
+        def late(meter):
+            with closing(lan.connect(self.path)) as other:
+                tasks.cleanup(other)
+                self.assertEqual(other.execute("SELECT status FROM magic_task_calls").fetchone(), ("running",))
+                with other:
+                    other.execute("UPDATE magic_tasks SET lease=1")
+                self.assertTrue(tasks.run_one(other))
+            meter["input"] = 555
+
+        tasks._call(self.db, old, "abandoned", late)
+        self.assertEqual(self.db.execute("""SELECT status,input_tokens,output_tokens FROM magic_task_calls
+                                          ORDER BY rowid""").fetchall(),
+                         [("interrupted", None, None), ("ok", 1200, 34)])
+        self.assertEqual(self.detail(task)["usage"]["visionToday"], 1)
+        self.assertEqual(self.detail(task)["task"]["state"], "Completed")
+
+    def test_interrupted_diffusion_and_historical_deleted_call(self):
+        with patch.dict(os.environ, MATHATLAS_MAGIC_SD_MODEL="abcdef1234"):
+            task = self.submit(engine="img2img")
+            tasks._claim(self.db)
+            with self.db:
+                self.db.execute("""INSERT INTO magic_task_calls(id,task,provider,model,stage,started,status)
+                                VALUES('lost',?,'local-img2img','abcdef1234','render',1,'running')""", (task["id"],))
+                self.db.execute("UPDATE magic_tasks SET lease=1")
+            self.assertFalse(tasks.run_one(self.db))
+            self.assertFalse(self.wire.called)
+            self.assertEqual(self.detail(task)["task"]["state"], "Failed")
+            self.assertEqual(self.detail(task)["usage"]["reservedToday"], 0)
+            sql = "SELECT status,elapsed_ms FROM magic_task_calls"
+            self.assertEqual(self.db.execute(sql).fetchone(), ("interrupted", None))
+            self.delete()
+            # A legacy call can remain even after its work and task were removed.
+            with self.db:
+                self.db.execute("UPDATE magic_task_calls SET status='running'")
+            tasks.cleanup(self.db)
+            tasks.cleanup(self.db)
+            self.assertEqual(self.db.execute(sql).fetchone(), ("interrupted", None))
+            self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
     def test_discard_never_refunds_already_delivered_image(self):
         task = self.submit()

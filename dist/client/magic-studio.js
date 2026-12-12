@@ -349,17 +349,35 @@ window.mountMagic=function(host,{owner,showClock,live,parkClient,shelf=false,tas
         (t?actions(t):"")+(can("vision")&&!running&&!t?btn("guess","请家庭电脑猜一猜"):"")+
         (!can("vision")&&!shelf?'<p>家庭识物未开启，原画已保留。</p>':"")+'</div>')+'</div>'+
       '<div class="mp-row">'+btn("original","查看原作")+
-        (img&&!summary.archive?btn("adopt","新图存入作品馆","mp-primary")+'<a class="mp-btn" download="我的魔法新图.png" href="'+img+'">下载新图</a>'+btn("discard","放弃这张"):"")+
+        (img&&!summary.archive?btn("adopt","新图存入作品馆","mp-primary"):"")+
+        (img?'<a class="mp-btn" download="我的魔法新图.png" href="'+img+'">下载新图</a>':"")+
+        (img&&!summary.archive?btn("discard","放弃这张"):"")+
         (shelf&&!summary.archive?btn("continue","去画室"):"")+'</div>'+
       (!running&&!shelf&&!summary.archive?'<div class="mp-panel"><div class="mp-row"><label>我的伙伴 <input class="mp-subject" maxlength="32" placeholder="给它起个昵称" value="'+escape(t?.subject||showName||chosen)+'"></label>'+
+      (vision?.alternative?btn("alternative","也可能是"+vision.alternative):"")+
       btn("fantasy","它是新伙伴")+btn("name","用作画名")+'</div>'+
       (can("beautify")?'<div class="mp-row"><label>风格 <select data-style>'+options(styles,t?.style||"book")+'</select></label>'+
        '<label>变化 <select data-strength>'+options(strengths,t?.strength||"light")+'</select></label>'+
-       '<label>方法 <select data-engine>'+options(a.img2img?{palette:"AI 配色",img2img:"本地 AI 重绘"}:{palette:"AI 配色"},"palette")+'</select></label></div>'+
-       '<p data-cost>'+quote+'</p><small>家庭电脑识别画面并选择配色，程序在本地调整色彩和线条。原画不变。相同设置已做好时直接取回。</small>'+
+       '<label>方法 <select data-engine>'+options(a.img2img?{img2img:"本地 AI 重绘",palette:"AI 配色"}:{palette:"AI 配色"},
+         t?.kind==="beautify"?t.engine:"palette")+'</select></label></div>'+
+       '<p data-cost>'+quote+'</p><small data-method></small>'+
        '<div class="mp-row">'+btn("beautify","确认美化","mp-primary")+'</div>':'<p>美化还未开启，仍可保存和编辑原画。</p>')+'</div>':"");
     const strength=el("[data-strength]");
-    if(strength)strength.onchange=()=>{el("[data-cost]").textContent=strength.value==="original"?"直接保留原画，不消耗能量。":quote;};
+    if(strength){
+      const engine=el("[data-engine]");
+      const describe=()=>{
+        const original=strength.value==="original", redraw=engine.value==="img2img";
+        el("[data-cost]").textContent=original?"直接保留原画，不消耗能量。":quote;
+        el("[data-method]").textContent=original?"":redraw?
+          "家庭电脑会根据这幅画重新画一张，细节可能变化。请只用测试画，等家长看过再收下。原画会保留。":
+          "家庭电脑选择配色，程序调整现有色彩和线条。原画会保留。";
+        const send=el('[data-mp="beautify"]');
+        send.disabled=!original&&available<=0&&!(t?.hasImage&&t?.engine===engine.value);
+        send.textContent=original?"保留原画":redraw?"确认重绘":"确认美化";
+      };
+      strength.onchange=engine.onchange=describe;
+      describe();
+    }
     if(running)poll=setTimeout(()=>magic(id,v,t.id).catch(error),3400);
     if(t&&!running&&!t.seen&&seen!==t.id){
       seen=t.id;
@@ -473,6 +491,7 @@ window.mountMagic=function(host,{owner,showClock,live,parkClient,shelf=false,tas
         return submit({action:"retry",id:job.id});
       case "original":return inspect(source.work,source.version);
       case "guess":return submit({...source,kind:"vision"});
+      case "alternative":el(".mp-subject").value=job.result.alternative;el(".mp-subject").focus();return;
       case "fantasy":el(".mp-subject").value="";el(".mp-subject").focus();return;
       case "name":{
         chosen=el(".mp-subject").value.trim();
