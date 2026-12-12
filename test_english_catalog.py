@@ -105,7 +105,8 @@ class Catalog(unittest.TestCase):
             catalog.validate(self.book)
 
     def test_restricted_media_and_tampering(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(catalog,'MEDIA', Path(tmp)):
+        # Match the resolved application media root even when TEMP is a Windows 8.3 alias.
+        with tempfile.TemporaryDirectory() as tmp, patch.object(catalog,'MEDIA', Path(tmp).resolve()):
             src = Path(tmp,'hello.wav')
             src.write_text('not an audio resource')
             with self.assertRaises(ValueError):

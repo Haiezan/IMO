@@ -39,6 +39,8 @@ class PublicOriginTests(unittest.TestCase):
         self.database = Path(temporary.name) / "family.sqlite3"
         lan.initialize(self.database)
         self.server = lan.lan_tls.FamilyServer(("127.0.0.1", 0), QuietHandler)
+        # server_close() must join the last request before removing the temporary SQLite file.
+        self.server.daemon_threads = False
         self.server.database = self.database
         self.server.public_origin = self.origin
         self.local_host = f"127.0.0.1:{self.server.server_port}"
