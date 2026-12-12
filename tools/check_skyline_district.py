@@ -22,17 +22,20 @@ RELEASE = """periods => new Promise((resolve,reject) => {
     skyConstruction = function(canvas,run,motion,card,tick,release,...rest) {
         original(canvas,run,motion,card,tick,release,...rest);
         if (release || canvas.closest('[aria-busy=true]')) return;
-        const atContact = skyStepper(run,periods[run.site])(tick+(run.dropTicks??21));
-        const offset = skyLandingOffset(run,motion,atContact);
+        // Rendering now interpolates subframes. Predict with the integer release
+        // tick the game submits and the same full simulation used at contact.
+        const releaseTick = Math.floor(tick), step = skyStepper(run,periods[run.site]);
+        const load = step(releaseTick), atContact = step(releaseTick+(run.dropTicks??21));
+        const offset = skyLandingOffset(run,load,atContact);
         const [lo,hi] = run.balance.safe;
         lastFrame = JSON.stringify({tick,offset,lo,hi,floors:run.floors.length});
-        if (Math.abs(offset)>.049 || offset<lo || offset>hi) return;
+        if (!Number.isFinite(offset) || Math.abs(offset)>.049 || offset<lo || offset>hi) return;
         skyConstruction=original;
         clearInterval(resume);
         clearTimeout(timeout);
         queueMicrotask(() => {
             canvas.dispatchEvent(new KeyboardEvent("keydown",{code:"Space",key:" ",bubbles:true}));
-            resolve(tick);
+            resolve(releaseTick);
         });
     };
 })"""

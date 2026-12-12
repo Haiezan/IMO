@@ -9,8 +9,8 @@
 .sky-host-notice{max-width:36rem;padding:1rem;background:var(--surface,#f5f4e9);border:1px solid #a2aea4;border-radius:12px}
 .sky-contract-busy{font-size:.85rem}
 .sky-hud{padding:.55rem .8rem;background:#234951;color:#fff3dc;border-radius:12px 12px 0 0;justify-content:space-around;font-size:.92rem}
-.sky-stage,.sky-street{display:block;width:100%;border:0}.sky-stage{height:clamp(225px,42vh,400px);touch-action:manipulation;cursor:crosshair}
-.sky-stage:focus-visible{outline:3px solid #f0af64;outline-offset:-4px}.sky-street{height:174px;border-radius:12px}
+.sky-stage,.sky-street{display:block;width:100%;border:0}.sky-stage{height:clamp(225px,42vh,400px);touch-action:manipulation;cursor:pointer}
+.sky-stage:focus-visible{outline:2px solid #b77535;outline-offset:2px}.sky-street{height:174px;border-radius:12px}
 .sky-ceremony :is(.sky-head button,.sky-actions,.sky-inspect-tools,.sky-readout,.sky-milestone){display:none}
 .sky-ceremony .sky-stage{cursor:default;outline:0}
 .sky-readout{padding:.6rem .9rem;background:#e6efea;border-radius:0 0 12px 12px}.sky-readout span,.sky-feedback{font-size:.9rem}.sky-feedback{min-height:1.4rem}
@@ -249,3 +249,26 @@ main:has(.sky-work-head) #park-clock{margin:0 0 .25rem}
 .sky-plaque button,.sky-plaque input{margin:.35rem .4rem .15rem 0}
 .sky-plaque input{min-width:0;max-width:100%;padding:.4rem}
 .sky-rooftop{margin-top:.4rem}.sky-rooftop summary{cursor:pointer}.sky-rooftop p{margin:.25rem 0}
+
+/* Difficulty and single-run goals use the same palette as the district. */
+.sky-atlas-scene>.sky-levels,.sky-atlas-scene>.sky-level-note{padding:.8rem 1rem 0}
+.sky-levels [role="group"]{display:grid;grid-template-columns:1fr 1.4fr 1fr;gap:.22rem;max-width:28rem;padding:.2rem;border-radius:.85rem;background:var(--map-panel);border:1px solid var(--map-line)}
+#park .sky-levels button{color:var(--map-ink);background:transparent;border:0;border-radius:.65rem;box-shadow:none;font-weight:650;min-height:44px;padding:.3rem;font-size:.93rem}
+#park .sky-levels button[aria-pressed=true]{background:#215c55;color:#fff6d8;box-shadow:inset 0 0 0 1px #87b2a8}
+#park .sky-levels button:focus-visible{outline:3px solid #d29333;outline-offset:-2px}
+.sky-levels .sky-level-note,.sky-atlas-scene>.sky-level-note{color:var(--map-muted);font-size:.9rem;line-height:1.4;margin:.4rem 0}
+.sky-star-progress{display:flex;flex-wrap:wrap;gap:.25rem 1rem;align-items:center;margin:.6rem 0;padding:.55rem .8rem;border-radius:.7rem;font-size:.88rem;color:#254646;background:#e4eeeb;font-variant-numeric:tabular-nums}
+.sky-star-progress strong span{color:#8b5100;letter-spacing:.09em;font-size:1.05em}
+.sky-work-wind{color:#c1fbfa;font-weight:650}
+#park .sky-drop-controls [data-sky="focus"]{color:#204842;border:1px solid #608b80;background:#f8fff7;font-weight:650;border-radius:.6rem}
+#park .sky-drop-controls [data-sky="focus"][aria-pressed=true]{color:#493610;background:#ffdf8b;border-color:#99671d;opacity:1}
+@media(max-width:620px) and (orientation:portrait){
+  .sky-game[data-sky-view="work"]>.sky-hud{justify-content:flex-start;column-gap:.7rem}
+  .sky-game[data-sky-view="work"]>.sky-hud>*{white-space:nowrap}
+  .sky-game[data-sky-view="work"]>.sky-hud>.sky-work-wind{white-space:normal}
+  .sky-game[data-sky-view="work"] .sky-drop-controls{display:grid;gap:.22rem}
+  .sky-game[data-sky-view="work"]:has([data-sky="focus"]) .sky-stage{height:clamp(215px,min(62svh,100svh - 18rem),840px)}
+  .sky-star-progress{display:grid;grid-template-columns:auto 1fr;gap:.2rem .65rem;padding:.45rem .6rem;font-size:.81rem}
+  .sky-star-progress>span:last-child{grid-column:1/-1}
+  #park .sky-levels button{font-size:.84rem}
+}

@@ -84,6 +84,12 @@ TROLLEY_SPEED = .26  # Floor widths per second, in foundation coordinates.
 # Send the same coefficients to the renderer; wind also acts during free fall.
 SUSPENSION = dict(stiffness=12., damping=2.4, coupling=.105, windDrag=.0035)
 LANDING_LIMIT = .50
+CHALLENGE_VERSION = 1
+# Hundredths avoid rounding the inclusive landing edge down on special floors.
+CHALLENGES = {
+    "pro": dict(period=(270, 246, 228, 214), limit=(36, 33, 30, 28), focus=2),
+    "master": dict(period=(242, 222, 208, 196), limit=(29, 26, 23, 21), focus=1),
+}
 WIND_SPEEDS = (0, 5, 10, 15)
 WIND_BADGE = ["风中屹立", "强风挑战达到 40 层，第 36～40 层均在持续 15 m/s 风中落座"]
 ANCHOR_FIELDS = ("floors", "damage", "chances", "brace", "damper", "inv", "x", "v", "age", "clock", "seed", "danger")
@@ -213,13 +219,18 @@ def set_drop_timing(run, extended, hoist_sway=False):
         run.update(dropTicks=21, driftTime=.07)
 
 
-def new_run(site, client, carry, tutorial, leader, extended=True, hoist_sway=True):
+def new_run(site, client, carry, tutorial, leader, extended=True, hoist_sway=True, difficulty="classic"):
+    require(difficulty in ("classic", "pro", "master"), "请选择有效的施工难度。")
     run = dict(id=secrets.token_hex(10), version=0, rules=3, site=site, client=client,
                 phase="play", tutorial=tutorial, leader=leader, seed=secrets.randbelow(360), floors=[],
                 log=[], earned=[], inv=[carry] if carry else [], offer=[], coins=0,
                 damage=0, danger=False, chances=3, lostFloors=0, combo=0, skill=False,
                 x=0., v=0., age=0, clock=0, brace=0, damper=0, ready=time.time())
     set_drop_timing(run, extended, hoist_sway)
+    if not tutorial and difficulty != "classic":
+        require(run["hoistSway"], "请刷新游戏后再开始挑战。")
+        run.update(difficulty=difficulty, hookPhase=math.radians(run["seed"]),
+                   focusLeft=CHALLENGES[difficulty]["focus"])
     if site == LANDMARK:
         run["residents"] = 0
         run["trolley"] = 0.
@@ -236,20 +247,37 @@ def wind(site, floor, age, strong=False):
     return 0.
 
 
-def lift_wind(run):
-    return run.get("windSpeed", 0) or wind(LANDMARK,len(run["floors"])+1,0,run.get("strong",False))
+def lift_wind(run, floor=None):
+    if floor is None:
+        floor = len(run["floors"]) + 1
+    return run.get("windSpeed", 0) or wind(LANDMARK,floor,0,run.get("strong",False))
 
 
-def safe_landing_range(floors):
+def challenge_wind(run, floor):
+    """The banner, load and roof use one signed wind throughout the lift."""
+    if run["site"] == LANDMARK:
+        return lift_wind(run, floor)
+    if run["site"] == 1 and floor >= 7:
+        return (8, 8, 10, 12)[(floor-7) % 4] + (2 if run["difficulty"] == "master" else 0)
+    if run["site"] == 2:
+        gust = (0, 0, 0, 0, 6, -6, 9, -9, 12, 8, -8, -12)[(floor-1) % 12]
+        if gust and run["difficulty"] == "master":
+            gust += 3 if gust > 0 else -3
+        return gust
+    return 0
+
+
+def safe_landing_range(floors, single_limit=LANDING_LIMIT):
     """Inclusive contact offsets that keep this floor and the newest triple."""
     if len(floors) < 2:
-        return [-LANDING_LIMIT, LANDING_LIMIT]
+        return [-single_limit, single_limit]
     # Contacts are saved to nine decimal places. Use the same precision at
     # the endpoints so a landing exactly on the band always survives.
     unit = 10**9
     limit = round(LANDING_LIMIT*unit)
+    single = round(single_limit*unit)
     prior = sum(round(f["offset"]*unit) for f in floors[-2:])
-    return [max(-limit, -limit-prior)/unit, min(limit, limit-prior)/unit]
+    return [max(-single, -limit-prior)/unit, min(single, limit-prior)/unit]
 
 
 def building_balance(run):
@@ -271,7 +299,16 @@ def building_balance(run):
     amplitude = (.085 + .025*height + .91*(-math.expm1(-exposure))) if n else 0.
     # Contract winds vary during the lift; their floor-specific peak sets the sway envelope.
     tower = run["site"] == LANDMARK
-    gust = lift_wind(run) if tower else wind(run["site"], n+1, 120 if run["site"]==1 else 30)
+    challenge = CHALLENGES.get(run.get("difficulty"))
+    if challenge:
+        stage = min(3, n//4)
+        special = (n+1) % 4 == 0
+        hook_period = (challenge["period"][stage] + (18 if special else 0))/100
+        limit = (challenge["limit"][stage] - (4 if special else 0))/100
+        gust = challenge_wind(run, n+1)
+    else:
+        hook_period, limit = HOOK_PERIOD, LANDING_LIMIT
+        gust = lift_wind(run) if tower else wind(run["site"], n+1, 120 if run["site"]==1 else 30)
     amplitude = (amplitude + (.08*abs(gust)/15 if n else 0)) * .85**damper
     lean = .14*math.tanh(center/.72 + position/1.5)*height*.85**brace
     mass = 1+min(n,40)/20
@@ -291,7 +328,7 @@ def building_balance(run):
     zone = None
     if abs(position) >= .18 and (abs(position)>=.42 or abs(center)>=.15):
         zone = [-.24,-.12] if position > 0 else [.12,.24]
-    safe = safe_landing_range(run["floors"])
+    safe = safe_landing_range(run["floors"], limit)
     if safe[1] < 0 or safe[0] > 0:
         zone = [-.24,-.12] if safe[1] < 0 else [.12,.24]
     if zone:
@@ -309,8 +346,9 @@ def building_balance(run):
     # As a very tall tower leans farther out, give the return stroke enough
     # room to cross the corrective band, not just touch the edge of the roof.
     goal = math.copysign(overhang+min(overhang,.55*TOWER_HOOK_TRAVEL),resting_roof)
-    return dict(center=center, top=position, zone=zone, wind=gust if tower else None, safe=safe, stiffness=k,
-                limit=LANDING_LIMIT, bias=k*lean, swing=swing,
+    return dict(center=center, top=position, zone=zone, wind=gust if tower or challenge else None, safe=safe, stiffness=k,
+                nextWind=challenge_wind(run, n+2) if challenge else None, period=hook_period,
+                limit=limit, bias=k*lean, swing=swing,
                 phaseStep=omega/60, phaseStart=phase % math.tau,
                 phase0=(phase-run["clock"]*omega/60) % math.tau, dampingRatio=ratio,
                 trolleyStart=run.get("trolley",goal), trolleyGoal=goal,
@@ -335,8 +373,11 @@ def simulate(run, ticks):
     ratio = balance["dampingRatio"] if balance else .025+.025*run["damper"]
     damping = 2*ratio*math.sqrt(stiffness*mass)
     suspension = balance and balance["suspension"]
-    speed = math.tau/HOOK_PERIOD
-    seed = math.radians(run["seed"])
+    speed = math.tau/(balance["period"] if balance else HOOK_PERIOD)
+    # Absolute ticks remain the classic clock. A challenge carries the phase
+    # across speed changes instead of multiplying all prior ticks by the new rate.
+    clock = 0 if "hookPhase" in run else run["clock"]
+    seed = run["hookPhase"] if "hookPhase" in run else math.radians(run["seed"])
     amp = (.0 if n == 0 else .35) if run["tutorial"] else .65
     extension = balance["travel"]-amp if balance else 0.
     contact = ticks+run.get("dropTicks",21)
@@ -347,7 +388,7 @@ def simulate(run, ticks):
         if suspension:
             wind_accel = suspension["windDrag"]*w*abs(w)
             if step <= ticks:
-                s = math.sin((step+run["clock"])*speed/60+seed)
+                s = math.sin((step+clock)*speed/60+seed)
                 # Second derivative of amp*sin(angle) + extension*sin(angle)^3.
                 accel = speed*speed*s*(extension*(6-9*s*s)-amp)
                 sway_rate += (wind_accel - suspension["coupling"]*accel
@@ -365,7 +406,7 @@ def simulate(run, ticks):
             force += balance["bias"] + balance["swing"]*math.sin(phase)
         v += (force-damping*v-stiffness*x)/(60*mass)
         x += v/60
-    angle = (ticks+run["clock"])*speed/60+seed
+    angle = (ticks+clock)*speed/60+seed
     s = math.sin(angle)
     hook, velocity = amp*s, amp*speed*math.cos(angle)
     if balance:
@@ -564,11 +605,12 @@ def next_card(city, run):
     return "normal"
 
 
-def drop(city, run, ticks, card="normal"):
+def drop(city, run, ticks, card="normal", focus=False):
     require(type(ticks) is int and 0 <= ticks <= 3600 and ticks <= (time.time()-run["ready"]+1)*60,
             "吊装计时已变化，请继续当前工地。")
     require(card == "normal" or card in KINDS, "未知的楼层构件。")
     require(not (run["tutorial"] and len(run["floors"]) == 3), "教学已完成，请封顶。")
+    require(type(focus) is bool and (not focus or run.get("focusLeft", 0) > 0), "本局没有可用的专注次数。")
     card = next_card(city, run)
     if card in run["inv"]:
         run["inv"].remove(card)
@@ -576,17 +618,26 @@ def drop(city, run, ticks, card="normal"):
         city["stock"].remove(card)
     offset, x, v = simulate(run, ticks)
     mark = grade_offset(offset)
-    if abs(offset) > LANDING_LIMIT:
-        mark = "MISS"
     contact_tick = ticks+run.get("dropTicks",21)
+    limit = LANDING_LIMIT
     if not run["tutorial"]:
         balance = building_balance(run)
+        limit = balance["limit"]
         run["trolley"] = trolley_pose(balance,contact_tick)[0]
         run["swayPhase"] = (balance["phaseStart"] + contact_tick*balance["phaseStep"]) % math.tau
+        if "hookPhase" in run:
+            run["hookPhase"] = (run["hookPhase"] + contact_tick*math.tau/(60*balance["period"])) % math.tau
+    if abs(offset) > limit:
+        mark = "MISS"
     run["clock"] += contact_tick
     run["age"] += contact_tick
     run.update(x=x, v=v)
     run["log"].append(dict(mark=mark, offset=offset, card=card))
+    # Focus only slows the client's pre-release clock. Physics still receives
+    # simulation ticks, and a failed release also spends one use.
+    if focus:
+        run["focusLeft"] -= 1
+        run["log"][-1]["focus"] = True
     run["combo"] = run["combo"]+1 if mark == "PERFECT" else 0
     if mark == "MISS":
         if not run["tutorial"]:
@@ -741,6 +792,8 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
     captured = []
     op = d["op"]
     client = d.get("client")
+    compatible = type(d.get("challengeVersion")) is int and d["challengeVersion"] == CHALLENGE_VERSION
+    full_rig = d.get("dropTiming") is True and d.get("hoistSway") is True
     require(isinstance(client,str) and 1 <= len(client) <= 80, "请重新打开街区。")
     reads=("skyStatus","skyDistrict")
     if op not in reads:
@@ -778,6 +831,12 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
             require(not tutorial and site!=LANDMARK,"请选择扩建地块的正式施工合同。")
             skyline_district.check_site(db,key,d["lot"],site)
         anchor = city.get("landmark") if site == LANDMARK else None
+        difficulty = d.get("difficulty", "classic")
+        require(difficulty in ("classic", "pro", "master"), "请选择有效的施工难度。")
+        if tutorial or anchor:
+            difficulty = "classic"
+        if difficulty != "classic":
+            require(compatible and full_rig, "请刷新游戏后再开始挑战。")
         if site == LANDMARK:
             require("anchor" not in d, "地标工地已升级为摩天大楼，请刷新游戏。")
             strong = d.get("strong", False)
@@ -801,7 +860,7 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
             require(site and carry in city["stock"], "当前合同无法携带这张工程卡。")
             city["stock"].remove(carry)
         run = city[slot] = new_run(site, client, carry, tutorial, leader,
-                                   d.get("dropTiming") is True, d.get("hoistSway") is True)
+                                   d.get("dropTiming") is True, d.get("hoistSway") is True, difficulty)
         run["carry"] = carry
         if "lot" in d:
             run["lot"]=d["lot"]
@@ -839,13 +898,15 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
     elif op not in reads:
         require(run and run["phase"] == "play" and d.get("id") == run["id"] and
                 type(d.get("version")) is int and d["version"] == run["version"], "工地进度已更新，请重新读取。")
+        if run.get("difficulty") in CHALLENGES:
+            require(compatible and (op != "skyResume" or full_rig), "此工地使用挑战规则，请刷新游戏后继续。")
         if op == "skyResume":
             run["client"] = client
             set_drop_timing(run, d.get("dropTiming") is True, d.get("hoistSway") is True)
         else:
             require(run["client"] == client, "请先接管工地再继续。")
             if op == "skyDrop":
-                captured = drop(city, run, d.get("ticks"), d.get("card","normal")) or []
+                captured = drop(city, run, d.get("ticks"), d.get("card","normal"), d.get("focus",False)) or []
                 if run.get("inherited"):
                     city.pop("landmark", None)
             elif op == "skySeal":
@@ -907,7 +968,7 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
     city.pop("towerRun", None)
     city["run"] = run
     if run:
-        run["control"] = run.pop("client") == client
+        run["control"] = run.pop("client") == client and (compatible or run.get("difficulty") not in CHALLENGES)
         run.pop("ready",None)
         if "dropTicks" not in run:
             set_drop_timing(run, False)
@@ -932,6 +993,6 @@ def command(db, uid, grade, d, fee, unlocked, balance, owns_card):
     catalog = {**BADGES, **skyline_honors.CATALOG}
     if wind_open:
         catalog["B08"] = WIND_BADGE
-    return dict(mode=mode, autoFloors=True, city=city, district=district, voyageOpen=voyage_open(city), mountains=MOUNTAINS, voyageStations=VOYAGE_STATIONS, catalog=catalog, captured=captured, landmarks=LANDMARKS, sites=SITES, towerSite={**TOWER_SITE,
+    return dict(mode=mode, autoFloors=True, challengeVersion=CHALLENGE_VERSION, city=city, district=district, voyageOpen=voyage_open(city), mountains=MOUNTAINS, voyageStations=VOYAGE_STATIONS, catalog=catalog, captured=captured, landmarks=LANDMARKS, sites=SITES, towerSite={**TOWER_SITE,
                 "open":True, "strongOpen":wind_open, "windFloors":TOWER_WIND_FLOORS},
                 fee=fee, unlocked=unlocked)
