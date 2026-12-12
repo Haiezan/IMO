@@ -78,7 +78,7 @@ function flightStarOffset(seed,gate,gap,version=2){
   return word%30===0 ? (((word>>>16)%101)-50)*gap/200 : null;
 }
 
-function paintPaperPlane(ctx,model,time,flash){
+function paintPaperPlane(ctx,model,time,flash,night){
   const {body,accent,hull,effect}=model;
   function face(points,color,edge=false){
     ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(...points[0]);
@@ -93,7 +93,7 @@ function paintPaperPlane(ctx,model,time,flash){
   const pulse=Math.sin(time*8), drift=(time*23)%36;
   ctx.save();ctx.lineJoin="round";ctx.lineCap="round";
   switch(effect){
-    case "wind": stroke([[-43,2],[-30,1]],"#fffbea");break;
+    case "wind": break; // Draw the wake in world space.
     case "twin": for(const h of [-9,8])stroke([[-54,h+2],[-36,h],[-22,h]],"#49aece",2);break;
     case "fan": for(const h of [-10,0,10])face([[-18,1],[-49,h+pulse*2],[-32,h*.4]],"#ffae59");break;
     case "ribbon": for(const [h,c] of [[-3,"#7ccfae"],[3,"#ae8add"]]){
@@ -116,23 +116,52 @@ function paintPaperPlane(ctx,model,time,flash){
       face([[-17,h*.4],[-34,h+2],[-56+Math.abs(i)*4+pulse*3,h*1.7],[-35,h-2]],i%2?"#e76761":"#ffc354");}
       break;
   }
+  ctx.save();
+  ctx.translate(0,1.8);face(hull,"#22455d3d");ctx.restore();
+  if(night)stroke([...hull,hull[0]],"#fff7dc",3.5);
   face(hull,body,true);
-  face([hull[0],[25,-3],[-12,4]],accent);
-  face([[-12,4],[25,-3],[-8,11]],"#fffbdf");
-  stroke([[-12,4],[25,-3]],"#52616b",.7);
-  if(effect==="dust" || effect==="corona"){
-    face([[-3,-7],[0,-10],[3,-7],[0,-4]],"#fff3b0");
+  ctx.save();ctx.clip();
+  if(effect==="wind"){
+    face(hull,"#fffdf3");
+    face([[-25,-13],[28,-3],[-13,5]],"#fffefa");
+    face([[-13,5],[28,-3],[-10,14]],"#55a4bc");
+    face([[-10,14],[28,-3],[-7,7]],"#24617a");
+    face([[-13,5],[-18,-1],[28,-3]],"#aacdd2");
+    face([[-21,-13],[-17,-13],[-9,5],[-12,7]],"#ef6140");
+    face([[16,-6],[29,-4],[18,3]],"#ec593c");
+    stroke([[-13,5],[27,-3]],"#244c62",1);
+  }else{
+    face([hull[0],[25,-3],[-12,4]],accent);
+    face([[-12,4],[25,-3],[-8,11]],"#fffbdf");
+    stroke([[-12,4],[25,-3]],"#52616b",.7);
+    if(effect==="dust" || effect==="corona"){
+      face([[-3,-7],[0,-10],[3,-7],[0,-4]],"#fff3b0");
+    }
   }
+  ctx.restore();
+  stroke([...hull,hull[0]],"#1e4557",1.35);
   if(flash>0){ctx.globalAlpha=Math.min(1,flash*3);stroke([hull[0],[25,-3]],"#fffde4",2.5);}
   ctx.restore();
 }
 
 function mountPaperFlight(box, recordKey, request) {
+  // A tab opened before the art modules were added can still have the old loader.
+  if(typeof paperCourse==="undefined" || typeof createPaperSky!=="function"){
+    box.innerHTML='<button data-park="home">‹ 乐园</button><p>纸翼穿风已更新，刷新页面即可载入新风景。</p>';
+    return ()=>{};
+  }
   box.innerHTML = `<section class="flight-stage" aria-label="纸翼穿风">
     <canvas tabindex="0" aria-label="纸翼穿风，点击或按空格抬升"></canvas>
     <div class="flight-hud"><button data-park="home">‹ 乐园</button><b class="flight-score" hidden></b><small class="flight-loot" hidden></small><div><button class="flight-sound"></button><button class="flight-pause" hidden>暂停</button></div></div>
     <output class="flight-notice"></output><div class="flight-panel"><h2></h2><p></p><button class="flight-primary"></button><button class="flight-revive" hidden>★ 1 星复活</button><small class="flight-funds" role="status" hidden></small></div></section>
-    <section class="flight-dock"><label>下局机型 <select></select></label><canvas class="flight-blueprint" width="96" height="54" aria-label="下一机型剪影"></canvas><small class="flight-progress"></small>
+    <section class="flight-dock" aria-label="下局飞行设置">
+    <div class="flight-choices">
+      <canvas class="flight-sample" width="92" height="220" aria-label="首门造型"></canvas>
+      <label>下局机型<select class="flight-model"></select></label>
+      <label>飞行风景<select class="flight-scenery"><option value="auto">里程旅行</option></select></label>
+      <label>障碍物<select class="flight-obstacle"><option value="auto">随风景变化</option><option value="mix">全部轮换</option></select></label>
+      <p class="flight-route"></p>
+    </div><canvas class="flight-blueprint" width="96" height="54" aria-label="下一机型剪影"></canvas><small class="flight-progress"></small>
     <p class="flight-personal"></p><details class="flight-achievements"><summary>查看匿名飞行成绩</summary>
     <div class="flight-tabs"><button data-board="grade">同年级成绩</button><button data-board="overall">全部成绩</button></div>
     <p class="flight-standing"></p><ol></ol><button class="flight-more" hidden></button></details></section>`;
@@ -147,7 +176,7 @@ function mountPaperFlight(box, recordKey, request) {
   const sound = flightSound(stage.querySelector(".flight-sound"), recordKey+":audio");
   const revive = panel.querySelector(".flight-revive"), funds = panel.querySelector(".flight-funds");
   const home = stage.querySelector("[data-park=home]");
-  const dock=box.querySelector(".flight-dock"), picker=dock.querySelector("select");
+  const dock=box.querySelector(".flight-dock"), picker=dock.querySelector(".flight-model");
   const loot=stage.querySelector(".flight-loot"), notice=stage.querySelector(".flight-notice");
   const checkpointKey=recordKey+":checkpoint";
   const discard=document.createElement("button");discard.type="button";discard.hidden=true;
@@ -161,11 +190,45 @@ function mountPaperFlight(box, recordKey, request) {
   const wave=i=>Math.abs((i*39+seed)%260-130)-65;
   const gap=i=>Math.max(rules.minGap,rules.gap-Math.max(0,i-2)*rules.gapStep);
   const hasStar=i=>collected.size<limit && flightStarOffset(seed,i,1,starVersion)!==null && !collected.has(i);
+  const scenePicker=dock.querySelector(".flight-scenery"), gatePicker=dock.querySelector(".flight-obstacle");
+  const sample=dock.querySelector(".flight-sample"), routeText=dock.querySelector(".flight-route");
+  const lookKey=recordKey+":look";
+  const drawPost=paperCourse.createBrush(), drawSky=createPaperSky(ctx,height);
+  let nextLook=paperCourse.normalize(), look=nextLook;
+  try{nextLook=look=paperCourse.normalize(JSON.parse(localStorage.getItem(lookKey)))}catch{}
+  for(const scene of paperCourse.scenes)scenePicker.add(new Option(scene.name,scene.id));
+  for(const [key,label] of Object.entries(paperCourse.names))gatePicker.add(new Option(label,key));
+  scenePicker.value=nextLook.scenery;gatePicker.value=nextLook.obstacle;
+  function showRoute() {
+    const scene=paperCourse.scenes[paperCourse.sceneAt(look,score)];
+    stage.dataset.scene=scene.id;
+    stage.dataset.obstacle=paperCourse.gateAt(look,score);
+  }
+  function previewRoute(){
+    const pen=sample.getContext("2d");
+    pen.setTransform(2,0,0,2,0,0);
+    pen.clearRect(0,0,46,110);
+    const kind=paperCourse.gateAt(nextLook,0);
+    drawPost(pen,0,45,true,45,kind,0,false,0);
+    drawPost(pen,0,65,false,45,kind,0,false,0);
+    const intro=nextLook.scenery==="auto"
+      ? (nextLook.obstacle==="auto"?"每 10 门换景，50 门后混合造型":"每 10 门换景")
+      : "固定在"+scenePicker.selectedOptions[0].text;
+    const types=[0,1,2].map(i=>paperCourse.names[paperCourse.gateAt(nextLook,i)]);
+    routeText.textContent=intro+" · "+(types[0]===types[1]?types[0]:types.join(" → ")+" …");
+  }
+  scenePicker.onchange=gatePicker.onchange=()=>{
+    nextLook=paperCourse.normalize({scenery:scenePicker.value,obstacle:gatePicker.value});
+    try{localStorage.setItem(lookKey,JSON.stringify(nextLook))}catch{}
+    previewRoute();
+    if(mode==="ready"){look=nextLook;showRoute();wake();}
+  };
+  previewRoute();
   function checkpoint(){
     if(storageFailed||!["play","paused","revived","crash","settling","settleError","buying"].includes(mode))return;
     try{
       sessionStorage.setItem(checkpointKey,JSON.stringify({run,segment,ticks,flaps,seed,score,offset,y,
-        velocity,distance,previousBest,model,found:[...collected],mode,precisionStreak,throughCenter}));
+        velocity,distance,previousBest,model,look,found:[...collected],mode,precisionStreak,throughCenter}));
     }catch{
       storageFailed=true;notice.textContent="此标签页暂时无法保存飞行进度。";
     }
@@ -198,6 +261,7 @@ function mountPaperFlight(box, recordKey, request) {
       ticks=revived?0:item.ticks;flaps=revived?[]:item.flaps;
       collected=new Set(revived||server.done?server.collected:item.found);
       offset=revived?155:item.offset;y=revived?midpoint(score):item.y;velocity=revived?-145:item.velocity;
+      look=paperCourse.normalize(item.look||nextLook);showRoute();
       distance=item.distance;saved=null;discard.hidden=true;counter.textContent=String(score);updateLoot();
       if(server.done || (!revived&&["crash","settling","settleError","buying"].includes(item.mode))){
         await settle();return;
@@ -247,7 +311,14 @@ function mountPaperFlight(box, recordKey, request) {
     else return;
     renderDock();
   };
-  function updateLoot(){loot.textContent=(recordOnly?"飞行拾星 ":"★ ")+collected.size+" / "+limit+(precisionStreak?" · 连续穿心 "+precisionStreak+" 门":"");}
+  const starMark=document.createElement("span"), tally=document.createElement("span"), streak=document.createElement("span");
+  starMark.textContent="★";streak.className="flight-streak";
+  loot.replaceChildren(starMark,tally,streak);
+  function updateLoot(){
+    tally.textContent=(recordOnly?"飞行拾星 ":"")+collected.size+" / "+limit;
+    streak.hidden=!precisionStreak;
+    streak.textContent=precisionStreak?"连续穿心 "+precisionStreak+" 门":"";
+  }
   async function loadBoards(){
     try {const initial=await request({op:"flightBoards"});if(mode==="ready"){boards=initial;renderDock();model=Number(picker.value);}}
     catch {if(mode==="ready")dock.querySelector(".flight-standing").textContent="榜单暂未载入，起飞时重试";}
@@ -267,7 +338,7 @@ function mountPaperFlight(box, recordKey, request) {
       const receipt = await request({op:"flightContinue",run,segment});
       if (!stage.isConnected) return;
       if (!receipt.paid) { mode="over";clearCheckpoint();offer(receipt.stars); return; }
-      segment++; ticks=0; flaps=[]; offset=155; precisionStreak=0;throughCenter=false;updateLoot();
+      wakePoints.length=0;flagTime=0;spark=null;segment++; ticks=0; flaps=[]; offset=155; precisionStreak=0;throughCenter=false;updateLoot();
       y=midpoint(score); velocity=-145;
       mode = "revived"; checkpoint();sound.revive();
       show("已复活", "保留 "+score+" 分 · 剩余 "+receipt.stars+" 颗星星", "继续飞行");
@@ -286,11 +357,15 @@ function mountPaperFlight(box, recordKey, request) {
     panel.querySelector("p").textContent = detail;
     action.textContent = label;
   }
+  const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)");
+  const wakePoints=[];
   function reset() {
+    wakePoints.length=0;look=nextLook;
     mode = "ready"; y = height*.57; velocity = 0; score = distance = flagTime = 0;
     precisionStreak=0;throughCenter=false;rules=null;
     pause.hidden = counter.hidden = loot.hidden = true;
-    show("纸翼穿风", "点按或按空格抬升。每过一门得 1 分，瞄准门心的虚线环可挑战连续穿心。", "轻点起飞");
+    showRoute();
+    show("纸翼穿风", "轻点或按空格抬升，每过一门得 1 分。\n瞄准虚线环，挑战连续穿心！", "轻点起飞");
   }
   async function fly() {
     if (mode === "ready" || mode === "over" || mode === "startError") {
@@ -351,7 +426,7 @@ function mountPaperFlight(box, recordKey, request) {
       if(unlocked.length)localStorage.setItem(recordKey+":fleet50",String(models.indexOf(unlocked.at(-1))));
       const stats=result.precision;
       const tips={ceiling:"触到上边界，稍晚一点再抬升。",ground:"落到地面，下次提前轻点。",upperGate:"碰到门洞上沿，过门前留一点下滑空间。",lowerGate:"碰到门洞下沿，过门前稍早抬升。"};
-      const review=stats?"　本段穿心 "+stats.precise+" 门，最长连穿 "+stats.best+" 门。"+tips[stats.crash]:"";
+      const review=stats?"\n本段穿心 "+stats.precise+" 门，最长连穿 "+stats.best+" 门。"+tips[stats.crash]:"";
       const reward=result.recordOnly?" · 本段拾星 "+result.collected+" 颗（飞行纪录）":" · 入账 "+result.award+" 颗星星";
       show(title,"本局 "+score+" 分 · 个人最佳 "+verifiedBest()+" 分"+reward+(unlocked.length?" · 下局换装"+unlocked.at(-1).name:"")+review,"再飞一次");
       renderDock();offer(result.stars);action.focus({preventScroll:true});
@@ -369,6 +444,10 @@ function mountPaperFlight(box, recordKey, request) {
     }
     if (mode !== "play") return;
     sound.music();
+    if(model===0 && ticks%4===0){
+      wakePoints.push({distance,y});
+      if(wakePoints.length>20)wakePoints.shift();
+    }
     ticks++;
     const travel=(rules.speed+Math.min(rules.speedGain,score*rules.speedStep))*dt,prevOffset=offset;
     offset-=travel;distance+=travel;
@@ -388,6 +467,10 @@ function mountPaperFlight(box, recordKey, request) {
       if(score===previousBest+1){messages.push(previousBest?"新个人纪录！":"第一次穿过纸门！");sound.record();}
       const upgrade=models.find(m=>m.points===score && score>previousBest);
       if(upgrade)messages.push("解锁"+upgrade.name);
+      showRoute();
+      if(look.scenery==="auto" && score%10===0 && !messages.length){
+        messages.push("飞入"+paperCourse.scenes[paperCourse.sceneAt(look,score)].name);
+      }
       if(messages.length)announce(messages.join(" · "));
     }
     if(ticks%120===0)checkpoint();
@@ -399,51 +482,150 @@ function mountPaperFlight(box, recordKey, request) {
   }
   function drawStar(cx,cy,r){
     const points=Array.from({length:10},(_,i)=>{
-      const a=i*Math.PI/5-Math.PI/2,d=i%2?r*.46:r;return [cx+Math.cos(a)*d,cy+Math.sin(a)*d];
+      const a=i*Math.PI/5-Math.PI/2,d=i%2?r*.51:r;return [cx+Math.cos(a)*d,cy+Math.sin(a)*d];
     });
-    poly("#ffd457",points);ctx.strokeStyle="#ad7623";ctx.lineWidth=1.5;ctx.stroke();
+    ctx.save();ctx.lineJoin="round";poly("#ffc336",points);
+    ctx.strokeStyle="#fffce7";ctx.lineWidth=4;ctx.stroke();
+    ctx.strokeStyle="#ab580d";ctx.lineWidth=1.8;ctx.stroke();
+    for(let i=0;i<10;i+=2)poly("#ffec83",[[cx,cy],points[i],points[i+1]]);
+    ctx.restore();
   }
-  function draw() {
-    const sky = ctx.createLinearGradient(0,0,0,height);
-    sky.addColorStop(0,"#96d9e6"); sky.addColorStop(.72,"#e2efdf"); sky.addColorStop(1,"#f6dcb2");
-    ctx.fillStyle = sky; ctx.fillRect(0,0,worldWidth,height);
-    ctx.fillStyle="#fff1c5";ctx.beginPath();ctx.arc(worldWidth*.79,94,34,0,Math.PI*2);ctx.fill();
-    for(let i=0;i<worldWidth/180+2;i++){
-      const cx=i*180-(distance*.12+clock*3)%180, cy=90+42*(i%2);
-      poly("#f8fcf0bb",[[cx-46,cy],[cx-29,cy-9],[cx-12,cy-9],[cx+2,cy-22],[cx+23,cy-8],[cx+47,cy]]);
+  function drawTarget(cx,cy,r,current,star,t){
+    ctx.save();ctx.translate(cx,cy);
+    ctx.lineCap="round";
+    ctx.fillStyle=current?"#f8fff780":"#ffffff26";
+    ctx.beginPath();ctx.ellipse(0,0,8,r,0,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle="#fffce9";ctx.lineWidth=4.6;ctx.stroke();
+    ctx.setLineDash([3.5,4]);
+    ctx.strokeStyle=current?"#046363":"#3d7e81";ctx.lineWidth=current?2.5:1.7;ctx.stroke();
+    ctx.setLineDash([]);
+    if(current){
+      for(const d of [-1,1]){
+        ctx.save();ctx.scale(d,1);
+        poly("#fffef4",[[11,0],[21,-6],[21,6]]);
+        poly("#036262",[[12,0],[20,-4.5],[20,4.5]]);
+        ctx.restore();
+      }
     }
-    for(let layer=0;layer<2;layer++){
-      const span=layer?86:123, floor=layer?443:407;
-      for(let i=-1;i<worldWidth/span+2;i++){
-        const bx=i*span-distance*(layer?.32:.18)%span;
-        poly(layer?"#98bfaf":"#bdd8c7",[[bx,height],[bx,floor],[bx+span*.38,floor-39],[bx+span,floor+5],[bx+span,height]]);
-        poly(layer?"#b4d0b9":"#cee1cd",[[bx,floor],[bx+span*.38,floor-39],[bx+span*.38,height],[bx,height]]);
+    if(star!==null){
+      drawStar(0,star,10.6+Math.sin(t*4)*.6);
+      for(const d of [-1,1]){
+        ctx.fillStyle="#005b5e";ctx.fillRect(-4,d*r-1,8,2);
+      }
+    }
+    ctx.restore();
+  }
+  function drawSuccess(cx,cy,still){
+    const a=still ? .45 : 1-flagTime/.24;
+    ctx.save();ctx.translate(cx,cy);ctx.globalAlpha=still?1:1-a*a;
+    ctx.strokeStyle="#06817b";ctx.lineWidth=2.5;
+    ctx.beginPath();ctx.arc(0,0,14+a*17,0,Math.PI*2);ctx.stroke();
+    ctx.strokeStyle="#fffef0";ctx.lineWidth=2;
+    ctx.beginPath();ctx.arc(0,0,17+a*17,0,Math.PI*2);ctx.stroke();
+    for(let i=0;i<8;i++){
+      ctx.rotate(Math.PI/4);
+      const q=21+a*22;
+      poly(i%2?"#08716f":"#fffef3",[[-2,q],[0,q-5],[2,q],[0,q+5]]);
+    }
+    ctx.restore();
+  }
+  function drawWake(still,ready,angle){
+    if(still || model!==0)return;
+    ctx.save();ctx.lineCap="round";ctx.lineJoin="round";
+    if(ready){
+      ctx.translate(worldWidth*.5,height*.23);
+      ctx.strokeStyle="#fffefa";ctx.lineWidth=2.8;ctx.setLineDash([6,8]);
+      ctx.beginPath();ctx.moveTo(-43,18);ctx.bezierCurveTo(-117,62,-143,-41,-97,-17);
+      ctx.bezierCurveTo(-59,7,-162,58,-224,22);ctx.stroke();
+    }else{
+      const reach=19*Math.cos(angle), tail=y-19*Math.sin(angle);
+      for(let i=1;i<wakePoints.length;i++){
+        const a=wakePoints[i-1], b=wakePoints[i], k=i/wakePoints.length;
+        ctx.globalAlpha=k*.88;
+        ctx.lineWidth=.7+k*2.8;ctx.strokeStyle="#fffef4";
+        ctx.beginPath();ctx.moveTo(x+a.distance-distance-reach,a.y);
+        ctx.lineTo(x+b.distance-distance-reach,b.y);ctx.stroke();
+      }
+      const last=wakePoints.at(-1);
+      ctx.globalAlpha=.95;
+      if(last){
+        ctx.beginPath();ctx.moveTo(x+last.distance-distance-reach,last.y);
+        ctx.lineTo(x-reach*.5,(y+tail)/2);ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+  function markContact(){
+    const upper=y<midpoint(score);
+    let cx=Math.min(x+offset+46,Math.max(x,x+offset));
+    let cy=midpoint(score)+(upper?-1:1)*gap(score)/2;
+    if(y<=6||y>=474){cx=x;cy=y<=6?2:height-2;}
+    ctx.save();ctx.translate(cx,cy);
+    ctx.lineWidth=3;ctx.strokeStyle="#9c392b";
+    ctx.beginPath();ctx.arc(0,0,15,0,Math.PI*2);ctx.stroke();
+    ctx.strokeStyle="#fff9db";ctx.lineWidth=2;
+    for(let i=0;i<8;i++){
+      ctx.rotate(Math.PI/4);ctx.beginPath();ctx.moveTo(0,13);ctx.lineTo(0,23);ctx.stroke();
+    }
+    ctx.restore();
+  }
+  function draw(){
+    const still=reducedMotion.matches||document.documentElement.dataset.motion==="reduce";
+    const t=still?0:clock, ready=mode==="ready"||mode==="starting";
+    const scene=paperCourse.sceneAt(look,score);
+    const previous=paperCourse.sceneAt(look,Math.max(0,score-1));
+    // A newly cleared gate starts at offset = spacing - 46 - 23.
+    const blend=still||!rules ? 1 : Math.min(1,Math.max(0,(rules.spacing-69-offset)/105));
+    drawSky(worldWidth,t,still?0:distance,scene,previous,blend);
+    if(ready && canvas.clientWidth>580){
+      // Preview the opening pair at the edges, away from the title.
+      for(const i of [0,1]){
+        const left=worldWidth*(i===0 ? .125 : .875)-23;
+        const kind=paperCourse.gateAt(look,i);
+        drawPost(ctx,left,145,true,145,kind,0,false,t);
+        drawPost(ctx,left,335,false,145,kind,0,false,t);
       }
     }
     for(let i=Math.max(0,score-1);rules && i<=score+Math.ceil(worldWidth/rules.spacing)+1;i++){
-      const g={x:x+offset+(i-score)*rules.spacing,index:i,center:midpoint(i),gap:gap(i),passed:i<score};
-      for(const top of [true,false]){
-        const edge=g.center+(top?-1:1)*g.gap/2, end=top?0:height, fold=edge+(top?-12:12);
-        poly("#e77855",[[g.x,end],[g.x+46,end],[g.x+46,edge],[g.x,edge]]);
-        poly("#c45c48",[[g.x+31,end],[g.x+46,end],[g.x+46,edge],[g.x+31,fold]]);
-        poly("#ffb17e",[[g.x,edge],[g.x+46,edge],[g.x+31,fold],[g.x,fold]]);
+      const left=x+offset+(i-score)*rules.spacing, center=midpoint(i), opening=gap(i);
+      if(left>worldWidth+5||left+80<0)continue;
+      const current=i===score, passed=i<score;
+      // Opaque paper keeps the scenery from showing through distant gates.
+      const mist=Math.min(.4,Math.max(0,(x-50-left)/108)*.4)
+        +Math.min(.29,Math.max(0,(left-x-180)/230)*.29);
+      const kind=paperCourse.gateAt(look,i), happy=passed && precisionStreak>0 && flagTime>0;
+      const upper=center-opening/2, lower=center+opening/2;
+      drawPost(ctx,left,upper,true,upper,kind,mist,happy,t);
+      drawPost(ctx,left,lower,false,height-lower,kind,mist,happy,t);
+      if(!passed){
+        const star=hasStar(i)?flightStarOffset(seed,i,opening,starVersion):null;
+        drawTarget(left+23,center,opening*rules.precisionFraction,current,star,t);
+      }else if(precisionStreak && flagTime>0){
+        drawSuccess(left+23,center,still);
       }
-      if(!g.passed){
-        ctx.save();ctx.strokeStyle="#22646b";ctx.lineWidth=2;ctx.setLineDash([4,4]);ctx.beginPath();
-        ctx.ellipse(g.x+23,g.center,8,g.gap*rules.precisionFraction,0,0,2*Math.PI);ctx.stroke();ctx.restore();
-        if(hasStar(i))drawStar(g.x+23,g.center+flightStarOffset(seed,i,g.gap,starVersion),10+Math.sin(clock*4));
+    }
+    if(!still && spark && clock-spark.time<.45){
+      if(spark.size!==canvas.width || spark.high!==canvas.height){
+        const mark=starMark.getBoundingClientRect(),box=canvas.getBoundingClientRect();
+        spark.toX=(mark.left+mark.width/2-box.left)*worldWidth/box.width;
+        spark.toY=(mark.top+mark.height/2-box.top)*height/box.height;
+        spark.size=canvas.width;spark.high=canvas.height;
       }
-      const fy=g.center-g.gap/2-18;
-      poly("#fff1c2",[[g.x+46,fy],[g.x+62,fy+(g.passed?-7:5)],[g.x+46,fy+10]]);
+      const progress=(clock-spark.time)/.45, a=1-(1-progress)**2;
+      drawStar(spark.x*(1-a)+spark.toX*a,spark.y*(1-a)+spark.toY*a,10-5*a);
     }
-    if(spark && clock-spark.time<.45){
-      const a=(clock-spark.time)/.45;drawStar(spark.x*(1-a)+worldWidth*.35*a,spark.y*(1-a)+24*a,9-4*a);
-    }
-    ctx.save();ctx.translate(x,mode==="ready"?y+Math.sin(clock*2)*4:y);
-    ctx.rotate(mode==="ready"?-.1:Math.max(-.42,Math.min(.83,velocity/530)));
-    paintPaperPlane(ctx,models[model],clock,flagTime);
+    const angle=ready?-.22:Math.max(-.42,Math.min(.83,velocity/530));
+    drawWake(still,ready,angle);
+    ctx.save();
+    if(ready){
+      ctx.translate(worldWidth*.5,height*.23+Math.sin(t*2)*3);
+      ctx.scale(1.78,1.78);
+    }else ctx.translate(x,y);
+    ctx.rotate(angle);
+    paintPaperPlane(ctx,models[model],t,flagTime,stage.dataset.scene==="space");
     ctx.restore();
-    counter.style.scale=String(1+flagTime*.65);
+    if(mode==="crash")markContact();
+    counter.style.scale=String(still?1:1+flagTime*.42);
   }
   function frame(now) {
     if (!stage.isConnected) { dispose();return; }
