@@ -1,5 +1,13 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 13 日 · 订阅追问与本地 DeepSeek
+
+家庭站版本 `20261213-review2`。学生选择 Sol 或 Astra 后，整题及分步追问均通过已授权的订阅主机使用当前讲解版本的模型。订阅请求由学生逐次确认，服务端从已保存版本取模型和相关上下文。调用失败时不自动切换或重试。沿用 `owner.studentLessons` 开关。见[错题讲解](OLYMPIAD.md#家庭-ai-错题讲解)。
+
+在订阅电脑更新 `ai_owner.py`、`explanation.py` 后重启订阅进程，状态响应应包含 `followups: true`。在选定的家庭 Ollama 电脑执行 `ollama pull deepseek-r1:8b`，通过 `ollama show deepseek-r1:8b` 检查型号。模型文件仅保存在家庭电脑。服务端按模型名称选择在线节点。原卷题图由安装了 `qwen3-vl:4b-instruct` 的家庭节点转写，转写结果随该版讲解保存，追问直接复用。
+
+发布目录为 `/opt/mathatlas/releases/followups-20261213-01`，对应提交写在 `git-commit`。执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核验程序和站点。需回退时，确认没有后续发布、活动对局或画室任务，将 `verify` 改为 `rollback`，保留最新数据。订阅电脑的原程序备份在 IMO AI 目录的 `before-followups-20261213` 中。回退前应告知用户旧版追问使用家庭 9B，旧版不支持 DeepSeek。无需删除本地模型。
+
 ## 2026 年 12 月 13 日 · 错题讲解模型选择
 
 家庭站版本 `20261213-review1`。见[讲解模型、核对与追问](OLYMPIAD.md#家庭-ai-错题讲解)。订阅主机需要同时更新 `ai_owner.py` 和 `explanation.py`，重启订阅服务。新配置默认关闭学生订阅。本站已获家长授权，将 `ai-nodes.json` 的 `owner.studentLessons` 设为 `true`，允许所有已登录学生在题库原题上手动确认使用 Sol 或 Astra。要关闭该入口，将该项改为 `false` 并重启家庭服务。已保存的讲解继续可读。

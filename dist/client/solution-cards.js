@@ -118,16 +118,19 @@ const solutionCards = (() => {
     const controls=document.createElement("div");
     controls.className="lesson-models";
     controls.innerHTML='<label>讲解模型 <select data-model><option value="">自动推荐</option>'+
-      '<option value="qwen3.5:9b">Qwen 3.5 · 9B</option><option value="qwen3-vl:4b-instruct">Qwen3 VL · 4B</option></select></label>'+
+      '<option value="qwen3.5:9b">Qwen 3.5 · 9B</option><option value="qwen3-vl:4b-instruct">Qwen3 VL · 4B</option>'+
+      '<option value="deepseek-r1:8b">DeepSeek R1 · 8B</option></select></label>'+
       '<button type="button" data-regen>重新讲解</button><small></small>';
     note.before(controls);
     const picker=controls.querySelector("select"), generate=controls.querySelector("button");
     let versions=[], card=null, subscriptions=[];
-    const modelName=m=>m==="gpt-6.2-sol"?"GPT-6.2 Sol":m==="gpt-6.3-astra"?"GPT-6.3 Astra":m;
+    const modelName=m=>m==="gpt-6.2-sol"?"GPT-6.2 Sol":m==="gpt-6.3-astra"?"GPT-6.3 Astra":m==="deepseek-r1:8b"?"DeepSeek R1 · 8B":m;
+    const usesSubscription=()=>card.subscription || card.provider==="codex";
     function describeModel() {
       const subscription=subscriptions.includes(picker.value);
       generate.textContent=versions.length?"重新讲解":"生成讲解";
-      controls.querySelector("small").textContent=subscription?"使用 Codex 订阅额度，只发送原题和题图。追问由家庭 AI 回答。":
+      controls.querySelector("small").textContent=subscription?"讲解与追问都使用 "+modelName(picker.value)+"，每次调用前需确认订阅额度。":
+        picker.value==="deepseek-r1:8b"?"本地 DeepSeek 负责讲解和追问。题图由本地 Qwen3 VL 转成文字。":
         picker.value==="qwen3-vl:4b-instruct"?"4B 不支持思考模式。":
         q.difficulty>=4?"四、五星题推荐 9B 思考，可能需要几分钟。":
         versions.length?"重新讲解会保留已有版本。":"选择模型后点击「生成讲解」。";
@@ -139,7 +142,7 @@ const solutionCards = (() => {
     let busy=false;
     generate.onclick=()=>{
       const model=picker.value || undefined, subscription=subscriptions.includes(model);
-      if(subscription && !confirm("使用 Codex 订阅额度，请 "+modelName(model)+" 讲解这道题？\n只发送题库原题和题图，不发送作答或追问。仅调用一次。"))return;
+      if(subscription && !confirm("使用 Codex 订阅额度，请 "+modelName(model)+" 讲解这道题？\n本次只发送题库原题和题图，不发送作答。后续追问将单独确认。"))return;
       update({...(subscription?{id:q.id,confirmSubscription:true}:payload),action:"generate",model,regenerate:true,request:uniqueId()});
     };
     async function update(data) {
@@ -148,7 +151,7 @@ const solutionCards = (() => {
       picker.disabled=generate.disabled=true;
       if(data.action==="generate" && speaker?.root===root)stop();
       content.querySelectorAll("button:not([data-pause]),select,textarea").forEach(el=>el.disabled=true);
-      const notice=data.action==="ask"?"正在回答追问…":data.confirmSubscription?"正在使用 "+modelName(data.model)+" 生成讲解…":"正在生成分步讲解…";
+      const notice=data.action==="ask"?modelName(card.model)+" 正在回答追问…":data.confirmSubscription?"正在使用 "+modelName(data.model)+" 生成讲解…":"正在生成分步讲解…";
       note.classList.add("lesson-working");
       note.textContent=notice;
       let live=true;
@@ -189,18 +192,19 @@ const solutionCards = (() => {
         (step!==null?'<div class="lesson-step-actions"><button data-listen>听这一步</button><button data-ask="'+step+'">问这一步</button></div>'+thread(step):'')+'</section>';
     }
     function thread(step) {
-      return '<div class="lesson-thread" data-thread="'+step+'">'+card.turns.filter(t=>t.step===step).map(t=>'<div class="lesson-turn"><b>问　'+safe(t.question)+'</b><p>'+safe(t.answer)+'</p><small>'+safe(t.model)+'</small></div>').join("")+'</div>';
+      return '<div class="lesson-thread" data-thread="'+step+'">'+card.turns.filter(t=>t.step===step).map(t=>'<div class="lesson-turn"><b>问　'+safe(t.question)+'</b><p>'+safe(t.answer)+'</p><small>'+safe(modelName(t.model))+'</small></div>').join("")+'</div>';
     }
     function draw(version) {
       if(speaker?.root===root)stop();
       card=versions.find(c=>c.version===version) || versions[0];
+      picker.value=[...picker.options].some(option=>option.value===card.model)?card.model:"";
       describeModel();
       const model=(card.provider==="codex"?"Codex":"家庭 AI")+" · "+modelName(card.model);
       panel.querySelector("summary").textContent=q.topic+" · "+model;
       const versionPicker=versions.length>1?'<label>讲解版本 <select data-version>'+versions.map((c,i)=>'<option value="'+safe(c.version)+'" '+(c.version===card.version?'selected':'')+'>第 '+(versions.length-i)+' 版 · '+safe(c.model)+'</option>').join("")+'</select></label>':'';
       content.innerHTML='<div class="lesson-head"><h3>解题讲解</h3>'+versionPicker+'<small>'+safe(model)+(card.fallback?" · 本地截断后重新讲解":"")+
         (card.thinking?" · 已开启思考":"")+(card.retried?" · 已重新推理":"")+(card.checked?" · 答案与参考答案一致":"")+'</small></div>'+
-        (card.subscription?'<p class="lesson-wrong">订阅讲解只使用原题和题图，追问由家庭 AI 回答。</p>':
+        (usesSubscription()?'<p class="lesson-wrong">本版追问由 '+safe(modelName(card.model))+' 回答，使用 Codex 订阅额度。</p>':
         '<p class="lesson-wrong">当时作答　'+safe(card.wrong ?? "未记录")+'</p>')+
         '<div class="lesson-tools"><button data-all>听整题</button><button data-pause hidden>暂停朗读</button><label>语速 <select data-rate><option value=".8">慢速</option><option value="1" selected>正常</option><option value="1.2">稍快</option></select></label></div>'+
         (card.idea?block("先想一想",card.idea):"")+card.steps.map((s,i)=>block("第 "+(i+1)+" 步 · "+s.title,s.body,s.formula,i)).join("")+
@@ -236,15 +240,17 @@ const solutionCards = (() => {
       const threadEl=content.querySelector('[data-thread="'+step+'"]');
       if(!threadEl.querySelector("form")) {
         const form=document.createElement("form");form.className="lesson-ask";
-        const label=step===-1?"关于这道题":"关于第 "+(step+1)+" 步";
+        const label=safe((step===-1?"关于这道题":"关于第 "+(step+1)+" 步")+" · 向 "+modelName(card.model)+" 提问");
         form.innerHTML='<label>'+label+'<textarea required maxlength="600" rows="2" placeholder="你想问什么？"></textarea></label><div><button type="button">换个例子</button><button type="button">再讲简单一点</button><button type="submit" class="primary">发送追问</button></div>';
         labelButton(form.querySelector('[type="submit"]'),"send");
         const input=form.querySelector("textarea");
         form.querySelectorAll('[type="button"]').forEach(b=>b.onclick=()=>{input.value=b.textContent;input.focus();});
         let request,previous;
         form.onsubmit=e=>{e.preventDefault();const question=input.value.trim();if(!question)return;
+          const subscription=usesSubscription();
+          if(subscription && !confirm("使用 Codex 订阅额度，向 "+modelName(card.model)+" 发送这次追问？\n将发送原题、题图、本版讲解、当前追问和相关订阅问答。请勿填写个人信息。"))return;
           if(previous!==question){request=uniqueId();previous=question;}
-          update({action:"ask",id:q.id,version:card.version,step,question,request});};
+          update({action:"ask",id:q.id,version:card.version,step,question,request,confirmSubscription:subscription});};
         threadEl.append(form);
       }
       threadEl.querySelector("textarea").focus();

@@ -1,4 +1,4 @@
-"""Private subscription bridge for an owner's explicit, fixed-catalog lesson requests."""
+"""Signed subscription bridge for confirmed catalog lessons and their follow-ups."""
 import argparse
 import hashlib
 import hmac
@@ -23,7 +23,7 @@ def sign(key, data):
     return hmac.new(key, data, hashlib.sha256).hexdigest()
 
 
-def remote(action, question=None, *, model=None):
+def remote(action, question=None, *, model=None, followup=None):
     if not OWNER:
         raise OSError("Subscription host not configured")
     key = Path(OWNER["keyFile"]).read_bytes()
@@ -32,10 +32,12 @@ def remote(action, question=None, *, model=None):
     message = dict(action=action, id=question, stamp=int(time.time()), nonce=secrets.token_hex(16))
     if model is not None:
         message["model"] = model
-    data = json.dumps(message).encode()
+    if followup is not None:
+        message["followup"] = followup
+    data = json.dumps(message, ensure_ascii=False).encode()
     try:
         reply = ai_nodes.http(OWNER["port"], "/owner", data,
-                              timeout={"status": 3, "limits": 16, "lesson": 190, "card": 190}[action],
+                              timeout={"status": 3, "limits": 16, "lesson": 190, "card": 190, "ask": 190}[action],
                               headers={"X-Signature": sign(key, data)})
         body = reply["body"].encode()
         if not hmac.compare_digest(sign(key, data + body), reply["signature"]):
@@ -82,7 +84,7 @@ def student_models(qid):
     return ()
 
 
-def student_card(qid, model):
+def student_card(qid, model, *, followup=None):
     if model not in student_models(qid):
         return 403, {"error": "此题未开放订阅讲解。"}
     if not SLOT.acquire(False):
@@ -90,7 +92,10 @@ def student_card(qid, model):
     try:
         with model_usage.attempt("codex", model) as usage:
             model_usage.route(OWNER["name"], model)
-            result = remote("card", qid, model=model)
+            if followup is None:
+                result = remote("card", qid, model=model)
+            else:
+                result = remote("ask", qid, model=model, followup=followup)
             if result.get("model") != model or result.get("provider") != "codex" or not result.get("text"):
                 raise ValueError
             usage.update(result.pop("counts", {}))
@@ -102,17 +107,34 @@ def student_card(qid, model):
         SLOT.release()
 
 
-def dispatch(action, qid, model=None):
+def valid_followup(data):
+    def text(value, limit):
+        return isinstance(value, str) and 0 < len(value.strip()) and len(value) <= limit
+    if not isinstance(data, dict) or set(data) != {"原讲解", "所问步骤", "已有问答", "本次追问"}:
+        return False
+    prior = data["已有问答"]
+    return (text(data["原讲解"], 6500) and text(data["所问步骤"], 2400)
+            and text(data["本次追问"], 600) and isinstance(prior, list) and len(prior) <= 4
+            and all(isinstance(t, dict) and set(t) == {"问", "答"} and
+                    text(t["问"], 600) and text(t["答"], 650) for t in prior))
+
+
+def dispatch(action, qid, model=None, followup=None):
+    if action == "ask":
+        if not valid_followup(followup):
+            raise ValueError
+    elif followup is not None:
+        raise ValueError
     if action == "status":
         import explanation
         return dict(installed=bool(shutil.which("codex")), busy=SLOT.locked(),
-                    cardModels=explanation.SUBSCRIPTION_MODELS)
+                    cardModels=explanation.SUBSCRIPTION_MODELS, followups=True)
     if action == "limits":
         return dict(windows=model_usage.local_limits())
-    if action not in ("lesson", "card") or not isinstance(qid, str):
+    if action not in ("lesson", "card", "ask") or not isinstance(qid, str):
         raise ValueError
     import explanation
-    if action == "card":
+    if action in ("card", "ask"):
         if model not in explanation.SUBSCRIPTION_MODELS:
             raise ValueError
     elif model is not None:
@@ -121,14 +143,18 @@ def dispatch(action, qid, model=None):
     if not q or not SLOT.acquire(False):
         raise ValueError
     try:
-        # Only a fixed catalog id and an allowlisted model cross the bridge.
+        # Image paths, lesson instructions and original questions stay host-controlled.
         keys = ("grade","text","topic","options")
         if action == "lesson":
             keys += ("answer","explanation")
         payload = {k: q[k] for k in keys if k in q}
+        guide = explanation.CARD_GUIDE if action == "card" else explanation.GUIDE
+        if action == "ask":
+            payload["追问材料"] = followup
+            guide = explanation.ASK_GUIDE
         counts = {}
         code, reply = explanation.codex_solution(q.get("images", []), json.dumps(payload, ensure_ascii=False),
-                                                 guide=explanation.CARD_GUIDE if action == "card" else explanation.GUIDE,
+                                                 guide=guide,
                                                  counts=counts, model=model or explanation.CODEX_MODEL)
         if code != 200:
             raise OSError
@@ -142,7 +168,7 @@ class Handler(BaseHTTPRequestHandler):
         self.connection.settimeout(5)
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if self.path != "/owner" or not 0 < size <= 512:
+            if self.path != "/owner" or not 0 < size <= 96 * 1024:
                 raise ValueError
             raw = self.rfile.read(size)
             key = self.server.key
@@ -159,7 +185,8 @@ class Handler(BaseHTTPRequestHandler):
                 if msg["nonce"] in NONCES:
                     raise ValueError
                 NONCES[msg["nonce"]] = now + 125
-            body = json.dumps(dispatch(msg["action"], msg["id"], msg.get("model")), ensure_ascii=False).encode()
+            body = json.dumps(dispatch(msg["action"], msg["id"], msg.get("model"), msg.get("followup")),
+                              ensure_ascii=False).encode()
             data = json.dumps(dict(body=body.decode(), signature=sign(key, raw + body))).encode()
         except (OSError, ValueError, KeyError, TypeError):
             self.send_error(503)

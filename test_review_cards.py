@@ -1,6 +1,10 @@
 import json
+import secrets
 import sqlite3
+import tempfile
+import threading
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import ai_nodes
@@ -128,11 +132,107 @@ class ReviewTests(unittest.TestCase):
                     self.assertEqual(result["versions"][0]["model"], model)
                 remote.assert_called_once_with("card", self.data["id"], model=model)
                 remote.reset_mock()
-            self.pool.chat.return_value = reply("追问")
-            code, _ = self.call(action="ask", step=0, version=key, request="subscription-ask1", question="为什么？")
-            self.assertEqual(code, 200)
-            remote.assert_not_called()
-            self.assertEqual(self.pool.chat.call_args.args[0]["model"], ai_nodes.LARGE)
+            for i, model in enumerate(explanation.SUBSCRIPTION_MODELS):
+                key = "subscription-0000" + str(i)
+                ask = dict(action="ask", step=0, version=key, request="subscription-ask1",
+                           question="为什么？", model=explanation.MODEL)
+                self.assertEqual(self.call(**ask)[0], 403)
+                remote.assert_not_called()
+                remote.return_value = dict(provider="codex", model=model, text="从图中数出来。")
+                for _ in range(2):
+                    code, result = self.call(**ask, confirmSubscription=True)
+                    self.assertEqual(code, 200)
+                version = next(v for v in result["versions"] if v["version"] == key)
+                self.assertEqual([turn["model"] for turn in version["turns"]], [model])
+                remote.assert_called_once()
+                self.assertEqual(remote.call_args.args, ("ask", self.data["id"]))
+                self.assertEqual(remote.call_args.kwargs["model"], model)
+                context = remote.call_args.kwargs["followup"]
+                self.assertIn("第1步", context["所问步骤"])
+                self.assertEqual(context["已有问答"], [])
+                self.assertNotIn("secret", str(context))
+                remote.reset_mock()
+            self.pool.chat.assert_not_called()
+
+    @patch.object(ai_owner, "OWNER", {"name": "test", "studentLessons": True})
+    def test_subscription_history_is_scoped_and_failure_never_changes_model(self):
+        model = explanation.CODEX_MODEL
+        key = self.data["request"]
+        with patch.object(ai_owner, "remote") as remote:
+            remote.return_value = dict(provider="codex", model=model, text=reply("2025")["message"]["content"])
+            self.call(model=model, confirmSubscription=True)
+            with self.db:
+                self.db.execute("INSERT INTO review_turns VALUES(?,?,?,?,?)",
+                                ("student",self.data["id"],key,"legacy",json.dumps(
+                                    dict(step=-1, request="legacy", model=ai_nodes.LARGE, question="private", answer="local"))))
+            remote.return_value = dict(provider="codex", model=model, text="本版回答")
+            ask = dict(action="ask", step=-1, version=key, question="整题思路？", confirmSubscription=True)
+            self.assertEqual(self.call(**ask, request="subscription-ask1")[0], 200)
+            self.assertEqual(remote.call_args.kwargs["followup"]["已有问答"], [])
+            remote.side_effect = OSError
+            self.assertEqual(self.call(**ask, request="subscription-ask2")[0], 503)
+            self.assertEqual(remote.call_args.kwargs["followup"]["已有问答"], [{"问":"整题思路？","答":"本版回答"}])
+            self.assertEqual(remote.call_count, 3)
+            self.pool.chat.assert_not_called()
+            self.assertEqual(len(self.call(action="read")[1]["versions"][0]["turns"]), 2)
+
+    def test_signed_subscription_followup_with_long_chinese_context(self):
+        model = explanation.SUBSCRIPTION_MODELS[1]
+        context = {"原讲解":"分析"*2200, "所问步骤":"整题", "本次追问":"怎样验算？", "已有问答":[]}
+        with tempfile.TemporaryDirectory() as folder, \
+                ai_owner.ThreadingHTTPServer(("127.0.0.1", 0), ai_owner.Handler) as server:
+            server.key = secrets.token_bytes(32)
+            path = Path(folder)/"test.key"
+            path.write_bytes(server.key)
+            owner = dict(port=server.server_port, keyFile=str(path))
+            threading.Thread(target=server.serve_forever,daemon=True).start()
+            try:
+                with patch.object(ai_owner, "OWNER", owner), patch.object(explanation,"codex_solution",
+                        return_value=(200,dict(model=model,provider="codex",text="代入。"))) as cli:
+                    result = ai_owner.remote("ask", self.data["id"], model=model, followup=context)
+                    self.assertEqual(result["model"], model)
+                    self.assertEqual(cli.call_args.kwargs["model"], model)
+                    self.assertEqual(cli.call_args.kwargs["guide"], explanation.ASK_GUIDE)
+                    self.assertEqual(json.loads(cli.call_args.args[1])["追问材料"], context)
+                    for bad in (None, {**context, "本次追问":"a"*601}, {**context, "wrong":"private"}):
+                        with self.assertRaises(ValueError):
+                            ai_owner.dispatch("ask", self.data["id"], model, bad)
+                    cli.assert_called_once()
+            finally:
+                server.shutdown()
+
+    def test_deepseek_reuses_local_picture_transcription_for_retry_and_followups(self):
+        model = explanation.DEEPSEEK
+        self.pool.chat.side_effect = [
+            dict(message=dict(content="题图的条件"), model=explanation.MODEL),
+            reply("9",model),reply("2025",model),dict(message=dict(content="解释"), model=model)]
+        code, result = self.call(model=model, imageText="伪造的转写")
+        self.assertEqual(code, 200)
+        self.assertTrue(result["versions"][0]["retried"])
+        code, _ = self.call(action="ask", step=0, version=self.data["request"],
+                            request="deepseek-ask-0001", question="为什么？")
+        self.assertEqual(code, 200)
+        image, *calls = self.pool.chat.call_args_list
+        self.assertEqual(image.args[0]["model"], explanation.MODEL)
+        self.assertTrue(image.args[0]["messages"][0]["images"])
+        self.assertEqual(len(calls), 3)
+        for call in calls:
+            body = call.args[0]
+            self.assertEqual(body["model"], model)
+            self.assertTrue(body["think"])
+            self.assertFalse(call.kwargs["alternatives"])
+            self.assertNotIn("images", body["messages"][1])
+            self.assertIn("题图的条件", body["messages"][1]["content"])
+            self.assertNotIn("伪造", body["messages"][1]["content"])
+
+    def test_deepseek_plain_text_and_model_offline(self):
+        self.pool.chat.return_value = reply("2", explanation.DEEPSEEK)
+        self.assertEqual(self.call(id="basic-test", text="1+1", answer="2", model=explanation.DEEPSEEK)[0], 200)
+        self.pool.chat.assert_called_once()
+        self.assertEqual(self.pool.chat.call_args.args[0]["model"], explanation.DEEPSEEK)
+        self.pool.chat.side_effect = OSError
+        self.assertEqual(self.call(model=explanation.DEEPSEEK)[0], 503)
+        self.assertEqual(self.call(action="read")[1]["versions"], [])
 
     def test_subscription_opt_out_and_no_paid_retry(self):
         for enabled in (False, True):

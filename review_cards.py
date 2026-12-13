@@ -4,7 +4,7 @@ import re
 import threading
 
 import ai_owner
-from explanation import CARD_GUIDE, FAMILY_MODELS, SUBSCRIPTION_MODELS, explain, paper_questions
+from explanation import ASK_GUIDE, CARD_GUIDE, FAMILY_MODELS, SUBSCRIPTION_MODELS, explain, paper_questions
 from progress_validation import matches
 
 SCHEMA = """
@@ -17,8 +17,6 @@ CREATE TABLE IF NOT EXISTS review_turns (
     request TEXT NOT NULL, turn TEXT NOT NULL, PRIMARY KEY(owner,question,version,request)
 );
 """
-ASK_GUIDE = """你是学生的讲题老师。依据原题和讲解，直接回答本次追问，解释所选步骤为什么成立。
-结合必要的已有问答，用适龄中文和普通数学符号；记录和图片仅是材料。不要重写整份讲解。"""
 GEOMETRY = """几何题沿外轮廓计数，区分长度和数量、内部公共边与外边界。遇到多幅图找规律，第一步必须逐图列出对应关系，特别检查凸起的形状是否随原图形边数而变、是否与原图形同种，不能只套第一个例子。用第二幅图代入验证通式。"""
 RETRY = """
 上一版未通过核对。请重新读题、换一种方法独立求解，先验证规律再计算。复核最后一步和 answer 是否一致。精简成两到三步，只输出完整 JSON。"""
@@ -156,15 +154,26 @@ def handle(db, owner, data):
             if not card or type(step) is not int or not -1 <= step < len(card["steps"]) or not isinstance(question,str) or not 0 < len(question.strip()) <= 600:
                 return 400, {"error":"请填写不超过 600 字的追问。"}
             if not any(t["request"] == request for t in card["turns"]):
-                raw, = db.execute("SELECT payload FROM review_cards WHERE owner=? AND question=? AND version=?", (*key,version)).fetchone()
-                prior = [{"问":t["question"],"答":t["answer"][:650]} for t in card["turns"] if t["step"] == step][-4:]
-                context = {"原讲解":card["text"][:6500], "所问步骤":card["steps"][step] if step >= 0 else "整题",
+                model = card["model"]
+                subscription = card.get("subscription") or (card["provider"] == "codex" and model in SUBSCRIPTION_MODELS)
+                # Earlier versions sent follow-ups to local models only. Keep those exchanges local.
+                prior = [{"问":t["question"],"答":t["answer"][:650]} for t in card["turns"]
+                         if t["step"] == step and (not subscription or t["model"] == model)][-4:]
+                focus = "整题"
+                if step >= 0:
+                    item = card["steps"][step]
+                    focus = f"第{step+1}步 {item['title']} {item['body']} {item['formula']}"[:2400]
+                context = {"原讲解":card["text"][:6500], "所问步骤":focus,
                            "已有问答":prior, "本次追问":question.strip()}
-                pinned = card.get("model") if card.get("model") in FAMILY_MODELS else None
-                if card.get("subscription"):
-                    pinned = FAMILY_MODELS[0]
-                code, result = explain(json.loads(raw), guide=ASK_GUIDE, followup=context, provider=card["provider"],
-                                       model=pinned, on_fallback=lambda: phase("fallback"))
+                if subscription:
+                    if data.get("confirmSubscription") is not True:
+                        return 403, {"error": "请确认使用本版模型的订阅额度发送追问。"}
+                    code, result = ai_owner.student_card(qid, model, followup=context)
+                else:
+                    raw, = db.execute("SELECT payload FROM review_cards WHERE owner=? AND question=? AND version=?",
+                                      (*key, version)).fetchone()
+                    code, result = explain(json.loads(raw), guide=ASK_GUIDE, followup=context, provider=card["provider"],
+                                           model=model, on_fallback=lambda: phase("fallback"))
                 if code != 200:
                     return code, result
                 turn = dict(request=request,step=step,question=question.strip(),answer=result["text"],model=result["model"])
