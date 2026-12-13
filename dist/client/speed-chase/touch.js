@@ -39,7 +39,7 @@ export function mountTouch(pad,enter,refresh){
   draw();
   function activate(e){
     const el=e.target.closest("button");
-    if(!el||!pad.contains(el)||!pad.closest('.sc-game:is([data-phase=ready],[data-phase=play])'))return;
+    if(!el||!pad.contains(el)||!pad.closest('.sc-game:is([data-phase=ready],[data-phase=play],[data-phase=online])'))return;
     const {layer:next,char}=el.dataset;
     if(next){
       if(next==="shift")upper=!upper;

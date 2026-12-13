@@ -1,9 +1,10 @@
 import {Game} from "./engine.js";
+import {liveChase} from "./live.js?v=20261213-live1";
 import {settingsFor,stages,normalizeText} from "./curriculum.js";
 import {printable} from "./typing.js";
 import {createWorld,autoQuality} from "./world.js";
 import {soundscape} from "./audio.js";
-import {menu,settings,controls,wordPicker,setup,storyPanel,coursePanel,specials,skins,mapPanel,button,esc,home,icon,views,roles,maps,weather} from "./ui.js";
+import {menu,settings,controls,wordPicker,setup,storyPanel,coursePanel,specials,skins,mapPanel,button,esc,home,icon,views,roles,maps,weather} from "./ui.js?v=20261213-live1";
 import {mountHud} from "./hud.js";
 import {weakKeys,report,medals,results} from "./records.js";
 import {textbook,selection} from "./textbook.js";
@@ -143,7 +144,10 @@ window.mountSpeedChase=function mountSpeedChase(box,host){
     loadWorld({...p,seed:55});
     world.draw(game,0);
   }
+  const online=liveChase({dialog,ui,overlay,host,p,deck,show,hide,live,change,goMenu,audio,loadWorld,
+    draw(state,dt){game=state;world.draw(state,dt);}});
   function goMenu(){
+    if(phase==="online")online.dispose();
     ++job;
     if(phase==="play"||phase==="ready")host.stopClock();
     audio.pause();speaker?.stop();
@@ -284,6 +288,7 @@ window.mountSpeedChase=function mountSpeedChase(box,host){
   }
   function keydown(e){
     if(!live())return;
+    if(phase==="online")return online.keydown(e);
     if(e.key==="Escape"){
       e.preventDefault();
       if(e.repeat)return;
@@ -365,6 +370,7 @@ window.mountSpeedChase=function mountSpeedChase(box,host){
   function command(cmd){
     const [action,value,which]=cmd.split(":"), form=overlay.firstChild;
     switch(action){
+      case "net":return online.command(value);
       case "close": ++job;hide();schedule();return;
       case "retry": return init();
       case "menu": return goMenu();
@@ -456,11 +462,14 @@ window.mountSpeedChase=function mountSpeedChase(box,host){
   listen(dialog,"paste",e=>{if(["play","ready"].includes(phase)){e.preventDefault();hud.status("请逐键输入");}});
   listen(window,"keydown",keydown);
   listen(window,"blur",pause);
-  listen(document,"visibilitychange",()=>{if(document.hidden)pause();else schedule();});
+  listen(document,"visibilitychange",()=>{
+    if(phase==="online")return online.visibility();
+    if(document.hidden)pause();else schedule();
+  });
   listen(window,"resize",()=>{if(world&&game)world.draw(game,0);});
   init();
   return ()=>{
-    job++;events.abort();cancelAnimationFrame(raf);speaker?.close();audio.close();
+    online.dispose();job++;events.abort();cancelAnimationFrame(raf);speaker?.close();audio.close();
     deck.disconnect();world?.dispose();world=null;dialog.close();dialog.remove();
   };
 };

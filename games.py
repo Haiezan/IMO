@@ -13,6 +13,7 @@ import expedition_combo
 import duel_strategy
 import game_time
 import speed_chase
+import chase_match
 import park_puzzles
 import partner_game
 import partner_live
@@ -34,7 +35,7 @@ def game_prices(now=None):
     return dict.fromkeys(PRICE, 0) if day == FREE_DAY else dict(PRICE)
 
 
-SCHEMA = partner_game.SCHEMA + partner_live.SCHEMA + skyline.SCHEMA + paper_flight.SCHEMA + game_time.SCHEMA + park_puzzles.SCHEMA + speed_chase.SCHEMA + """
+SCHEMA = partner_game.SCHEMA + partner_live.SCHEMA + skyline.SCHEMA + paper_flight.SCHEMA + game_time.SCHEMA + park_puzzles.SCHEMA + speed_chase.SCHEMA + chase_match.SCHEMA + """
 CREATE TABLE IF NOT EXISTS park_settings(id INTEGER PRIMARY KEY CHECK(id=1), entertainment INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS games(id TEXT PRIMARY KEY, state TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS game_members(owner TEXT, grade INTEGER, game TEXT,
@@ -620,13 +621,14 @@ def command(db,account,d,wallet,*,growth_preview=False):
     grade, op = d.get("grade"),d.get("op")
     require(type(grade) is int and 1<=grade<=8,"年级无效。")
     require(isinstance(op,str),"请选择有效的游戏操作。")
-    if op in ("chaseStatus", "chaseStart", "chaseSettle", "chaseEnglish"):
+    if op in ("chaseStatus", "chaseStart", "chaseSettle", "chaseEnglish", "chaseMatch"):
         from family_growth import Invalid
         require(len(account)<4 or grade==account[3], "请选择账号所属年级。")
         with db:
             db.execute("BEGIN" if op in ("chaseStatus", "chaseEnglish") else "BEGIN IMMEDIATE")
             try:
-                return speed_chase.command(db,uid,grade,d,lambda: eligibility(db,uid,grade,wallet)[0])
+                handler = chase_match if op == "chaseMatch" else speed_chase
+                return handler.command(db,uid,grade,d,lambda: eligibility(db,uid,grade,wallet)[0])
             except Invalid as error:
                 raise Rule(str(error)) from error
     if op in ("skyName", "skyRename"):

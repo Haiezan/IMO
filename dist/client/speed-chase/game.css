@@ -398,3 +398,34 @@ body:has(.sc-game[open]){overflow:hidden}
   .sc-toast{right:max(8px,var(--safe-x))}
   .sc-chip,.sc-charge{display:none}
 }
+.sc-game .sc-live-buttons{margin-top:7px}
+#park .sc-game .sc-live-buttons button{background:#035f77;border-color:#77e8e4}
+#park .sc-game[data-phase=online]{height:var(--sc-view,100dvh);bottom:auto;top:0;margin-top:0}
+.sc-game[data-phase=online] .sc-panel{max-height:calc(var(--sc-view,100dvh) - 36px)}
+.sc-game .sc-online-head{justify-content:space-between;flex-wrap:nowrap;gap:8px;padding-bottom:14px}
+.sc-online-head b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc-online-head span,.sc-online-head button{flex-shrink:0}
+.sc-online-head:after{display:none}
+.sc-standing{position:absolute;top:0;left:2vw;color:white;display:grid;gap:3px}
+.sc-seat{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:10px;background:#e9f3ff;margin-bottom:5px}
+.sc-seat b{min-width:0;flex:1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.sc-seat.sc-self{background:#fff2b4;color:#5a3d04}
+.sc-standing .sc-seat{background:#122d4dd9;font-size:13px;margin:0;padding:5px 10px;max-width:250px}
+.sc-standing .sc-seat.sc-self{color:#ffe58f}
+.sc-standing .sc-seat span{display:none}
+.sc-invite{padding:16px 10px;border-radius:16px;background:#15385c;color:white;text-align:center}
+.sc-invite strong{color:#ffe67a;font:800 30px/1.3 monospace;letter-spacing:.18em;vertical-align:middle}
+.sc-live-tip{font-size:14px;font-weight:700;color:#235686;padding-top:4px}
+#park .sc-game :is(.sc-code,.sc-ime){pointer-events:auto;font-size:18px;padding:8px 12px;width:min(55%,300px);border:2px solid #4080ac;border-radius:12px;background:white;color:#133556;margin-right:5px}
+.sc-game[data-phase=online] .sc-prompt{align-items:start;padding-top:4px;height:calc(var(--letters)*1.75)}
+.sc-game[data-phase=online] .sc-prompt div{white-space:nowrap;min-width:100%;overflow:hidden;text-overflow:clip}
+.sc-log{border-top:1px solid #c7daed;padding-top:10px}
+.sc-book-choice select{width:100%;min-width:0}
+@media(max-width:700px),(max-height:560px){
+  .sc-online-head,.sc-live-tip{font-size:12px}
+  #park .sc-game .sc-online-head button{padding:5px;font-size:13px;min-height:32px}
+  .sc-standing .sc-seat{font-size:11px;max-width:36vw;padding:4px;gap:3px}
+  .sc-game[data-phase=online] .sc-prompt{height:min(calc(var(--letters)*1.75),12vw)}
+  .sc-online-options.sc-fields{grid-template-columns:1fr}
+  #park .sc-game .sc-ime{font-size:16px;padding:5px}
+}

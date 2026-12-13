@@ -58,6 +58,7 @@ export function menu(s,p) {
         ${button("controls",icon(touch?"touch":"training")+inputNames[p.inputMode]+icon("next"),"sc-control")}
         ${button("wordpick",icon("english")+"单词挑战","sc-words")}
       </div>
+      <div class="sc-extra sc-live-buttons">${button("net:lobby",icon("race")+"好友联机")}${button("net:solo",icon("story")+"中文打字")}</div>
       <div class="sc-best">${s.bestWpm?`${touch?"触屏":"实体键盘"}最佳　<strong>${number(s.bestWpm)} WPM</strong>`:
          touch?"直接点按屏幕键盘 · 横竖屏均可玩":"请切换至英文输入法"}</div>
     </div>
