@@ -298,10 +298,12 @@ function inspect(q) {
     <span id="math-preview-favorite">${favoriteControl(q)}</span></div>
     <span class="chip">${escapeHtml(q.topic)}</span> ${difficulty(q)}
     <p class="meta">${source(q)}</p>${images(q)}` +
+    (q.answer == null && session?.submitted && session.selfCheck
+      ? '<p class="math-manual">我的答案　'+escapeHtml(mathDraft(session,q.id).trim() || "未填写")+'</p>' : "") +
     (q.answer != null
       ? '<button class="primary" id="tryone">练习此题</button>'
       : q.answerImage
-        ? `<details class="question-hint"><summary>查看原卷参考答案</summary>
+        ? `<details class="question-hint" ${session?.submitted ? "open" : ""}><summary>查看原卷参考答案</summary>
            <img class="questionimg" loading="lazy" src="${escapeHtml(q.answerImage)}" alt="原卷参考答案"></details>`
         : '<p class="meta">请打开原卷核对答案。</p>') + '<div id="math-preview-draft"></div>';
   mountDraft($("math-preview-draft"),q.id);
@@ -325,25 +327,66 @@ function inspect(q) {
   $("dialog").showModal();
 }
 
+function mathPaperQuestions(name) {
+  return pool().filter(q => q.paper === name).sort((a,b) => a.num - b.num);
+}
+
+function newMathPaper(paper) {
+  const questions = mathPaperQuestions(paper.name);
+  const ids = questions.filter(q => q.answer != null).map(q => q.id);
+  // Only graded questions belong in the service's immutable submission list.
+  const s = {ids,key:"paper-" + uniqueId(),title:paper.source + "整卷练习",mode:"paper"};
+  if (ids.length < questions.length) s.selfCheck = {drafts:{},times:{}};
+  return s;
+}
+
+function mathPaperPage() {
+  const papers = mathPapers();
+  const sessions = mathSessions().map(r => r.session).filter(s => s.mode === "paper");
+  main.innerHTML = head("整卷练习",cn[grade]+"年级 · "+papers.length+" 套原卷") +
+    `<div class="math-spread"><p class="meta">按原题号作答，不限时。答题卡可跳题、检查漏答，交卷后统一评分。</p>
+      <div class="math-actions">${mathGradeControl()}</div></div>
+    <div class="math-paper-list"></div>`;
+  bindMathGrade();
+  for (const paper of papers) {
+    const questions = mathPaperQuestions(paper.name);
+    const count = questions.length, manual = questions.filter(q => q.answer == null).length;
+    const records = sessions.filter(s => byId.get(s.ids[0])?.paper === paper.name);
+    const open = records.find(s => !s.submitted && (!manual || s.selfCheck));
+    const last = records.find(s => s.submitted);
+    const filled = open ? mathFilled(open) : 0;
+    const card = document.createElement("article");
+    card.className = "card";
+    card.innerHTML = `<div class="math-spread"><h2>${escapeHtml(paper.source)}</h2><span class="chip">${count} 题</span></div>
+      <p class="meta">${escapeHtml(paper.name)}</p>
+      <p>${count-manual} 题自动评分${manual ? " · "+manual+" 题对照答案图自查，不计分" : ""}</p>
+      ${open ? `<div>已填 ${filled} / ${count} 题</div><div class="track"><i style="width:${100*filled/count}%"></i></div>` : ""}
+      <div class="math-actions"><button class="primary">${open ? "继续作答" : last ? "再练一遍" : "开始整卷练习"}</button>
+      ${last ? `<button class="textbtn">上次成绩 · ${Math.round(100*last.ids.filter(id=>answered(last,id)?.ok).length/last.ids.length)} 分</button>` : ""}</div>`;
+    card.querySelector(".primary").onclick = () => mathStart("library",open || newMathPaper(paper));
+    if (last) card.querySelector(".textbtn").onclick = () => mathStart("library",last);
+    main.querySelector(".math-paper-list").append(card);
+  }
+}
+
 function showMathPaper(papers, selected) {
   $("inside").innerHTML = `<div class="math-picker">
     <h2>整卷练习</h2>
     <div class="math-fields"><label>试卷<select id="exam-paper">${mathPaperOptions(papers, selected)}</select></label></div>
     <p id="math-paper-count" role="status"></p>
-    <p class="meta">按原题号练习整份试卷的可判题，计时不限时。交卷前可修改答案，交卷后统一评分，空题按 0 分计算。</p>
+    <p class="meta">按原题号练习完整试卷，计时不限时。交卷前可修改答案，交卷后统一评分，计分题留空得 0 分。</p>
     <div><button class="primary" id="math-paper-start">开始整卷练习</button></div>
   </div>`;
   function selectPaper() {
     const paper = papers.find(p => p.source === $("exam-paper").value);
-    const questions = pool().filter(q => q.paper === paper.name).sort((a,b) => a.num - b.num);
-    const ids = questions.filter(q => q.answer != null).map(q => q.id);
-    const manual = questions.length - ids.length;
-    $("math-paper-count").textContent = `原卷共 ${questions.length} 题，${ids.length} 题计分。` +
-      (manual ? `另有 ${manual} 题可在交卷后对照原卷自查。` : "");
-    $("math-paper-start").disabled = !ids.length;
+    const questions = mathPaperQuestions(paper.name);
+    const manual = questions.filter(q => q.answer == null).length;
+    $("math-paper-count").textContent = `原卷共 ${questions.length} 题，${questions.length-manual} 题计分。` +
+      (manual ? `另有 ${manual} 题可填写，交卷后对照答案图自查。` : "");
+    $("math-paper-start").disabled = manual === questions.length;
     $("math-paper-start").onclick = () => {
       $("dialog").close();
-      mathStart("library", {ids,key:"paper-" + uniqueId(),title:paper.source + "整卷练习",mode:"paper"});
+      mathStart("library", newMathPaper(paper));
     };
   }
   $("exam-paper").onchange = selectPaper;

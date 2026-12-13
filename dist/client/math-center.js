@@ -2,7 +2,7 @@
 
 const mathRoutes = new Map([
   ["math", "学习首页"], ["daily", "每日练习"], ["topics", "专项练习"],
-  ["mistakes", "错题集"], ["library", "原题题库"], ["math-report", "学习报告"],
+  ["papers", "整卷练习"], ["mistakes", "错题集"], ["library", "原题题库"], ["math-report", "学习报告"],
 ]);
 
 function navSection(route) {
@@ -13,7 +13,7 @@ function navSection(route) {
 
 function mathNavigation() {
   if (navSection(page) !== "math") return "";
-  const current = page === "daily-history" ? "daily" : page;
+  const current = page === "daily-history" ? "daily" : session?.mode === "paper" ? "papers" : page;
   return '<nav class="math-nav" aria-label="奥数练习">' + [...mathRoutes].map(([key, name]) =>
     `<button data-go="${key}" ${current === key ? 'aria-current="page"' : ""}>${name}</button>`
   ).join("") + '</nav>';
@@ -139,7 +139,7 @@ function mathHome() {
     const label = s.key.startsWith("daily-") && s.key !== d.key ? s.key.slice(-10)+" · "+s.title : s.title;
     const expired = s.deadline && Date.now() >= s.deadline;
     actions.push({label, type:expired ? "时间已到" : "上次练习", action:expired ? "查看成绩" : "接着练",
-      note:s.mode ? "已填写 "+Object.values(s.drafts || {}).filter(v=>v.trim()).length+" / "+s.ids.length+" 题"
+      note:s.mode ? "已填写 "+mathFilled(s)+" / "+mathSheetIds(s).length+" 题"
         : "已完成 "+mathDone(s)+" / "+s.ids.length+" 题",
       run:() => mathStart(latest.page, s.key === d.key ? mathDailySession(d) : s)});
   }
@@ -167,8 +167,10 @@ function mathHome() {
   const cards = [
     ["daily","calendar","mint","今天完成 "+done+" / "+d.ids.length+" 题"],
     ["topics","target","sky",weak ? "建议强化"+weak.name : "已练 "+practiced+" / "+mathTopics().length+" 个知识点"],
+    ["papers","grid","plum",mathPapers().length+" 套原卷 · 不限时"],
     ["mistakes","pen","amber",summary.open+" 题待巩固"],
-    ["library","book","plum",new Set(pool().map(q=>q.paper)).size+" 套卷 · "+pool().length+" 题"],
+    ["library","book","sky",pool().length+" 道原题"],
+    ["math-report","chart","mint","查看成绩与练习记录"],
   ];
   main.innerHTML = head("奥数练习",cn[grade]+"年级") +
     `<div class="math-overview">${stats.map(([label,value,unit]) =>
@@ -214,26 +216,68 @@ function showMathSolution(q) {
   $("dialog").showModal();
 }
 
+// Older papers only contain graded questions. Keep their saved order and positions.
+function mathSheetIds(s) {
+  if (s.mode !== "paper" || !s.selfCheck) return s.ids;
+  const manual = mathPaperQuestions(byId.get(s.ids[0]).paper).filter(q=>q.answer == null);
+  return [...s.ids,...manual.map(q=>q.id)].sort((a,b)=>byId.get(a).num-byId.get(b).num);
+}
+
+function mathResponse(s,id) {
+  return s.mode === "paper" && s.selfCheck && byId.get(id).answer == null ? s.selfCheck : s;
+}
+
+function mathDraft(s,id) {
+  const value = mathResponse(s,id).drafts?.[id];
+  return typeof value === "string" ? value : "";
+}
+
+function mathSheetTime(s,ids,except) {
+  return ids.reduce((total,id) => {
+    const ms = mathResponse(s,id).times?.[id];
+    return total + (id !== except && Number.isFinite(ms) ? ms : 0);
+  },0);
+}
+
 function mathGradePanel(s, items) {
   const n = s.ids.length, correct = items.filter(a=>a?.ok).length;
   const paper = byId.get(s.ids[0]).paper;
-  const manual = s.mode === "paper" ? pool().filter(q=>q.paper === paper && q.answer == null) : [];
-  const links = manual.map(q=>`<button class="textbtn" data-id="${escapeHtml(q.id)}">原卷第 ${q.num} 题</button>`).join(" ");
+  const manual = s.mode === "paper" ? mathPaperQuestions(paper).filter(q=>q.answer == null) : [];
+  const links = manual.map(q=>`<button class="textbtn" data-id="${escapeHtml(q.id)}">第 ${q.num} 题${s.selfCheck && !mathDraft(s,q.id).trim() ? "（未填）" : ""}</button>`).join(" ");
   return `<div class="feedback"><b>练习得分 ${Math.round(correct*100/n)} / 100</b>
-    <p>各题等权，${n-items.filter(Boolean).length} 题未作答。可判题用时 ${formatDuration(Object.values(s.times || {}).reduce((a,b)=>a+b,0))}。</p>
-    ${links ? '<details><summary>原卷自查 · '+manual.length+' 题，单独核对</summary>'+links+'</details>' : ""}</div>`;
+    <p>${n} 道计分题等权，${n-items.filter(Boolean).length} 题未作答。总用时 ${formatDuration(mathSheetTime(s,mathSheetIds(s)))}。</p>
+    ${links ? '<details open><summary>原卷自查 · '+manual.length+' 题，点击题号核对答案，不计分</summary>'+links+'</details>' : ""}</div>`;
 }
 
-function mathFilled(s) {
-  return s.ids.filter(id => s.drafts?.[id]?.trim()).length;
+function mathFilled(s,ids=mathSheetIds(s)) {
+  return ids.filter(id => mathDraft(s,id).trim()).length;
 }
 
-function mathQuestionTools(s,q,progress) {
+function showMathSheet(s,ids,index,move) {
+  const filled = mathFilled(s,ids);
+  const next = ids.findIndex(id => !mathDraft(s,id).trim());
+  $("inside").innerHTML = `<h2>答题卡</h2><p class="meta">已填 ${filled} 题 · 未填 ${ids.length-filled} 题 · 点击题号跳转</p>
+    <div class="math-actions">${next<0 ? "" : `<button class="outline" data-sheet-index="${next}">去第一道未填题</button>`}
+      <button class="textbtn" data-go="papers">保存并返回选卷</button></div>
+    <div class="math-sheet">${ids.map((id,i) => {
+      const done = mathDraft(s,id).trim(), q = byId.get(id);
+      return `<button data-sheet-index="${i}" class="${done ? "filled" : ""}" ${i===index?'aria-current="true"':""}
+        aria-label="第 ${q.num} 题，${done ? "已填" : "未填"}${q.answer==null ? "，自查题" : ""}">${q.num}${done ? "✓" : ""}</button>`;
+    }).join("")}</div>`;
+  for (const button of $("inside").querySelectorAll("[data-sheet-index]")) button.onclick = () => {
+    $("dialog").close();
+    move(Number(button.dataset.sheetIndex));
+  };
+  $("dialog").showModal();
+}
+
+function mathQuestionTools(s,q,progress,total) {
   const favorite = mathFavorite(q.id);
   const clock = s.mode === "challenge" ? "剩余时间" : "整卷用时";
   return `<div class="math-question-tools">
-    <span>${s.mode ? "已填" : "已完成"} <b id="math-progress">${progress}</b> / ${s.ids.length}</span>
+    <span>${s.mode ? "已填" : "已完成"} <b id="math-progress">${progress}</b> / ${total}</span>
     ${s.mode ? '<span>'+clock+' <b id="exam-time"></b></span>' : ""}
+    ${s.mode === "paper" ? '<button class="outline" id="math-sheet">答题卡</button>' : ""}
     <button class="textbtn" id="math-fav" aria-pressed="${favorite}">${favorite ? "★ 已收藏" : "☆ 收藏"}</button>
     <button class="textbtn" id="math-zoom">放大题图</button></div>`;
 }
@@ -246,7 +290,7 @@ function checkpointMathTime() {
   // Hiding an idle tab must not replace another tab's newer answers with its old copy.
   const previous = mathSessionCopies.get(s);
   if (previous === JSON.stringify(s) && previous !== JSON.stringify(savedMathSession(s.key))) return;
-  (s.times ||= {})[id] = Math.round(attemptClock.elapsed());
+  (mathResponse(s,id).times ||= {})[id] = Math.round(attemptClock.elapsed());
   saveMathSession(page,s);
 }
 
@@ -264,9 +308,9 @@ function bookmarkQuestion(button, id) {
   button.textContent = selected ? "★ 已收藏" : "☆ 收藏";
 }
 
-function mountMathQuestion(s,q,a) {
+function mountMathQuestion(s,q,a,ids,index) {
   bindMathExplanation(main);
-  const exam = Boolean(s.mode), last = s.index === s.ids.length-1;
+  const exam = Boolean(s.mode), last = index === ids.length-1;
   $("math-fav").onclick = e => bookmarkQuestion(e.currentTarget,q.id);
   $("math-zoom").onclick = () => {
     $("inside").innerHTML = '<h2>放大题图</h2><div class="math-zoom" tabindex="0">'+images(q)+'</div>';
@@ -274,10 +318,10 @@ function mountMathQuestion(s,q,a) {
   };
   const bar = document.createElement("div");
   bar.className = "math-paging";
-  bar.innerHTML = `<button class="outline" id="math-prev" ${s.index ? "" : "disabled"}>上一题</button>
-    <select id="math-jump" aria-label="跳转到题目">${s.ids.map((id,i) => {
-      const mark = answered(s,id) ? " ✓" : s.drafts?.[id]?.trim() ? " · 已填" : "";
-      return `<option value="${i}" ${s.index===i ? "selected" : ""}>第 ${i+1} 题${mark}</option>`;
+  bar.innerHTML = `<button class="outline" id="math-prev" ${index ? "" : "disabled"}>上一题</button>
+    <select id="math-jump" aria-label="跳转到题目">${ids.map((id,i) => {
+      const mark = answered(s,id) ? " ✓" : mathDraft(s,id).trim() ? " · 已填" : "";
+      return `<option value="${i}" ${index===i ? "selected" : ""}>第 ${i+1} 题${mark}</option>`;
     }).join("")}</select>
     ${!a && !last ? '<button class="outline" id="math-forward">下一题</button>' : ""}
     ${exam ? '<button class="primary" id="math-handin">交卷</button>' : ""}`;
@@ -285,21 +329,29 @@ function mountMathQuestion(s,q,a) {
   function move(index) {
     if (s !== session) return;
     checkpointMathTime();
-    s.index = index;
+    const id = ids[index];
+    if (s.mode === "paper" && s.selfCheck) {
+      if (byId.get(id).answer == null) s.selfCheck.current = id;
+      else {
+        delete s.selfCheck.current;
+        s.index = s.ids.indexOf(id);
+      }
+    } else s.index = index;
     practice();
     main.querySelector(".practice").scrollIntoView({block:"start"});
   }
-  $("math-prev").onclick = () => move(s.index-1);
+  if ($("math-sheet")) $("math-sheet").onclick = () => showMathSheet(s,ids,index,move);
+  $("math-prev").onclick = () => move(index-1);
   $("math-jump").onchange = e => move(Number(e.target.value));
-  if ($("math-forward")) $("math-forward").onclick = () => move(s.index+1);
+  if ($("math-forward")) $("math-forward").onclick = () => move(index+1);
   if (a) {
     bar.append($("next"));
-    $("next").onclick = () => move(s.index+1);
+    $("next").onclick = () => move(index+1);
     return;
   }
   timedMath = {s,id:q.id};
   const form = $("answerform");
-  const draft = s.drafts?.[q.id] || "";
+  const draft = mathDraft(s,q.id);
   for (const field of form.querySelectorAll("[name=answer]")) {
     if (field.type==="radio") field.checked=field.value === draft;
     else field.value=draft;
@@ -307,13 +359,13 @@ function mountMathQuestion(s,q,a) {
   form.oninput = () => {
     if (s.deadline && Date.now() >= s.deadline) return handInMath(s);
     const value = String(new FormData(form).get("answer") || "");
-    (s.drafts ||= {})[q.id] = value;
-    $("math-jump").selectedOptions[0].textContent = "第 "+(s.index+1)+" 题"+(value.trim()?" · 已填":"");
+    (mathResponse(s,q.id).drafts ||= {})[q.id] = value;
+    $("math-jump").selectedOptions[0].textContent = "第 "+(index+1)+" 题"+(value.trim()?" · 已填":"");
     checkpointMathTime();
     if (exam) {
-      const filled = mathFilled(s);
+      const filled = mathFilled(s,ids);
       $("math-progress").textContent = filled;
-      main.querySelector(".practice .track i").style.width = 100*filled/s.ids.length+"%";
+      main.querySelector(".practice .track i").style.width = 100*filled/ids.length+"%";
     }
   };
   if (!exam) return;
@@ -328,11 +380,11 @@ function mountMathQuestion(s,q,a) {
   }
   form.onsubmit = e => {
     e.preventDefault();
-    if (!last) move(s.index+1);
+    if (!last) move(index+1);
     else confirmMathHandIn(s);
   };
   $("math-handin").onclick = () => confirmMathHandIn(s);
-  const otherMs = s.ids.reduce((total,id) => total+(id===q.id ? 0 : s.times?.[id] || 0),0);
+  const otherMs = mathSheetTime(s,ids,q.id);
   function tick() {
     if (s !== session) return;
     const ms = s.deadline ? s.deadline-Date.now() : otherMs+attemptClock.elapsed();
@@ -344,9 +396,11 @@ function mountMathQuestion(s,q,a) {
 }
 
 function confirmMathHandIn(s) {
-  const blank = s.ids.length - mathFilled(s);
+  const blank = s.ids.length - mathFilled(s,s.ids);
+  const manual = mathSheetIds(s).length - mathFilled(s) - blank;
   $("inside").innerHTML = '<h2>确认交卷？</h2><p class="sectiongap">' +
-    (blank ? '还有 '+blank+' 道题未作答，空题按零分计算。' : '已填写全部题目。') +
+    (blank ? '还有 '+blank+' 道计分题未作答，空题按零分计算。' : '已填写全部计分题。') +
+    (manual ? '另有 '+manual+' 道自查题未填写，不计分。' : '') +
     '交卷后可查看成绩和解析。</p><div class="math-tools"><button id="math-continue" class="outline">继续检查</button>' +
     '<button class="primary" id="math-confirm">确认交卷</button></div>';
   $("math-continue").onclick = () => $("dialog").close();

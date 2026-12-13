@@ -118,7 +118,7 @@ def check(context, base, snapshots, entry_unavailable):
         page.locator("#dialog [data-go="+key+"]").click()
         expect(page.locator("main h1, main h2").first).to_be_visible()
         if key == "math":
-            for route in ["library", "mistakes", "topics", "daily", "math-report", "math"]:
+            for route in ["library", "papers", "mistakes", "topics", "daily", "math-report", "math"]:
                 page.locator(".math-nav [data-go="+route+"]").click()
                 expect(page.locator("#mobile-nav [data-go=math]")).to_have_attribute("aria-current","page")
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), route

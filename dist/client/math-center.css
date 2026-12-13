@@ -31,7 +31,7 @@
 .math-calendar span {display:grid;place-items:center;width:clamp(27px,2.4vw,35px);aspect-ratio:1;border-radius:50%;font-size:.88rem;background:var(--surface-2)}
 .math-calendar .studied {background:var(--brand);color:var(--brand-on)}
 .math-calendar [aria-current=date] {outline:2px solid var(--brand);outline-offset:1px;font-weight:bold}
-.math-entries {grid-template-columns:repeat(4,1fr);gap:14px}
+.math-entries {grid-template-columns:repeat(3,1fr);gap:14px}
 .math-entries button {display:grid;align-content:start;text-align:left;padding:clamp(14px,1.5vw,22px);line-height:1.5}
 .math-entries button:hover {border-color:var(--brand)}
 .math-entries b {font-size:1.12rem;margin:12px 0 5px}
@@ -60,13 +60,27 @@
 .math-zoom {overflow:auto;max-height:70vh}
 .math-zoom img {width:max(145%,760px);max-width:none;max-height:none}
 dialog:has(.math-zoom) {width:min(1160px,96vw);max-width:96vw}
-@media(max-width:980px) {
-  .math-entries {grid-template-columns:repeat(2,1fr)}
-  .math-nav {display:grid;grid-template-columns:repeat(6,1fr)}
+.math-paper-list {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap);margin-top:var(--gap)}
+.math-paper-list article {display:flex;flex-direction:column;gap:12px;overflow-wrap:anywhere}
+.math-paper-list .math-actions {margin-top:auto}
+.math-paper-list .track {margin:0;background:var(--surface-2)}
+.math-paper-list .track i {background:var(--brand)}
+.math-paper-list .chip {white-space:nowrap}
+.math-sheet {display:grid;grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:8px;margin:16px 3px}
+.math-sheet button {border:1px solid var(--line);background:var(--surface-2);color:var(--ink);border-radius:9px;min-height:44px;padding:0}
+.math-sheet .filled {color:var(--brand-on);background:var(--brand)}
+.math-sheet [aria-current] {outline:2px solid var(--focus);outline-offset:2px}
+.math-sheet button:hover {border-color:var(--brand)}
+.math-manual {margin:12px 0;color:var(--warning);overflow-wrap:anywhere}
+@media(max-width:1100px) {
+  .math-nav {display:grid;grid-template-columns:repeat(7,1fr)}
   .math-nav button {padding:.42rem .24rem}
 }
 @media(max-width:660px) {
-  .math-nav {grid-template-columns:repeat(3,1fr);margin-bottom:14px}
+  .math-nav {display:flex;justify-content:center;margin-bottom:14px}
+  .math-nav button {flex:1 0 22%;font-size:clamp(12px,3.6vw,15px)}
+  .math-entries {grid-template-columns:repeat(2,1fr)}
+  .math-paper-list {grid-template-columns:minmax(0,1fr)}
   .math-focus {grid-template-columns:minmax(0,1fr)}
   .math-overview>div,.math-overview>div:first-child {text-align:center;padding:0;font-size:.68rem}
   .math-overview small {font-size:clamp(10px,3vw,13px)}

@@ -40,7 +40,9 @@ python lan.py --bind 127.0.0.3 --port 8877 --database $testDb
 
 ## 题目和题单
 
-`window.BANK` 由原卷生成。每题用 `id` 标识，保留 `source`、`paper`、`page`、`num` 和 `images`。筛选从 `source` 提取年份和竞赛，按 `paper` 查整卷、`num` 排序。新增试卷时核对同年级的来源与卷名映射。公式和图形以题图为准，`text` 用于摘要、提示和朗读。只有 `answer != null` 的题可进入题单，原卷自查题仍可浏览、收藏和查看 `answerImage`。[题库维护](../README.md#竞赛原题)
+`window.BANK` 由原卷生成。每题用 `id` 标识，保留 `source`、`paper`、`page`、`num` 和 `images`。筛选从 `source` 提取年份和竞赛，按 `paper` 查整卷、`num` 排序。新增试卷时核对同年级的来源与卷名映射。公式和图形以题图为准，`text` 用于摘要、提示和朗读。只有 `answer != null` 的题进入计分题单。整卷练习也展示自查题，交卷后可对照 `answerImage` 核对。[题库维护](../README.md#竞赛原题)
+
+从 `/#papers` 或原题题库开始整卷，作答和报告继续复用 `library` 会话。含自查题的新卷用可选字段 `session.selfCheck` 保存自查题的 `drafts`、`times` 和正在作答的自查题 ID `current`。切回计分题时清除 `current`，恢复使用计分题索引 `session.index`。`mathSheetIds()` 按原题号合并显示，答题卡包含自查题。服务端仍只展开 `session.ids` 中的计分题，错题、成绩、历史完成数和奖励均沿用原口径。旧卷保留原题序和进度，可从历史练习继续。
 
 | 学生页 `page` | `session.key` | 组题规则 |
 | --- | --- | --- |

@@ -51,6 +51,69 @@ def route(page, name):
     page.locator(f'.math-nav [data-go="{name}"]').click()
 
 
+def check_full_paper(page, browser, base, snapshots):
+    route(page,"math")
+    page.locator(".math-entries [data-go=papers]").click()
+    cards = page.locator(".math-paper-list article")
+    expect(cards).to_have_count(4)
+    paper = cards.filter(has_text="2027 IHC")
+    paper.locator(".primary").click()
+    expect(page.locator("#math-jump option")).to_have_count(100)
+    key = page.evaluate("session.key")
+    fill(page)
+    page.locator("#math-sheet").click()
+    expect(page.locator(".math-sheet .filled")).to_have_count(1)
+    page.locator('.math-sheet [data-sheet-index="17"]').click()
+    expect(page.locator(".math-manual")).to_be_visible()
+    expect(page.locator("main")).not_to_contain_text("查看原卷参考答案")
+    page.locator("#answer").fill("手写思路 <核对>")
+    page.locator("#math-forward").click()
+    expect(page.locator("#math-jump")).to_have_value("18")
+    fill(page,False)
+    page.locator("#math-prev").click()
+    expect(page.locator("#answer")).to_have_value("手写思路 <核对>")
+    page.set_viewport_size(dict(width=360,height=780))
+    page.locator("#math-sheet").click()
+    expect(page.locator(".math-sheet .filled")).to_have_count(3)
+    assert page.evaluate("document.querySelector('dialog').scrollWidth<=document.querySelector('dialog').clientWidth")
+    if snapshots:
+        page.screenshot(path=snapshots/"sheet.png")
+    page.locator('#inside [data-go=papers]').click()
+    expect(paper).to_contain_text("已填 3 / 100")
+    flush(page)
+    with closing(browser.new_context()) as device:
+        device.add_cookies(page.context.cookies())
+        other = device.new_page()
+        other.goto(base+"/#papers")
+        other.get_by_role("button",name="继续作答").click()
+        expect(other.locator("#math-jump")).to_have_value("17")
+        expect(other.locator("#answer")).to_have_value("手写思路 <核对>")
+    paper.locator(".primary").click()
+    page.locator("#math-sheet").click()
+    page.get_by_role("button",name="去第一道未填题").click()
+    expect(page.locator("#math-jump")).to_have_value("1")
+    page.locator("#math-handin").click()
+    expect(page.locator("#inside")).to_contain_text("95 道计分题未作答")
+    expect(page.locator("#inside")).to_contain_text("2 道自查题未填写")
+    page.locator("#math-confirm").click()
+    expect(page.locator(".practice")).to_contain_text("练习得分 1 / 100")
+    flush(page)
+    page.reload()
+    page.locator(".feedback [data-id]").first.click()
+    expect(page.locator("#inside")).to_contain_text("手写思路 <核对>")
+    expect(page.get_by_alt_text("原卷参考答案")).to_be_visible()
+    page.locator("#dialog .close").click()
+    assert page.evaluate("session.ids.length===97 && attemptsFor(session,mathSheetIds(session)[17]).length===0 && mathDone(session)===2")
+    route(page,"papers")
+    paper.locator(".textbtn").click()
+    assert page.evaluate("session.key") == key
+    route(page,"papers")
+    paper.locator(".primary").click()
+    assert page.evaluate("session.key") != key
+    expect(page.locator("#math-progress")).to_have_text("0")
+    flush(page)
+
+
 def check(browser, base, database, snapshots):
     errors = []
     with closing(browser.new_context(viewport={"width":1366,"height":900})) as context:
@@ -74,7 +137,7 @@ def check(browser, base, database, snapshots):
                 (owner,"attempt:"+key+":"+ids[0],"2",json.dumps(old))])
         page.reload()
         page.locator("#nav [data-go=math]").click()
-        expect(page.locator(".math-entries button")).to_have_count(4)
+        expect(page.locator(".math-entries button")).to_have_count(6)
         assert page.evaluate("mathSummary().due") == 1
         if snapshots:
             page.screenshot(path=snapshots/"home.png")
@@ -202,9 +265,10 @@ def check(browser, base, database, snapshots):
         expect(page.locator(".practice")).to_contain_text("练习得分")
         page.evaluate("() => {Date.now=window.realNow}")
         flush(page)
+        check_full_paper(page,browser,base,snapshots)
         for width,height in [(360,780),(768,1024),(1024,768),(1366,900)]:
             page.set_viewport_size(dict(width=width,height=height))
-            for name in ["math","topics","library","daily","mistakes","math-report"]:
+            for name in ["math","topics","papers","library","daily","mistakes","math-report"]:
                 route(page,name)
                 assert page.evaluate("document.documentElement.scrollWidth<=innerWidth"), (name,width)
                 if snapshots and width == 360:

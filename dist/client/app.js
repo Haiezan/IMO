@@ -313,6 +313,7 @@ function render() {
   if (page === "mistakes") mathMistakes();
   if (page === "all-mistakes") mistakePage();
   if (page === "library") library();
+  if (page === "papers") mathPaperPage();
   if (page === "math-report") mathReport();
   if (page === "report") reportPage();
   if (page === "rewards") rewardPage();
@@ -474,8 +475,9 @@ function answerForm(q) {
 function practice() {
   leaveMathQuestion();
   const s = session;
-  const n = s.ids.length;
   const math = navSection(page) === "math";
+  const ids = math ? mathSheetIds(s) : s.ids;
+  const n = ids.length;
   const exam = Boolean(math && s.mode);
   if (owner && !math && lastPracticeKey !== s.ids.join("|")+s.key) {
     preserveMathResume();
@@ -487,8 +489,12 @@ function practice() {
   }
   let idx = s.index ?? s.ids.findIndex((id) => !answered(s, id));
   if (math && !exam && (idx < 0 || idx >= n)) idx = s.ids.findIndex(id => !answered(s,id));
-  if (exam) idx = s.submitted ? -1 : Math.max(0, Math.min(idx, n-1));
+  if (exam) idx = s.submitted ? -1 : Math.max(0, Math.min(idx, s.ids.length-1));
   s.index = idx;
+  if (ids !== s.ids && !s.submitted) {
+    const current = s.selfCheck.current || s.ids[idx];
+    idx = Math.max(0,ids.indexOf(current));
+  }
   if (math && !s.submitted) saveMathSession(page,s);
   sessionStorage.setItem((cloud ? practiceKey() : "atlas-current-practice"), JSON.stringify({grade, page, session:s}));
   const practiceHead = head(escapeHtml(s.title), cn[grade] + "年级" +
@@ -513,8 +519,7 @@ function practice() {
       '<section class="card practice"><h2>' +
       (!n ? "暂无可练题目" : exam ? "已交卷" : "本组练习已完成") +
       '</h2><p class="sectiongap">共 ' +
-      n +
-      " 题，答对 " +
+      n + " 题，" + (ids !== s.ids ? "其中 "+s.ids.length+" 道计分题，" : "") + "答对 " +
       items.filter((a) => a?.ok).length +
       " 题，获得 " +
       items.reduce((sum, a) => sum + (a?.gain || 0), 0) +
@@ -538,7 +543,7 @@ function practice() {
     }, math ? 12 : Math.max(1,n));
     return;
   }
-  const q = questionById(s.ids[idx]),
+  const q = questionById(ids[idx]),
     a = answered(s, q.id);
   const tries = attemptsFor(s,q.id);
   const nextTry = tries.length + 1;
@@ -557,7 +562,8 @@ function practice() {
     source(q) +
     "</p>" +
     '<div class="time-line">本次作答用时 <b id="attempt-time">' + formatDuration(a?.durationMs ?? (a ? undefined : 0)) + '</b></div>' +
-    (math ? mathQuestionTools(s,q,progress) : "") +
+    (math ? mathQuestionTools(s,q,progress,n) : "") +
+    (exam && q.answer == null ? '<p class="math-manual">自查题 · 可填写答案或解题思路，交卷后对照答案图，不计分。</p>' : "") +
     (exam ? "" : groupHistory(s)) + images(q) +
     (questionReader.eligible(q)?'<div id="question-audio" class="question-audio"></div>':"") +
     (!a && !exam ? '<p class="meta">第 ' + nextTry + ' / ' + TRY_LIMIT + ' 次作答</p>' : '') +
@@ -616,7 +622,7 @@ function practice() {
   }
   questionReader.mount(q,s.key,Boolean(a));
   if (a) attemptClock.leave();
-  else attemptClock.start(nextTry === 1 ? s.key : s.key + ":try" + nextTry, q.id, s.times?.[q.id]);
+  else attemptClock.start(nextTry === 1 ? s.key : s.key + ":try" + nextTry, q.id, (math ? mathResponse(s,q.id) : s).times?.[q.id]);
   if (a)
     $("next").onclick = () => {
       s.index++;
@@ -637,7 +643,7 @@ function practice() {
         button.disabled = false;
       }
     };
-  if (math) mountMathQuestion(s,q,a);
+  if (math) mountMathQuestion(s,q,a,ids,idx);
 }
 function norm(v) {
   return String(v)

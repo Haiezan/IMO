@@ -9,6 +9,41 @@ for (const name of ["bank","math-selection"]) {
   vm.runInContext(fs.readFileSync(path.join(__dirname,"dist/client",name + ".js"),"utf8"),ctx);
 }
 ctx.pool = () => ctx.window.BANK.filter(q => q.grade === ctx.grade);
+ctx.byId = new Map(ctx.window.BANK.map(q=>[q.id,q]));
+ctx.uniqueId = () => "fixture";
+ctx.window.addEventListener = () => {};
+ctx.document = {addEventListener() {}};
+vm.runInContext(fs.readFileSync(path.join(__dirname,"dist/client/math-center.js"),"utf8"),ctx);
+
+test("full papers retain every original number and keep self-check drafts out of automatic grading", () => {
+  let papers=0, total=0, manual=0;
+  for (let g=1;g<=8;g++) {
+    ctx.grade=g;
+    for (const paper of ctx.mathPapers()) {
+      const s=ctx.newMathPaper(paper);
+      const ids=ctx.mathSheetIds(s);
+      const expected=ctx.pool().filter(q=>q.paper===paper.name).sort((a,b)=>a.num-b.num);
+      assert.deepEqual([...ids],Array.from(expected,q=>q.id));
+      assert.deepEqual([...s.ids],Array.from(expected.filter(q=>q.answer!=null),q=>q.id));
+      assert.deepEqual([...ctx.mathSheetIds({...s,selfCheck:undefined})],[...s.ids]);
+      papers++;
+      total+=ids.length;
+      for (const id of ids) {
+        const response=ctx.mathResponse(s,id);
+        if (ctx.byId.get(id).answer==null) {
+          assert.equal(response,s.selfCheck);
+          manual++;
+        } else assert.equal(response,s);
+        (response.drafts ||= {})[id]="1";
+        (response.times ||= {})[id]=10;
+      }
+      assert.equal(ctx.mathFilled(s),ids.length);
+      assert.equal(Object.keys(s.drafts).length,s.ids.length);
+      assert.equal(ctx.mathSheetTime(s,ids),10*ids.length);
+    }
+  }
+  assert.deepEqual([papers,total,manual],[32,1360,62]);
+});
 
 test("each source resolves to one original paper per grade, including self-check questions", () => {
   for (let g = 1; g <= 8; g++) {
