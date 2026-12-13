@@ -55,10 +55,11 @@ class UsageTests(unittest.TestCase):
     def test_admin_routes(self):
         with ThreadingHTTPServer(("127.0.0.1", 0), lan.Handler) as server:
             server.database = self.path
+            server.hosts = {f"127.0.0.1:{server.server_port}"}
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
             try:
-                for endpoint in ("model-usage", "subscription"):
+                for endpoint in ("model-usage", "subscription", "ai-nodes"):
                     url = f"http://127.0.0.1:{server.server_port}/api/admin/{endpoint}"
                     for who, expected in (("",401),("student",403)):
                         with self.assertRaises(HTTPError) as error:
@@ -67,7 +68,15 @@ class UsageTests(unittest.TestCase):
                         error.exception.close()
                     with patch.object(model_usage, "subscription_limits", return_value=[]), closing(urlopen(
                             Request(url, headers={"Cookie":f"{lan.COOKIE}=admin"}))) as response:
-                        self.assertIn("total" if endpoint=="model-usage" else "windows", json.load(response))
+                        self.assertIn({"model-usage":"total","subscription":"windows","ai-nodes":"nodes"}[endpoint], json.load(response))
+                url = f"http://127.0.0.1:{server.server_port}/api/admin/ai-lesson"
+                for who, expected in (("",401),("student",403),("admin",400)):
+                    with self.assertRaises(HTTPError) as error:
+                        urlopen(Request(url, data=b'{"id":"not-a-real-id"}', headers={
+                            "Origin":f"http://127.0.0.1:{server.server_port}",
+                            "Content-Type":"application/json", "Cookie":f"{lan.COOKIE}={who}"}))
+                    self.assertEqual(error.exception.code, expected)
+                    error.exception.close()
             finally:
                 server.shutdown()
                 thread.join()

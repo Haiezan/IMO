@@ -62,6 +62,10 @@ def checkpoint():
 
 
 def request(port, path, data=None, *, limit=64_000, timeout=90):
+    if port == 11434 and path == "/api/chat":
+        import ai_nodes
+        if ai_nodes.POOL:
+            return ai_nodes.POOL.chat(data, timeout, limit=limit)
     # Direct HTTP ignores proxy variables and never follows redirects.
     connection = HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:

@@ -124,7 +124,7 @@ async function homeView(view){
 }
 async function settingsView(view,p){
   view.append(node("h1","系统设置"));
-  const park=panel("游戏娱乐模式"),models=panel("主机模型"),audit=panel("管理操作记录");
+  const park=panel("游戏娱乐模式"),models=panel("AI 服务机器"),audit=panel("管理操作记录");
   const appearance=panel("界面外观");
   const theme=field(appearance,"网站外观","theme",[["system","跟随系统"],["light","浅色"],["dark","深色"]],atlasPreferences.get("theme","system"));
   theme.onchange=()=>atlasPreferences.set("theme",theme.value);
@@ -137,7 +137,41 @@ async function settingsView(view,p){
       await api("/api/admin/entertainment",{enabled:!r.enabled});await renderRoute();});
     park.append(node("strong",r.enabled?"已开启　":"已关闭　"),toggle);
   }
-  const config=await query("config");models.append(node("p","订阅讲解　"+config.codex+"　 ·　本地模型　"+config.local));
+  const config=await query("config");
+  const machines=node("div"),personal=node("div");
+  models.append(machines,action("刷新服务机器",refreshHosts),personal);
+  function ownerPanel(){
+    const select=node("select"),result=node("div"),label=node("label","订阅讲解 · 选择题库原题 ");
+    select.style.maxWidth="100%";
+    for(const q of byId.values())select.add(new Option(q.id+" · "+(q.text||q.topic||"").slice(0,42),q.id));
+    label.append(select);
+    result.style.whiteSpace="pre-wrap";
+    personal.append(node("h3","本人使用 Codex 订阅"),label,
+      node("p","仅发送选中的题库原题和题图给 Codex，使用个人订阅额度。学生的作答和照片不会随题发送。","muted"),
+      action("生成订阅讲解",async()=>{
+        const id=select.value;
+        if(!id||!confirm("使用本人的 Codex 订阅讲解 "+id+"？"))return;
+        result.textContent=id+" · 正在生成，请稍候…";
+        try{const r=await api("/api/admin/ai-lesson",{id});result.textContent=id+" · "+r.model+"\n"+r.text;}
+        catch(e){result.textContent=e.message;}
+      }),result);
+  }
+  async function refreshHosts(){
+    const r=await api("/api/admin/ai-nodes");
+    if(!r.nodes.length){machines.replaceChildren(node("p","单机模式 · "+config.local));return;}
+    const rows=r.nodes.map(n=>[n.name,"Ollama",!n.online?"离线":n.failures?"复查中":n.busy?"工作中":"在线",
+      n.online?n.models.map(m=>m+(n.cooling.includes(m)?"（暂缓）":"")).join("、")||"未安装模型":"—",
+      n.lastSeen?localTime(n.lastSeen):"尚未连接"]);
+    const c=r.subscription;
+    if(c){
+      rows.push([c.name,"Codex",!c.online?"离线":!c.installed?"未安装":c.busy?"工作中":"已连接",config.codex,c.online?localTime(Date.now()/1000):"—"]);
+      if(!personal.hasChildNodes())ownerPanel();
+    }
+    machines.replaceChildren(table(["服务机器","服务","状态","模型","最近连接"],rows));
+    if(r.last)machines.append(node("p","最近一次 Ollama 响应来自 "+r.last.name+" · "+r.last.model+" · "+localTime(r.last.at)));
+    machines.append(link("查看每次调用的服务机器",routeUrl("usage",{tab:"calls"})));
+  }
+  await refreshHosts().catch(e=>errorAt(machines,e));
   const output=node("p","额度由使用同一订阅的应用共享。","muted");
   models.append(action("查询 Codex 订阅额度",async()=>{
     output.textContent="正在查询…";

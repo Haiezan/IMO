@@ -1,0 +1,145 @@
+"""Private subscription bridge for an owner's explicit, fixed-catalog lesson requests."""
+import argparse
+import hashlib
+import hmac
+import json
+import secrets
+import shutil
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import ai_nodes
+import model_usage
+
+OWNER = ai_nodes.SETTINGS.get("owner")
+SLOT = threading.Lock()
+NONCES = {}
+LOCK = threading.Lock()
+
+
+def sign(key, data):
+    return hmac.new(key, data, hashlib.sha256).hexdigest()
+
+
+def remote(action, question=None):
+    if not OWNER:
+        raise OSError("Subscription host not configured")
+    key = Path(OWNER["keyFile"]).read_bytes()
+    if len(key) != 32:
+        raise ValueError("Invalid bridge configuration")
+    data = json.dumps(dict(action=action, id=question, stamp=int(time.time()), nonce=secrets.token_hex(16))).encode()
+    try:
+        reply = ai_nodes.http(OWNER["port"], "/owner", data,
+                              timeout={"status": 3, "limits": 16, "lesson": 190}[action],
+                              headers={"X-Signature": sign(key, data)})
+        body = reply["body"].encode()
+        if not hmac.compare_digest(sign(key, data + body), reply["signature"]):
+            raise ValueError
+        return json.loads(body)
+    except (*ai_nodes.ERRORS, KeyError, TypeError, AttributeError) as exc:
+        raise OSError("Subscription host unavailable") from exc
+
+
+def status():
+    if not OWNER:
+        return None
+    try:
+        info = remote("status")
+        return dict(name=OWNER["name"], online=True, **info)
+    except (ValueError, OSError):
+        return dict(name=OWNER["name"], online=False)
+
+
+def lesson(db, who, qid):
+    import explanation
+    if not OWNER or not isinstance(qid, str) or qid not in explanation.paper_questions():
+        return 400, {"error": "请选择题库内的试题。"}
+    if not SLOT.acquire(False):
+        return 429, {"error": "已有订阅讲解正在生成，请稍后再试。"}
+    try:
+        with model_usage.account_scope(db, who, "家长订阅讲解", qid, track=True), \
+                model_usage.attempt("codex", explanation.CODEX_MODEL) as usage:
+            model_usage.route(OWNER["name"], explanation.CODEX_MODEL)
+            result = remote("lesson", qid)
+            usage.update(result.pop("counts", {}))
+            usage["status"] = "ok"
+            return 200, result
+    except (ValueError, OSError):
+        return 503, {"error": "订阅讲解暂不可用，请核对主机连接、登录和额度。"}
+    finally:
+        SLOT.release()
+
+
+def dispatch(action, qid):
+    if action == "status":
+        return dict(installed=bool(shutil.which("codex")), busy=SLOT.locked())
+    if action == "limits":
+        return dict(windows=model_usage.local_limits())
+    if action != "lesson" or not isinstance(qid, str):
+        raise ValueError
+    import explanation
+    q = explanation.paper_questions().get(qid)
+    if not q or not SLOT.acquire(False):
+        raise ValueError
+    try:
+        # Never accept a prompt, image path, tool, model or student data from the caller.
+        payload = {k: q[k] for k in ("grade","text","topic","options","answer","explanation") if k in q}
+        counts = {}
+        code, reply = explanation.codex_solution(q.get("images", []), json.dumps(payload, ensure_ascii=False),
+                                                 counts=counts)
+        if code != 200:
+            raise OSError
+        return dict(**reply, counts=counts)
+    finally:
+        SLOT.release()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.connection.settimeout(5)
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if self.path != "/owner" or not 0 < size <= 512:
+                raise ValueError
+            raw = self.rfile.read(size)
+            key = self.server.key
+            if not hmac.compare_digest(sign(key, raw), self.headers.get("X-Signature", "")):
+                raise ValueError
+            msg = json.loads(raw)
+            now = time.time()
+            if abs(now - msg["stamp"]) > 60:
+                raise ValueError
+            with LOCK:
+                for nonce in list(NONCES):
+                    if NONCES[nonce] < now:
+                        del NONCES[nonce]
+                if msg["nonce"] in NONCES:
+                    raise ValueError
+                NONCES[msg["nonce"]] = now + 125
+            body = json.dumps(dispatch(msg["action"], msg["id"]), ensure_ascii=False).encode()
+            data = json.dumps(dict(body=body.decode(), signature=sign(key, raw + body))).encode()
+        except (OSError, ValueError, KeyError, TypeError):
+            self.send_error(503)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--key-file", type=Path, required=True)
+    parser.add_argument("--port", type=int, default=19435)
+    args = parser.parse_args()
+    with ThreadingHTTPServer((ai_nodes.HOST, args.port), Handler) as server:
+        server.key = args.key_file.read_bytes()
+        if len(server.key) != 32:
+            raise ValueError("Expected a 32-byte bridge key")
+        server.serve_forever()

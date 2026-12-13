@@ -1,0 +1,11 @@
+{
+  "nodes": [
+    {"name": "家庭电脑 A", "port": 11435},
+    {"name": "家庭电脑 B", "port": 11434}
+  ],
+  "owner": {
+    "name": "家庭电脑 A",
+    "port": 19435,
+    "keyFile": "/etc/mathatlas/ai-owner.key"
+  }
+}

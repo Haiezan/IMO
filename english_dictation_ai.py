@@ -7,6 +7,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+import ai_nodes
 import admin_console
 import english_questions
 from family_growth import Invalid
@@ -46,16 +47,19 @@ def read_page(photo, timeout):
                 options=dict(temperature=0,num_predict=3072),
                 messages=[dict(role="user",content=PROMPT,images=[photo[len(prefix):]])])
     # A direct connection never uses a proxy or follows an HTTP redirect.
-    with model_usage.attempt("ollama", MODEL) as usage, closing(
-            HTTPConnection(endpoint.hostname,endpoint.port,timeout=timeout)) as connection:
-        connection.request("POST",endpoint.path,json.dumps(body),{"Content-Type":"application/json"})
-        response = connection.getresponse()
-        if response.status != 200:
-            raise OSError("家庭模型未能处理照片。")
-        raw = response.read(MAX_REPLY+1)
-        if len(raw)>MAX_REPLY:
-            raise ValueError("识别结果过长。")
-        result = json.loads(raw)
+    with model_usage.attempt("ollama", MODEL) as usage:
+        if ai_nodes.POOL:
+            result = ai_nodes.POOL.chat(body, timeout, limit=MAX_REPLY)
+        else:
+            with closing(HTTPConnection(endpoint.hostname,endpoint.port,timeout=timeout)) as connection:
+                connection.request("POST",endpoint.path,json.dumps(body),{"Content-Type":"application/json"})
+                response = connection.getresponse()
+                if response.status != 200:
+                    raise OSError("家庭模型未能处理照片。")
+                raw = response.read(MAX_REPLY+1)
+                if len(raw)>MAX_REPLY:
+                    raise ValueError("识别结果过长。")
+                result = json.loads(raw)
         usage.update(input=result.get("prompt_eval_count"),output=result.get("eval_count"))
         lines = json.loads(result["message"]["content"])["lines"]
         if not isinstance(lines,list) or len(lines)>100 or result.get("done_reason")=="length":

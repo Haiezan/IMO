@@ -32,6 +32,8 @@ import family_insights
 import host_speech
 import review_cards
 import model_usage
+import ai_nodes
+import ai_owner
 from reward_wallet import family_balances, grade_wallet, question_assets, reward_assets
 from reward_wallet import account_snapshot, account_snapshots, exchange, initialize_accounts
 import progress_sync
@@ -456,7 +458,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return family_media.serve(self, db, account, params)
         if path == "/family-root.cer" and getattr(self.server,"tls",None):
             return self.send(200,lan_tls.PUBLIC.read_bytes(),"application/x-x509-ca-cert")
-        if not path.startswith("/api/admin/console/") and path not in ("/", "/oral", "/english", "/index.html", "/login", "/api/progress", "/api/family", "/api/admin/family", "/admin", "/api/admin/accounts", "/api/admin/history", "/api/admin/rewards", "/api/admin/homework-photo", "/api/admin/entertainment", "/api/admin/model-usage", "/api/admin/subscription"):
+        if not path.startswith("/api/admin/console/") and path not in ("/", "/oral", "/english", "/index.html", "/login", "/api/progress", "/api/family", "/api/admin/family", "/admin", "/api/admin/accounts", "/api/admin/history", "/api/admin/rewards", "/api/admin/homework-photo", "/api/admin/entertainment", "/api/admin/model-usage", "/api/admin/ai-nodes", "/api/admin/subscription"):
             if path.startswith("/api/"):
                 return self.reply(404, {})
             return super().do_GET()
@@ -492,6 +494,10 @@ class Handler(SimpleHTTPRequestHandler):
                         return self.reply(400, {})
                     db.execute("BEGIN")
                     return self.reply(200, model_usage.overview(db, int(days)))
+                if path == "/api/admin/ai-nodes":
+                    state = ai_nodes.POOL.status() if ai_nodes.POOL else {"nodes": [], "last": None}
+                    state["subscription"] = ai_owner.status()
+                    return self.reply(200, state)
                 if path == "/api/admin/subscription":
                     try:
                         windows = model_usage.subscription_limits()
@@ -706,6 +712,10 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply(401, {})
             if self.path == "/api/guess":
                 return self.reply(*guess_api.command(self.server, db, account, data))
+            if self.path == "/api/admin/ai-lesson":
+                if not account[2]:
+                    return self.reply(403, {})
+                return self.reply(*ai_owner.lesson(db, account[0], data.get("id")))
             if self.path in ("/api/coach","/api/admin/coach"):
                 try:
                     return self.reply(*family_insights.coach(db,account,data,self.admin_entry()))
@@ -1165,6 +1175,8 @@ if __name__ == "__main__":
                     and check.execute("SELECT 1 FROM growth_enrolments LIMIT 1").fetchone()):
                 parser.error("该库有已签成长试点约定。请启用家庭成长协议或用原预览模式启动，保留孩子已预约的权益。")
     initialize(args.database)
+    if ai_nodes.POOL:
+        ai_nodes.POOL.start()
     chinese_study.sources.launch(args.database)
     chinese_study.generation.launch(args.database)
     if args.growth_preview or family_boxes:

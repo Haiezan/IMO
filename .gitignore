@@ -9,3 +9,5 @@ admin.md
 *.pem
 *.key
 .venv/
+
+ai-nodes.json

@@ -1,4 +1,5 @@
 """Local-only vision assessment of isolated student ink, with an independent reference pass."""
+import ai_nodes
 from model_usage import attempt
 
 import base64
@@ -10,7 +11,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 MODEL = "qwen3-vl:4b-instruct"
 URL = "http://127.0.0.1:11434/api/chat"
-LOCAL = build_opener(ProxyHandler({}))
+LOCAL = ai_nodes.POOL or build_opener(ProxyHandler({}))
 
 
 @lru_cache(maxsize=1)

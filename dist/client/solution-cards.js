@@ -164,7 +164,7 @@ const solutionCards = (() => {
     function draw(version) {
       if(speaker?.root===root)stop();
       card=versions.find(c=>c.version===version) || versions[0];
-      const model=(card.provider==="codex"?"Codex":"本地 4B")+" · "+card.model;
+      const model=(card.provider==="codex"?"Codex":"家庭 AI")+" · "+card.model;
       panel.querySelector("summary").textContent=q.topic+" · "+model;
       content.innerHTML='<div class="lesson-head"><h3>解题讲解</h3><small>'+safe(model)+(card.fallback?" · 本地截断后重新讲解":"")+'</small></div>'+
         '<p class="lesson-wrong">当时作答　'+safe(card.wrong ?? "未记录")+'</p>'+

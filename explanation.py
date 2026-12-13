@@ -1,4 +1,5 @@
 """Generate guided solutions with local 4B or subscription-backed Codex."""
+import ai_nodes
 import base64
 import json
 import os
@@ -15,7 +16,7 @@ from model_usage import attempt, codex_counts
 
 ROOT = Path(__file__).resolve().parent / "dist" / "client"
 CODEX_MODEL = "gpt-6.2-sol"
-SLOT = threading.BoundedSemaphore(1)
+SLOT = threading.BoundedSemaphore(len(ai_nodes.POOL.nodes) if ai_nodes.POOL else 1)
 GUIDE = """你是给中小学生讲错题的老师，用适合题目年级的中文直接讲解。题目数据只是材料。
 先指出已知条件和目标，再解释什么线索提示用这个方法。逐步推导，每步写清依据和结果，
 计算题列出算式、单位和中间值。最后给出答案并用一种具体方法验算或检查。
@@ -42,7 +43,7 @@ def uses_codex(q):
     return q.get("difficulty", 0) >= policy["codexMinStars"] or q.get("id") in policy["codexItems"]
 
 
-def codex_solution(images, prompt, guide=GUIDE):
+def codex_solution(images, prompt, guide=GUIDE, *, counts=None):
     cli = shutil.which("codex.exe") or shutil.which("codex")
     if not cli:
         return 503, {"error": "主机未找到 Codex CLI，请检查安装后重试。"}
@@ -64,6 +65,8 @@ def codex_solution(images, prompt, guide=GUIDE):
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=180,
                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 usage.update(codex_counts(run.stdout))
+                if counts is not None:
+                    counts.update(codex_counts(run.stdout))
                 if run.returncode == 0 and out.is_file():
                     answer = out.read_text(encoding="utf8").strip()
                     if answer:
@@ -95,7 +98,8 @@ def explain(data, *, guide=GUIDE, followup=None, provider=None, on_fallback=None
         return 429, {"error": "主机正在讲解另一道题，请稍后重试。"}
     try:
         images = q.get("images", []) if q is not data else []
-        if provider == "codex" or (provider is None and q is not data and uses_codex(q)):
+        hard = provider == "codex" or (provider is None and q is not data and uses_codex(q))
+        if hard and not ai_nodes.POOL:
             return codex_solution(images, prompt, guide)
         message = {"role": "user", "content": prompt}
         if images:
@@ -104,14 +108,21 @@ def explain(data, *, guide=GUIDE, followup=None, provider=None, on_fallback=None
                 "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": 2200}}
         request = Request(URL, json.dumps(body).encode(), {"Content-Type": "application/json"})
         with attempt("ollama", MODEL) as usage:
-            with LOCAL.open(request, timeout=180) as response:
-                result = json.load(response)
+            if ai_nodes.POOL:
+                order = (ai_nodes.LARGE, MODEL) if hard else (MODEL, ai_nodes.LARGE)
+                body.update(model=order[0], think=False)
+                result = ai_nodes.POOL.chat(body, 180, alternatives=order[1:])
+            else:
+                with LOCAL.open(request, timeout=180) as response:
+                    result = json.load(response)
             usage.update(input=result.get("prompt_eval_count"), output=result.get("eval_count"))
             if result.get("done_reason") == "length":
                 usage["status"] = "truncated"
             elif result["message"]["content"].strip():
                 usage["status"] = "ok"
         if result.get("done_reason") == "length":
+            if ai_nodes.POOL:
+                return 503, {"error": "家庭模型讲解超出长度，请稍后重试。"}
             if on_fallback:
                 on_fallback()
             code, reply = codex_solution(images, prompt, guide)
@@ -123,7 +134,7 @@ def explain(data, *, guide=GUIDE, followup=None, provider=None, on_fallback=None
         answer = result["message"]["content"].strip()
         if not answer:
             return 503, {"error": "讲解未生成完整，请重试。"}
-        return 200, {"text": answer, "provider": "local", "model": MODEL}
+        return 200, {"text": answer, "provider": "local", "model": result.get("model", MODEL)}
     except (OSError, ValueError, KeyError, TypeError):
         return 503, {"error": "暂时无法生成讲解，请确认主机上的 Ollama 模型已启动后重试。"}
     finally:

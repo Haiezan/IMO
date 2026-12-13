@@ -8,16 +8,16 @@ async function callDrawer(id){
   const box=node("div"),dl=node("dl");
   const counts=k=>r[k]==null?"未上报":fmt.format(r[k]);
   for(const [key,val] of [["调用编号",r.id],["账号",r.name],["完成时间",localTime(r.finished)],["提供方",r.provider],["模型",r.model],
-    ["用途",r.feature],["结果",statusNames[r.status]],["耗时",(r.elapsed_ms/1000).toFixed(1)+" 秒"],["输入 Token",counts("input")],
+    ["服务机器",r.machine||"未记录"],["用途",r.feature],["结果",statusNames[r.status]],["耗时",(r.elapsed_ms/1000).toFixed(1)+" 秒"],["输入 Token",counts("input")],
     ["输出 Token",counts("output")],["缓存命中 Token",counts("cached")],["关联题目",r.question||"未记录"]])dl.append(node("dt",key),node("dd",val));
   box.append(dl);
   if(r.question)box.append(action("查看题目与讲解",()=>showLesson(r.owner,r.question)));
   for(const row of r.related)if(row.id!==r.id)box.append(action("同次讲解 · 调用 "+row.id,()=>callDrawer(row.id)));
   showDrawer("模型调用详情",box);
 }
-function detailRows(rs){return rs.map(r=>[action(localTime(r.finished),()=>callDrawer(r.id)),r.name,r.feature,r.model,statusNames[r.status],
+function detailRows(rs){return rs.map(r=>[action(localTime(r.finished),()=>callDrawer(r.id)),r.name,r.feature,r.model,r.machine||"—",statusNames[r.status],
   (r.elapsed_ms/1000).toFixed(1)+" 秒",...[r.input,r.output,r.cached].map(v=>v==null?"未上报":fmt.format(v))]);}
-const callHeaders=["完成时间（北京时间）","账号","用途","模型","结果","耗时","输入 Token","输出 Token","缓存命中 Token"];
+const callHeaders=["完成时间（北京时间）","账号","用途","模型","服务机器","结果","耗时","输入 Token","输出 Token","缓存命中 Token"];
 async function usageView(view,p,locked=false){
   const section=locked?"account":"usage", key=locked?"usageTab":"tab", tab=p[key]||"accounts";
   const owner=locked?p.id:p.owner||"", filters={days:p.days||"7",owner,provider:p.provider||"",model:p.model||"",feature:p.feature||"",

@@ -10,11 +10,29 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 scope = ContextVar("usage_scope", default=None)
+current = ContextVar("model_attempt", default=None)
+
+
+def route(name, model):
+    info = current.get()
+    if info is not None:
+        info.update(machine=name, actual=model)
+
+
+def route_failed(name, model, started):
+    info = current.get()
+    if info is not None:
+        info.setdefault("failures", []).append((name, model, round((time.monotonic()-started)*1000)))
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS model_calls (
     id INTEGER PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id), feature TEXT NOT NULL,
     provider TEXT NOT NULL, model TEXT NOT NULL, finished INTEGER NOT NULL, elapsed_ms INTEGER NOT NULL,
     status TEXT NOT NULL, input_tokens INTEGER, output_tokens INTEGER, cached_tokens INTEGER
+);
+CREATE TABLE IF NOT EXISTS model_machines (
+    call_id INTEGER PRIMARY KEY REFERENCES model_calls(id) ON DELETE CASCADE, machine TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS model_calls_finished ON model_calls(finished);
 """
@@ -33,20 +51,30 @@ def account_scope(db, owner, feature, question=None, *, track=False):
 def attempt(provider, model):
     start = time.monotonic()
     info = {"status": "failed"}
+    token = current.set(info)
     try:
         yield info
     finally:
+        current.reset(token)
         if scope.get():
             db, owner, feature, batch, question = scope.get()
             counts = [info.get(k) for k in ("input", "output", "cached")]
             counts = [n if type(n) is int and 0 <= n < 2**63 else None for n in counts]
+            failures = info.get("failures", [])
+            elapsed = round((time.monotonic()-start)*1000)
+            records = [(name, m, ms, "failed", (None, None, None)) for name,m,ms in failures]
+            if not failures or info["status"] != "failed" or info.get("received"):
+                records.append((info.get("machine"), info.get("actual", model),
+                                max(0, elapsed-sum(f[2] for f in failures)), info["status"], counts))
             with db:
-                cursor = db.execute("""INSERT INTO model_calls(owner,feature,provider,model,finished,elapsed_ms,status,
-                    input_tokens,output_tokens,cached_tokens) VALUES(?,?,?,?,?,?,?,?,?,?)""",
-                    (owner, feature, provider, model, int(time.time()), round((time.monotonic()-start)*1000),
-                     info["status"], *counts))
-                if batch:
-                    db.execute("INSERT INTO call_links VALUES(?,?,?)",(cursor.lastrowid,batch,question))
+                for machine, actual, ms, status, totals in records:
+                    cursor = db.execute("""INSERT INTO model_calls(owner,feature,provider,model,finished,elapsed_ms,status,
+                        input_tokens,output_tokens,cached_tokens) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                        (owner, feature, provider, actual, int(time.time()), ms, status, *totals))
+                    if machine:
+                        db.execute("INSERT INTO model_machines VALUES(?,?)", (cursor.lastrowid, machine))
+                    if batch:
+                        db.execute("INSERT INTO call_links VALUES(?,?,?)",(cursor.lastrowid,batch,question))
 
 
 def codex_counts(events):
@@ -85,6 +113,14 @@ def overview(db, days):
 
 
 def subscription_limits():
+    import ai_nodes
+    if ai_nodes.POOL:
+        from ai_owner import remote
+        return remote("limits")["windows"]
+    return local_limits()
+
+
+def local_limits():
     cli = shutil.which("codex.exe") or shutil.which("codex")
     if not cli:
         raise ValueError("Codex CLI unavailable")

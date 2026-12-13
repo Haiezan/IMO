@@ -65,7 +65,7 @@ function mistakePage() {
         '<small>' + source(q) + '</small></div><div class="end"><b>' +
         (entry.due <= today ? "已到期" : entry.due + " 复习") + '</b><small>已通过 ' +
         entry.passed + ' / 3 轮</small></div></div>' +
-        ((lan || localServer) ? '<details class="question-hint" data-explain="' + escapeHtml(q.id) + '"><summary>AI 讲解这道题 · ' + (cloudSolution ? "Codex 云端" : "本地 4B 优先") + '</summary>' +
+        ((lan || localServer) ? '<details class="question-hint" data-explain="' + escapeHtml(q.id) + '"><summary>AI 讲解这道题 · ' + (lan ? "家庭 AI" : cloudSolution ? "Codex 云端" : "本地 4B 优先") + '</summary>' +
         '<div class="solution-body"></div></details>' : '');
     }).join("") || '<p class="empty">目前没有待巩固的错题。</p>') + '</section>';
   main.insertAdjacentHTML("beforeend", '<section class="card sectiongap" id="saved-lessons" hidden></section>');

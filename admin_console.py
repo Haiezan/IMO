@@ -102,7 +102,8 @@ METRICS = """COUNT(c.id) calls,COUNT(CASE WHEN status='failed' THEN 1 END) faile
  SUM(CASE WHEN cached_tokens IS NOT NULL THEN input_tokens END) cacheBase,
  SUM(CASE WHEN input_tokens IS NOT NULL THEN cached_tokens END) cacheHits"""
 DETAIL = """SELECT c.id,c.owner,u.name,c.provider,c.model,c.feature,c.status,c.finished,c.elapsed_ms,
- c.input_tokens input,c.output_tokens output,c.cached_tokens cached,l.batch,l.question
+ c.input_tokens input,c.output_tokens output,c.cached_tokens cached,l.batch,l.question,
+ (SELECT machine FROM model_machines WHERE call_id=c.id) machine
  FROM model_calls c JOIN users u ON u.id=c.owner LEFT JOIN call_links l ON l.call_id=c.id """
 
 
@@ -119,10 +120,10 @@ def usage(db, params, export=False):
     if export:
         stream = io.StringIO()
         writer = csv.writer(stream)
-        writer.writerow(["统计起日","统计止日","账号","提供方","模型","用途","结果","北京时间","耗时(ms)","输入 Token","输出 Token","缓存命中 Token","调用 ID"])
+        writer.writerow(["统计起日","统计止日","账号","提供方","模型","用途","结果","北京时间","耗时(ms)","输入 Token","输出 Token","缓存命中 Token","调用 ID","服务机器"])
         for r in rows(db, detail, args):
             cells = [dates[0] or "全部",dates[1],r["name"],r["provider"],r["model"],r["feature"],r["status"],
-                     datetime.fromtimestamp(r["finished"],BEIJING).isoformat(),r["elapsed_ms"],r["input"],r["output"],r["cached"],r["id"]]
+                     datetime.fromtimestamp(r["finished"],BEIJING).isoformat(),r["elapsed_ms"],r["input"],r["output"],r["cached"],r["id"],r["machine"]]
             writer.writerow(["'"+v if isinstance(v,str) and v.lstrip().startswith(("=","+","-","@")) else v for v in cells])
         return stream.getvalue().encode("utf-8-sig")
     base = " FROM model_calls c WHERE "+condition
