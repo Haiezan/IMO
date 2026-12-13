@@ -1,6 +1,7 @@
 import * as T from "./three.module.min.js";
 import {createKit, randomSequence} from "./world-kit.js";
-import {createRunner} from "./world-actors.js";
+import {createRunner} from "./world-actors.js?v=20261213-cast1";
+import {runnerLook} from "./cast.js";
 import {createRoad} from "./world-road.js";
 import {createCourseProps,createParticles} from "./world-effects.js";
 
@@ -210,8 +211,7 @@ export function createWorld(canvas,options={}) {
     focus.lerp(target,blend); camera.lookAt(focus);
     sun.position.z=preview?-5:6;
     actors.forEach((actor,i)=>{
-      const rival=race && !actor.ghost ? ["classic","sport","classic","robot"][i] : "classic";
-      const skin=i ? rival : ["sport","robot"].includes(game.skin)?game.skin:"classic";
+      const skin=runnerLook(game,actor,i);
       const key=[i,actor.role,skin,!!actor.ghost].join("/");
       if(!rigs.has(key)){
         const person=createRunner(kit,actor.role,skin,actor.ghost);

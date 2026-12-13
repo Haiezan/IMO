@@ -79,8 +79,24 @@ test("mobile perspective keeps both roles, jumps and all five lanes inside the c
   }
 });
 
-test("joint poses move in 3D, sprint reuses buffers and release is idempotent",()=>{
-  for(const [role,skin] of [["police","classic"],["thief","sport"],["police","robot"]]){
+test("room looks take precedence and solo competitors use different models",async()=>{
+  const {cast,runnerLook,unlocked}=await import("./dist/client/speed-chase/cast.js");
+  assert.equal(Object.keys(cast).length,9);
+  assert.equal(Object.keys(cast).filter(id=>unlocked(id,0)).length,7);
+  assert.equal(unlocked("robot",29),false);
+  assert.equal(unlocked("sport",10),true);
+  assert.equal(unlocked("__proto__",10),false);
+  for(const skin of Object.keys(cast)){
+    const game={skin,config:{seed:7}};
+    assert.equal(runnerLook(game,{},0),skin);
+    assert.equal(runnerLook(game,{skin},2),skin);
+    assert.equal(new Set([0,1,2,3].map(i=>runnerLook(game,{},i))).size,4);
+  }
+});
+
+test("joint poses move in 3D, sprint reuses buffers and release is idempotent",async()=>{
+  const {cast}=await import("./dist/client/speed-chase/cast.js");
+  for(const role of ["police","thief"])for(const skin of Object.keys(cast)){
     const kit=createKit("medium"), actor=createRunner(kit,role,skin);
     const bones=new Set();
     actor.root.traverse(p=>{if(p.isMesh)bones.add(p.geometry);});

@@ -76,6 +76,22 @@ class MatchTests(TestCase):
         self.assertEqual(len(self.call("a","history")["history"]),1)
         self.assertEqual(self.call("e","history")["history"],[])
 
+    def test_appearance(self):
+        room=self.call("a","create",skin="fox")
+        joined=self.call("b","join",code=room["code"],skin="robot")
+        self.assertEqual([p["skin"] for p in joined["players"]],["fox","classic"])
+        self.call("c","join",code=room["code"],skin="not-a-look")
+        self.assertEqual(self.call("a","resume",skin="bunny")["players"][0]["skin"],"fox")
+        self.assertEqual(self.call("a","poll",id=room["id"])["players"][2]["skin"],"classic")
+        from speed_chase import profiles,save_profiles
+        with self.db:
+            state=profiles(self.db,"d")
+            state["coins"]=30
+            save_profiles(self.db,"d",state)
+        last=self.call("d","join",code=room["code"],skin="robot")
+        self.assertEqual(last["players"][3]["skin"],"robot")
+        self.assertEqual(profiles(self.db,"d")["coins"],30)
+
     def test_capture(self):
         room=self.start(mode="duel",role="thief")
         self.assertEqual(room["players"][0]["pos"],12)

@@ -1,12 +1,113 @@
 import * as T from "./three.module.min.js";
+import {cast,known} from "./cast.js";
 
 const ink=0x19213e, white=0xfffbef, gold=0xffbe25, scarf=0xf8462e;
 const skinTone=0xffb478, hair=0x58302a;
-const suits={
-  classic:[0x1170ed,0x192f72,0xeaf4ff,0x222843],
-  sport:[0x15bebb,0x254092,0xffd235,0x832956],
-  robot:[0x52ceff,0x35416b,0x93edea,0x453d88]
-};
+
+// Outward-facing ears stay clear of the smaller uniform cap.
+function animalHead(p,id,police,main,dark){
+  const fur=cast[id].fur, pink=0xff8194, cream=0xffefca;
+  const fox=id==="fox",panda=id==="panda",tiger=id==="tiger",bunny=id==="bunny",dragon=id==="dragon";
+  p.ball(fur,0,.336,0,1.197,1.038,1.044);
+  for(const s of [-1,1]){
+    if(fox){
+      p.cone(ink,s*.454,.825,.04,.51,.76,.46,0,0,-s*.39)
+       .cone(fur,s*.429,.767,.025,.54,.654,.493,0,0,-s*.39)
+       .cone(cream,s*.46,.792,-.097,.339,.462,.265,0,0,-s*.39)
+       .cone(white,s*.487,.203,-.162,.321,.454,.341,-.06,0,-s*1.15);
+    }else if(bunny){
+      p.ball(fur,s*.367,.951,.042,.347,.948,.258,.18,0,-s*.26)
+       .ball(pink,s*.38,.984,-.044,.186,.696,.122,.18,0,-s*.26);
+    }else if(dragon){
+      p.cone(gold,s*.37,.902,.012,.249,.563,.273,.36,0,-s*.26)
+       .ball(0x0da58d,s*.555,.547,.037,.439,.222,.276,.06,0,s*.64)
+       .ball(cream,s*.553,.542,-.039,.325,.108,.156,0,0,s*.64);
+    }else{
+      p.ball(panda?ink:0x603223,s*.46,.73,0,.42,.456,.264)
+       .ball(panda?0x464363:cream,s*.465,.73,-.07,.293,.314,.188);
+    }
+    if(tiger){
+      for(let i=0;i<3;i++){
+        p.ball(0x53322b,s*(.54-(i-1)**2*.023),.248+.12*i,.11,.123,.056,.427,.1,0,s*.085)
+         .ball(0x53322b,s*.343,.26+.12*i,.36,.426,.052,.152,.1,s*.6);
+      }
+      p.ball(0x53322b,s*.458,.308,-.319,.207,.056,.092,0,-s*.75,-s*.28);
+    }
+    if(fox||tiger)p.ball(white,s*.269,.144,-.335,.601,.329,.324,0,-s*.54,s*.201);
+    if(panda||!police)p.ball(ink,s*.228,.371,-.445,.434,panda?.448:.315,.176,0,-s*.355,s*.33);
+    p.ball(white,s*.209,.38,-.485,.249,.242,.121,0,-s*.36)
+     .ball(ink,s*.193,.371,-.527,.182,.207,.113,0,-s*.36)
+     .ball(white,s*.17,.414,-.58,.061)
+     .ball(white,s*.225,.346,-.58,.023)
+     .ball(pink,s*.37,.218,-.415,.153,.066,.056,0,-s*.61);
+    if(fox||tiger)p.ball(0x633028,s*.21,.532,-.462,.165,.044,.048,0,-s*.4,s*.23);
+  }
+  if(!police)p.box(ink,0,.385,-.516,.193,.09,.043);
+  p.ball(ink,0,.087,-.474,.185,.121,.088)
+   .ball(pink,0,.064,-.505,.111,.05,.048);
+  if(dragon){
+    p.ball(cream,0,.188,-.471,.638,.282,.342);
+    for(const s of [-1,1]){
+      p.ball(0x125f61,s*.099,.24,-.625,.047,.06,.025);
+      p.cone(white,s*.177,.087,-.559,.082,.145,.066,Math.PI);
+    }
+    for(let i=0;i<3;i++)p.cone(gold,0,.676-.212*i,.427+i*.047,.195,.287,.321,1.1+i*.3);
+  }else{
+    for(const s of [-1,1])p.ball(white,s*.093,.171,-.483,.274,.213,.245);
+    p.ball(bunny?pink:ink,0,.237,-.607,bunny?.115:.166,.109,.083);
+    if(bunny)p.box(white,0,.102,-.546,.109,.088,.055);
+  }
+  if(police){
+    p.cap(main,0,.77,-.121,.811,.263,.79,-.17)
+     .ball(main,0,.895,-.104,.808,.144,.797,-.17)
+     .tube(dark,0,.683,-.151,.734,.145,.773)
+     .tube(gold,0,.68,-.151,.746,.034,.784)
+     .ball(ink,0,.607,-.459,.788,.074,.48)
+     .star(gold,0,.795,-.514,.195,.201,.041);
+  }else{
+    p.ball(dark,0,.741,-.033,.825,.485,.894,.17)
+     .tube(dark,0,.66,-.061,.943,.153,.972)
+     .box(scarf,.115,.666,-.536,.133,.109,.039,0,-.24)
+     .box(gold,.115,.671,-.56,.072,.021,.026,0,-.24);
+  }
+}
+
+function detective(p,police,main,dark){
+  const plum=0x55294d;
+  face(p,police,false,main,dark);
+  for(const s of [-1,1]){
+    p.ball(plum,s*.465,.483,.26,.43,.45,.476)
+     .ball(gold,s*.509,.37,.354,.276,.179,.281)
+     .ball(plum,s*.549,.161,.416,.319,.527,.336,-.28,0,s*.23)
+     .ball(plum,s*.441,.41,-.22,.203,.393,.213,.25,0,s*.137)
+     .ball(plum,s*.24,.593,-.381,.361,.158,.19,.05,0,s*.29);
+    // Brass rims use joined short segments to leave the eyes visible.
+    for(let i=0;i<12;i++){
+      const a=i*Math.PI/6;
+      p.box(gold,s*.199+.176*Math.sin(a),.365+.165*Math.cos(a),-.596+s*.05*Math.sin(a),
+        .102,.025,.038,0,-s*.266,-a);
+    }
+    p.star(gold,s*.531,.419,-.235,.139,.139,.055,0,-s*.57);
+  }
+  p.box(gold,0,.383,-.642,.077,.031,.035);
+}
+
+function tailPieces(p,id){
+  const fur=cast[id].fur;
+  if(id==="fox")return p.ball(fur,0,.089,.397,.397,.444,.825,-.26)
+    .ball(white,0,.232,.746,.322,.354,.458,-.59)
+    .cone(white,0,.333,.887,.262,.329,.327,.97);
+  if(id==="tiger"){
+    for(let i=0;i<7;i++)p.ball(i%2?0x58271e:fur,0,.009*i*i,.13+i*.121,.157,.153,.259,-.15*i);
+    return p.ball(0x58271e,0,.435,.906,.181,.204,.196);
+  }
+  if(id==="dragon"){
+    p.cone(fur,0,.082,.521,.391,1.047,.385,1.37);
+    for(let i=0;i<3;i++)p.cone(gold,0,.232,.311+.216*i,.116,.171,.169,.24);
+    return p.star(gold,0,.228,.973,.226,.226,.072,0,Math.PI/2);
+  }
+  return p.ball(white,0,.015,.138,id==="bunny"?.354:.244);
+}
 
 function face(p,police,robot,cap,band) {
   const skin=robot?0xeaf2fb:skinTone;
@@ -93,7 +194,8 @@ function coat(p,police,main,dark) {
 
 function buildRig(kit,role,skin,ghost) {
   const police=role==="police";
-  const colors=suits[skin] || suits.classic;
+  if(!known(skin))skin="classic";
+  const colors=cast[skin].suit;
   const [main,dark]=police ? colors : colors.slice(2);
   const root=new T.Group(), body=new T.Group();
   root.add(body);
@@ -103,8 +205,13 @@ function buildRig(kit,role,skin,ghost) {
   };
   const shirt=kit.pieces(), headParts=kit.pieces();
   coat(shirt,police,main,dark);
-  face(headParts,police,skin==="robot",police?main:ink,dark);
+  if(cast[skin].fur)animalHead(headParts,skin,police,main,dark);
+  else if(skin==="detective")detective(headParts,police,main,dark);
+  else face(headParts,police,skin==="robot",police?main:ink,dark);
+  if(skin==="detective"&&police)shirt.tube(0xf64661,0,.613,0,.706,.139,.574)
+    .ball(0xf64661,-.263,.553,.389,.183,.156,.549,.257,-.3);
   const chest=bone(body,shirt), head=bone(chest,headParts,0,.708,0);
+  const tail=cast[skin].fur?bone(body,tailPieces(kit.pieces(),skin),0,.016,.249):null;
   const limbs=[-1,1].map(side=>{
     const thigh=bone(body,kit.pieces().ball(dark,0,-.141,0,.292,.47,.32),side*.168,0,0);
     const shoe=police?0x17254d:scarf;
@@ -128,11 +235,11 @@ function buildRig(kit,role,skin,ghost) {
   });
   const shadow=kit.shadow();
   root.add(shadow); shadow.visible=!ghost;
-  return {root,body,chest,head,limbs,shadow};
+  return {root,body,chest,head,limbs,shadow,tail};
 }
 
 export function createRunner(kit,role,skin,ghost=false) {
-  const {root,body,chest,head,limbs,shadow}=buildRig(kit,role,skin,ghost);
+  const {root,body,chest,head,limbs,shadow,tail}=buildRig(kit,role,skin,ghost);
   let phase=role==="police" ? .46 : 3.83, gait=0, turn=0, cheer=0, slump=0, reach=0;
   let wake;
   function trail(show) {
@@ -180,6 +287,7 @@ export function createRunner(kit,role,skin,ghost=false) {
     const bob=breath+gait*(.071*Math.abs(c)-.047);
     body.position.y=.812+bob+lift-.489*slide-.205*slump;
     body.rotation.y=-1.09*reach;
+    if(tail)tail.rotation.set(.12-.34*jump+.094*c*gait,.46+.24*s*gait+(reduced?0:.127*wave),0);
     shadow.position.y=.021;
     shadow.scale.set(1.52-lift*.57,1,1.05-lift*.4);
     chest.rotation.set(-.23*gait-.46*stumble+1.13*slide-.34*reach-.258*slump,

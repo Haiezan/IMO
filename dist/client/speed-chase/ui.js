@@ -1,4 +1,5 @@
 import {stages, levels, challenges, goalFor} from "./curriculum.js";
+import {cast,unlocked} from "./cast.js";
 
 export const maps={city:"城市街道",park:"城市公园",forest:"森林小道",snow:"冰雪世界",desert:"沙漠公路",future:"未来城市"};
 export const modes={chase:"警察追捕",escape:"小偷逃跑",practice:"自由练习",race:"竞速挑战",training:"打字训练",story:"剧情闯关",test:"能力测试"};
@@ -140,8 +141,24 @@ export function mapPanel(p){
   ${select("weather","天气",weather,p.weather)}<p>选好地图后可在主菜单预览街景。</p>${button("save","确认选择","sc-primary")}`;
 }
 export function skins(s,p){
-  return `<p>累计收集金币即可解锁，两位角色都能换装。金币仅用于游戏内装扮。</p><div class="sc-list">${[["classic","城市巡逻",0],["sport","竞速套装",10],["robot","机甲搭档",30]].map(([k,n,c])=>
-    button("skin:"+k,icon("skin")+n+`<span>${s.coins>=c?(p.skin===k?"使用中":"换上"):c+" 枚金币解锁"}</span>`,"",s.coins>=c?"":"disabled")).join("")}</div>`;
+  return `<div class="sc-wardrobe">
+    <section class="sc-studio">
+      <div class="sc-picks">${Object.entries(roles).map(([k,n])=>`<button type="button" data-uniform="${k}">${icon(k)}${n}</button>`).join("")}</div>
+      <canvas class="sc-model" aria-label="拖动旋转三维形象"></canvas>
+      <div class="sc-spin"><strong class="sc-runner-name" aria-live="polite"></strong>
+        <button type="button" data-spin aria-label="旋转形象">↻ 旋转</button></div>
+    </section>
+    <div class="sc-closet">
+      <div class="sc-collection"><strong>我的伙伴</strong><span>${icon("coin")} ${s.coins} 枚金币</span></div>
+      <div class="sc-portraits">${Object.entries(cast).map(([k,item])=>
+        `<button type="button" data-look="${k}" style="--tone:${item.tone}">
+          <canvas width="172" height="156" aria-hidden="true"></canvas>
+          <span>${item.name}</span>${p.skin===k?"<small>已穿戴</small>":unlocked(k,s.coins)?"":`<small>${icon("lock")}${item.coins}</small>`}
+        </button>`).join("")}</div>
+      <p>警察和小偷共用选中的形象，联机时同伴也能看见。</p>
+      <button type="button" class="sc-primary" data-wear>换上这个形象</button>
+    </div>
+  </div>`;
 }
 export function specials(p){
   return `<p>选择特别任务。当前课程为${stages[p.stage-1].name}，选择英语复习可另选教材。</p><div class="sc-list">${challenges.filter(c=>c.id).map(c=>button("challenge:"+c.id,`<b>${c.name}</b><span>${esc(c.description)}</span>${icon("next")}`)).join("")}</div>`;

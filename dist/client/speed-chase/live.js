@@ -1,6 +1,7 @@
 import {button,esc,select,check,icon,maps,roles} from "./ui.js";
 import {mountTouch} from "./touch.js?v=20261213-live1";
 import {printable} from "./typing.js";
+import {cast,known} from "./cast.js";
 
 const modes={solo:"中文打字",race:"多人竞速",duel:"双人警匪对战"};
 const btn=(key,label,primary=false)=>button("net:"+key,label,primary?"sc-primary":"");
@@ -102,7 +103,7 @@ export function liveChase({dialog,ui,overlay,host,p,deck,show,hide,live,change,g
   function roster(wait=false){
     return room.players.map((q,i)=>`<div class="sc-seat ${room.me===i?"sc-self":""}">
       <b>${i+1} · ${esc(q.name)}${room.me===i?"（我）":""}</b>
-      <span>${room.mode==="duel"?roles[q.role]:q.input==="touch"?"触屏":"键盘"}</span>
+      <span>${known(q.skin)?cast[q.skin].name+" · ":""}${room.mode==="duel"?roles[q.role]:q.input==="touch"?"触屏":"键盘"}</span>
       <strong>${wait?q.ready?"✓ 已准备":"待准备":q.pos.toFixed(1)+" m"}</strong></div>`).join("");
   }
   function waiting(){
@@ -159,7 +160,7 @@ export function liveChase({dialog,ui,overlay,host,p,deck,show,hide,live,change,g
     if(touch)guide=mountTouch(get(".sc-pad"),key=>enter([key]),prompt);
     deck.observe(get(".sc-console"));
     visualViewport?.addEventListener("resize",resize);resize();
-    actors=room.players.map((q,i)=>({role:q.role,pos:q.pos,speed:q.speed,lane:i===room.me?0:[-1,1,-2][i<room.me?i:i-1]}));
+    actors=room.players.map((q,i)=>({role:q.role,skin:q.skin,pos:q.pos,speed:q.speed,lane:i===room.me?0:[-1,1,-2][i<room.me?i:i-1]}));
     last=performance.now();animate(last);
   }
   function animate(now){
@@ -262,7 +263,7 @@ export function liveChase({dialog,ui,overlay,host,p,deck,show,hide,live,change,g
     audio.unlock();
     panel("准备赛道","<p>正在连接家庭站…</p>");
     try{
-      const data=await api(cmd,args);
+      const data=await api(cmd,{...args,skin:p.skin});
       if(!valid(id))return;
       room=data;line=[...room.text];
       loadWorld({...p,map:data.map,weather:"clear",seed:parseInt(data.id.slice(0,6),16)});

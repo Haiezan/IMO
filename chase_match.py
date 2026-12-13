@@ -195,6 +195,16 @@ def create(db, uid, d, now):
     return r
 
 
+def appearance(db, uid, skin):
+    if skin in ("fox","bunny","panda","tiger","dragon","detective"):
+        return skin
+    if skin in ("sport","robot"):
+        from speed_chase import profiles
+        if profiles(db,uid)["coins"] >= (10 if skin=="sport" else 30):
+            return skin
+    return "classic"
+
+
 def add(db,r,uid,grade,client,d,now):
     i=len(r["players"])
     require(i < (4 if r["mode"]=="race" else 2),"房间已满。")
@@ -204,7 +214,7 @@ def add(db,r,uid,grade,client,d,now):
         else:role="police" if r["players"][0]["role"]=="thief" else "thief"
     row=db.execute("SELECT nickname FROM student_profiles WHERE owner=?",(uid,)).fetchone()
     name=(row and row[0]) or "探索伙伴"
-    r["players"].append(dict(uid=uid,grade=grade,client=client,name=name,role=role,
+    r["players"].append(dict(uid=uid,grade=grade,client=client,name=name,role=role,skin=appearance(db,uid,d.get("skin")),
         input="touch" if d.get("inputMode")=="touch" else "keyboard",seen=now,ready=False,
         pos=12 if r["mode"]=="duel" and role=="thief" else 0,speed=0,power=0,seq=0,combo=0,best=0,ok=0,errors=0))
     game_time.visit(db,uid,grade,"chase")
@@ -307,7 +317,8 @@ def command(db,uid,grade,d,allowed):
     store(db,r,now)
     result={k:r.get(k) for k in ("id","code","map","mode","title","course","phase","elapsed","distance","limit","reason","winner")}
     result.update(me=me,seq=p["seq"],countdown=max(0,r.get("tick",now)-now),players=[
-        {k:q[k] for k in ("name","role","ready","ok","errors","best","combo","speed","pos","input")} for q in seats])
+        dict({k:q[k] for k in ("name","role","ready","ok","errors","best","combo","speed","pos","input")},
+             skin=q.get("skin","classic")) for q in seats])
     if initial:
         result.update(text=text, punct=r.get("ref",{}).get("punct",False))
     return result

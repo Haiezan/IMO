@@ -1,10 +1,12 @@
 import {Game} from "./engine.js";
-import {liveChase} from "./live.js?v=20261213-live1";
+import {liveChase} from "./live.js?v=20261213-cast1";
+import {cast,unlocked} from "./cast.js";
+import {fittingRoom} from "./wardrobe.js";
 import {settingsFor,stages,normalizeText} from "./curriculum.js";
 import {printable} from "./typing.js";
-import {createWorld,autoQuality} from "./world.js";
+import {createWorld,autoQuality} from "./world.js?v=20261213-cast1";
 import {soundscape} from "./audio.js";
-import {menu,settings,controls,wordPicker,setup,storyPanel,coursePanel,specials,skins,mapPanel,button,esc,home,icon,views,roles,maps,weather} from "./ui.js?v=20261213-live1";
+import {menu,settings,controls,wordPicker,setup,storyPanel,coursePanel,specials,skins,mapPanel,button,esc,home,icon,views,roles,maps,weather} from "./ui.js?v=20261213-cast1";
 import {mountHud} from "./hud.js";
 import {weakKeys,report,medals,results} from "./records.js";
 import {textbook,selection} from "./textbook.js";
@@ -27,7 +29,7 @@ function preferences(key){
   }
   const options={
     map:Object.keys(maps),weather:Object.keys(weather),camera:Object.keys(views),role:Object.keys(roles),
-    skin:["classic","sport","robot"],quality:["auto","low","medium","high"],size:[23,30,38],
+    skin:Object.keys(cast),quality:["auto","low","medium","high"],size:[23,30,38],
     inputMode:["keyboard","touch"],padSize:["auto","compact","large"],
     difficulty:["auto","1","2","3","4","5","6"],duration:[0,30,60,120,300,600],distance:[100,200,400]
   };
@@ -91,7 +93,12 @@ window.mountSpeedChase=function mountSpeedChase(box,host){
     status=null;
     return init();
   }
+  let wardrobe;
+  function closeWardrobe(){
+    wardrobe?.dispose();wardrobe=null;
+  }
   function show(id,title,body,close=true){
+    closeWardrobe();
     ui.inert=true;
     popup=id;
     overlay.hidden=false;
@@ -101,7 +108,7 @@ window.mountSpeedChase=function mountSpeedChase(box,host){
     overlay.firstChild.onsubmit=e=>e.preventDefault();
     overlay.querySelector("button:not(:disabled)")?.focus({preventScroll:true});
   }
-  function hide(){overlay.hidden=true;overlay.replaceChildren();popup="";ui.inert=false;}
+  function hide(){closeWardrobe();overlay.hidden=true;overlay.replaceChildren();popup="";ui.inert=false;}
   function fault(e){
     if(!live())return;
     if(overlay.hidden)show("fault","暂时无法开始",button("menu","返回菜单")+home,false);
@@ -169,7 +176,7 @@ window.mountSpeedChase=function mountSpeedChase(box,host){
       if(!live()||job!==id)return;
       status=data;
       selectCourse();
-      if((p.skin==="sport"&&status.coins<10)||(p.skin==="robot"&&status.coins<30))p.skin="classic";
+      if(!unlocked(p.skin,status.coins))p.skin="classic";
       goMenu();
       if(host.report){host.report=false;openPanel("report");}
     }catch(e){
@@ -269,6 +276,11 @@ window.mountSpeedChase=function mountSpeedChase(box,host){
     raf=0;
     if(!live()||document.hidden||!world||!["menu","ready","play","ending"].includes(phase))return;
     const dt=last?Math.max(0,(now-last)/1000):0;
+    if(wardrobe){
+      wardrobe.tick(now);
+      if(!p.reduced)schedule();
+      return;
+    }
     if(phase==="menu"&&(p.reduced||popup))return;
     if(phase==="menu"&&dt>0&&dt<(mobile?.049:.033)){schedule();return;}
     last=now;
@@ -394,7 +406,10 @@ window.mountSpeedChase=function mountSpeedChase(box,host){
       case "level": return start({mode:"story",level:+value});
       case "lesson": return start({mode:"training",stage:+value,lesson:+which});
       case "choose": p.stage=+value;p.lesson=+which;return goMenu();
-      case "skin": if(value){p.skin=value;return goMenu();}break;
+      case "skin":
+        openPanel("skin");
+        wardrobe=fittingRoom(overlay.firstChild,status,p,id=>{p.skin=id;goMenu();});
+        schedule();return;
       case "map": if(value){
         Object.assign(p,{map:value,weather:({snow:"snow",desert:"dust",future:"night",forest:"wind"})[value]||"clear"});
         refreshMenu();openPanel("map");return;
@@ -469,7 +484,7 @@ window.mountSpeedChase=function mountSpeedChase(box,host){
   listen(window,"resize",()=>{if(world&&game)world.draw(game,0);});
   init();
   return ()=>{
-    online.dispose();job++;events.abort();cancelAnimationFrame(raf);speaker?.close();audio.close();
+    closeWardrobe();online.dispose();job++;events.abort();cancelAnimationFrame(raf);speaker?.close();audio.close();
     deck.disconnect();world?.dispose();world=null;dialog.close();dialog.remove();
   };
 };

@@ -7,7 +7,9 @@
 | 文件 | 来源及用途 |
 | --- | --- |
 | [world-kit.js](../../dist/client/speed-chase/world-kit.js) | 本项目原创建模辅助代码，以基础立体几何、顶点色、实例矩阵和星形截面创建物体。 |
-| [world-actors.js](../../dist/client/speed-chase/world-actors.js) | 原创警员和条纹背包客。脚、膝、髋、肩、肘、胸和头的局部坐标构成关节树，跑步等姿势由程序驱动。 |
+| [world-actors.js](../../dist/client/speed-chase/world-actors.js) | 原创警员、条纹背包客、赤狐、熊猫、兔子、老虎、幼龙与侦探造型。脚、膝、髋、肩、肘、胸、头和动物尾部的局部坐标构成关节树，跑步等姿势由程序驱动。 |
+| [cast.js](../../dist/client/speed-chase/cast.js) | 角色名称、配色、金币门槛和本地竞速对手的选角规则。模型来自项目内的立体几何代码。 |
+| [wardrobe.js](../../dist/client/speed-chase/wardrobe.js) | 沿用赛道角色模型，用同一个临时 WebGL 画布生成九个头像和可旋转的试穿画面。关窗时回收预览资源。无外部模型、贴图或头像文件。 |
 | [world-road.js](../../dist/client/speed-chase/world-road.js) | 原创街道、建筑、交通设施、花草、喷泉、桥梁、雪地、沙丘与未来机器人。颜色和高度由本局种子选取。 |
 | [world-effects.js](../../dist/client/speed-chase/world-effects.js) | 原创障碍、拾取物、终点、天气、速度线和星光。 |
 | [world.js](../../dist/client/speed-chase/world.js) | 原创相机调度、雾、天穹和灯光。 |

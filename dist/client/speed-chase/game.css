@@ -421,6 +421,52 @@ body:has(.sc-game[open]){overflow:hidden}
 .sc-game[data-phase=online] .sc-prompt div{white-space:nowrap;min-width:100%;overflow:hidden;text-overflow:clip}
 .sc-log{border-top:1px solid #c7daed;padding-top:10px}
 .sc-book-choice select{width:100%;min-width:0}
+.sc-panel:has(.sc-wardrobe){width:min(880px,100%);padding:clamp(12px,2vw,26px)}
+.sc-wardrobe{display:grid;grid-template-columns:44% 1fr;gap:clamp(12px,2vw,25px)}
+.sc-studio{position:relative;isolation:isolate;display:grid;grid-template-rows:auto 1fr auto;justify-items:center;padding:18px 8px;border-radius:19px;overflow:hidden;background:radial-gradient(ellipse at 50% 47%,white 2%,var(--tone) 74%);border:1px solid #18375012}
+.sc-studio:before,.sc-studio:after{content:"";position:absolute;border-radius:50%;pointer-events:none;z-index:-1}
+.sc-studio:before{top:20%;width:86%;aspect-ratio:1;border:2px solid #fff9;box-shadow:0 0 0 25px #fff3,0 0 0 50px #ffffff26}
+.sc-studio:after{width:65%;height:10%;bottom:16%;background:#ffffffdf;box-shadow:0 5px 0 #ffffff88,0 10px 14px #122e5524}
+.sc-model{width:100%;height:100%;min-width:0;min-height:0;touch-action:none;cursor:grab}
+.sc-model:active{cursor:grabbing}
+.sc-spin,.sc-collection,.sc-collection span{display:flex;align-items:center;gap:8px}
+.sc-spin strong{font-size:21px}
+#park .sc-spin button{font-size:13px;border:0;min-height:32px;padding:5px 10px}
+.sc-closet{min-width:0}
+.sc-collection{justify-content:space-between;margin:0 0 12px}
+.sc-collection span{gap:4px;color:#884708;font-size:14px}
+.sc-collection svg{color:#d68d0b}
+.sc-portraits{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#park .sc-portraits button{display:grid;position:relative;overflow:hidden;justify-items:center;background:linear-gradient(162deg,white 3%,var(--tone) 125%);padding:0;border-radius:14px;border:2px solid transparent;gap:0;box-shadow:0 1px 4px #12325924}
+#park .sc-game .sc-portraits button[aria-pressed=true],
+#park .sc-game .sc-portraits button[aria-pressed=true]:hover{border-color:#145ecc;box-shadow:0 0 0 2px #a6ceff}
+#park .sc-portraits button[aria-pressed=true]:after{content:"✓";position:absolute;top:0;left:0;background:#145ecc;color:white;border-bottom-right-radius:9px;font-size:13px;padding:1px 5px}
+.sc-portraits canvas{height:clamp(52px,10vh,102px);max-width:100%;object-fit:contain}
+.sc-portraits span{width:100%;display:block;padding:4px;font-size:14px;color:#172e46}
+.sc-portraits small{position:absolute;right:0;top:0;background:#153155ed;padding:3px 6px;color:white;border-bottom-left-radius:10px;font-size:11px;display:flex;align-items:center}
+.sc-portraits .sc-icon{width:13px;height:13px;color:var(--gold)}
+.sc-closet p{font-size:13px}
+#park .sc-closet [data-wear]{width:100%;min-height:45px}
+@media(max-width:650px) and (orientation:portrait){
+  .sc-wardrobe{grid-template-columns:1fr;gap:8px}
+  .sc-panel:has(.sc-wardrobe) .sc-panelhead{margin-bottom:8px}
+  .sc-studio{height:clamp(190px,33dvh,330px);padding:6px}
+  .sc-studio:after{width:41%;bottom:19%}
+  #park .sc-studio .sc-picks button{padding:3px 14px;min-height:29px}
+  .sc-spin strong{font-size:17px}
+  .sc-portraits{gap:6px}
+  .sc-portraits canvas{height:clamp(39px,6.6dvh,64px)}
+  .sc-portraits span{padding:1px;font-size:12px}
+  .sc-collection,.sc-closet p{margin:5px 0}
+  .sc-closet p{font-size:12px}
+}
+@media(max-height:540px) and (orientation:landscape){
+  .sc-studio{position:sticky;top:0;height:calc(100dvh - 112px)}
+  .sc-portraits canvas{height:44px}
+  .sc-portraits span{font-size:12px;padding:1px}
+  .sc-portraits{gap:5px}
+  .sc-studio:after{bottom:26%}
+}
 @media(max-width:700px),(max-height:560px){
   .sc-online-head,.sc-live-tip{font-size:12px}
   #park .sc-game .sc-online-head button{padding:5px;font-size:13px;min-height:32px}

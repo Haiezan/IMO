@@ -9,6 +9,7 @@
 - `cmd: "books"` 列出可选小学教材。`lessons` 传 book、revision，返回可用课文的单元、编号、标题和含汉字段落数。
 - `create` 传 mode（solo、race、duel）、course（keys、words、zh）、inputMode、map、distance、role。单人模式仅用 zh。中文附带 book、revision、lesson、part（0 为整篇）和布尔值 punct。
 - `join` 传六位字符串 code。`resume` 由当前账号接管该账号的房间席位，旧页面失去控制权。返回房间 id、玩家数组、本人序号 me、阶段、倒计时、练习文本和已确认序号 seq。
+- `create` 和 `join` 可传 skin。主机逐个检查形象编号和游戏金币门槛，未知、未解锁或未指定时使用 classic。房间快照的 players 含开局时的 skin，恢复不重选。已有房间缺少此字段时使用 classic，不修改历史档案。
 - `ready`、`poll`、`pause`、`finish`、`leave` 均传 id。准备状态用 ready 布尔值。poll 可带最多 64 个字符 keys 及上一序号加一，重试相同序号不会重复计入。finish 仅供单人练习使用。
 - `history` 只返回本人最近 50 条成绩。chase_scores 按账号和房间联合去重。chase_matches 存储临时状态，创建、加入或恢复时清理一天未更新的房间，独立成绩保留。
 

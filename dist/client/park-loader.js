@@ -19,7 +19,7 @@ function parkResource(file) {
       const css = file.endsWith(".css");
       const tag = document.createElement(css ? "link" : "script");
       const url=parkAppFiles.skyline.includes(file) ? file+"?v=20261212-skyline2" :
-        parkAppFiles.chase.includes(file) ? file+"?v=20261213-live1" :
+        parkAppFiles.chase.includes(file) ? file+"?v=20261213-cast1" :
         parkAppFiles.flight.includes(file) ? file+"?v=20261212-flight1" : file;
       if (css) { tag.rel = "stylesheet"; tag.href = url; }
       else {
