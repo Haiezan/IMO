@@ -60,7 +60,12 @@ def check_voices(browser, database, base, password, snapshots):
         f.writeframes(b"\x00\x00"*2400)
     events = []
 
-    def render(job):
+    simulate_offline = False
+
+    def render(job, *, fallback=None):
+        if simulate_offline:
+            fallback.add("offline")
+            return audio.getvalue()
         token, _, text = job[0]
         events.append((token,text))
         if "Sonia" in token:
@@ -189,6 +194,13 @@ def check_voices(browser, database, base, password, snapshots):
         resume()
         expect(radio("Jenny")).to_be_checked()
         sizes("practice")
+        simulate_offline = True
+        radio("Jenny").locator("../..").get_by_role("button").click()
+        expect(picker.locator(".voice-status")).to_contain_text("离线音色")
+        expect(radio("Jenny")).to_be_checked()
+        listen(play)
+        expect(source).to_contain_text("本次使用离线音色")
+        simulate_offline = False
         n = len(events)
         first = listen(play,initial=True)
         assert events[-1][0] == "home:en-US-JennyNeural"

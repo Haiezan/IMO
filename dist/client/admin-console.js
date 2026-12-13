@@ -162,12 +162,15 @@ async function settingsView(view,p){
     const rows=r.nodes.map(n=>[n.name,"Ollama",!n.online?"离线":n.failures?"复查中":n.busy?"工作中":"在线",
       n.online?n.models.map(m=>m+(n.cooling.includes(m)?"（暂缓）":"")).join("、")||"未安装模型":"—",
       n.lastSeen?localTime(n.lastSeen):"尚未连接"]);
+    for(const n of r.speech||[])rows.push([n.name,"语音合成",!n.online?"离线":n.busy?"工作中":n.cooling?"稍后重试":"在线",
+      !n.online?"—":n.voices.join("、")||"旧版语音服务",n.lastSuccess?localTime(n.lastSuccess):"暂无合成记录"]);
     const c=r.subscription;
     if(c){
       rows.push([c.name,"Codex",!c.online?"离线":!c.installed?"未安装":c.busy?"工作中":"已连接",config.codex,c.online?localTime(Date.now()/1000):"—"]);
       if(!personal.hasChildNodes())ownerPanel();
     }
-    machines.replaceChildren(table(["服务机器","服务","状态","模型","最近连接"],rows));
+    machines.replaceChildren(table(["服务机器","服务","状态","模型或音色","最近连接或合成"],rows));
+    if(r.speech?.length)machines.append(node("p","朗读会自动尝试其他语音主机。全部不可用时，临时使用服务器的离线音色。","muted"));
     if(r.last)machines.append(node("p","最近一次 Ollama 响应来自 "+r.last.name+" · "+r.last.model+" · "+localTime(r.last.at)));
     machines.append(link("查看每次调用的服务机器",routeUrl("usage",{tab:"calls"})));
   }

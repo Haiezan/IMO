@@ -7,7 +7,7 @@ const StudyLoader = (() => {
       resources.set(file,new Promise((resolve,reject)=>{
         const style=file.endsWith(".css");
         const el=document.createElement(style?"link":"script");
-        const url=file+"?v="+(file==="english-media.js"?"20261213-touch1":file.startsWith("chinese")?"20261212-zhdict2":"20261212-study1");
+        const url=file+"?v="+(file==="english-media.js"?"20261213-voice1":file.startsWith("chinese")?"20261212-zhdict2":"20261212-study1");
         if (style) {el.rel="stylesheet";el.href=url;}
         else {el.async=false;el.src=url;}
         el.onload=resolve;

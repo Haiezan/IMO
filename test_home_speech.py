@@ -88,20 +88,21 @@ class HomeSpeechTests(unittest.TestCase):
     @patch("host_speech.installed_voices", return_value=host_speech.ESPEAK_VOICES)
     @patch("host_speech.edge_tts", object())
     @patch("host_speech.FFMPEG", "ffmpeg")
-    def test_home_xiaoxiao_defaults_to_real_voice_and_reports_failure(self, _installed):
+    def test_home_xiaoxiao_defaults_to_real_voice_and_previews_offline_if_down(self, _installed):
         data = {"chunks":[{"lang":"zh-CN", "text":"默认音色"}]}
         with patch("host_speech.azure_credentials", return_value=None):
             voices = [v for v in host_speech.choices() if v["lang"] == "zh-CN"]
             self.assertEqual(voices[0], {"lang":"zh-CN", "name":host_speech.XIAOXIAO, "provider":"home"})
             self.assertEqual(host_speech.prepare(data)[0][0], host_speech.HOME_XIAOXIAO)
             with patch("host_speech.HTTPConnection", side_effect=OSError) as connect, \
-                 patch("host_speech.espeak_pcm") as offline:
+                 patch("host_speech.espeak_pcm", return_value=b"ab"*32) as offline:
                 handler = MagicMock()
-                host_speech.respond(handler, {"action":"speak", **data})
-                self.assertEqual(handler.reply.call_args.args[0], 503)
-                self.assertIn("晓晓", handler.reply.call_args.args[1]["error"])
-                self.assertGreater(connect.call_args.kwargs["timeout"], 22)
-                offline.assert_not_called()
+                data["chunks"][0]["voice"] = host_speech.XIAOXIAO
+                host_speech.respond(handler, {"action":"speak", "preview":True, **data})
+                handler.reply.assert_not_called()
+                self.assertTrue(handler.send.call_args.kwargs["speech_fallback"])
+                self.assertLessEqual(connect.call_args.kwargs["timeout"], 10)
+                offline.assert_called_once_with("espeak:cmn", "默认音色", 0)
         with patch("host_speech.azure_credentials", return_value=("region", "test-key")):
             self.assertEqual(host_speech.prepare(data)[0][0], host_speech.XIAOXIAO_MODEL)
 
@@ -156,7 +157,7 @@ class HomeSpeechTests(unittest.TestCase):
             home_speech.prepare_job({"chunks":[{"lang":"en-US", "voice":"en-US-UnknownNeural", "text":"Unsupported voice"}]})
 
     @patch.dict(os.environ, {"MATHATLAS_HOME_VOICES":"en-GB-SoniaNeural"})
-    @patch("host_speech.installed_voices", return_value=host_speech.ESPEAK_VOICES)
+    @patch("host_speech.installed_voices", return_value={})
     def test_english_home_voice_error_names_the_selected_voice(self, _installed):
         handler = MagicMock()
         with patch("host_speech.HTTPConnection", side_effect=OSError("offline")), patch("host_speech.espeak_pcm") as espeak:
@@ -197,6 +198,54 @@ class HomeSpeechTests(unittest.TestCase):
                     else:
                         self.assertEqual(asyncio.run(attempt), b"success")
                     self.assertEqual(vendor.Communicate.call_count, len(responses))
+
+    @patch("host_speech.installed_voices", return_value=host_speech.ESPEAK_VOICES)
+    def test_all_down_preserves_mixed_languages_rate_pause_and_recovery(self, installed):
+        job = ((host_speech.HOME_XIAOXIAO, 0, "再听"), (None, 0, ""),
+               ("home:en-US-JennyNeural", -5, "slow"))
+        status = set()
+        with patch("host_speech.request_pcm", side_effect=[TimeoutError(),b"xx"*15,b"yy"*15]), \
+             patch("host_speech.espeak_pcm", side_effect=[b"ab"*15,b"cd"*15]) as offline:
+            pcm = host_speech.wav_pcm(host_speech.render(job, fallback=status))
+            self.assertEqual(pcm,b"ab"*15+bytes(host_speech.RATE)+b"cd"*15)
+            self.assertEqual([c.args for c in offline.call_args_list],
+                             [("espeak:cmn","再听",0), ("espeak:en-us","slow",-5)])
+            self.assertEqual(status,{"offline"})
+            self.assertEqual(host_speech.wav_pcm(host_speech.render(job)),b"xx"*15+bytes(host_speech.RATE)+b"yy"*15)
+
+    def test_slow_voice_does_not_disable_other_voices_on_same_computer(self):
+        with patch("host_speech.SPEECH_NODES", ()), patch("host_speech.request_pcm",
+                side_effect=[TimeoutError(), ConnectionRefusedError(), b"ab"]) as fetch:
+            host_speech.configure_nodes([dict(name="a", port=11434, speechPort=18780),
+                                         dict(name="b", port=11435, speechPort=18779)])
+            with self.assertRaises(OSError):
+                host_speech.home_pcm((("home:en-US-GuyNeural",0,"Hello"),))
+            self.assertGreater(fetch.call_args_list[0].args[2],6)
+            self.assertEqual(host_speech.home_pcm((("home:Microsoft Huihui",0,"你好"),)),b"ab")
+            self.assertEqual([c.args[0] for c in fetch.call_args_list],[18780,18779,18780])
+
+    def test_two_nodes_failover_and_retry_after_cooldown(self):
+        specs = [dict(name="a", port=11434, speechPort=18780),dict(name="b", port=11435, speechPort=18779)]
+        with patch("host_speech.SPEECH_NODES", ()), patch("host_speech.time.monotonic",return_value=1) as now, \
+             patch("host_speech.request_pcm",side_effect=[TimeoutError(),b"aa",b"bb",b"cc"]) as fetch:
+            with self.assertRaises(ValueError):
+                host_speech.configure_nodes([specs[0],specs[0]])
+            host_speech.configure_nodes(specs)
+            for i,want in enumerate([b"aa",b"bb",b"cc"]):
+                now.return_value = [1,3,12][i]
+                self.assertEqual(host_speech.home_pcm(((host_speech.HOME_XIAOXIAO,0,str(i)),)), want)
+            self.assertEqual([c.args[0] for c in fetch.call_args_list],[18780,18779,18779,18780])
+            self.assertEqual(fetch.call_args_list[0].args[1],fetch.call_args_list[1].args[1])
+            self.assertTrue(all(not n.busy for n in host_speech.SPEECH_NODES))
+
+    @patch.dict(os.environ, {"MATHATLAS_HOME_VOICES":"Microsoft Huihui"})
+    @patch("host_speech.installed_voices",return_value={("zh-CN","Microsoft Huihui"):"HKEY_LOCAL_MACHINE\\voice"})
+    def test_status_is_independent_of_ollama_and_does_not_render(self, installed):
+        with local_worker() as port, patch("host_speech.HOME_PORT",port), patch("host_speech.render_wav") as render:
+            state = host_speech.SpeechNode("speech",port).status()
+            self.assertTrue(state["online"])
+            self.assertEqual(state["voices"],["慧慧"])
+            render.assert_not_called()
 
     def test_worker_rejects_browser_requests_and_unknown_voices_before_synthesis(self):
         allowed = {("zh-CN", "Microsoft Huihui"):"HKEY_LOCAL_MACHINE\\voice"}

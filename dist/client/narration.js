@@ -273,8 +273,13 @@ const narration = (() => {
               } catch {if(attempt===revision)status.textContent="无法核对教材语音权限，请稍后重试。";return;}
             }
             status.textContent="正在试听 · "+choice.name;
+            let fallback=false;
             play("voice-preview",[{lang,text:samples[lang]}],{rate:()=>1,choice,
-              done:()=>{if(attempt===revision)status.textContent="";},
+              onFallback:()=>{
+                fallback=true;
+                if(attempt===revision)status.textContent=choice.name+" 暂不可用，正在试听离线替代音色。";
+              },
+              done:()=>{if(attempt===revision)status.textContent=fallback?"本次试听使用了离线音色，恢复后会自动使用所选声音。":"";},
               error:message=>{if(attempt===revision)status.textContent=message;}});
           };
           row.append(label,listen); group.append(row);
@@ -349,7 +354,7 @@ const narration = (() => {
     }
     previous.done?.();
   }
-  function play(owner, chunks, {rate, before, done, error, choice}) {
+  function play(owner, chunks, {rate, before, done, error, choice, onFallback}) {
     stop();
     if (!supported()) { done?.(); error(); return; }
     const state = {owner,done,voice:null};
@@ -359,7 +364,7 @@ const narration = (() => {
     const account = cacheKey;
     const selectedVoices = new Map();
     function playOnHost(remaining, resume) {
-      const player = host.play(remaining,{rate,preview:Boolean(choice),before:group=>cacheKey===account && (!before || before(group)),
+      const player = host.play(remaining,{rate,onFallback,preview:Boolean(choice),before:group=>cacheKey===account && (!before || before(group)),
         voiceFor:lang=>selectedVoices.get(lang)?.name || localStorage.getItem(key(lang,true,account)) || "",
         done:()=>{
           if (active !== state || state.player !== player) return;

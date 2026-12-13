@@ -8,7 +8,7 @@ import subprocess
 import host_speech
 
 
-def prepare_job(data):
+def worker_voices():
     voices = {key:token for key, token in host_speech.installed_voices().items()
               if key[0] == "zh-CN" and token.startswith("HKEY_LOCAL_MACHINE\\")}
     if host_speech.edge_tts is not None and host_speech.FFMPEG:
@@ -16,7 +16,11 @@ def prepare_job(data):
             if model in host_speech.ONLINE_VOICES:
                 lang, _ = host_speech.ONLINE_VOICES[model]
                 voices[lang, model] = "edge:" + model
-    job = host_speech.prepare(data, voices, require_voice=True)
+    return voices
+
+
+def prepare_job(data):
+    job = host_speech.prepare(data, worker_voices(), require_voice=True)
     # Send adjacent sentences at the same speed together, keeping actual pauses intact.
     combined = []
     for (token, rate), items in groupby(job, lambda item: item[:2]):
@@ -41,6 +45,19 @@ class VoiceHandler(BaseHTTPRequestHandler):
         self.end_headers()
         if audio:
             self.wfile.write(audio)
+
+    def do_GET(self):
+        if (self.headers.get_all("Host") != [f"127.0.0.1:{self.server.server_port}"]
+                or "Origin" in self.headers or "Sec-Fetch-Site" in self.headers):
+            return self.reply(403)
+        if self.path != "/health":
+            return self.reply(404)
+        body = json.dumps({"voices":[name for lang,name in worker_voices()]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type","application/json")
+        self.send_header("Content-Length",str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self):
         if (self.headers.get_all("Host") != [f"127.0.0.1:{self.server.server_port}"]

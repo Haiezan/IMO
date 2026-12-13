@@ -2,6 +2,7 @@
 from array import array
 import asyncio
 from functools import lru_cache
+from contextlib import closing
 from http.client import HTTPConnection, HTTPException
 from io import BytesIO
 from itertools import groupby
@@ -15,6 +16,8 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 import wave
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -311,6 +314,73 @@ def wav_pcm(data):
         raise OSError("Invalid voice audio") from exc
 
 
+# SSH forwards on different cloud ports all terminate at the same Windows worker port.
+# Keep the worker Host header fixed, including on older installations.
+class SpeechNode:
+    def __init__(self, name, port):
+        self.name, self.port = name, port
+        self.retry_at = self.last_ok = 0
+        self.voice_retry = {}
+        self.busy = 0
+        self.lock = threading.Lock()
+
+    def available(self, voices):
+        with self.lock:
+            now = time.monotonic()
+            return self.retry_at <= now and all(self.voice_retry.get(v,0) <= now for v in voices)
+
+    def status(self):
+        online = False
+        voices = []
+        try:
+            with closing(HTTPConnection("127.0.0.1", self.port, timeout=1.5)) as conn:
+                conn.request("GET", "/health", headers=worker_headers())
+                with conn.getresponse() as response:
+                    if response.status == 200:
+                        info = json.loads(response.read(4096))
+                        if isinstance(info, dict) and isinstance(info.get("voices"), list):
+                            voices = [ONLINE_VOICES[v][1] if v in ONLINE_VOICES else HOME_NAMES.get(v,v)
+                                      for v in configured_home_voices() if v in info["voices"]]
+                            online = bool(voices)
+                    elif response.status == 501:
+                        # Legacy Windows worker has no GET. Confirm its /speak validator without synthesis.
+                        with closing(HTTPConnection("127.0.0.1", self.port, timeout=1.5)) as legacy:
+                            legacy.request("POST", "/speak", b'{"chunks":[]}', worker_headers())
+                            with legacy.getresponse() as check:
+                                online = check.status in (400,429) and check.getheader("Content-Length") == "0"
+        except (OSError, HTTPException, ValueError):
+            pass
+        with self.lock:
+            return dict(name=self.name, online=online, voices=voices, busy=bool(self.busy),
+                        cooling=self.retry_at > time.monotonic(), lastSuccess=self.last_ok)
+
+
+def worker_headers():
+    return {"Content-Type":"application/json", "Host":f"127.0.0.1:{HOME_PORT}"}
+
+
+SPEECH_NODES = ()
+
+
+def configure_nodes(specs):
+    global SPEECH_NODES
+    nodes = tuple(SpeechNode(spec["name"],spec["speechPort"]) for spec in specs if "speechPort" in spec)
+    ports = {node.port for node in nodes}
+    if (len(ports) != len(nodes) or len(nodes)>16 or
+            any(type(port) is not int or not 1024 <= port <= 65535 for port in ports)
+            or ports.intersection(spec["port"] for spec in specs)):
+        raise ValueError("Expected distinct speech ports")
+    SPEECH_NODES = nodes
+    home_pcm.cache_clear()
+
+
+def speech_status():
+    if not SPEECH_NODES:
+        return []
+    with ThreadPoolExecutor(max_workers=len(SPEECH_NODES)) as pool:
+        return list(pool.map(SpeechNode.status, SPEECH_NODES))
+
+
 @lru_cache(maxsize=4)
 def home_pcm(batch):
     chunks = []
@@ -326,9 +396,48 @@ def home_pcm(batch):
         chunks.append({"lang":language, "voice":name, "rate":speed, "text":text})
     body = json.dumps({"chunks":chunks}, ensure_ascii=False).encode("utf-8")
     # A direct connection to the SSH listener never follows redirects or proxy environment variables.
-    conn = HTTPConnection("127.0.0.1", HOME_PORT, timeout=35 if online else 6)
-    try:
-        conn.request("POST", "/speak", body, {"Content-Type":"application/json"})
+    nodes = SPEECH_NODES or (SpeechNode("家庭电脑", HOME_PORT),)
+    # Leave time for offline synthesis within the textbook player's 15-second request timeout.
+    deadline = time.monotonic() + (10 if online else 6)
+    voices = {chunk["voice"] for chunk in chunks}
+    ready = sorted((n for n in nodes if n.available(voices)), key=lambda n:n.busy)
+    for i,node in enumerate(ready):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        with node.lock:
+            node.busy += 1
+        try:
+            # An unconfirmed spare may be powered off. Reserve more time for a proven backup.
+            spares = ready[i+1:]
+            reserve = 0
+            if spares:
+                reserve = 0.5 if any(n.last_ok > time.time()-60 for n in spares) else 0.3
+            timeout = remaining * (1-reserve)
+            pcm = request_pcm(node.port, body, timeout)
+            with node.lock:
+                node.last_ok = int(time.time())
+                node.retry_at = 0
+                for voice in voices:
+                    node.voice_retry.pop(voice, None)
+            return pcm
+        except (OSError, HTTPException) as exc:
+            with node.lock:
+                until = time.monotonic() + 10
+                if isinstance(exc, ConnectionError):
+                    node.retry_at = until
+                else:
+                    # An individual online voice can time out while SAPI and other voices still work.
+                    node.voice_retry.update(dict.fromkeys(voices, until))
+        finally:
+            with node.lock:
+                node.busy -= 1
+    raise OSError("Home voices unavailable")
+
+
+def request_pcm(port, body, timeout):
+    with closing(HTTPConnection("127.0.0.1", port, timeout=timeout)) as conn:
+        conn.request("POST", "/speak", body, worker_headers())
         with conn.getresponse() as response:
             if response.status != 200 or response.getheader("Content-Type") != "audio/wav":
                 raise OSError("Home voice unavailable")
@@ -336,15 +445,21 @@ def home_pcm(batch):
             if len(data) > MAX_HOME_WAV:
                 raise OSError("Home voice audio too large")
             return wav_pcm(data)
-    finally:
-        conn.close()
 
 
-def offline_chinese_job(job):
-    token = next((token for (lang, _), token in installed_voices().items() if lang == "zh-CN"), None)
-    if token is None:
-        raise MissingHostVoice("朗读服务器缺少中文音色。")
-    return tuple((token, rate, text) for _, rate, text in job)
+def offline_job(job):
+    def local(token):
+        if token is None:
+            return None
+        model = token.removeprefix("home:")
+        lang = ONLINE_VOICES[model][0] if model in ONLINE_VOICES else "zh-CN"
+        voice = next((v for (language, _),v in installed_voices().items() if language == lang), None)
+        if voice is None:
+            if model in ONLINE_VOICES:
+                raise OnlineVoiceUnavailable(model)
+            raise MissingHostVoice("朗读服务器缺少中文音色。")
+        return voice
+    return tuple((local(token), rate, text) for token,rate,text in job)
 
 
 def home_batch_key(item):
@@ -356,7 +471,7 @@ def home_batch_key(item):
     return None
 
 
-def render_with_home(job):
+def render_with_home(job, fallback):
     result = BytesIO()
     home_unavailable = False
     start = 0
@@ -372,10 +487,9 @@ def render_with_home(job):
                     except (OSError, HTTPException):
                         home_unavailable = True
                 if home_unavailable:
-                    model = batch[0][0].removeprefix("home:")
-                    if model in ONLINE_VOICES:
-                        raise OnlineVoiceUnavailable(model)
-                    pcm = wav_pcm(render_wav(offline_chinese_job(batch)))
+                    if fallback is not None:
+                        fallback.add("offline")
+                    pcm = wav_pcm(render_wav(offline_job(batch)))
                 pcm = trim(pcm, start > 0 and job[start-1][0] is None, end < len(job) and job[end][0] is None)
             else:
                 pcm = wav_pcm(render_local(batch))
@@ -384,9 +498,9 @@ def render_with_home(job):
     return result.getvalue()
 
 
-def render(job):
+def render(job, *, fallback=None):
     if any(token and token.startswith("home:") for token, _, _ in job):
-        return render_with_home(job)
+        return render_with_home(job, fallback)
     return render_local(job)
 
 
@@ -447,20 +561,15 @@ def respond(handler, data):
         if not WORKERS.acquire(timeout=4):
             return handler.reply(429, {"error":"主机正在朗读，请稍后重试。"})
         try:
+            fallback = set()
             if preview:
                 token = job[0][0]
                 if not token or any(item[0] != token for item in job):
                     raise ValueError
-                if token.startswith("home:"):
-                    buf = BytesIO()
-                    with wave.open(buf, "wb") as wav:
-                        wav.setparams((1, 2, RATE, 0, "NONE", ""))
-                        wav.writeframes(home_pcm(job))
-                    audio = buf.getvalue()
-                else:
-                    audio = render_wav(job)
+            if preview and not token.startswith("home:"):
+                audio = render_wav(job)
             else:
-                audio = render(job)
+                audio = render(job, fallback=fallback)
         finally:
             WORKERS.release()
     except ValueError:
@@ -471,4 +580,10 @@ def respond(handler, data):
         return handler.reply(503, {"error":str(exc)})
     except (OSError, subprocess.SubprocessError):
         return handler.reply(503, {"error":"家庭主机暂时无法合成语音。"})
-    handler.send(200, audio, "audio/wav")
+    send_audio(handler, audio, fallback)
+
+
+def send_audio(handler, audio, fallback):
+    if fallback:
+        return handler.send(200, audio, "audio/wav", speech_fallback=True)
+    return handler.send(200, audio, "audio/wav")

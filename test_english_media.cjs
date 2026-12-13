@@ -23,7 +23,7 @@ test("dialogue voices stay consistent across turns and respect offline mode",()=
   assert.equal(choose("Narrator"),undefined);
 });
 
-function setup({voices=[], audioFails=false, hostFails=false, getUserMedia, recorder}={}) {
+function setup({voices=[], audioFails=false, hostFails=false, fallback=false, getUserMedia, recorder}={}) {
   const calls=[], document=new EventTarget(), window=new EventTarget();
   const windowSpeech=window.speechSynthesis={
     getVoices:()=>voices,cancel(){},speak(s){calls.push(s.voice.name);s.onend();}
@@ -41,11 +41,20 @@ function setup({voices=[], audioFails=false, hostFails=false, getUserMedia, reco
     fetch:async(path,opts)=>{
       calls.push([path,JSON.parse(opts.body)]);
       if(hostFails) throw Error("offline");
-      return {ok:true,blob:()=>new Blob(["sound"])};
+      return {ok:true,headers:{get:()=>fallback?"offline":null},blob:()=>new Blob(["sound"])};
     }
   });
   return {calls,document,windowSpeech,english,media:english.create("sample")};
 }
+
+test("temporary offline audio never replaces a saved voice in the player cache",async()=>{
+  const {media,calls}=setup({fallback:true});
+  const labels=[];
+  for(let i=0;i<2;i++)await media.play({en:"test"},1,value=>labels.push(value));
+  assert.equal(calls.filter(Array.isArray).length,2);
+  assert.match(labels.at(-1),/离线音色/);
+  media.close();
+});
 
 test("exact media path and textbook audio take precedence",async()=>{
   const {calls,english,media}=setup();

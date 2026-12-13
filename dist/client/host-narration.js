@@ -53,7 +53,7 @@ window.hostNarration = (() => {
     return groups;
   }
 
-  function play(queue, {rate, voiceFor, before, done, error, preview}) {
+  function play(queue, {rate, voiceFor, before, done, error, preview, onFallback}) {
     const groups = batches(queue);
     const controller = new AbortController();
     let paused = false, objectURL = "", stopped = false;
@@ -85,6 +85,7 @@ window.hostNarration = (() => {
         const response = await request({action:"speak",chunks,...(preview?{preview:true}:{})},controller.signal);
         const audio = await response.blob();
         if (stopped) return;
+        if (response.headers?.get("X-Speech-Fallback")==="offline") onFallback?.();
         if (before && !before(group)) { done(); return; }
         release();
         objectURL = URL.createObjectURL(audio);

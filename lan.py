@@ -296,9 +296,11 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         super().end_headers()
 
-    def send(self, code, body, mime, cookie=None):
+    def send(self, code, body, mime, cookie=None, *, speech_fallback=False):
         self.send_response(code)
         self.send_header("Content-Type", mime)
+        if speech_fallback:
+            self.send_header("X-Speech-Fallback", "offline")
         self.send_header("Content-Length", str(len(body)))
         if cookie:
             if self.secure_session():
@@ -496,6 +498,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.reply(200, model_usage.overview(db, int(days)))
                 if path == "/api/admin/ai-nodes":
                     state = ai_nodes.POOL.status() if ai_nodes.POOL else {"nodes": [], "last": None}
+                    state["speech"] = host_speech.speech_status()
                     state["subscription"] = ai_owner.status()
                     return self.reply(200, state)
                 if path == "/api/admin/subscription":
@@ -544,7 +547,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/admin":
             return self.reply(403, {})
         html = (ROOT / "index.html").read_bytes().replace(b'<html lang=', b'<html data-lan="1"'+preview+b' lang=', 1)
-        html = html.replace(b'<script defer src="narration.js', b'<script defer src="host-narration.js?v=20261205-voices"></script><script defer src="narration.js', 1)
+        html = html.replace(b'<script defer src="narration.js', b'<script defer src="host-narration.js?v=20261213-voice1"></script><script defer src="narration.js', 1)
         self.send(200, html, "text/html; charset=utf-8")
 
     def begin_media(self, mime, size):
@@ -1176,6 +1179,7 @@ if __name__ == "__main__":
                 parser.error("该库有已签成长试点约定。请启用家庭成长协议或用原预览模式启动，保留孩子已预约的权益。")
     initialize(args.database)
     if ai_nodes.POOL:
+        host_speech.configure_nodes(ai_nodes.SETTINGS["nodes"])
         ai_nodes.POOL.start()
     chinese_study.sources.launch(args.database)
     chinese_study.generation.launch(args.database)

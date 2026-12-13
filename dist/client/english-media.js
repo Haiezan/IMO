@@ -53,7 +53,10 @@ const englishMedia = (() => {
         const res=await fetch("/api/english/"+path,{method:"POST",headers:{"Content-Type":"application/json"},
           signal:query.signal,body:JSON.stringify({owner:account,...data})});
         if(!res.ok) throw Error((await res.json()).error||"家庭语音服务暂时不可用。");
-        return await (path==="speech"&&data.action!=="check"?res.blob():res.json());
+        if(path==="speech"&&data.action!=="check"){
+          return {blob:await res.blob(),offline:res.headers?.get("X-Speech-Fallback")==="offline"};
+        }
+        return await res.json();
       } finally {
         clearTimeout(timer);
         signal.removeEventListener("abort",abort);
@@ -148,8 +151,14 @@ const englishMedia = (() => {
         const id=JSON.stringify(request);
         if(!cache.has(id)){
           if(choice.online)label("正在准备声音 · "+choice.label);
-          const blob=await host("speech",request,signal);
+          const {blob,offline}=await host("speech",request,signal);
           if(signal.aborted) return false;
+          if(offline){
+            label("所选音色暂不可用，本次使用离线音色");
+            const url=URL.createObjectURL(blob);
+            try{return await speak(url,rate,signal);}
+            finally{URL.revokeObjectURL(url);}
+          }
           if(choice.online)label(description);
           if(cache.size>=24) {
             const key=cache.keys().next().value;

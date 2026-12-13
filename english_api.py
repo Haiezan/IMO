@@ -238,6 +238,7 @@ def speech(handler, db, uid, grade, data):
     if not host_speech.WORKERS.acquire(timeout=2):
         return handler.reply(429, {"error":"主机正在朗读，请稍后再试。"})
     try:
+        fallback = set()
         if online:
             tokens = {key:token for key,token in host_speech.voice_tokens().items()
                       if key[0]==lang and (
@@ -245,7 +246,7 @@ def speech(handler, db, uid, grade, data):
                           or (lang=="zh-CN" and token.startswith("home:") and token[5:] in host_speech.HOME_NAMES)
                           or (lang=="zh-CN" and token==host_speech.EDGE_XIAOXIAO))}
             job = host_speech.prepare(dict(chunks=chunks), tokens=tokens, require_voice=True)
-            audio = host_speech.render(job)
+            audio = host_speech.render(job, fallback=fallback)
         else:
             job = host_speech.prepare(dict(chunks=chunks), tokens=host_speech.installed_voices())
             audio = host_speech.render_local(job)
@@ -253,7 +254,7 @@ def speech(handler, db, uid, grade, data):
         return handler.reply(503, {"error":"主机音色暂时不可用，请换个音色或稍后再试。"})
     finally:
         host_speech.WORKERS.release()
-    return handler.send(200, audio, "audio/wav")
+    return host_speech.send_audio(handler, audio, fallback)
 
 
 def hear(handler, data):
