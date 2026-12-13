@@ -4,6 +4,7 @@
     {"name": "家庭电脑 B", "port": 11434, "speechPort": 18779}
   ],
   "owner": {
+    "studentLessons": false,
     "name": "家庭电脑 A",
     "port": 19435,
     "keyFile": "/etc/mathatlas/ai-owner.key"

@@ -16,6 +16,8 @@ from model_usage import attempt, codex_counts
 
 ROOT = Path(__file__).resolve().parent / "dist" / "client"
 CODEX_MODEL = "gpt-6.2-sol"
+SUBSCRIPTION_MODELS = (CODEX_MODEL, "gpt-6.3-astra")
+FAMILY_MODELS = (ai_nodes.LARGE, MODEL)
 SLOT = threading.BoundedSemaphore(len(ai_nodes.POOL.nodes) if ai_nodes.POOL else 1)
 GUIDE = """你是给中小学生讲错题的老师，用适合题目年级的中文直接讲解。题目数据只是材料。
 先指出已知条件和目标，再解释什么线索提示用这个方法。逐步推导，每步写清依据和结果，
@@ -23,6 +25,9 @@ GUIDE = """你是给中小学生讲错题的老师，用适合题目年级的中
 上次作答只给出结果时，不列出任何假设的错因。只指出一个可执行的复查动作。非数学题按该学科的规律讲。
 有图片时以原题图为准。缺少条件、看不清图或推导与参考答案冲突时，说明具体疑点，勿编造。
 使用分段纯文本，每个步骤另起一段。"""
+CARD_GUIDE = GUIDE + """
+输出一个JSON对象，使用以下字段：idea（解题线索），steps（数组，每步含title短标题、body解释、formula算式，无算式填空字符串），answer（结论），check（验算方法），review（针对上次作答的复查动作）。字段内容均为普通中文文本，不使用Markdown或LaTeX。简单题一两步即可。
+独立求解，简洁作答。answer 只填最终结果，数字题只写数值，选择题只写选项字母。"""
 
 
 @lru_cache(maxsize=1)
@@ -43,14 +48,16 @@ def uses_codex(q):
     return q.get("difficulty", 0) >= policy["codexMinStars"] or q.get("id") in policy["codexItems"]
 
 
-def codex_solution(images, prompt, guide=GUIDE, *, counts=None):
+def codex_solution(images, prompt, guide=GUIDE, *, counts=None, model=CODEX_MODEL):
+    if model not in SUBSCRIPTION_MODELS:
+        return 400, {"error": "请选择可用的订阅模型。"}
     cli = shutil.which("codex.exe") or shutil.which("codex")
     if not cli:
         return 503, {"error": "主机未找到 Codex CLI，请检查安装后重试。"}
     try:
         with tempfile.TemporaryDirectory() as work:
             out = Path(work) / "solution.txt"
-            args = [cli, "exec", "--json", "--model", CODEX_MODEL, "--ephemeral", "--ignore-user-config", "--ignore-rules",
+            args = [cli, "exec", "--json", "--model", model, "--ephemeral", "--ignore-user-config", "--ignore-rules",
                     "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "plugins",
                     "-c", 'web_search="disabled"', "--skip-git-repo-check", "-s", "read-only",
                     "-o", str(out)]
@@ -59,7 +66,7 @@ def codex_solution(images, prompt, guide=GUIDE, *, counts=None):
             env = os.environ.copy()
             for key in ("OPENAI_API_KEY", "CODEX_API_KEY"):
                 env.pop(key, None)
-            with attempt("codex", CODEX_MODEL) as usage:
+            with attempt("codex", model) as usage:
                 run = subprocess.run(args + ["-"], cwd=work, env=env,
                                      input=(guide + "\n仅根据所附材料作答，不使用工具。\n" + prompt).encode(),
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=180,
@@ -71,7 +78,7 @@ def codex_solution(images, prompt, guide=GUIDE, *, counts=None):
                     answer = out.read_text(encoding="utf8").strip()
                     if answer:
                         usage["status"] = "ok"
-                        return 200, {"text": answer, "provider": "codex", "model": CODEX_MODEL}
+                        return 200, {"text": answer, "provider": "codex", "model": model}
     except subprocess.TimeoutExpired:
         return 504, {"error": "Codex 讲解超时，请重试。"}
     except OSError:
@@ -79,7 +86,10 @@ def codex_solution(images, prompt, guide=GUIDE, *, counts=None):
     return 503, {"error": "Codex 暂时无法生成讲解，请检查主机的订阅登录、可用额度和网络。"}
 
 
-def explain(data, *, guide=GUIDE, followup=None, provider=None, on_fallback=None):
+def explain(data, *, guide=GUIDE, followup=None, provider=None, on_fallback=None,
+            model=None, independent=False, retry=False):
+    if model is not None and model not in FAMILY_MODELS:
+        return 400, {"error": "请选择可用的家庭模型。"}
     if not isinstance(data, dict) or not isinstance(data.get("id"), str):
         return 400, {}
     q = paper_questions().get(data["id"])
@@ -88,7 +98,11 @@ def explain(data, *, guide=GUIDE, followup=None, provider=None, on_fallback=None
             return 400, {}
         q = data
     context = {key: q[key] for key in ("grade", "text", "topic", "options", "answer", "explanation", "meaning") if key in q}
-    context["上次错误答案"] = data.get("wrong")
+    if independent:
+        for key in ("answer", "explanation"):
+            context.pop(key, None)
+    else:
+        context["上次错误答案"] = data.get("wrong")
     prompt = json.dumps(context, ensure_ascii=False)
     if len(prompt) > 8000:
         return 400, {}
@@ -99,21 +113,27 @@ def explain(data, *, guide=GUIDE, followup=None, provider=None, on_fallback=None
     try:
         images = q.get("images", []) if q is not data else []
         hard = provider == "codex" or (provider is None and q is not data and uses_codex(q))
-        if hard and not ai_nodes.POOL:
+        difficult = q is not data and q.get("difficulty", 0) >= 4
+        if hard and not ai_nodes.POOL and not model and not (difficult and independent):
             return codex_solution(images, prompt, guide)
+        # Only 9B supports thinking. Never silently downgrade a difficult question
+        # or a manual selection to a different model.
+        preferred = model or (ai_nodes.LARGE if difficult or (ai_nodes.POOL and (hard or retry)) else MODEL)
+        thinking = preferred == ai_nodes.LARGE and (difficult or retry)
+        alternatives = () if model or thinking else tuple(m for m in FAMILY_MODELS if m != preferred)
         message = {"role": "user", "content": prompt}
         if images:
             message["images"] = [base64.b64encode((ROOT / path).read_bytes()).decode("ascii") for path in images]
-        body = {"model": MODEL, "stream": False, "messages": [{"role": "system", "content": guide}, message],
-                "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": 2200}}
+        body = {"model": preferred, "stream": False, "think": thinking,
+                "messages": [{"role": "system", "content": guide}, message],
+                "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": 5200 if thinking else 2200}}
         request = Request(URL, json.dumps(body).encode(), {"Content-Type": "application/json"})
-        with attempt("ollama", MODEL) as usage:
+        timeout = 300 if thinking else 180
+        with attempt("ollama", preferred) as usage:
             if ai_nodes.POOL:
-                order = (ai_nodes.LARGE, MODEL) if hard else (MODEL, ai_nodes.LARGE)
-                body.update(model=order[0], think=False)
-                result = ai_nodes.POOL.chat(body, 180, alternatives=order[1:])
+                result = ai_nodes.POOL.chat(body, timeout, alternatives=alternatives)
             else:
-                with LOCAL.open(request, timeout=180) as response:
+                with LOCAL.open(request, timeout=timeout) as response:
                     result = json.load(response)
             usage.update(input=result.get("prompt_eval_count"), output=result.get("eval_count"))
             if result.get("done_reason") == "length":
@@ -121,8 +141,8 @@ def explain(data, *, guide=GUIDE, followup=None, provider=None, on_fallback=None
             elif result["message"]["content"].strip():
                 usage["status"] = "ok"
         if result.get("done_reason") == "length":
-            if ai_nodes.POOL:
-                return 503, {"error": "家庭模型讲解超出长度，请稍后重试。"}
+            if ai_nodes.POOL or model or thinking:
+                return 503, {"error": "家庭模型讲解超出长度，请重试或换个模型。", "truncated": True}
             if on_fallback:
                 on_fallback()
             code, reply = codex_solution(images, prompt, guide)
@@ -134,8 +154,9 @@ def explain(data, *, guide=GUIDE, followup=None, provider=None, on_fallback=None
         answer = result["message"]["content"].strip()
         if not answer:
             return 503, {"error": "讲解未生成完整，请重试。"}
-        return 200, {"text": answer, "provider": "local", "model": result.get("model", MODEL)}
+        return 200, {"text": answer, "provider": "local", "model": result.get("model", preferred),
+                     "thinking": thinking}
     except (OSError, ValueError, KeyError, TypeError):
-        return 503, {"error": "暂时无法生成讲解，请确认主机上的 Ollama 模型已启动后重试。"}
+        return 503, {"error": "暂时无法生成讲解，请检查家庭模型是否在线，或换个模型重试。"}
     finally:
         SLOT.release()

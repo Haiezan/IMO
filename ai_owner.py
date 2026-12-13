@@ -23,16 +23,19 @@ def sign(key, data):
     return hmac.new(key, data, hashlib.sha256).hexdigest()
 
 
-def remote(action, question=None):
+def remote(action, question=None, *, model=None):
     if not OWNER:
         raise OSError("Subscription host not configured")
     key = Path(OWNER["keyFile"]).read_bytes()
     if len(key) != 32:
         raise ValueError("Invalid bridge configuration")
-    data = json.dumps(dict(action=action, id=question, stamp=int(time.time()), nonce=secrets.token_hex(16))).encode()
+    message = dict(action=action, id=question, stamp=int(time.time()), nonce=secrets.token_hex(16))
+    if model is not None:
+        message["model"] = model
+    data = json.dumps(message).encode()
     try:
         reply = ai_nodes.http(OWNER["port"], "/owner", data,
-                              timeout={"status": 3, "limits": 16, "lesson": 190}[action],
+                              timeout={"status": 3, "limits": 16, "lesson": 190, "card": 190}[action],
                               headers={"X-Signature": sign(key, data)})
         body = reply["body"].encode()
         if not hmac.compare_digest(sign(key, data + body), reply["signature"]):
@@ -72,23 +75,61 @@ def lesson(db, who, qid):
         SLOT.release()
 
 
-def dispatch(action, qid):
+def student_models(qid):
+    import explanation
+    if OWNER and OWNER.get("studentLessons") is True and qid in explanation.paper_questions():
+        return explanation.SUBSCRIPTION_MODELS
+    return ()
+
+
+def student_card(qid, model):
+    if model not in student_models(qid):
+        return 403, {"error": "此题未开放订阅讲解。"}
+    if not SLOT.acquire(False):
+        return 429, {"error": "已有订阅讲解正在生成，请稍后再试。"}
+    try:
+        with model_usage.attempt("codex", model) as usage:
+            model_usage.route(OWNER["name"], model)
+            result = remote("card", qid, model=model)
+            if result.get("model") != model or result.get("provider") != "codex" or not result.get("text"):
+                raise ValueError
+            usage.update(result.pop("counts", {}))
+            usage["status"] = "ok"
+            return 200, result
+    except (ValueError, OSError):
+        return 503, {"error": "订阅讲解暂不可用，请检查订阅主机、登录和额度，或选择家庭 AI。"}
+    finally:
+        SLOT.release()
+
+
+def dispatch(action, qid, model=None):
     if action == "status":
-        return dict(installed=bool(shutil.which("codex")), busy=SLOT.locked())
+        import explanation
+        return dict(installed=bool(shutil.which("codex")), busy=SLOT.locked(),
+                    cardModels=explanation.SUBSCRIPTION_MODELS)
     if action == "limits":
         return dict(windows=model_usage.local_limits())
-    if action != "lesson" or not isinstance(qid, str):
+    if action not in ("lesson", "card") or not isinstance(qid, str):
         raise ValueError
     import explanation
+    if action == "card":
+        if model not in explanation.SUBSCRIPTION_MODELS:
+            raise ValueError
+    elif model is not None:
+        raise ValueError
     q = explanation.paper_questions().get(qid)
     if not q or not SLOT.acquire(False):
         raise ValueError
     try:
-        # Never accept a prompt, image path, tool, model or student data from the caller.
-        payload = {k: q[k] for k in ("grade","text","topic","options","answer","explanation") if k in q}
+        # Only a fixed catalog id and an allowlisted model cross the bridge.
+        keys = ("grade","text","topic","options")
+        if action == "lesson":
+            keys += ("answer","explanation")
+        payload = {k: q[k] for k in keys if k in q}
         counts = {}
         code, reply = explanation.codex_solution(q.get("images", []), json.dumps(payload, ensure_ascii=False),
-                                                 counts=counts)
+                                                 guide=explanation.CARD_GUIDE if action == "card" else explanation.GUIDE,
+                                                 counts=counts, model=model or explanation.CODEX_MODEL)
         if code != 200:
             raise OSError
         return dict(**reply, counts=counts)
@@ -118,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
                 if msg["nonce"] in NONCES:
                     raise ValueError
                 NONCES[msg["nonce"]] = now + 125
-            body = json.dumps(dispatch(msg["action"], msg["id"]), ensure_ascii=False).encode()
+            body = json.dumps(dispatch(msg["action"], msg["id"], msg.get("model")), ensure_ascii=False).encode()
             data = json.dumps(dict(body=body.decode(), signature=sign(key, raw + body))).encode()
         except (OSError, ValueError, KeyError, TypeError):
             self.send_error(503)

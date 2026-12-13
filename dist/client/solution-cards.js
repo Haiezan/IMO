@@ -115,21 +115,51 @@ const solutionCards = (() => {
       img.replaceWith(button);button.append(img);button.title="放大原题图片";button.insertAdjacentHTML("beforeend",icon("zoom"));button.onclick=()=>photoZoom(img);
     });
     const note=root.querySelector(".lesson-notice"), content=root.querySelector(".lesson-content");
-    let versions=[], card=null;
+    const controls=document.createElement("div");
+    controls.className="lesson-models";
+    controls.innerHTML='<label>讲解模型 <select data-model><option value="">自动推荐</option>'+
+      '<option value="qwen3.5:9b">Qwen 3.5 · 9B</option><option value="qwen3-vl:4b-instruct">Qwen3 VL · 4B</option></select></label>'+
+      '<button type="button" data-regen>重新讲解</button><small></small>';
+    note.before(controls);
+    const picker=controls.querySelector("select"), generate=controls.querySelector("button");
+    let versions=[], card=null, subscriptions=[];
+    const modelName=m=>m==="gpt-6.2-sol"?"GPT-6.2 Sol":m==="gpt-6.3-astra"?"GPT-6.3 Astra":m;
+    function describeModel() {
+      const subscription=subscriptions.includes(picker.value);
+      generate.textContent=versions.length?"重新讲解":"生成讲解";
+      controls.querySelector("small").textContent=subscription?"使用 Codex 订阅额度，只发送原题和题图。追问由家庭 AI 回答。":
+        picker.value==="qwen3-vl:4b-instruct"?"4B 不支持思考模式。":
+        q.difficulty>=4?"四、五星题推荐 9B 思考，可能需要几分钟。":
+        versions.length?"重新讲解会保留已有版本。":"选择模型后点击「生成讲解」。";
+    }
+    picker.onchange=describeModel;
+    describeModel();
     const payload={id:q.id,wrong};
     if(q.basic) Object.assign(payload,{grade:q.grade,text:q.diagram==="street"?q.text+" "+root.querySelector("figure").getAttribute("aria-label")+root.querySelector("figcaption").textContent:q.text,topic:q.topic,answer:q.answer,options:q.options,explanation:q.explanation,meaning:q.meaning});
     let busy=false;
+    generate.onclick=()=>{
+      const model=picker.value || undefined, subscription=subscriptions.includes(model);
+      if(subscription && !confirm("使用 Codex 订阅额度，请 "+modelName(model)+" 讲解这道题？\n只发送题库原题和题图，不发送作答或追问。仅调用一次。"))return;
+      update({...(subscription?{id:q.id,confirmSubscription:true}:payload),action:"generate",model,regenerate:true,request:uniqueId()});
+    };
     async function update(data) {
       if(busy) return;
       busy=true;
+      picker.disabled=generate.disabled=true;
+      if(data.action==="generate" && speaker?.root===root)stop();
       content.querySelectorAll("button:not([data-pause]),select,textarea").forEach(el=>el.disabled=true);
-      const notice=data.action==="ask"?"正在回答追问…":"正在生成分步讲解…";
+      const notice=data.action==="ask"?"正在回答追问…":data.confirmSubscription?"正在使用 "+modelName(data.model)+" 生成讲解…":"正在生成分步讲解…";
       note.classList.add("lesson-working");
       note.textContent=notice;
       let live=true;
       const timer=setInterval(async()=>{
         if(!panel.isConnected || !live)return;
-        try {const r=await api({action:"status",id:q.id});if(live && r.phase==="fallback")note.textContent="本地讲解被截断，正在用 Codex 重新讲解…";} catch {}
+        try {
+          const r=await api({action:"status",id:q.id});
+          if(!live)return;
+          if(r.phase==="fallback")note.textContent="本地讲解被截断，正在用 Codex 重新讲解…";
+          if(r.phase==="retry")note.textContent="第一次讲解未通过核对，正在重新推理…";
+        } catch {}
       },2000);
       try {
         const result=await api(data);
@@ -142,9 +172,9 @@ const solutionCards = (() => {
         } else draw(versions[0].version);
       } catch(e) {
         note.textContent=e.message;
-        if(!versions.length) retry();
       } finally {
         live=false;clearInterval(timer);busy=false;note.classList.remove("lesson-working");
+        picker.disabled=generate.disabled=false;
         content.querySelectorAll("button,select,textarea").forEach(el=>el.disabled=false);
       }
     }
@@ -164,18 +194,20 @@ const solutionCards = (() => {
     function draw(version) {
       if(speaker?.root===root)stop();
       card=versions.find(c=>c.version===version) || versions[0];
-      const model=(card.provider==="codex"?"Codex":"家庭 AI")+" · "+card.model;
+      describeModel();
+      const model=(card.provider==="codex"?"Codex":"家庭 AI")+" · "+modelName(card.model);
       panel.querySelector("summary").textContent=q.topic+" · "+model;
-      content.innerHTML='<div class="lesson-head"><h3>解题讲解</h3><small>'+safe(model)+(card.fallback?" · 本地截断后重新讲解":"")+'</small></div>'+
-        '<p class="lesson-wrong">当时作答　'+safe(card.wrong ?? "未记录")+'</p>'+
+      const versionPicker=versions.length>1?'<label>讲解版本 <select data-version>'+versions.map((c,i)=>'<option value="'+safe(c.version)+'" '+(c.version===card.version?'selected':'')+'>第 '+(versions.length-i)+' 版 · '+safe(c.model)+'</option>').join("")+'</select></label>':'';
+      content.innerHTML='<div class="lesson-head"><h3>解题讲解</h3>'+versionPicker+'<small>'+safe(model)+(card.fallback?" · 本地截断后重新讲解":"")+
+        (card.thinking?" · 已开启思考":"")+(card.retried?" · 已重新推理":"")+(card.checked?" · 答案与参考答案一致":"")+'</small></div>'+
+        (card.subscription?'<p class="lesson-wrong">订阅讲解只使用原题和题图，追问由家庭 AI 回答。</p>':
+        '<p class="lesson-wrong">当时作答　'+safe(card.wrong ?? "未记录")+'</p>')+
         '<div class="lesson-tools"><button data-all>听整题</button><button data-pause hidden>暂停朗读</button><label>语速 <select data-rate><option value=".8">慢速</option><option value="1" selected>正常</option><option value="1.2">稍快</option></select></label></div>'+
         (card.idea?block("先想一想",card.idea):"")+card.steps.map((s,i)=>block("第 "+(i+1)+" 步 · "+s.title,s.body,s.formula,i)).join("")+
         (card.answer?block("答案",card.answer):"")+(card.review?block("回看我的作答",card.review):"")+
         (card.check?'<details class="lesson-check"><summary>查看验算</summary>'+block("验算",card.check)+'</details>':"")+
-        '<div class="lesson-footer"><button data-ask="-1">我还有问题</button><button data-regen>重新讲解</button>'+
-        (versions.length>1?'<label>讲解版本 <select data-version>'+versions.map((c,i)=>'<option value="'+safe(c.version)+'" '+(c.version===card.version?'selected':'')+'>第 '+(versions.length-i)+' 版</option>').join("")+'</select></label>':'')+'</div>'+thread(-1);
+        '<div class="lesson-footer"><button data-ask="-1">我还有问题</button></div>'+thread(-1);
       labelButton(content.querySelector("[data-all]"),"headphones","听整题","听整题");
-      labelButton(content.querySelector("[data-regen]"),"again");
       content.querySelectorAll("[data-listen]").forEach((button,i)=>labelButton(button,"speaker","朗读第 "+(i+1)+" 步","朗读"));
       content.querySelectorAll("[data-ask]").forEach(button=>{
         const step=Number(button.dataset.ask);
@@ -197,7 +229,6 @@ const solutionCards = (() => {
       content.querySelector("[data-all]").onclick=()=>listen([...content.querySelectorAll(".lesson-block")]);
       content.querySelectorAll("[data-listen]").forEach(b=>b.onclick=()=>listen([b.closest(".lesson-block")]));
       content.querySelectorAll("[data-ask]").forEach(b=>b.onclick=()=>ask(Number(b.dataset.ask)));
-      content.querySelector("[data-regen]").onclick=()=>update({...payload,action:"generate",regenerate:true,request:uniqueId()});
       const select=content.querySelector("[data-version]");if(select)select.onchange=()=>draw(select.value);
     }
     function ask(step) {
@@ -219,12 +250,22 @@ const solutionCards = (() => {
       threadEl.querySelector("textarea").focus();
     }
     note.textContent="正在读取已保存的讲解…";
+    picker.disabled=generate.disabled=true;
     try {
-      versions=(await api({action:"read",id:q.id})).versions;
+      const result=await api({action:"read",id:q.id});
+      versions=result.versions;
+      subscriptions=result.subscriptions || [];
+      if(subscriptions.length){
+        const group=document.createElement("optgroup");
+        group.label="Codex 订阅";
+        subscriptions.forEach(model=>group.append(new Option("Codex · "+modelName(model),model)));
+        picker.append(group);
+      }
       if(!panel.isConnected)return;
       note.textContent="";
+      picker.disabled=generate.disabled=false;
       if(versions.length)draw(versions[0].version);
-      else await update({...payload,action:"generate",request:uniqueId()});
+      else describeModel();
     } catch(e){note.textContent=e.message;retry();}
   }
   window.addEventListener("pagehide",stop);

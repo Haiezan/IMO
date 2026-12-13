@@ -127,12 +127,22 @@ python lan.py --bind 127.0.0.3 --port 8877 --database $testDb
 - **掌握度。** 至少 3 道不同题才显示评估。逐题按最近首答 60%、历次首答均值 40% 合成，未掌握错题按已通过轮次封顶为 50%、65% 或 80%。各题权重为 `1 + 0.1 × (星级 − 1)`，近 30 天内首答的题再乘 1.5。加权平均低于 70% 时推荐强化。
 - **荣誉。** `mathHonours` 和 `mathAchievementCounts()` 计算显示条件。学习报告展示账号跨年级的荣誉，并保留历史年级已证实的知识点达成。钱包赠星按 `growthRules` 的账号条件和历史已计入的份数核算。[统计与荣誉](../dist/client/math-analysis.js) · [成长规则](../dist/client/growth-data.js)
 
+## 家庭 AI 错题讲解
+
+在「全科错题集」或「回看作答」展开 AI 讲解，选择模型并点「生成讲解」。对解法有疑问时，在原题下方选择其他模型，再点「重新讲解」。用「讲解版本」切换已保存的解法。每版的追问独立保留。
+
+家庭多机版自动推荐对四、五星原题使用支持思考的 9B。手选 4B 会关闭思考。指定模型不可用时可手动改选。家庭讲解的追问使用该版家庭模型。读取已保存版本无需重新推理。
+
+家长开放订阅后，已登录学生可为题库原题选择 Codex 的 GPT-6.2 Sol 或 GPT-6.3 Astra。每次生成前都需确认使用订阅额度。题图和题干由订阅电脑从本机题库读取，学生作答和追问不会发给订阅。订阅讲解不自动重试，追问使用家庭 9B。自动推荐和动态生成的基础题均不使用订阅。
+
+有参考答案的竞赛题会隐藏答案、原解析和上次作答，让模型根据题干与原图独立求解。服务端按题库答案核对结论，复用原卷的分数、百分数和多答案判定。若答案不符、无法提取结论或生成被截断，家庭模型会重新推理一次。未通过核对的版本不会写入，旧版不符时只隐藏，保留原始记录。「答案与参考答案一致」只表示最终结果匹配，推导步骤和自由追问仍需读者判断。
+
 ## 改动后的自检
 
 新增模式时先确定每题即时判分还是整组交卷，再核对路由、key 前缀、两套后端校验和历史报告分类。调整答案匹配时同步检查浏览器、Python 和 Worker。升级题库时保持历史 ID 可解析，检查原卷、题图与答案图是否齐全。
 
 ```powershell
-python -m unittest test_progress_validation
+python -m unittest test_progress_validation test_review_cards test_ai_nodes test_model_usage
 node --test test_math_selection.cjs test_math_storage.cjs test_math_analysis.cjs test_hosted_worker.cjs test_foundation.cjs
 python tools/check_math_center.py
 ```

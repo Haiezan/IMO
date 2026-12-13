@@ -3,6 +3,13 @@
 .lesson-content:empty,.lesson-notice:empty,.lesson-thread:empty {display:none}
 .lesson-head,.lesson-tools,.lesson-footer,.lesson-step-actions,.lesson-ask form {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .lesson-head {justify-content:space-between}.lesson-head h3 {font-size:1.3rem;margin:0}
+.lesson-models {display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:14px 0 4px}
+.lesson-models label,.lesson-head label {display:flex;align-items:center;gap:8px;max-width:100%;flex-wrap:wrap}
+.lesson-models select,.lesson-head select {min-width:0;max-width:100%;padding:6px 10px;border:1px solid #bbd3cb;border-radius:9px;background:white;color:#154e48}
+.lesson-models button {border:0;border-radius:10px;background:#14645d;color:white;padding:7px 16px;font-weight:600}
+.lesson-models :disabled {opacity:.6;cursor:wait}
+.lesson-models small {color:#526862;flex-basis:100%}
+.lesson-head small {overflow-wrap:anywhere}
 .lesson-head small,.lesson-turn small {color:#526862}.solution-body .lesson-wrong {color:#586962;font-size:.9rem}
 .lesson-tools,.lesson-footer {padding-block:12px}.lesson-tools {border-bottom:1px solid #d8e4de}
 .solution-body button,.solution-body select,.lesson-zoom button {min-height:42px;cursor:pointer}

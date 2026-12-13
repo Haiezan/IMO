@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 13 日 · 错题讲解模型选择
+
+家庭站版本 `20261213-review1`。见[讲解模型、核对与追问](OLYMPIAD.md#家庭-ai-错题讲解)。订阅主机需要同时更新 `ai_owner.py` 和 `explanation.py`，重启订阅服务。新配置默认关闭学生订阅。本站已获家长授权，将 `ai-nodes.json` 的 `owner.studentLessons` 设为 `true`，允许所有已登录学生在题库原题上手动确认使用 Sol 或 Astra。要关闭该入口，将该项改为 `false` 并重启家庭服务。已保存的讲解继续可读。
+
+发布目录为 `/opt/mathatlas/releases/review-20261213-03`。目录下的 `git-commit` 记录对应提交。执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核对。需回退时，确认没有新版覆盖、活动对局或画室任务后，改用 `rollback` 恢复程序和站点配置，保留最新数据。订阅电脑升级前的两份程序保存在其 IMO AI 目录的 `before-review-20261213` 文件夹内，旧版家长请求仍兼容。
+
 ## 2026 年 12 月 13 日 · 家庭朗读多机切换
 
 家庭站版本 `20261213-voice1`。已有电脑重新开机时，先按[原家庭电脑重新接入语音服务](#原家庭电脑重新接入语音服务)确认状态。
