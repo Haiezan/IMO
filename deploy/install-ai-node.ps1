@@ -10,6 +10,7 @@ $folder = Join-Path $env:LOCALAPPDATA 'IMO\AI'
 $root = Split-Path $PSScriptRoot -Parent
 New-Item -ItemType Directory -Force -Path $folder | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'start-ai-node.ps1') -Destination $folder
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'launch-ai-node.pyw') -Destination $folder
 if ($WithOwner) {
     if (-not (Test-Path -LiteralPath "$folder\bridge.key")) { throw 'Provision a dedicated bridge.key first' }
     foreach ($file in @('ai_nodes.py','ai_owner.py','model_usage.py','ink_vision.py','explanation.py')) {
@@ -22,10 +23,19 @@ if ($WithOwner) {
 }
 $startup = [Environment]::GetFolderPath('Startup')
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $startup 'IMO AI Node.lnk'))
-$link.TargetPath = (Get-Command powershell.exe -CommandType Application | Select-Object -First 1).Source
 $link.WorkingDirectory = $folder
-$link.Arguments = '-NoProfile -File "' + $folder + '\start-ai-node.ps1" -ServerAlias ' + $ServerAlias + ' -RemotePort ' + $RemotePort
-if ($WithOwner) { $link.Arguments += ' -WithOwner' }
+$nodeArgs = ' -ServerAlias ' + $ServerAlias + ' -RemotePort ' + $RemotePort
+if ($WithOwner) { $nodeArgs += ' -WithOwner' }
+$pythonw = Get-Command pythonw.exe -CommandType Application -ErrorAction SilentlyContinue |
+    Where-Object { $_.Source -notlike '*\Microsoft\WindowsApps\*' } | Select-Object -First 1
+if ($pythonw) {
+    $link.TargetPath = $pythonw.Source
+    $link.Arguments = '-I -B "' + $folder + '\launch-ai-node.pyw"' + $nodeArgs
+} else {
+    # Ollama-only machines can run without Python.
+    $link.TargetPath = (Get-Command powershell.exe -CommandType Application | Select-Object -First 1).Source
+    $link.Arguments = '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File "' + $folder + '\start-ai-node.ps1"' + $nodeArgs
+}
 $link.WindowStyle = 7
 $link.Description = 'IMO household AI node'
 $link.Save()

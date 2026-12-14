@@ -1,5 +1,15 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 14 日 · IMO AI Node 静默启动与掉线恢复
+
+Windows 用户登录后，启动文件夹中的「IMO AI Node」通过 `pythonw.exe` 运行 [无窗口启动器](../deploy/launch-ai-node.pyw)。启动器在后台运行 PowerShell，脚本异常退出时等 15 秒再启动。未装 Python 的纯 Ollama 主机沿用隐藏的 PowerShell 入口。使用 [安装脚本](../deploy/install-ai-node.ps1) 更新快捷方式时，沿用本机服务器别名、分配的端口和原有的 `-WithOwner` 选择。启动器不在登录前或注销后运行。
+
+[节点脚本](../deploy/start-ai-node.ps1) 每 10 秒检查转发与订阅进程。重复运行时已有实例继续工作。Ollama 通常由自己的登录启动项启动。若本机服务端口连续约 30 秒未监听，脚本会尝试运行已安装的 `ollama serve`。检查本机的 `%LOCALAPPDATA%\IMO\AI` 目录下的 `node.err`、`ollama-link.err`、`owner-link.err` 和 `owner.err` 可定位启动及连接异常。在家长后台「系统设置 → AI 服务机器」刷新并核对状态。
+
+本次两条旧转发失联后仍占用端口。原有云端保活配置仅匹配专用转发账号，未匹配这台电脑实际使用的连接账号。云端新增 `/etc/ssh/sshd_config.d/83-imo-ai-keepalive.conf`，对该账号的新 SSH 连接设置 `ClientAliveInterval 30` 和 `ClientAliveCountMax 3`。同账号的其他连接也适用。无响应时约 90 秒后回收连接，正常空闲时可保持在线。未更改认证方式和转发权限。其他部署仍建议使用下文的专用转发账号。
+
+云端记录位于 `/opt/mathatlas/releases/ai-reconnect-20261214-01`，提交号在 `git-commit`。在目录内运行 `python3 -B heartbeat.py verify` 核对生效配置。确认没有后续修改时，可用 `rollback` 替换 `verify` 撤回此次新增的配置并重新加载 SSH。Windows 旧快捷方式和启动脚本保存在 `%LOCALAPPDATA%\IMO\AI\before-reconnect-20261214`。如需恢复，将旧脚本复制回上级目录，旧快捷方式复制回当前用户的启动文件夹，再注销并重新登录。无需回退站点程序或学习数据。
+
 ## 2026 年 12 月 14 日 · 家庭服务机器名称
 
 正式站「AI 服务机器」按 Windows 设备名称显示原家庭电脑的 Ollama 和语音合成。两行名称均取自 `ai-nodes.json` 的同一条 `nodes[].name`。可在对应 Windows 主机运行 `hostname` 核对名称，按 Ollama 和语音转发端口定位配置。历史模型调用明细保留调用时记录的机器名称。
