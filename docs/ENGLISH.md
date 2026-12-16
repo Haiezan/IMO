@@ -115,6 +115,7 @@ node --test (Get-ChildItem test_*.cjs -Name)
 foreach ($browser in "chrome", "msedge", "webkit") {
   python tools/check_english_ui.py --channel $browser
   python tools/check_english_modes.py --channel $browser
+  python tools/check_english_dictation.py --channel $browser
 }
 python tools/check_family_ui.py
 python tools/check_navigation.py
@@ -164,6 +165,12 @@ git diff --check
 - [x] 变更前的文件和数据库备份位于 `/opt/mathatlas/english-online-20261202-223107`。若要撤销站点默认，移除本次新增的 `/etc/systemd/system/mathatlas.service.d/60-textbook-voice.conf`，执行 `systemctl daemon-reload` 并重启服务。个人已保存的开启或关闭状态不变。
 
 ## 听写、拍照与 AI 批改
+
+在「英语练习 → 听写」设置本次内容和题量。
+
+- 「听写内容」选「全部」可同时勾选当前单元和课时内的单词、短语、句子。展开「挑选听写内容」可按英文或中文搜索，逐条勾选。想只练几项，先清空再勾选。搜索时「全选搜索结果」和「清空搜索结果」只影响匹配项。切换学习范围后重新挑选词句。
+- 题量默认最多 10 题。手动挑选词句会自动勾选题量「全部」，也可取消后填入题数上限。勾选「全部」时，键盘每组最多 50 题，纸笔每组最多 20 题。按教材顺序分组，开启乱序只打乱组内顺序。可指定起始组，在练习小结或纸笔交卷成功页点「下一组听写」。
+- 自选清单和下一组入口只在当前英语页面保留。刷新后可继续已开始的题组，需要重新选择后续组和自选词句。
 
 1. 学生在「英语练习」点「听写」。设置教材范围，勾选单词、短语或句子，可混选。选择读英文、读中文或先英文后中文。答案始终写英文。只有带中文释义的内容才能用于中文或双语读题。两种语言分别沿用页脚音色。
 2. 每题自动读三遍，遍与遍之间停一秒。双语以先英文后中文为一遍。手动重听或慢速播放时只读一遍。「键盘输入」逐题判定。「纸笔拍照」每组最多 20 题，每题写明题号。开启「连续听写」后，第三遍结束再等 10、20 或 30 秒自动换题。最后一题不会自动交卷。只读中文时按拼写记录，不计入英文听力。

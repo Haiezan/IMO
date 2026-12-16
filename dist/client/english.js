@@ -129,6 +129,7 @@ const englishPractice = (() => {
       const result = await api("start",{requestId:retry.id,...data});
       retry = null;
       study(result);
+      return result.id;
     }
     const ui={root,$,on,api,screen,status,media,task,btn,esc,head,track,date,duration,accuracy,badges,modes,games,enabled,
       kinds,available,selected,scope,rangeButton,start,signal:controller.signal};
@@ -137,7 +138,7 @@ const englishPractice = (() => {
     on.dictation=async()=>{
       home=await api("home");
       if(!home.book) return drawHome(home);
-      dictation.show(home);
+      return dictation.show(home);
     };
     on.home = async () => {
       on.stopPaper?.();
@@ -333,8 +334,8 @@ const englishPractice = (() => {
       on.pin = async () => {await select(null,true);on.books();};
       on.select = async () => {await select(); drawHome(home);};
       const configure=()=>forDictation?dictation.show(home):on.config(kind);
-      on.configure = async () => {await select(); configure();};
-      on.single = async id => {await select(id); configure();};
+      on.configure = async () => {await select(); return configure();};
+      on.single = async id => {await select(id); return configure();};
       on.quick = async () => {
         await select();
         if(!available("mixed",kind)) return on.config(kind);

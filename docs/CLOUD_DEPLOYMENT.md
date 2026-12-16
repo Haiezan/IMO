@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 16 日 · 英语听写自选词句与全部题量
+
+家庭版资源版本为 `20261216-endict1`。见[听写操作说明](ENGLISH.md#听写拍照与-ai-批改)。站点沿用直接加载脚本的方式，在原文件上更新学生入口、英语样式、`english.js`、`english-dictation.js` 和 `english-study.js`。仓库版由 `study-loader.js` 加载。两版都用临时家庭库在 Chrome 和 WebKit 验证自选、整册分组和纸笔交卷。上线后已核对入口、英语接口的未登录访问限制和公网资源摘要。未重启服务或修改数据库。
+
+发布目录为 `/opt/mathatlas/releases/endict-20261216-01`。目录内的 `git-commit` 记录对应提交，`site-change.diff` 记录站点差异，`manifest.json` 记录新旧摘要。进入该目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核验。确认没有后续发布且核验通过后，可将 `verify` 改为 `rollback`，从 `app.before` 恢复 5 个静态文件，保留最新学习记录。
+
 ## 2026 年 12 月 14 日 · IMO AI Node 静默启动与掉线恢复
 
 Windows 用户登录后，启动文件夹中的「IMO AI Node」通过 `pythonw.exe` 运行 [无窗口启动器](../deploy/launch-ai-node.pyw)。启动器在后台运行 PowerShell，脚本异常退出时等 15 秒再启动。未装 Python 的纯 Ollama 主机沿用隐藏的 PowerShell 入口。使用 [安装脚本](../deploy/install-ai-node.ps1) 更新快捷方式时，沿用本机服务器别名、分配的端口和原有的 `-WithOwner` 选择。启动器不在登录前或注销后运行。

@@ -44,7 +44,7 @@ function englishStudy(ui) {
         `<p>本组实际奖励　${activityRewardText(a)}</p>`}
       <p>本组下次复习　${date(a.due)}</p>
       ${badges(a.achievements)}
-      <div class="eng-row eng-center">${btn("review","继续学习","","primary")}
+      <div class="eng-row eng-center">${dictation.nextGroup(s)}${btn("review","继续学习","","primary")}
       ${btn("list","复习错题","wrong")}${btn("home","返回首页")}</div></section>`);
   }
   function source(q) {

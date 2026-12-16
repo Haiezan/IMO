@@ -16,45 +16,130 @@ function englishDictation(ui) {
     return {...config,mode:"dictation",lang:$("[name=lang]:checked").value,paper,
       kinds:config.kinds.filter(k=>k!=="text"),count:Math.min(paper?20:50,config.count)};
   }
-  let remembered;
-  function show(home) {
+  let remembered, continuation;
+  function nextGroup(s) {
+    if(continuation?.id!==s.id)return "";
+    on.dictNext=continuation.run;
+    return btn("dictNext",`下一组听写 · ${continuation.label} →`,"","primary");
+  }
+  async function show(home) {
     const content=["word","phrase","sentence"].filter(k=>available("dictation",k));
     const records=home.papers||[];
+    const units=new Map(selected().map(u=>[u.id,u.number]));
+    const items=content.length?(await api("list")).items.filter(x=>units.has(x.unitId)&&
+      content.includes(x.kind)&&(!home.lessons.length||home.lessons.includes(x.lesson))):[];
+    const title=k=>k==="sentence"?"句子":kinds[k];
     screen(head("听写",rangeButton("dictation"))+`<section class="atlas-panel eng-stack eng-dict">
       <h2>${esc(scope())}</h2>
-      ${content.length?`<fieldset><legend>听写内容 · 可多选</legend>${content.map(k=>`<label>
-        <input type="checkbox" name="dictKind" value="${k}" checked>${k==="sentence"?"句子":kinds[k]}
-        <small>${selected().reduce((n,u)=>n+u.selectedCounts[k],0)}</small></label>`).join("")}</fieldset>
+      ${content.length?`<fieldset class="eng-kinds"><legend>听写内容 · 可多选</legend>
+        <label><input type="checkbox" name="dictKindsAll">全部</label>
+        ${content.map(k=>`<label><input type="checkbox" name="dictKind" value="${k}" checked>${title(k)}
+        <small data-count="${k}"></small></label>`).join("")}</fieldset>
+        <details class="eng-pick"><summary>挑选听写内容 · <span data-picked></span></summary>
+          <div class="eng-row">
+            <input type="search" data-find aria-label="查找听写内容" placeholder="查找英文或中文">
+            ${btn("pickAll","全选")}${btn("pickNone","清空","","textbtn")}
+          </div>
+          <div data-picks></div>
+        </details>
         ${options()}
-        <div class="eng-row"><label>最多 <input type="number" name="dictCount" value="10" required min="1" max="50"> 题</label>
+        <div class="eng-row"><b>题量</b><label><input type="checkbox" name="dictAll" aria-label="听写全部已选内容">全部</label>
+          <label>最多 <input type="number" name="dictCount" value="10" required min="1" max="50"> 题</label>
           <label><input type="checkbox" name="dictShuffle" checked>乱序</label></div>
-        <div>${btn("dictBegin","开始听写 →","","primary")}</div>`:
+        <div class="eng-row"><select data-group aria-label="听写分组" hidden></select>
+          <small data-total aria-live="polite"></small>${btn("dictBegin","开始听写 →","","primary")}</div>`:
         enabled("dictation")?"当前范围没有可以听写的内容，请换一个单元。":"家长已关闭听写。"}
       </section>
       ${records.length?`<section class="atlas-panel"><h2>本册纸笔听写</h2>
         ${records.map(p=>`<div class="atlas-line"><div><b>${language[p.lang]} · ${p.total} 题</b>
           <small>${date(p.at)}</small></div>${btn("resume",states[p.status]+" ›",p.id)}</div>`).join("")}</section>`:""}`);
     if(!content.length)return;
+    const count=$("[name=dictCount]"),all=$("[name=dictAll]"),group=$("[data-group]");
+    const master=$("[name=dictKindsAll]"),checks=Array.from(root.querySelectorAll("[name=dictKind]"));
+    const scopeKey=JSON.stringify([home.book.id,home.book.revision,home.units,home.lessons]);
+    const excluded=remembered?.scopeKey===scopeKey?remembered.excluded:new Set();
     if(remembered) {
       const {lang,write,checked,count,shuffle}=remembered;
       $(`[name=lang][value=${lang}]`).checked=true;
       $(`[name=write][value=${write}]`).checked=true;
-      if(content.some(k=>checked.includes(k)))
+      if(checked&&content.some(k=>checked.includes(k)))
         for(const k of content) $(`[name=dictKind][value=${k}]`).checked=checked.includes(k);
       $("[name=dictCount]").value=count;
       $("[name=dictShuffle]").checked=shuffle;
+      all.checked=remembered.all;
     }
-    $(".eng-dict").onchange=()=>{
-      remembered={lang:$("[name=lang]:checked").value,write:$("[name=write]:checked").value,
-        checked:content.filter(k=>$(`[name=dictKind][value=${k}]`).checked),
-        count:$("[name=dictCount]").value,shuffle:$("[name=dictShuffle]").checked};
+    // A lesson containing only sentences must not narrow a later whole-book selection.
+    let preferred=remembered?.checked,eligible,visible,picked,limit;
+    const checkedKinds=()=>checks.filter(c=>c.checked).map(c=>c.value);
+    function drawList() {
+      const query=$("[data-find]").value.trim().toLowerCase();
+      visible=eligible.filter(x=>(x.en+" "+(x.zh||"")).toLowerCase().includes(query));
+      $("[data-en=pickAll]").textContent=query?"全选搜索结果":"全选";
+      $("[data-en=pickNone]").textContent=query?"清空搜索结果":"清空";
+      $("[data-picks]").innerHTML=visible.map(x=>`<label>
+        <input type="checkbox" name="dictItem" value="${esc(x.id)}" ${excluded.has(x.id)?"":"checked"}>
+        <span><b lang="en">${esc(x.en)}</b> ${esc(x.zh||"")}
+          <small>单元 ${units.get(x.unitId)} · ${esc(x.lesson)} · ${title(x.kind)}</small></span></label>`).join("")||
+        '<p class="meta">没有匹配的内容。</p>';
+    }
+    function update(redraw=true) {
+      const checked=checkedKinds();
+      const lang=$("[name=lang]:checked").value,write=$("[name=write]:checked").value;
+      master.checked=checked.length===checks.length;
+      master.indeterminate=!!checked.length&&!master.checked;
+      const playable=items.filter(x=>lang==="en"||x.zh?.trim());
+      for(const k of content)$('[data-count="'+k+'"]').textContent=playable.filter(x=>x.kind===k).length;
+      eligible=playable.filter(x=>checked.includes(x.kind));
+      if(redraw)drawList();
+      picked=eligible.filter(x=>!excluded.has(x.id)).map(x=>x.id);
+      const n=picked.length;
+      $("[data-picked]").textContent=`已选 ${n} / ${eligible.length} 项`;
+      limit=write==="paper"?20:50;
+      count.disabled=all.checked;
+      count.parentElement.hidden=all.checked;
+      const groups=all.checked?Math.ceil(n/limit):1;
+      group.hidden=groups<=1;
+      if(group.options.length!==groups)group.innerHTML=Array.from({length:groups},(_,i)=>
+        `<option value="${i}">第 ${i+1} / ${groups} 组</option>`).join("");
+      const size=all.checked?Math.min(limit,n-Number(group.value)*limit):Math.min(n,limit,count.valueAsNumber);
+      $("[data-total]").textContent=!checked.length?"请至少选择一种听写内容。":
+        !eligible.length?"没有带中文释义的内容，请切换播放语言或学习范围。":
+        !n?"请勾选听写内容。":!count.validity.valid?"请输入 1 至 50 之间的整数。":
+        groups>1?`共 ${n} 题 · 本组 ${size} 题，按教材分组${$("[name=dictShuffle]").checked?"，组内乱序":""}`:
+        `本次听写 ${size} 题`;
+      $("[data-en=dictBegin]").disabled=!n||!count.validity.valid;
+      remembered={scopeKey,excluded,lang,write,checked:preferred,all:all.checked,count:count.value,shuffle:$("[name=dictShuffle]").checked};
+    }
+    function pick(ids,include) {
+      for(const id of ids)include?excluded.delete(id):excluded.add(id);
+      all.checked=true;
+      group.selectedIndex=0;
+    }
+    on.pickAll=()=>{pick(visible.map(x=>x.id),true);update();};
+    on.pickNone=()=>{pick(visible.map(x=>x.id),false);update();};
+    $("[data-find]").oninput=drawList;
+    count.oninput=()=>update(false);
+    $(".eng-dict").onchange=({target})=>{
+      if(target===master)for(const c of checks)c.checked=master.checked;
+      if(target===master||target.name==="dictKind")preferred=master===target||checks.every(c=>c.checked)?undefined:checkedKinds();
+      if(target.name==="dictItem")pick([target.value],target.checked);
+      if(target.name==="write"||target.name==="lang"||target.name==="dictKind")group.selectedIndex=0;
+      update(target===master||target.name==="dictKind"||target.name==="lang");
     };
+    update();
     on.dictBegin=()=>{
-      const kinds=Array.from(root.querySelectorAll("[name=dictKind]:checked"),el=>el.value);
-      if(!kinds.length) throw Error("请至少勾选一种听写内容。");
-      const count=$("[name=dictCount]");
-      if(!count.reportValidity()) return;
-      return start(configure({kinds,count:count.valueAsNumber,shuffle:$("[name=dictShuffle]").checked,minutes:undefined}));
+      if(!picked.length||!count.reportValidity())return;
+      const config=configure({kinds:checkedKinds(),count:all.checked?limit:count.valueAsNumber,
+        shuffle:remembered.shuffle,minutes:undefined});
+      if(!all.checked)return start({...config,items:picked});
+      // Partition before shuffling so each item appears in exactly one group.
+      const ids=picked,step=limit,total=Math.ceil(ids.length/step);
+      async function begin(index) {
+        const id=await start({...config,items:ids.slice(index*step,(index+1)*step),
+          book:home.book.id,units:home.units,lessons:home.lessons});
+        continuation=index+1<total?{id,label:`${index+2} / ${total}`,run:()=>begin(index+1)}:null;
+      }
+      return begin(Number(group.value));
     };
   }
   let continuous, reading, gap=20;
@@ -201,7 +286,7 @@ function englishDictation(ui) {
         <div class="eng-row">${suggestions.map(r=>`<span class="eng-chip">第 ${r.index+1} 题 ·
           ${r.correct==null?"不确定":r.correct?"可能正确":"需要再看"}</span>`).join("")}</div>`:
         `<small>${privacy}</small><div>${btn("suggest","请 AI 批改")}</div><p role="status" data-ai></p>`}
-      <div>${btn("resume","刷新批改状态",s.id)}</div></section>`);
+      <div class="eng-row">${nextGroup(s)}${btn("resume","刷新批改状态",s.id)}</div></section>`);
     // The upload is complete. Navigating away during AI review is safe.
     on.suggest=()=>{
       const b=$("[data-en=suggest]"),out=$("[data-ai]");
@@ -238,5 +323,5 @@ function englishDictation(ui) {
     on.listenAnswer=i=>{play({item:p.results[Number(i)].item,lang:"en"},false);};
     synchronize();
   }
-  return {language,options,configure,show,play,paper};
+  return {language,options,configure,show,play,paper,nextGroup};
 }

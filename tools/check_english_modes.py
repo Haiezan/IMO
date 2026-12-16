@@ -92,7 +92,7 @@ def check_modes(browser, database, base, password, snapshots):
                 choice.click()
         else:
             page.locator("[name=english]").fill(q["expected"])
-            page.locator("form button").click()
+            page.locator(".eng form button").click()
         expect(page.locator(".eng-feedback")).to_contain_text("记录" if mode in questions.SELF else "答对")
         button("next").click()
         expect(page.locator(".eng-results")).to_be_visible()
