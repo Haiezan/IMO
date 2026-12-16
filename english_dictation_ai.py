@@ -3,20 +3,23 @@ from contextlib import closing
 from http.client import HTTPConnection, HTTPException
 import json
 import re
+import sqlite3
 import threading
-import time
 from urllib.parse import urlsplit
 
 import ai_nodes
 import admin_console
 import english_questions
-from family_growth import Invalid
+import english_paper as paper
+from family_growth import Invalid, text_value
 from ink_vision import MODEL, URL
 import model_usage
 
 FEATURE = "英语纸上听写"
 WORKER = threading.Lock()
+ACTIVE = {}
 DAILY_PAGES = 12
+MARK_BATCH = 20
 MAX_REPLY = 128 * 1024
 SCHEMA = {
     "type":"object", "required":["lines"], "properties":{"lines":{
@@ -74,37 +77,78 @@ def read_page(photo, timeout):
         return lines
 
 
-def assess(qs, photos):
-    deadline = time.monotonic()+90
-    numbers = {}
-    for photo in photos:
-        remaining=deadline-time.monotonic()
-        if remaining<=0:
-            raise TimeoutError
-        for line in read_page(photo, remaining):
-            n=line["number"]
-            if 1<=n<=len(qs):
-                # A repeated number on the same or another sheet needs human review.
-                numbers[n] = None if n in numbers else line
-    results=[]
-    for index,q in enumerate(qs):
+def mark_batch(qs, offset, numbers):
+    for index,q in enumerate(qs,offset):
         line=numbers.get(index+1)
         heard=" ".join(line["text"].split()) if line else ""
         if len(heard)>400:
             heard=""
         valid=bool(re.search("[a-zA-Z]",heard)) and not re.search(r"[<>\[\]{}…]|\?\?|\.\.\.",heard)
         correct=english_questions.matches(q,heard) if line and line["clear"] and valid else None
-        results.append(dict(index=index,heard=heard,correct=correct))
-    return results
+        yield dict(index=index,heard=heard,correct=correct)
+
+
+def assess(qs, photos, before_page=None):
+    # One model request per physical page. A page can straddle any number of
+    # marking batches, and a duplicate on the last page invalidates an earlier line.
+    numbers = {}
+    for page,photo in enumerate(photos):
+        if before_page:
+            before_page(page)
+        for line in read_page(photo,90):
+            n=line["number"]
+            if 1<=n<=len(qs):
+                numbers[n] = None if n in numbers else line
+    return [mark for offset in range(0,len(qs),MARK_BATCH)
+            for mark in mark_batch(qs[offset:offset+MARK_BATCH],offset,numbers)]
+
+
+def process(db,actor,owner,key,version,pending,job=None):
+    def before_page(page):
+        # Stop using the photos if the parent has returned or graded the paper.
+        paper.waiting(paper.find(db,key),version)
+        job["page"]=page+1
+    with model_usage.account_scope(db,owner,FEATURE,track=True):
+        args=(pending["qs"],pending["photos"])
+        results=assess(*args,before_page) if job else assess(*args)
+    return paper.finish_ai(db,actor,owner,key,version,results)
+
+
+def background(path,actor,owner,key,version,pending,token,job):
+    try:
+        with closing(sqlite3.connect(path,timeout=15)) as db:
+            db.execute("PRAGMA foreign_keys=ON")
+            process(db,actor,owner,key,version,pending,job)
+    except (Invalid,OSError,HTTPException,ValueError,KeyError,TypeError,RecursionError,AttributeError,sqlite3.Error):
+        # No provisional results are written. The pending paper can be retried.
+        pass
+    finally:
+        ACTIVE.pop(token,None)
+        WORKER.release()
 
 
 def run(db,actor,owner,data):
-    import english_paper as paper
-
-    if not WORKER.acquire(blocking=False):
-        return 429, {"error":"AI 正在批改其他照片，请稍后重试。"}
+    release=False
     try:
-        key,version = data.get("id"),data.get("version")
+        key,version = text_value(data,"id",64),data.get("version")
+        paper.authorize(db,actor,owner,key)
+        path=db.execute("PRAGMA database_list").fetchone()[2]
+        token=(path,key,version)
+        # Read the job before the database: a worker commits its results before
+        # removing the entry. A poll racing completion can safely see either.
+        job=ACTIVE.get(token) if type(version) is int else None
+        p=paper.find(db,key)
+        paper.waiting(p,version)
+        # Retrying an upload must not spend another AI attempt.
+        if data.get("action")=="paperAIStatus" or (data.get("action")=="paperSubmit" and p["tries"]):
+            if p["ai"]:
+                return 200,dict(state="done")
+            return 200,dict(job) if job else dict(state="failed" if p["tries"] else "idle")
+        if job and data.get("background") is True:
+            return 200,dict(job)
+        release=WORKER.acquire(blocking=False)
+        if not release:
+            return 429, {"error":"AI 正在批改其他照片，请稍后重试。"}
         since = admin_console.period({"days":"1"})[0]
         calls = db.execute("""SELECT COUNT(*) FROM model_calls
                               WHERE owner=? AND feature=? AND finished>=?""",(owner,FEATURE,since)).fetchone()[0]
@@ -113,13 +157,26 @@ def run(db,actor,owner,data):
         status,pending = paper.begin_ai(db,actor,owner,key,version,budget=DAILY_PAGES-calls)
         if status!=200:
             return status,pending
+        if data.get("background") is True:
+            job=dict(state="running",page=1,pages=len(pending["photos"]))
+            ACTIVE[token]=job
+            worker=threading.Thread(target=background,daemon=True,
+                args=(path,actor,owner,key,version,pending,token,job))
+            try:
+                worker.start()
+            except RuntimeError:
+                ACTIVE.pop(token,None)
+                return 503,{"error":"未能开始批改，请稍后重试。"}
+            release=False  # The worker now owns the lock and its own connection.
+            return 200,dict(job)
         try:
-            with model_usage.account_scope(db,owner,FEATURE,track=True):
-                results=assess(pending["qs"],pending["photos"])
+            return process(db,actor,owner,key,version,pending)
         except (OSError,HTTPException,ValueError,KeyError,TypeError,RecursionError,AttributeError):
             return 503, {"error":"家庭 AI 暂时无法识别，照片已保存。可稍后重试或请家长批改。"}
-        return paper.finish_ai(db,actor,owner,key,version,results)
     except Invalid as exc:
         return exc.status, {"error":str(exc)}
+    except sqlite3.OperationalError:
+        return 503, {"error":"暂时无法读取批改状态，请稍后重试。"}
     finally:
-        WORKER.release()
+        if release:
+            WORKER.release()

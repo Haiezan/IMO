@@ -9,7 +9,8 @@ from admin_console import audit, rows
 from family_growth import Invalid, busy_response, choice, integer, require, text_value
 from homework import prepare_photo
 
-MAX_ITEMS = 20
+MAX_PHOTOS = 12
+MAX_UPLOAD = MAX_PHOTOS * 1_600_000 + 16_384
 MAX_PENDING = 5
 MAX_PENDING_TOTAL = 64
 ADMIN_ACTIONS = {"papers","paperDetail","paperGrade","paperReturn","paperDiscard"}
@@ -119,9 +120,8 @@ def grade_of(db,owner):
 
 
 def pictures(values):
-    require(isinstance(values,list) and 1<=len(values)<=3 and all(isinstance(x,str) for x in values),
-            "请上传一至三张听写照片。")
-    require(sum(map(len,values))<=2800000,"照片太大，请压缩后上传。",413)
+    require(isinstance(values,list) and 1<=len(values)<=MAX_PHOTOS and all(isinstance(x,str) for x in values),
+            f"请上传 1 至 {MAX_PHOTOS} 张听写照片。")
     try:
         packed = [prepare_photo(value) for value in values]
     except ImportError:
@@ -130,7 +130,7 @@ def pictures(values):
         raise Invalid(400,"请上传清晰的 JPEG 照片，最长边不超过 2400 像素。") from None
     photos,keys = zip(*packed)
     require(len(set(keys))==len(keys),"请去掉重复的照片。")
-    require(sum(map(len,photos))<=2400000,"照片太大，请压缩后上传。",413)
+    require(sum(map(len,photos))<=MAX_PHOTOS*1_600_000,"照片太大，请压缩后上传。",413)
     return photos,hashlib.sha256("".join(keys).encode()).hexdigest()
 
 
@@ -153,7 +153,7 @@ def submit(db,owner,data):
             return view(ctx,s)
         current(p,version)
         require(p["status"] in ("writing","returned") and p["position"]==s["total"],
-                "请先完成听写，再提交整组照片。",409)
+                "请先完成听写，再提交整卷照片。",409)
         total,own = db.execute("""SELECT count(*),coalesce(sum(s.owner=?),0)
             FROM english_papers p JOIN english_sessions s ON s.id=p.session
             WHERE p.status='pending'""",(owner,)).fetchone()
@@ -257,7 +257,7 @@ def grade_paper(ctx,s,data):
     from english_engine import record
     marks = data.get("marks")
     require(isinstance(marks,list) and len(marks)==s["total"] and s["cursor"]==0,
-            "请对照照片逐题批改，再提交整组结果。")
+            "请对照照片逐题批改，再提交整卷结果。")
     ms,extra = divmod(s["paper"]["ms"],len(marks))
     for i,mark in enumerate(marks):
         require(isinstance(mark,dict) and type(mark.get("correct")) is bool,"请为每题选择对错。")

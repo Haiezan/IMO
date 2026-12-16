@@ -67,7 +67,35 @@ class PaperTests(unittest.TestCase):
         self.start(mode="dictation",paper=1,status=400)
         self.start(mode="spell",paper=True,status=400)
         self.start(mode="dictation",kinds=["text"],status=409)
-        self.assertEqual(self.start(mode="dictation",paper=True,units=[],count=100)["total"],20)
+        self.assertEqual(self.start(mode="dictation",paper=True,units=[],count=100)["total"],90)
+
+    def test_whole_book_single_paper_and_one_final_grade(self):
+        self.publish("gz-5a")
+        self.call("select",book="gz-5a",rangeMode="all",units=[])
+        ids=[x["id"] for x in self.call("list")["items"] if x["kind"]!="text"][1:]
+        self.assertGreater(len(ids),100)
+        self.start(mode="dictation",items=ids,count=len(ids),status=400)
+        s=self.start(mode="dictation",paper=True,items=ids,count=len(ids),shuffle=False)
+        self.assertEqual(s["total"],len(ids))
+        for idx in (19,20,99,100,len(ids)-1):
+            s=self.move(s,idx)
+            self.assertEqual(s["question"]["item"]["id"],ids[idx])
+            self.assertEqual(self.call("resume",id=s["id"])["index"],idx)
+        s=self.move(s,len(ids))
+        photos=[photo((i*20,10,20)) for i in range(12)]
+        args=dict(id=s["id"],version=s["paper"]["version"])
+        self.call("paperSubmit",**args,photos=photos+[photo()],status=400)
+        pending=self.call("paperSubmit",**args,photos=photos)
+        self.assertEqual(len(self.review("paperDetail",pending)["photos"]),12)
+        marks=[dict(correct=True)]*len(ids)
+        self.review("paperGrade",pending,marks=marks[:20],status=400)
+        self.assertEqual(self.call("home")["today"]["done"],0)
+        for _ in range(2):
+            self.review("paperGrade",pending,marks=marks)
+        graded=self.call("resume",id=s["id"])
+        self.assertEqual(graded["summary"]["correct"],len(ids))
+        self.assertEqual([r["index"] for r in graded["paper"]["results"]],list(range(len(ids))))
+        self.assertEqual(self.review("paperDetail",graded)["photos"],[])
 
     def test_unlimited_budget_is_locked_for_keyboard_and_paper(self):
         parent = ("parent","parent",True,3)

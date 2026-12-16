@@ -10,11 +10,11 @@ function englishDictation(ui) {
   const options=()=>`<div data-dictation class="eng-dict eng-stack">
     ${choices("lang","播放语言",language)}
     ${choices("write","作答方式",{keyboard:"键盘输入",paper:"纸笔拍照"})}
-    <small>每题自动读 3 遍，答案写英文。键盘逐题批改，纸笔每组最多 20 题，可请 AI 帮忙批改。</small></div>`;
+    <small>每题自动读 3 遍，答案写英文。键盘逐题批改，纸笔连续编号，写完一次交卷，可请 AI 分批批改。</small></div>`;
   function configure(config) {
     const paper=$("[name=write]:checked").value==="paper";
     return {...config,mode:"dictation",lang:$("[name=lang]:checked").value,paper,
-      kinds:config.kinds.filter(k=>k!=="text"),count:Math.min(paper?20:50,config.count)};
+      kinds:config.kinds.filter(k=>k!=="text")};
   }
   let remembered, continuation;
   function nextGroup(s) {
@@ -94,17 +94,20 @@ function englishDictation(ui) {
       picked=eligible.filter(x=>!excluded.has(x.id)).map(x=>x.id);
       const n=picked.length;
       $("[data-picked]").textContent=`已选 ${n} / ${eligible.length} 项`;
-      limit=write==="paper"?20:50;
+      const paper=write==="paper";
+      limit=paper?Math.max(50,items.length):50;
+      count.max=limit;
       count.disabled=all.checked;
       count.parentElement.hidden=all.checked;
-      const groups=all.checked?Math.ceil(n/limit):1;
+      const groups=all.checked&&!paper?Math.ceil(n/limit):1;
       group.hidden=groups<=1;
       if(group.options.length!==groups)group.innerHTML=Array.from({length:groups},(_,i)=>
         `<option value="${i}">第 ${i+1} / ${groups} 组</option>`).join("");
       const size=all.checked?Math.min(limit,n-Number(group.value)*limit):Math.min(n,limit,count.valueAsNumber);
       $("[data-total]").textContent=!checked.length?"请至少选择一种听写内容。":
         !eligible.length?"没有带中文释义的内容，请切换播放语言或学习范围。":
-        !n?"请勾选听写内容。":!count.validity.valid?"请输入 1 至 50 之间的整数。":
+        !n?"请勾选听写内容。":!count.validity.valid?`请输入 1 至 ${limit} 之间的整数。`:
+        paper?`整卷 ${size} 题 · 连续编号，统一交卷`:
         groups>1?`共 ${n} 题 · 本组 ${size} 题，按教材分组${$("[name=dictShuffle]").checked?"，组内乱序":""}`:
         `本次听写 ${size} 题`;
       $("[data-en=dictBegin]").disabled=!n||!count.validity.valid;
@@ -131,7 +134,7 @@ function englishDictation(ui) {
       if(!picked.length||!count.reportValidity())return;
       const config=configure({kinds:checkedKinds(),count:all.checked?limit:count.valueAsNumber,
         shuffle:remembered.shuffle,minutes:undefined});
-      if(!all.checked)return start({...config,items:picked});
+      if(config.paper||!all.checked)return start({...config,items:picked,count:all.checked?picked.length:config.count});
       // Partition before shuffling so each item appears in exactly one group.
       const ids=picked,step=limit,total=Math.ceil(ids.length/step);
       async function begin(index) {
@@ -197,7 +200,7 @@ function englishDictation(ui) {
       <div class="eng-focus atlas-panel">
         <small>${language[p.lang]} · ${kinds[s.question.item.kind]}</small>
         <h2 class="eng-big">第 ${n} 题</h2>
-        <p>在纸上写好题号 ${n}，再写英文答案。</p>
+        <p>在纸上写好题号 ${n}，再写英文答案。换页后接着编号。</p>
         <div class="eng-row eng-center">${btn("play","▶ 重听",".94")}${btn("play","慢速播放",".72")}
           ${btn("silence","停止","","textbtn")}</div><small data-voice></small>
         ${n<s.total?`<div class="eng-row eng-center">
@@ -239,7 +242,8 @@ function englishDictation(ui) {
     screen(head("拍照交卷",back())+`<section class="eng-session atlas-panel eng-stack">
       ${p.status==="returned"?"<h2>请重新提交</h2>"+note(p):""}
       <div class="eng-row"><b>共 ${s.total} 题</b>${btn("move","回去重听",s.total-1,"textbtn")}</div>
-      <p>只拍答案和题号，避开姓名、人脸。按页码顺序添加，最多 3 张。</p>
+      <p>请拍清题号 1 至 ${s.total} 和答案，避开姓名、人脸。按顺序添加，最多 12 张，最后一次交卷。</p>
+      <small>建议每张拍约 20 题，跨页连续编号。AI 在后台逐张识别，按题号合并批改建议。</small>
       <div class="eng-row">
         <button type="button" class="media-picker outline" data-camera>拍照</button>
         <button type="button" class="media-picker outline" data-gallery data-multiple>从相册选择</button></div>
@@ -253,17 +257,15 @@ function englishDictation(ui) {
       previews.innerHTML=photos.map((url,i)=>`<figure><img src="${url}" alt="答案第 ${i+1} 张">
         <figcaption>第 ${i+1} 张 ${btn("removePhoto","移除",i,"textbtn")}</figcaption></figure>`).join("");
       root.querySelectorAll('[data-en="submitPaper"]').forEach(b=>b.disabled=!photos.length);
-      disablePickers(photos.length===3);
+      disablePickers(photos.length===12);
     };
     on.removePhoto=i=>{photos.splice(Number(i),1);draw();};
     const disablePickers=bindPhotoPickers($("[data-camera]").closest(".eng-row"),files=>task(async()=>{
-      if(files.length+photos.length>3)throw Error("最多添加 3 张照片。");
+      if(files.length+photos.length>12)throw Error("最多添加 12 张照片。");
       for(const file of files){
         if(file.size>24*1024*1024)throw Error("照片太大了。请裁剪到纸面范围后重试。");
         const url=await compressDraft(file);
         if(!previews.isConnected)return;
-        if(photos.reduce((n,p)=>n+p.length,url.length)>2800000)
-          throw Error("合起来太大了。可以先裁剪照片，或重新拍照。");
         photos.push(url);
         draw();
       }
@@ -271,10 +273,9 @@ function englishDictation(ui) {
     draw();
     on.submitPaper=async method=>{
       if(!photos.length)return;
-      const r=await api("paperSubmit",{id:s.id,version:p.version,photos,ms:draft.ms});
+      const r=await api("paperSubmit",{id:s.id,version:p.version,photos,ms:draft.ms,askAI:method==="ai"});
       photos.length=0;
       paper(r);
-      if(method==="ai"&&r.paper.status==="pending"&&!r.paper.ai?.length)on.suggest();
     };
   }
   function pending(s) {
@@ -286,25 +287,39 @@ function englishDictation(ui) {
         <div class="eng-row">${suggestions.map(r=>`<span class="eng-chip">第 ${r.index+1} 题 ·
           ${r.correct==null?"不确定":r.correct?"可能正确":"需要再看"}</span>`).join("")}</div>`:
         `<small>${privacy}</small><div>${btn("suggest","请 AI 批改")}</div><p role="status" data-ai></p>`}
-      <div class="eng-row">${nextGroup(s)}${btn("resume","刷新批改状态",s.id)}</div></section>`);
-    // The upload is complete. Navigating away during AI review is safe.
-    on.suggest=()=>{
-      const b=$("[data-en=suggest]"),out=$("[data-ai]");
-      if(!b||b.disabled)return;
+      <div class="eng-row">${btn("resume","刷新批改状态",s.id)}</div></section>`);
+    if(suggestions.length)return;
+    const b=$("[data-en=suggest]"),out=$("[data-ai]"),args={id:s.id,version:p.version};
+    async function monitor(job) {
+      if(!out.isConnected)return;
       b.disabled=true;
-      out.textContent="学习主机正在识别。可以稍后在听写记录查看。";
-      api("paperAI",{id:s.id,version:p.version}).then(()=>{
-        if(out.isConnected) {
-          out.textContent="已收到结果。点击刷新查看。";
-          task(()=>on.resume(s.id));
+      try {
+        job??=await api("paperAIStatus",args);
+        if(!out.isConnected)return;
+        if(job.state==="running"){
+          out.textContent=`后台识别第 ${job.page} / ${job.pages} 张，完成后合并全卷。可以离开，稍后在听写记录查看。`;
+          setTimeout(()=>monitor(),1500);
+          return;
         }
-      }).catch(e=>{
+        if(job.state==="done"){
+          out.textContent="已收到结果。点击刷新查看。";
+          return task(()=>on.resume(s.id));
+        }
+        if(job.state==="failed"||job.error)throw Error(job.error||"家庭 AI 暂时无法识别。");
+        b.disabled=false;
+      }catch(e){
         if(!out.isConnected)return;
         b.disabled=false;
         b.textContent="重试 AI 批改";
-        out.textContent="已提交给家长。AI 暂时未能给出建议，家长仍可批改。"+e.message;
-      });
+        out.textContent="已交卷，家长仍可批改。"+e.message;
+      }
+    }
+    on.suggest=async()=>{
+      b.disabled=true;
+      try{await monitor(await api("paperAI",{...args,background:true}));}
+      catch(e){b.disabled=false;out.textContent=e.message;}
     };
+    monitor(p.job);
   }
   function graded(s) {
     const {summary:a,paper:p}=s;

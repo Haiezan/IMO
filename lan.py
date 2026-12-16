@@ -694,17 +694,20 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             size = int(self.headers.get("Content-Length", "0"))
             limit = 8192 if self.path == "/api/guess" else 3_000_000
-            if self.path == "/api/homework" and size > limit:
+            large_paper = self.path == "/api/english" and size > limit
+            if large_paper or (self.path == "/api/homework" and size > limit):
                 with closing(connect(self.server.database)) as db:
                     account = self.account(db)
                     if not account or account[2]:
                         return self.reply(403, {})
-                limit = homework.LEGACY_VIDEO_JSON_LIMIT
+                limit = english_api.english_paper.MAX_UPLOAD if large_paper else homework.LEGACY_VIDEO_JSON_LIMIT
             if not 0 < size <= limit:
                 return self.reply(413, {})
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError
+            if large_paper and data.get("action")!="paperSubmit":
+                return self.reply(413, {})
         except (ValueError, UnicodeError, RecursionError):
             return self.reply(400, {})
         with closing(connect(self.server.database)) as db:

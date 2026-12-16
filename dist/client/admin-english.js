@@ -487,10 +487,21 @@ const englishView = (() => {
     apply(ai);
     if(!ai.length&&valid){
       const state=node("p","可直接手动批改，也可请家庭主机识别。");
-      retryBox.append(state,action("请 AI 识别",async()=>{
-        state.textContent="正在识别，可继续手动批改。";
+      const retry=node("button","请 AI 识别");
+      retryBox.append(state,retry);
+      async function monitor(start=false){
+        if(!retryBox.isConnected)return;
+        retry.disabled=true;
         try{
-          await request("paperAI",args);
+          const job=await request(start?"paperAI":"paperAIStatus",{...args,background:true});
+          if(!retryBox.isConnected)return;
+          if(job.state==="running"){
+            state.textContent=`正在后台识别第 ${job.page} / ${job.pages} 张，可继续手动批改。`;
+            setTimeout(()=>monitor(),1500);
+            return;
+          }
+          if(job.state==="idle"){retry.disabled=false;return;}
+          if(job.state==="failed")throw Error("家庭 AI 暂时无法识别，可稍后重试。");
           const updated=await request("paperDetail",query);
           if(!view.isConnected)return;
           if(updated.paper.version!==args.version||updated.paper.status!=="pending"||updated.paper.expired){
@@ -499,8 +510,10 @@ const englishView = (() => {
           if(!updated.ai.length)throw Error("未读出答案。");
           apply(updated.ai);
           retryBox.replaceChildren(node("p","已更新 AI 建议，手动批改的题目已保留。"));
-        }catch(e){state.textContent=e.message+" 可继续手动批改。";}
-      }));
+        }catch(e){retry.disabled=false;state.textContent=e.message+" 可继续手动批改。";}
+      }
+      retry.onclick=()=>monitor(true);
+      monitor();
     }
   }
   async function papers(view,p,students,books){

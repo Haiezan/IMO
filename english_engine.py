@@ -497,9 +497,8 @@ def plan(ctx, data):
     shuffle = boolean(data,"shuffle",True)
     daily = filter_by == "daily"
     today = progress.daily_counts(ctx,1)[0]
-    count = integer(fields,"count",1,100)
-    if on_paper:
-        count = min(paper.MAX_ITEMS,count)
+    # Keep one numbered plan for the entire paper, including a whole textbook.
+    count = integer(fields,"count",1,max(100,len(ctx.items)) if on_paper else 100)
     if daily or "minutes" in data:
         minutes = integer(data,"minutes",1,60) if "minutes" in data else cfg["minutes"]
         count = min(count,max(1,int(minutes*60 / seconds_per_item(ctx,today))))
@@ -870,7 +869,7 @@ def command(ctx,data,action):
             return view(ctx,current)
         if action=="paperMove":
             return paper.move(ctx,current,data)
-        require(not current["paper"],"纸笔听写请整组拍照交给家长。",403)
+        require(not current["paper"],"纸笔听写请整卷拍照交给家长。",403)
         return (hint if action=="hint" else advance)(ctx,current,data)
     if action=="list":
         return listing(ctx,data)

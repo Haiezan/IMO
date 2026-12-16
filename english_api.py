@@ -142,7 +142,7 @@ def admin(db, actor, data):
     action = data.get("action")
     if action in english_paper.ADMIN_ACTIONS:
         return english_paper.admin(db,actor,data)
-    if action == "paperAI":
+    if action in ("paperAI","paperAIStatus"):
         return english_dictation_ai.run(db,actor,data.get("owner"),data)
     if action == "overview":
         students = admin_console.rows(db, """SELECT id,name,grade FROM parent_student_labels
@@ -282,12 +282,19 @@ def respond(handler, db, account, data):
             return speech(handler, db, uid, grade, data)
         elif handler.path.endswith("/hear"):
             return hear(handler, data)
-        elif data.get("action") == "paperAI":
+        elif data.get("action") in ("paperAI","paperAIStatus"):
             result = english_dictation_ai.run(db,uid,uid,data)
         elif data.get("action") == "coach":
             result = 200, english_coach.advise(db, uid, grade)
         else:
             result = engine.handle(db, uid, grade, data)
+            if result[0]==200 and data.get("action")=="paperSubmit" and data.get("askAI") is True:
+                # Submission is already committed. Inference must survive navigation
+                # and can fail independently of the parent's access to the paper.
+                sheet=result[1]["paper"]
+                if not sheet["ai"]:
+                    _,sheet["job"]=english_dictation_ai.run(db,uid,uid,dict(
+                        action="paperSubmit",id=result[1]["id"],version=sheet["version"],background=True))
     except (TypeError, KeyError, OverflowError, UnicodeError, RecursionError, sqlite3.ProgrammingError):
         return handler.reply(400, {"error":"参数格式无效，请检查后重试。"})
     except ValueError as exc:

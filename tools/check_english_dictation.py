@@ -1,10 +1,13 @@
-"""Verify the dictation picker and non-overlapping groups on a temporary family site."""
+"""Verify keyboard groups and a single continuous paper on a temporary family site."""
 from contextlib import closing
 import json
+import sys
+from unittest.mock import patch
 
 from check_english_ui import expect, lan, login, main
 from check_english_paper import picture, stub_speech
 import english_catalog as catalog
+import english_dictation_ai as ai
 
 
 def check_dictation(browser, database, base, password, snapshots):
@@ -20,6 +23,17 @@ def check_dictation(browser, database, base, password, snapshots):
     errors = []
     page.on("pageerror", lambda e:errors.append(str(e)))
     stub_speech(page)
+    if sys.platform=="win32" and browser.browser_type.name=="webkit":
+        # Playwright's Windows WebKit rejects even a silent WAV with MEDIA_ERR_SRC_NOT_SUPPORTED.
+        # Exercise the timer and session transitions here. Chromium plays the actual WAVs.
+        page.add_init_script("""window.Audio=class {
+            pause(){clearTimeout(this.timer);}
+            play(){
+                this.pause();
+                this.timer=setTimeout(()=>this.onended?.(),120);
+                return Promise.resolve();
+            }
+        }""")
     login(page, base+"/english", "english-student", password)
     panel = page.locator(".eng")
 
@@ -109,19 +123,43 @@ def check_dictation(browser, database, base, password, snapshots):
     button("home").click()
     button("dictation").click()
     panel.locator("[name=write][value=paper]").check()
-    groups = panel.locator("[data-group]")
-    groups.select_option("3")
-    expect(panel.locator("[data-total]")).to_contain_text("本组 20 题")
+    expect(panel.locator("[data-group]")).to_be_hidden()
+    expect(panel.locator("[data-total]")).to_contain_text("整卷 90 题")
+    page.set_viewport_size({"width":360,"height":850})
+    if snapshots:
+        panel.screenshot(path=snapshots/"paper-all.png")
     paper = plan()
-    assert len(paper)==20
-    button("move",20).click()
+    assert sorted(paper)==sorted(x["id"] for x in items)
+    for n in range(1,20):
+        button("move",n).press("Enter")
+    expect(panel.locator(".eng-session h2")).to_have_text("第 20 题")
+    panel.locator("[data-gap]").select_option("10")
+    button("continuous").click()
+    expect(panel.locator(".eng-session h2")).to_have_text("第 21 题",timeout=22000)
+    expect(button("continuous")).to_have_attribute("aria-pressed","true")
+    button("continuous").click()
+    page.reload()
+    button("resume").first.click()
+    expect(panel.locator(".eng-top b")).to_have_text("21 / 90")
+    button("move",90).click()
+    button("move",89).click()
+    expect(panel.locator(".eng-session h2")).to_have_text("第 90 题")
+    button("move",90).click()
     page.evaluate("window.showOpenFilePicker=undefined")
     with page.expect_file_chooser() as chooser:
         panel.get_by_role("button", name="从相册选择", exact=True).click()
-    chooser.value.set_files(picture("sample.png","1. test"))
-    button("submitPaper","parent").click()
-    last = plan("dictNext")
-    assert sorted(paper+last)==sorted(x["id"] for x in items[60:])
+    chooser.value.set_files([picture(f"{n}.png",f"{n}. test") for n in (1,21,41,61,81)])
+    expect(panel.locator(".eng-photos img")).to_have_count(5)
+    with patch.object(ai,"read_page",return_value=[]) as read:
+        button("submitPaper","ai").click()
+        expect(panel).to_contain_text("待家长确认 · 90 题")
+        expect(panel.locator(".eng-chip")).to_have_count(90)
+        expect(panel.locator(".eng-chip").last).to_contain_text("第 90 题")
+        expect(button("dictNext")).to_have_count(0)
+        assert read.call_count==5
+    with closing(lan.connect(database)) as db:
+        assert db.execute("SELECT status,tries FROM english_papers").fetchall()==[("pending",1)]
+        assert db.execute("SELECT count(*) FROM english_paper_photos").fetchone()==(5,)
     assert not errors, errors
     context.close()
 

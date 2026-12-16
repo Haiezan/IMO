@@ -2,6 +2,7 @@
 import json
 import io
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 from contextlib import closing
@@ -233,6 +234,61 @@ class EnglishHTTP(unittest.TestCase):
         self.assertEqual(self.post("resume",id=key)["summary"]["done"],1)
         with closing(lan.connect(self.database)) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM english_paper_photos").fetchone()[0],0)
+
+    def test_long_paper_background_progress_and_stale_work(self):
+        import base64
+        from PIL import Image
+        self.publish()
+        ai=english_api.english_dictation_ai
+        photos=[]
+        for _ in range(4):
+            buf=io.BytesIO()
+            Image.effect_noise((1000,900),75).save(buf,"JPEG",quality=88)
+            photos.append("data:image/jpeg;base64,"+base64.b64encode(buf.getvalue()).decode())
+        self.assertGreater(sum(map(len,photos)),3_000_000)
+        self.post("home",photos=photos,code=413)
+        for stale in (False,True):
+            s=self.post("start",mode="dictation",units=[],paper=True,count=65,requestId=f"paper-many-{stale}")
+            key=s["id"]
+            s=self.post("paperMove",id=key,version=0,index=65)
+            args=dict(id=key,version=s["paper"]["version"]+1)
+            entered,release=threading.Event(),threading.Event()
+            def read(photo,timeout):
+                page=reader.call_count
+                if page==2:
+                    entered.set()
+                    if not release.wait(10):
+                        raise TimeoutError
+                return [dict(number=n,text="answer",clear=True) for n in range(20*page-19,20*page+1)]
+            with patch.object(ai,"read_page",side_effect=read) as reader:
+                try:
+                    pending=self.post("paperSubmit",id=key,version=s["paper"]["version"],photos=photos,askAI=True)
+                    self.assertEqual(pending["paper"]["job"]["state"],"running")
+                    self.assertTrue(entered.wait(3))
+                    state=self.post("paperAIStatus",**args)
+                    self.assertEqual(state,dict(state="running",page=2,pages=4))
+                    self.assertEqual(self.post("paperAI",True,background=True,**args),state)
+                    self.post("paperAIStatus",owner="someone-else",code=403,**args)
+                    self.assertEqual(self.post("paperDetail",True,**args)["ai"],[])
+                    if stale:
+                        self.post("paperReturn",True,**args)
+                finally:
+                    release.set()
+                    self.assertTrue(ai.WORKER.acquire(timeout=5))
+                    ai.WORKER.release()
+            detail=self.post("paperDetail",True,**args)
+            if stale:
+                self.assertEqual(reader.call_count,2)
+                self.assertEqual((detail["ai"],detail["photos"]),([],[]))
+                self.post("paperAIStatus",code=409,**args)
+            else:
+                self.assertEqual(reader.call_count,4)
+                self.assertEqual(self.post("paperAIStatus",**args)["state"],"done")
+                self.assertEqual(len(detail["ai"]),65)
+                self.assertEqual(detail["ai"][64]["heard"],"answer")
+                resumed=self.post("resume",id=key)
+                self.assertNotIn("heard",resumed["paper"]["ai"][64])
+                self.assertEqual(resumed["summary"]["done"],0)
 
     def test_coach_limits_and_validation(self):
         self.publish()

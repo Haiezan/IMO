@@ -14,6 +14,22 @@ def line(number,text,clear=True):
 
 
 class DictationAI(unittest.TestCase):
+    def test_global_numbers_cross_page_and_batch_boundaries(self):
+        qs=[question("word") for _ in range(103)]
+        pages=[[line(1,"word"),line(20,"word"),line(21,"bad")],
+               [line(19,"word"),line(40,"word"),line(100,"word")],
+               [line(1,"repeat"),line(41,"word",False),line(103,"word"),line(104,"extra")]]
+        with patch.object(ai,"read_page",side_effect=pages) as read, \
+             patch.object(ai,"mark_batch",wraps=ai.mark_batch) as batches:
+            marks=ai.assess(qs,["a","b","c"])
+        self.assertEqual([call.args for call in read.call_args_list],[("a",90),("b",90),("c",90)])
+        self.assertEqual([(len(c.args[0]),c.args[1]) for c in batches.call_args_list],
+                         [(20,0),(20,20),(20,40),(20,60),(20,80),(3,100)])
+        self.assertEqual([m["index"] for m in marks],list(range(103)))
+        self.assertEqual([m["index"]+1 for m in marks if m["correct"]],[19,20,40,100,103])
+        self.assertEqual([m["index"]+1 for m in marks if m["correct"] is False],[21])
+        self.assertEqual(marks[0]["heard"],"")
+
     def test_numbering_uncertainty_spelling_and_duplicates(self):
         qs=[question(s) for s in ["color","go to school","red","I like rice.","orange","big","lake"]]
         pages=[[line(2,"go to scool"),line(1,"colour"),line(6,"b[i]g")],
@@ -24,6 +40,20 @@ class DictationAI(unittest.TestCase):
         self.assertEqual(marks[1]["heard"],"go to scool")
         self.assertEqual(marks[-1]["heard"],"")
 
+    @patch.object(ai.ai_nodes,"POOL")
+    def test_family_nodes_get_one_photo_per_request_without_answers(self,pool):
+        pool.chat.side_effect=[dict(message=dict(content=json.dumps({"lines":[line(n,"seen")]}))) for n in (1,21)]
+        photos=["data:image/jpeg;base64,"+s for s in ("page1","page2")]
+        marks=ai.assess([question("secret key")]*21,photos)
+        self.assertEqual([m["index"] for m in marks if m["correct"] is False],[0,20])
+        self.assertEqual(len(pool.chat.call_args_list),2)
+        for call,photo in zip(pool.chat.call_args_list,["page1","page2"]):
+            body,timeout=call.args
+            self.assertEqual(body["messages"][0]["images"],[photo])
+            self.assertNotIn("secret key",json.dumps(body))
+            self.assertEqual(timeout,90)
+
+    @patch.object(ai.ai_nodes,"POOL",None)
     @patch.object(ai,"HTTPConnection")
     def test_no_answers_or_metadata_sent_and_no_redirects(self, connection):
         response=connection.return_value.getresponse.return_value
@@ -44,6 +74,7 @@ class DictationAI(unittest.TestCase):
             ai.read_page(photo,2)
         self.assertEqual(connection.call_count,2)
 
+    @patch.object(ai.ai_nodes,"POOL",None)
     @patch.object(ai,"HTTPConnection")
     def test_reject_invalid_response_types_and_truncated_output(self,connection):
         response=connection.return_value.getresponse.return_value

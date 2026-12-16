@@ -73,8 +73,8 @@ const englishPractice = (() => {
     async function api(action,data={}) {
       const request = new AbortController(), stop = () => request.abort();
       controller.signal.addEventListener("abort",stop);
-      const background=action==="paperAI";
-      const timer=setTimeout(stop,background?110000:action==="paperSubmit"?45000:18000);
+      const background=action==="paperAI"||action==="paperAIStatus";
+      const timer=setTimeout(stop,action==="paperSubmit"?120000:18000);
       const loading=background?null:setTimeout(()=>status(action==="paperSubmit"?"正在上传照片…":"正在连接学习空间…"),500);
       try {
         const r = await fetch("/api/english",{method:"POST",headers:{"Content-Type":"application/json"},
