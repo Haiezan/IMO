@@ -80,7 +80,7 @@ def heartbeat(db, owner, grade, client, activity, stop):
         known = clock_source(db, owner, client)
         if known and known[0] == grade:
             activity = known[1]
-    if activity in ("skyline-district", "skyline-tower", "chase", "metro"):
+    if activity in ("skyline-district", "skyline-tower", "chase"):
         # A late pulse from the previous mode must not take over this tab's current clock.
         if clock_source(db, owner, client) != (grade, activity):
             return
