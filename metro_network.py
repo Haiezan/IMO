@@ -1,0 +1,429 @@
+"""Construction, routing and train service. Only plans, never balances, come from clients."""
+from heapq import heappop, heappush
+from math import ceil
+import re
+from metro_city import dist, wet, integer, calendar
+from park_rules import require
+from metro_ops import MODES, mountain
+
+
+def edge(s, a, b):
+    p, q = s["places"][a], s["places"][b]
+    length = dist(p, q)
+    n = ceil(length/8)
+    crosses = any(wet(s, p["x"]+(q["x"]-p["x"])*i/n, p["y"]+(q["y"]-p["y"])*i/n) for i in range(1, n))
+    return length, crosses
+
+
+def pairs(line):
+    stops = line["stops"]
+    return list(zip(stops, stops[1:]+(stops[:1] if line["loop"] else [])))
+
+
+def service(s, line):
+    ids = line["stops"]
+    if line["express"]:
+        ids = [a for i, a in enumerate(ids) if i%2 == 0 or i == len(ids)-1 or
+               s["places"][a]["hub"] or s["places"][a]["kind"] in (5, 10)]
+    return ids
+
+
+def pay(s, cost, **resources):
+    if s["mode"] != "sandbox":
+        require(s["cash"] >= cost, "资金不足，请缩短线路或等待补贴。")
+        for key, n in resources.items():
+            require(s[key] >= n, "工程资源不足，请等待下一笔补贴。")
+            s[key] -= n
+        s["cash"] -= cost
+    s["spent"] += cost
+
+
+def find_line(s, key):
+    line = next((l for l in s["lines"] if l["id"] == key), None)
+    require(line is not None, "线路已变更，请重新选择。")
+    return line
+
+
+def ticket(g):
+    # Pre-v2 saves grouped passengers and lacked a ticket. Preserve group counts.
+    if len(g) == 9 or not isinstance(g[9], dict):
+        g.insert(9, dict(origin=g[0], ride=0, patience=125, number=0))
+    return g[9]
+
+
+def evacuate(s, line):
+    for train in line["trains"]:
+        for g in train["riders"]:
+            ticket(g)
+            g[0], g[4], g[7], g[8] = train["at"], s["t"], 0, s["t"]+1
+            s["wait"].append(g[:10])
+    line["trains"] = []
+
+
+def station(s, d):
+    op = d.get("action")
+    if op == "station":
+        x, y = integer(d.get("x"), 20, 980), integer(d.get("y"), 25, 635)
+        p = dict(x=x, y=y, cap=24, kind=integer(d.get("kind",-1),-1,10) if s["mode"]=="sandbox" else -1, name="新站"+str(len(s["places"])+1),
+                 born=s["t"], hub=False, built=True, jam=0)
+        require(len(s["places"]) < 300 and not wet(s, x, y) and all(dist(p, q) >= 36 for q in s["places"]),
+                "请在空旷陆地建站，最多 300 个地点。")
+        pay(s, 60)
+        s["places"].append(p)
+        return
+    a = integer(d.get("stop"), 0, len(s["places"])-1)
+    p = s["places"][a]
+    if op == "build":
+        require(not p["built"], "车站已经建成。")
+        pay(s, 60)
+        p["built"] = True
+        return
+    require(p["built"], "请先建站或接入线路。")
+    if op == "hub":
+        require(not p["hub"] and sum(a in l["stops"] for l in s["lines"]) >= 2, "请先让两条线路共用此站。")
+        pay(s, 85 if 12 in s["research"] else 135)
+        p["hub"] = True
+        p["cap"] += 16
+        for line in s["lines"]:
+            if line["express"] and a in line["stops"]:
+                evacuate(s, line)
+    elif op == "expand":
+        require(p["cap"] < 120, "车站已达最大规模。")
+        pay(s, 55 if 10 in s["research"] else 90)
+        p["cap"] += 16
+    else:
+        require(not any(a in l["stops"] for l in s["lines"]), "请先在各线路中移除此站。")
+        p.update(built=False, hub=False, jam=0, cap=24)
+
+
+def build_line(s, d):
+    old = find_line(s, d["id"]) if d.get("id") else None
+    stops = d.get("stops")
+    require(isinstance(stops, list) and 2 <= len(stops) <= 40 and
+            all(type(a) is int and 0 <= a < len(s["places"]) for a in stops) and
+            len(set(stops)) == len(stops), "每线选 2 至 40 个不同站点。")
+    require(old or len(s["lines"]) < (40 if s["mode"]=="sandbox" else s["maxLines"]), "线路额度已用完，请等下一次补给。")
+    mode = d.get("mode","地铁")
+    require(isinstance(mode,str) and mode in MODES,"请选择交通方式。")
+    heights = d.get("heights",[0]*len(stops))
+    require(isinstance(heights,list) and len(heights)==len(stops)
+            and all(type(h) is int and -2<=h<=1 for h in heights),"请核对各站高度。")
+    if mode=="机场快线":
+        require(any(s["places"][i]["kind"]==10 for i in stops),"机场快线必须途经机场。")
+    if old and s["mode"]=="extreme":
+        require(all(i in stops for i in old["stops"]),"极限模式须保留原站。")
+    loop = d.get("loop") is True
+    require(not loop or len(stops) >= 3, "环线至少需要三个站点。")
+    line = dict(id=old["id"] if old else s["nextId"], stops=stops, loop=loop,
+                express=d.get("express") is True or mode=="机场快线", gap=integer(d.get("gap", 6), 2, 16),
+                count=integer(d.get("count", 1), 1, 10), cars=integer(d.get("cars", 1), 1, 5),
+                speed=integer(d.get("speed", 1), 1, 3), peak=d.get("peak") is True,
+                board=old["board"] if old else 0, trains=[], bridges=[], water=0)
+    name = d.get("name", "")
+    require(isinstance(name, str) and re.fullmatch(r"[一-鿿A-Za-z0-9 ·-]{0,12}", name), "线路名称限 12 个汉字、字母或数字。")
+    line.update(name=name.strip(), color=integer(d.get("color",(line["id"]-1)%9+1),1,9),
+                revenue=old.get("revenue",0) if old else 0, full=old.get("full",0) if old else 0)
+    line.update(mode=mode,heights=heights,research=list(s["research"]),mountains=0)
+    depth=dict(zip(stops,heights))
+    prev=dict(zip(old["stops"],old.get("heights",[0]*len(old["stops"])))) if old else {}
+    original = {tuple(sorted(k)) for k in pairs(old)} if old and old.get("mode","地铁")==mode else set()
+    cost = sum(60 for a in stops if not s["places"][a]["built"])
+    bridges = 0
+    for a, b in pairs(line):
+        key = tuple(sorted((a, b)))
+        length, water = edge(s, a, b)
+        line["water"] += int(water)
+        require(length<=MODES[mode][4], "区间超出服务范围，请增设中间站。")
+        require(abs(depth[a]-depth[b])*55<=length,"坡度太陡，请调整站点高度或拉长区间。")
+        require(mode!="轮渡" or water, "轮渡的每个区间都须跨水。")
+        hill=mountain(s,s["places"][a],s["places"][b]) and mode!="缆车"
+        line["mountains"]+=int(hill)
+        if key in original and all(depth[j]==prev[j] for j in key):
+            if list(key) in old["bridges"]:
+                line["bridges"].append(list(key))
+            continue
+        cost += ceil(length*65*MODES[mode][2]/10000)
+        for h in (depth[a],depth[b]):
+            cost += abs(h)*(18 if (16 if h>0 else 18) in s["research"] else 35)
+        if hill:
+            cost += 60 if 6 in s["research"] else 150
+        if water and mode not in ("轮渡","缆车"):
+            if d.get("bridge") is True and min(depth[a],depth[b])>=0:
+                line["bridges"].append(list(key))
+                bridges += 1
+            else:
+                cost += 45 if 17 in s["research"] else 80 if 7 in s["research"] else 175
+    extra = line["count"]-(old["count"] if old else 0)
+    if (s["mode"]=="challenge" and s["level"]==8 and not s.get("legacy")) or s["mode"]=="extreme":
+        maximum = 5 if s["mode"]=="challenge" else sum(l["count"] for l in s["lines"])+s["fleet"]
+        require(sum(l["count"] for l in s["lines"])+extra<=maximum,"本局列车额度不足。")
+    cars = (line["cars"]-1)*line["count"]-((old["cars"]-1)*old["count"] if old else 0)
+    tech = line["speed"]-(old["speed"] if old else 1)
+    cost += max(0, extra)*(80 if 9 in s["research"] else 115) + max(0, cars)*35 + max(0, tech)*95
+    cost += 100 if line["express"] and not (old and old["express"]) else 0
+    # Fleet is a pool of prepaid vehicles. Extra trains are purchased when the pool is empty.
+    cost += max(0, extra-s["fleet"])*120
+    pay(s, cost, bridges=bridges, cars=cars, tech=tech, fleet=min(extra, s["fleet"]))
+    if old:
+        if s["mode"]!="sandbox":
+            # A retained bridge requires the same pair, mode and elevation.
+            retained=sum(k in old["bridges"] and tuple(k) in original and all(depth[j]==prev[j] for j in k) for k in line["bridges"])
+            s["bridges"] += len(old["bridges"])-retained
+        evacuate(s, old)
+        s["lines"][s["lines"].index(old)] = line
+    else:
+        s["nextId"] += 1
+        s["lines"].append(line)
+    for a in stops:
+        s["places"][a]["built"] = True
+
+
+def edit(s, d):
+    s["version"] = s.get("version", 0)+1
+    action = d.get("action")
+    if action == "line":
+        build_line(s, d)
+    elif action == "remove":
+        line = find_line(s, d.get("id"))
+        evacuate(s, line)
+        s["lines"].remove(line)
+        if s["mode"]!="sandbox":
+            s["fleet"] += line["count"]
+            s["cars"] += (line["cars"]-1)*line["count"]
+            s["tech"] += line["speed"]-1
+            s["bridges"] += len(line["bridges"])
+    elif action in ("station", "build", "hub", "expand", "demolish"):
+        station(s, d)
+    else:
+        require(False, "未知建设指令。")
+    if action in ("line", "remove") and s["mode"]!="sandbox":
+        require(len(s["lines"])<=s["maxLines"],"线路额度不足。")
+    if action in ("line", "remove"):
+        ids = {l["id"] for l in s["lines"]}
+        for g in s["wait"]:
+            if g[7] not in ids or not any(l["id"]==g[7] and g[0] in service(s,l) for l in s["lines"]):
+                g[7] = 0
+
+
+def running(s, line):
+    e = s["event"] or {}
+    limited = e.get("line") == line["id"] and e["name"] in ("暴雨限速", "线路维修")
+    return (49+15*line["speed"]+23*line["express"]+MODES[line.get("mode","地铁")][1]+30*(1 in s["research"])+15*(8 in s["research"]))*(.53 if limited else 1)
+
+
+def interval(s, line):
+    if 13 in s["research"] and line.get("busyStart"):
+        return 2
+    rush = (line["peak"] or 14 in s["research"]) and calendar(s)[2] in ("早高峰", "晚高峰")
+    return max(2, line["gap"]//2 if rush or 4 in s["research"] else line["gap"])
+
+
+def capacity(line):
+    return (MODES[line.get("mode","地铁")][0]-2*line["express"]+3*(0 in line.get("research",())))*line["cars"]+line.get("reserve",0)
+
+
+def closed(s, a):
+    e = s["event"] or {}
+    return e.get("name") == "车站关闭" and e["stop"] == a
+
+
+class Routes:
+    """Cache shortest paths by boarding state. Nodes retain the arrival line."""
+    def __init__(self, s):
+        self.s, self.graph, self.cache = s, {}, {}
+        self.version = s.get("version",0)
+        self.near = {}
+        self.plans = {}
+        self.headway = {}
+        for line in s["lines"]:
+            lid = line["id"]
+            if suspended(s,line):
+                continue
+            stops = service(s, line)
+            elapsed = 0
+            crowd = line.get("crowd", 0)
+            for a, b in pairs(line):
+                elapsed += duration(s, line, a, b)
+                if a in stops:
+                    elapsed += 1
+                self.graph.setdefault(a, []).append((b, lid, duration(s, line, a, b)))
+                if not line["loop"]:
+                    self.graph.setdefault(b, []).append((a, lid, duration(s, line, a, b)))
+            self.headway[lid] = max(interval(s, line), elapsed*(1 if line["loop"] else 2)/line["count"])/2+crowd*7
+        self.served = {l["id"]: set(service(s, l)) for l in s["lines"] if not suspended(s,l)}
+        self.boardable = set().union(*self.served.values())
+
+    def nearby(self, a):
+        if a not in self.near:
+            p = self.s["places"][a]
+            self.near[a] = [(i, dist(p, self.s["places"][i])/15) for i in self.boardable
+                            if not closed(self.s, i) and dist(p, self.s["places"][i]) <= 96
+                            and (i == a or not edge(self.s, a, i)[1])]
+        return self.near[a]
+
+    def search(self, start, previous):
+        key = (start, previous)
+        if key in self.cache:
+            return self.cache[key]
+        queue, best, paths = [], {}, {}
+        for i, walk in ([(start, 0)] if previous else self.nearby(start)):
+            heappush(queue, (walk, i, previous, ()))
+        while queue:
+            cost, i, lid, path = heappop(queue)
+            if (i, lid) in best:
+                continue
+            best[i, lid] = cost
+            can_stop = i in self.served.get(lid, ()) and not closed(self.s, i)
+            if path and can_stop and i not in paths:
+                paths[i] = (cost, path)
+            for j, nxt, travel in self.graph.get(i, []):
+                change = lid != nxt
+                if change and lid and (not can_stop or not self.s["places"][i]["hub"]):
+                    continue
+                if (change or not path) and (i not in self.served[nxt] or closed(self.s, i)):
+                    continue
+                wait = (self.headway[nxt]+((1 if 2 in self.s["research"] else 3) if lid else 0)) if change or not path else 0
+                heappush(queue, (cost+travel+wait+int(can_stop), j, nxt, path+((i, nxt, j),)))
+        self.cache[key] = paths
+        return paths
+
+    def plan(self, a, b, previous=0):
+        key = (a,b,previous)
+        if key not in self.plans:
+            self.plans[key] = self._plan(a,b,previous)
+        return self.plans[key]
+
+    def _plan(self,a,b,previous):
+        paths = self.search(a, previous)
+        choices = [(paths[j][0]+walk, paths[j][1]) for j, walk in self.nearby(b) if j in paths]
+        if not choices:
+            return None
+        path = min(choices)[1]
+        at, lid, nxt = path[0]
+        dest = next((i for i, l, _ in path if l != lid), path[-1][2])
+        return at, lid, nxt, dest, dest in dict(self.nearby(b))
+
+
+def duration(s, line, a, b):
+    return max(2, ceil(dist(s["places"][a], s["places"][b])/running(s, line))+1)
+
+
+def arrive(s, line, tr):
+    a = tr["at"]
+    keep = []
+    for g in tr["riders"]:
+        ticket(g)
+        if g[10] != a or closed(s, a):
+            keep.append(g)
+        elif g[11]:
+            n = g[2]
+            s["delivered"] += n
+            s["waitTime"] += n*g[5]
+            s["travel"] += n*(s["t"]-g[3]+round(dist(s["places"][a], s["places"][g[1]])/15))
+            s["transfers"] += n*g[6]
+            s["school"] += n*(s["places"][g[1]]["kind"] == 2)
+            s["airport"] += n*(line["express"] and s["places"][g[1]]["kind"] == 10)
+            origin = s["places"][g[9]["origin"]]["kind"]
+            s["peaks"] += n*(calendar(s)[2]=="早高峰")
+            s["fans"] += n*(origin==8 and s["t"]>=60 and g[3]>=60)
+            s["pupils"] += n*(origin==0 and s["places"][g[1]]["kind"]==2)
+            s["ride"] = s.get("ride",0)+n*g[9]["ride"]
+            line["revenue"] = line.get("revenue",0)+n*6
+            s["income"] += n*6
+            s["cash"] += n*6
+        else:
+            g[0], g[4], g[7], g[8] = a, s["t"], line["id"], s["t"]+(1 if 2 in s["research"] else 3)
+            s["wait"].append(g[:10])
+    tr["riders"] = keep
+
+
+def board(s, line, tr, routes, queues):
+    room = capacity(line)-sum(g[2] for g in tr["riders"])
+    # Index platform groups once per departure wave. Newly transferred
+    # riders cannot be ready until the next tick.
+    if not queues:
+        queues.update({a:[] for a in routes.boardable})
+        for g in s["wait"]:
+            if g[8]<=s["t"]:
+                for a,_ in routes.nearby(g[0]) if not g[7] else ((g[0],0),):
+                    if a in queues:
+                        queues[a].append(g)
+    for g in queues.get(tr["at"],()):
+        if room <= 0:
+            break
+        if g[8] > s["t"] or not g[2]:
+            continue
+        plan = routes.plan(g[0], g[1], g[7])
+        if not plan or plan[:3] != (tr["at"], line["id"], tr["to"]):
+            continue
+        walk = ceil(dist(s["places"][g[0]], s["places"][tr["at"]])/15)
+        if s["t"]-g[4] < walk:
+            continue
+        n = min(room, g[2])
+        ticket(g)
+        rider = g[:9]+[dict(g[9], path=list(plan))]+list(plan[3:])
+        rider[2] = n
+        rider[5] += max(0, s["t"]-g[4]-walk)
+        rider[6] += int(bool(g[7]) and g[7] != line["id"])
+        tr["riders"].append(rider)
+        line["board"] += n
+        room -= n
+        g[2] -= n
+    line["full"] = line.get("full",0)+1 if not room else 0
+
+
+def suspended(s,line):
+    event=s["event"] or {}
+    return event.get("name")=="临时停运" and event["line"]==line["id"]
+
+
+def move(s, routes):
+    queues = {}
+    for line in s["lines"]:
+        if suspended(s,line):
+            continue
+        trains, stops = line["trains"], line["stops"]
+        if 19 in s["research"]:
+            if line.get("crowd",0)>.7:
+                line["reserve"]=2
+            elif not any(sum(g[2] for g in tr["riders"])>capacity(line)-2 for tr in trains):
+                line["reserve"]=0
+        gap = interval(s, line)
+        if len(trains) < line["count"] and (not trains or s["t"]-line["launch"] >= gap):
+            trains.append(dict(at=stops[0], to=stops[0], direction=1, left=0, total=1, riders=[]))
+            line["launch"] = s["t"]
+        e = s["event"] or {}
+        for i, tr in enumerate(trains):
+            for g in tr["riders"]:
+                ticket(g)["ride"] += 1
+            if i == 0 and e.get("name") == "列车故障" and e["line"] == line["id"]:
+                continue
+            if tr["left"]:
+                tr["left"] -= 1
+                if tr["left"]:
+                    continue
+                tr["at"] = tr["to"]
+                if tr["at"] in routes.served[line["id"]] and not closed(s, tr["at"]):
+                    arrive(s, line, tr)
+                    if line["loop"] or 15 not in s["research"] or tr["at"] not in (stops[0],stops[-1]):
+                        continue
+            idx = stops.index(tr["at"])
+            if not line["loop"] and idx in (0, len(stops)-1):
+                tr["direction"] = 1 if idx == 0 else -1
+            dest = stops[(idx+tr["direction"])%len(stops)]
+            # Separate tracks for opposite directions. Reserve each directed section
+            # until the leading train clears it, even during a breakdown.
+            if any(other["left"] and other["at"] == tr["at"] and other["to"] == dest for other in trains):
+                continue
+            if idx == 0 and len(trains)>1 and s["t"]-line.get("last",-100)<gap:
+                continue
+            if idx == 0:
+                line["last"] = s["t"]
+            tr["to"] = dest
+            if tr["at"] in routes.served[line["id"]] and not closed(s, tr["at"]):
+                board(s, line, tr, routes, queues)
+            tr["total"] = tr["left"] = duration(s, line, tr["at"], tr["to"])
+        s["loads"] += sum(g[2] for tr in trains for g in tr["riders"])
+        s["seats"] += len(trains)*capacity(line)
+    if queues:
+        s["wait"] = [g for g in s["wait"] if g[2]]

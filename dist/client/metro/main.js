@@ -1,0 +1,391 @@
+import {ink,quote,names} from "./plan.js?v=20261217-city2";
+import {createMap} from "./map.js?v=20261217-city2";
+import {gestures} from "./touch.js?v=20261217-city2";
+import {button,escape,home,library,inspector,mission,report} from "./panels.js?v=20261217-city2";
+
+const layers=["城市地图","简约线路","客流热力","客流方向","车站拥堵","交通覆盖","列车载客","平均等待","人口密度","换乘压力"];
+const titles={challenge:"关卡挑战",city:"城市挑战",sandbox:"自由沙盒",archive:"城市存档",medals:"规划师手册",board:"运营榜单"};
+window.mountMetro=function(box,host){
+  const root=document.createElement("section");
+  root.className="mc-game";box.replaceChildren(root);
+  root.innerHTML='<div class="mc-body"></div><dialog class="mc-dialog"></dialog><div class="mc-toast" role="status" hidden></div>';
+  const $=selector=>root.querySelector(selector),body=$(".mc-body"),dialog=$("dialog");
+  let libraryData,ui={},map,release,rev,slot,busy=false,alive=true,toastTimer,pending,queued,muted=false,audio;
+  let undo=[],redo=[],city3d,music=false,loading3d=false;
+  const preferences=host.storageKey+":options";
+  let settings={reduce:matchMedia("(prefers-reduced-motion:reduce)").matches,low:false,pattern:false,theme:0};
+  try{Object.assign(settings,JSON.parse(localStorage.getItem(preferences)||"{}"));}catch{}
+  const cache=host.storageKey+":draft:";
+  function cachePlan(){
+    if(!ui.s)return;
+    try{
+      const key=cache+slot;
+      if(ui.draft)localStorage.setItem(key,JSON.stringify({run:ui.s.run,version:ui.s.version,plan:ui.draft}));
+      else localStorage.removeItem(key);
+    }catch{}
+  }
+  function restorePlan(){
+    try{
+      const entry=JSON.parse(localStorage.getItem(cache+slot)),s=ui.s;
+      if(!entry||entry.run!==s.run||entry.version!==s.version||s.end)return;
+      const p=entry.plan;
+      if(!Array.isArray(p.stops)||!p.stops.every(a=>Number.isInteger(a)&&s.places[a])||
+          !Array.isArray(p.heights)||p.heights.length!==p.stops.length||!Object.hasOwn(libraryData.modes,p.mode))return;
+      const old=s.lines.find(l=>l.id===p.id);
+      if(p.id&&!old)return;
+      const base=old?{...old}:{};
+      for(const k of ["count","cars","speed","gap","color"]){
+        if(!Number.isInteger(p[k]))return;
+        base[k]=p[k];
+      }
+      for(const k of ["peak","loop","express","bridge"])base[k]=!!p[k];
+      ui.draft={...base,mode:p.mode,name:String(p.name||""),stops:p.stops,heights:p.heights};
+      undo=[];redo=[];toast("已恢复这台设备上的未提交草案");
+    }catch{}
+  }
+  function remember(){
+    try{localStorage.setItem(preferences,JSON.stringify(settings));}catch{}
+  }
+  function hide3d(){
+    city3d?.stop();city3d=null;
+    $(".mc-scene")?.remove();
+    if($(".mc-stage"))$(".mc-stage").classList.remove("view3d");
+  }
+  async function view3d(){
+    if(loading3d)return;
+    if(city3d){hide3d();return;}
+    if(ui.draft||ui.placing||ui.river){toast("请先完成绘制。");return;}
+    loading3d=true;
+    const owner=ui;
+    try{
+      const {scene}=await import("./scene.js?v=20261217-city2");
+      if(owner!==ui||!alive)return;
+      const wrap=document.createElement("div");
+      wrap.className="mc-scene";$(".mc-world").append(wrap);
+      city3d=scene(wrap,ui,map);
+      $(".mc-stage").classList.add("view3d");
+    }catch{hide3d();toast("此浏览器无法开启 WebGL 2，可继续使用平面地图。");}
+    finally{loading3d=false;}
+  }
+  function chime(note=660,musical=false){
+    if((muted&&!musical)||!host.volume())return;
+    try{
+      audio??=new AudioContext();
+      const o=audio.createOscillator(),g=audio.createGain();
+      o.frequency.value=note;o.connect(g);g.connect(audio.destination);
+      g.gain.value=host.volume()*.0007;g.gain.exponentialRampToValueAtTime(.0001,audio.currentTime+.26);
+      o.start();o.stop(audio.currentTime+.28);
+    }catch{/* Silent mode on devices without Web Audio. */}
+  }
+  function toast(msg){
+    const t=$(".mc-toast");if(!t)return;t.hidden=false;t.textContent=msg;clearTimeout(toastTimer);
+    toastTimer=setTimeout(()=>t.hidden=true,3700);
+  }
+  function show(name,content){
+    dialog.innerHTML=`<div class="mc-head"><h2>${name}</h2>${button("dismiss","关闭")}</div>${content}`;
+    if(!dialog.open)dialog.showModal();dialog.scrollTop=0;
+  }
+  function confirm(text,run){
+    pending=run;show("确认操作",`<p>${text}</p>${button("ok","确认","primary")} ${button("dismiss","取消")}`);
+  }
+  function stop(){
+    hide3d();map?.stop();release?.();map=null;release=null;
+    root.dataset.playing="false";host.stopClock();ui={};
+  }
+  async function menu(){
+    stop();dialog.close();body.innerHTML='<p>正在读取城市…</p>';
+    try{
+      libraryData=await host.request({op:"metro",action:"status"});
+      if(alive){
+        body.innerHTML=home(libraryData);
+        if(sessionStorage.getItem(host.storageKey+"-medals")){
+          sessionStorage.removeItem(host.storageKey+"-medals");
+          show(titles.medals,library("medals",libraryData));
+        }
+      }
+    }catch(e){body.innerHTML=button("menu","重试")+' <button data-park="home">返回游戏乐园</button>';toast(e.message);}
+  }
+  function launch(options){
+    const saves=libraryData.saves;
+    const empty=[1,2,3,4,5,6].find(i=>!saves.some(x=>x.slot===i));
+    const create=(i,r)=>send("new",{...options,slot:i,rev:r});
+    if(empty)return create(empty,0);
+    pending=i=>create(i,saves.find(x=>x.slot===i).rev);
+    show("选择替换的存档",saves.map(x=>button("overwrite:"+x.slot,x.slot+" · "+x.title+"　"+x.delivered+" 人次","row")).join(""));
+  }
+  async function send(action,args={}){
+    if(busy){if(action==="clock")queued=args;else toast("正在同步，请稍候再操作。");return;}
+    busy=true;
+    const entry=["new","load","replay","practice"].includes(action);
+    if(entry)dialog.close();
+    try{
+      const result=await host.request({op:"metro",slot,rev,action,...args});
+      if(!alive)return;
+      if(["rename","delete"].includes(action)){
+        libraryData=result;body.innerHTML=home(result);show(titles.archive,library("archive",result));return;
+      }
+      slot=result.slot;rev=result.rev;
+      if(entry){
+        hide3d();map?.stop();release?.();
+        ui={...settings,library:libraryData,s:result.city,x:0,y:0,zoom:1,layer:0,stop:null,speed:0,draft:null,placing:false};
+        stage();host.clock();
+      }
+      const prior=ui.s;
+      ui.s=result.city;
+      if(action==="clock"&&!ui.s.speed&&!queued){
+        if(ui.speed&&!ui.s.end)toast(ui.s.notice?"预告 · "+ui.s.notice.name+"，调整后按 ▶ 继续":ui.s.t===60?"补给送达，按 ▶ 继续":"首批乘客已到达，试试延长线路");
+        ui.speed=0;
+      }
+      if(action!=="clock"&&action!=="inspect"){
+        ui.river=false;ui.path=null;
+        if(dialog.open)dialog.close();
+        ui.speed=0;ui.stop=null;ui.draft=null;ui.placing=false;drawer("");
+      }
+      if(action==="load")restorePlan();
+      map.animate(result.frames,action==="clock"?ui.speed:0);
+      if(result.unlocked.length)libraryData.badges.push(...result.unlocked);
+      ui.s.earned=result.city.badges;
+      if(action==="study")toast("回答正确 · 城市资金 +65");
+      if(action==="research"){toast("研发成功，技术已生效");chime(880);}
+      if(action==="clock"){
+        if(prior.happy>ui.s.happy)chime(175);
+        else if(prior.delivered<ui.s.delivered)chime(740);
+        else if(prior.subsidy!==ui.s.subsidy)chime(920);
+        else if(result.frames.some(f=>f.some(t=>t[4]===1)))chime(420);
+      }
+      if(action==="save")toast("城市已保存到 "+slot+" 号存档");
+      if(result.unlocked.length){toast("获得 · "+result.unlocked.join("、"));chime(990);}
+      else if(action==="line")chime();
+      if(ui.s.end){
+        hide3d();
+        ui.speed=0;queued=null;root.dataset.playing="false";host.stopClock();
+        showReport((result.paid?"<p>首通奖励已入账 · +1 积分　+1 经验</p>":""));
+        if(result.paid)host.settled();
+      }else if(prior.lesson!==ui.s.lesson)chime(880);
+      refresh();
+    }catch(e){
+      ui.speed=0;queued=null;
+      if(!alive)return;
+      if(ui.s)refresh();
+      if(e.message.includes("别处")||e.message.includes("设备")||e.message.includes("家长")||e.message.includes("时间已用完")){
+        root.dataset.playing="false";show("城市已暂停",`<p>${e.message}</p>${button("menu","返回选城")}`);
+      }else{dialog.close();toast(e.message);}
+    }finally{
+      busy=false;
+      if(queued&&ui.s&&!ui.s.end&&alive){const q=queued;queued=null;send("clock",q);}
+    }
+  }
+  function showReport(note=""){
+    const s=ui.s;
+    show("城市运营报告",note+(s.earned?.length?"<p>我的成就 · "+s.earned.join("、")+"</p>":"")+report(s)+
+      '<h3>线路图与候车热力</h3><img width="100%" alt="线路图" src="'+map.export()+'"><img width="100%" alt="拥堵热力" src="'+map.export(2)+'">');
+  }
+  function speed(n){
+    if(ui.draft||ui.placing||ui.river){toast("请先确认或取消建设。");return;}
+    if(ui.s.end)return;
+    ui.speed=n;refresh();send("clock",{speed:n});
+  }
+  function pause(){if(ui.speed)speed(0);}
+  function drawer(name){$(".mc-stage").dataset.drawer=name;}
+  function stage(){
+    body.innerHTML=`<div class="mc-stage">
+      <div class="mc-bar">${button("menu","‹ 选城")}<strong>${ui.s.title}</strong><div class="mc-hud"></div><div class="mc-time"></div>
+        ${button("scene","3D")}${button("save","存档")}${button("more","更多")}</div>
+      <div class="mc-space" data-view="map">
+        <aside class="mc-tools"></aside>
+        <div class="mc-world"><canvas aria-label="地铁规划地图"></canvas>
+          <div class="mc-task"></div>
+          <div class="mc-views"><select aria-label="地图图层">${layers.map((l,i)=>`<option value="${i}">${l}</option>`).join("")}</select>
+          ${button("theme","◐")}${button("out","−")}${button("reset","定位")}${button("in","＋")}${button("focus","沉浸")}</div>
+          <div class="mc-build"></div>
+        </div>
+        <aside class="mc-info"></aside></div>
+      <div class="mc-foot"><div class="mc-res"></div><div class="mc-event"></div>
+        <div class="mc-mobile">${button("tools","线路")}${button("newLine","画线","primary")}${button("details","详情")}${button("research","研发")}</div>
+        ${button("report","运营报告","mc-wide")}</div>
+    </div>`;
+    map=createMap($("canvas"),ui);release=gestures($("canvas"),ui,map,gesture);
+    root.dataset.playing=String(!ui.s.end);
+  }
+  function update(selector,html){
+    const node=$(selector);
+    if(node._markup!==html){node.innerHTML=html;node._markup=html;}
+  }
+  function refresh(){
+    const s=ui.s,i=s.info,d=ui.draft;
+    if(d||ui.cachedDraft){cachePlan();ui.cachedDraft=!!d;}
+    $(".mc-hud").innerHTML=`<b>第 ${i.date[0]} 天 ${i.date[1]} · ${i.date[2]}</b><span>资金 <b>${s.mode==="sandbox"?"∞":s.cash}</b></span><span>送达 <b>${s.delivered}</b></span><span>服务 <b>${s.happy}%</b></span>`;
+    $(".mc-task").innerHTML=mission(ui);
+    $(".mc-res").innerHTML=(s.mode==="sandbox"?"资源 ∞":`线 ${s.lines.length}/${s.maxLines} · 列车 ${s.fleet} · 车厢 ${s.cars} · 桥 ${s.bridges} · 技术 ${s.tech}`)+
+      (!d&&!s.end?(s.canUndo?button("undoBuild","撤回施工"):s.canRedo?button("redoBuild","恢复施工"):""):"");
+    const highlight=s.mode==="tutorial"&&s.lesson<6;
+    update(".mc-tools",`<h3>线路调度</h3>${button("newLine","＋ 新建线路","row primary"+(highlight&&s.lesson!==2?" glow":""),!!d)}
+      ${button("station",ui.placing?"取消设站":"＋ 独立设站","row",!!d)}
+      ${s.lines.map(l=>button("edit:"+l.id,`<i style="background:${ink(l.color||l.id)}">${l.id}</i><b>${escape(l.name)||(l.loop?"环线":l.express?"快线":l.mode)}</b><small>${l.stops.length} 站 · ${l.count} 列</small>`,"row mc-route"+(highlight&&s.lesson===2?" glow":""),!!d)).join("")}
+      <p>${d?"编辑期间暂停运营。":s.lines.length?"点线路调整运力或改线。":"按需求画线，未建站的街区将自动设站。"}</p>
+      ${button("guide","玩法说明","row")}${button("closeTools","收起","row")}`);
+    update(".mc-info",inspector(ui));
+    update(".mc-time",[0,1,2,4,8].map(n=>button("speed:"+n,n?n===1?"▶ 1×":n+"×":"Ⅱ",ui.speed===n?"active":"",!!s.end)).join(""));
+    const e=s.notice||s.event;
+    const target=e?(["暴雨限速","线路维修","列车故障","临时停运"].includes(e.name)?e.line+" 号线 · ":e.name==="车站关闭"?s.places[e.stop].name+" · ":""):"";
+    $(".mc-event").textContent=s.end?"本局已结束":e?(s.notice?(s.nextEvent-s.t)+" 秒后 · ":"进行中 · ")+target+e.name:
+      s.places.some(p=>p.jam>0)?"拥堵警报 · 查看站点负荷":ui.speed?"运营中 · "+(60-s.t%60)+" 秒后补贴":"已暂停 · 完成规划后按 ▶";
+    const build=$(".mc-build");
+    build.hidden=!d&&!ui.placing&&!ui.river;
+    const q=d&&quote(s,d,libraryData.modes);
+    build.innerHTML=d?button("undo","撤销","",!undo.length)+button("redo","重做","",!redo.length)+button("details","方案 · "+d.stops.length+" 站 / "+q.cost,"primary")+button("cancel","取消"):ui.placing?"点空地设站 · 60 "+button("cancel","取消"):ui.river?"拖动画河 "+button("cancel","取消"):"";
+  }
+  function draft(old,first){
+    if(ui.draft||ui.s.end)return;
+    hide3d();pause();ui.placing=false;ui.river=false;undo=[];redo=[];
+    ui.draft=old?{...old,heights:[...old.heights],stops:[...old.stops],bridge:false}:{mode:"地铁",name:"",color:(ui.s.nextId-1)%9+1,heights:first===undefined?[]:[0],stops:first===undefined?[]:[first],count:1,cars:1,gap:6,speed:1,loop:false,express:false,bridge:false,peak:false};
+    ui.stop=null;drawer(old?"info":"");refresh();
+  }
+  function change(fn){
+    if(undo.length>=80)undo.shift();undo.push(structuredClone(ui.draft));redo=[];fn(ui.draft);refresh();
+  }
+  function gesture(action,value){
+    if(ui.s.end)return;
+    if(action==="draw")draft(null,value);
+    if(action==="cancel"){ui.river=false;ui.stop=null;ui.draft=null;ui.placing=false;drawer("");refresh();}
+    if(action==="river"){
+      const points=value.map(p=>[Math.max(0,Math.min(1000,Math.round(p.x))),Math.max(0,Math.min(660,Math.round(p.y)))]);
+      send("river",{points});
+    }
+    if(action==="select"){
+      if(value!==null&&ui.s.mode==="tutorial"&&!ui.s.lesson)send("inspect");
+      ui.stop=value;drawer(value===null?"":"info");refresh();}
+    if(action==="add")change(d=>{
+      const idx=d.insert>=0?d.insert:d.stops.length;
+      d.stops.splice(idx,0,value);d.heights.splice(idx,0,0);d.insert=-1;
+    });
+    if(action==="ring")change(d=>d.loop=true);
+    if(action==="replace")change(d=>d.stops[d.stops.indexOf(value[0])]=value[1]);
+    if(action==="place")confirm("在此处建设独立车站，花费 60。"+(ui.s.mode==="sandbox"?'<select id="mc-kind">'+names.map((n,i)=>'<option value="'+i+'">'+n+'</option>').join("")+'</select>':""),()=>send("station",{kind:+($("#mc-kind")?.value??-1),x:Math.round(value.x),y:Math.round(value.y)}));
+  }
+  async function share(download){
+    const a=document.createElement("a");a.href=map.export();a.download=ui.s.title+"-地铁线路图.png";
+    if(!download&&navigator.share){
+      const file=new File([await (await fetch(a.href)).blob()],a.download,{type:"image/png"});
+      if(navigator.canShare?.({files:[file]})){
+        try{await navigator.share({files:[file],title:ui.s.title});return;}catch(e){if(e.name==="AbortError")return;}
+      }
+    }
+    a.click();if(!download)toast("已导出线路图，可将图片分享给家人。");
+  }
+  root.onchange=e=>{
+    const t=e.target;
+    if(t.closest(".mc-views"))ui.layer=+t.value;
+    if(t.dataset.height!==undefined){change(d=>d.heights[+t.dataset.height]=+t.value);$(".mc-info details").open=true;}
+    if(t.dataset.field){
+      const k=t.dataset.field;
+      if(k==="name"){ui.draft.name=t.value;cachePlan();return;}
+      change(d=>d[k]=t.type==="checkbox"?t.checked:k==="mode"?t.value:+t.value);
+      if(k==="insert")drawer("");
+    }
+  };
+  root.onclick=e=>{
+    const target=e.target.closest("[data-m]");if(!target)return;
+    const [id,arg]=target.dataset.m.split(":"),n=Number(arg),d=ui.draft;
+    if(id==="dismiss"){dialog.close();return;}
+    if(id==="ok"){dialog.close();pending();return;}
+    if(id==="menu"){if(!busy)menu();else toast("同步中，请稍候。");return;}
+    if(id==="overwrite"){const run=pending;confirm("替换 "+n+" 号存档后，原城市无法续玩。",()=>run(n));return;}
+    if(Object.hasOwn(titles,id)){show(titles[id],library(id,libraryData));return;}
+    if(["rename","delete"].includes(id)){
+      const rev=libraryData.saves.find(a=>a.slot===n).rev;
+      confirm(id==="delete"?"删除 "+n+" 号城市？历史成绩和奖励会保留。":'<label>存档名称 <input id="mc-name" maxlength="16"></label>',
+        ()=>send(id,{slot:n,rev,name:$("#mc-name")?.value}));return;
+    }
+    if(["tutorial","endless","business","extreme","daily"].includes(id)){launch({mode:id});return;}
+    if(id==="level"){launch({mode:"challenge",level:n});return;}
+    if(id==="geo"){launch({mode:"city",city:libraryData.cities[n]});return;}
+    if(id==="free"){
+      const options={mode:"sandbox"};
+      dialog.querySelectorAll("[name]").forEach(t=>options[t.name]=t.type==="checkbox"?t.checked:t.name==="terrain"?t.value:+t.value);
+      launch(options);return;
+    }
+    if(id==="load"){send("load",{slot:n});return;}
+    if(id==="scene"){drawer("");view3d();return;}
+    if(id==="closeTools"){drawer("");return;}
+    if(id==="practice"||id==="replay"){send(id);return;}
+    if(id==="share"||id==="export"){share(id==="export");return;}
+    if(id==="focus"){$(".mc-stage").classList.toggle("focus");target.textContent=$(".mc-stage").classList.contains("focus")?"退出":"沉浸";return;}
+    if(id==="in"||id==="out"){map.zoom(id==="in"?1.25:.8);return;}
+    if(id==="reset"){ui.zoom=1;ui.x=ui.y=0;return;}
+    if(id==="theme"){settings.theme=ui.theme=(ui.theme+1)%6;remember();toast(["自动昼夜","晴日城市","午夜地铁","蓝图规划","森林城市","未来都市"][ui.theme]);return;}
+    if(id==="sound"){muted=!muted;target.textContent=muted?"打开音效":"关闭音效";chime();return;}
+    if(id==="full"){
+      if(document.fullscreenElement)document.exitFullscreen();
+      else if(root.requestFullscreen)root.requestFullscreen().catch(()=>toast("浏览器限制全屏，请用沉浸模式。"));
+      else $(".mc-stage").classList.toggle("focus");
+      dialog.close();return;
+    }
+    if(["reduce","low","pattern"].includes(id)){settings[id]=ui[id]=!ui[id];remember();dialog.close();toast(ui[id]?"已开启":"已关闭");return;}
+    if(id==="music"){music=!music;target.textContent=music?"关闭音乐":"打开音乐";chime(330);return;}
+    if(id==="river"){hide3d();dialog.close();ui.river=true;ui.path=[];ui.placing=false;drawer("");refresh();return;}
+    if(id==="event"){send("event",{event:$("#mc-event").value});return;}
+    if(id==="undoBuild"||id==="redoBuild"){send(id.slice(0,4));return;}
+    if(id==="research"){
+      pause();
+      const s=ui.s;
+      show("技术研究",'<p>每项需要 150 资金和 1 技术。每两项为一组，先学第一项。</p><div class="mc-levels">'+libraryData.research.map(([title,label],j)=>
+        button("tech:"+j,"<b>"+(s.research.includes(j)?"✓ ":"")+title+"</b><small>"+label+"</small>","",!!d||s.research.includes(j)||(j%2===1&&!s.research.includes(j-1)))).join("")+"</div>");return;
+    }
+    if(id==="tech"){dialog.close();send("research",{key:n});return;}
+    if(id==="study"){
+      const s=ui.s;
+      show("规划小课堂",s.questions?'<p>用第一条线路来算一算。每题首次答对增加 65 城市资金。</p>'+s.questions.map((text,j)=>
+        host.grade<=2&&j>1?"":'<p>'+text+'</p>'+(s.quizzes.includes(j)?"✓ 已完成":'<input type="number" inputmode="numeric" id="mc-q'+j+'">'+button("answer:"+j,"验证"))).join(""):"先建一条线路，再来看看。");return;
+    }
+    if(id==="answer"){const a=$("#mc-q"+n).value;if(a!==""){dialog.close();send("study",{question:n,answer:+a});}return;}
+    if(id==="more"){pause();show("城市管理",button("report","运营报告")+button("study","规划小课堂","",!!d)+button("research","研究技术","",!!d)+
+      ["reduce","low","pattern"].map((k,j)=>button(k,(ui[k]?"✓ ":"")+["减少动效","低画质","色弱线型"][j])).join("")+
+      (ui.s.mode==="sandbox"&&!d?button("river","绘制河流","",!!ui.s.lines.length)+'<select id="mc-event">'+libraryData.events.map(e=>'<option>'+e+'</option>').join("")+'</select>'+button("event","安排事件"):"")+
+      button("music",music?"关闭音乐":"打开音乐")+button("guide","怎么玩")+button("full","全屏切换")+button("sound",muted?"打开音效":"关闭音效")+button("export","导出线路图")+button("share","分享网络")+button("finish","结束本局","danger"));return;}
+    if(id==="guide"){pause();show("调度手册",`<p>单指平移，双指缩放。点「画线」后依次点站，或拖过站点，再点「方案」确认。拖动草案节点到另一站可替换。改线会让列车上的乘客回到上一站等车。</p>
+    <p>站旁数字是排队人数，小图形代表主要目的地。红环持续 12 秒会损失满意度。两线经过同一站后还要点站开通换乘。高峰加密会缩短始发间隔，编组决定容量。</p>
+    <p>每送达一人收入 6，每 60 秒发补贴和工程资源。双线交叉没有站台，不能换乘。建站 60，隧道 175，列车投运 115，库存用尽后加购 120。</p>`+library("medals",libraryData));return;}
+    if(id==="report"){pause();showReport();return;}
+    if(id==="tools"||id==="details"){
+      const a=$(".mc-stage"),side=id==="tools"?"tools":"info";
+      drawer(a.dataset.drawer===side?"":side);return;
+    }
+    if(ui.s.end){showReport();return;}
+    if(id==="finish"){confirm("结束运营并记录成绩？结算后可进入自由建设。",()=>send("finish"));return;}
+    if(id==="speed"){speed(n);return;}
+    if(id==="save"){if(d){toast("请先确认或取消草案。");return;}send("save");return;}
+    if(id==="newLine"){if(d)drawer("info");else draft();}
+    if(id==="from")draft(null,ui.stop);
+    if(id==="edit")draft(ui.s.lines.find(l=>l.id===n));
+    if(id==="undo"&&undo.length){redo.push(d);ui.draft=undo.pop();refresh();}
+    if(id==="redo"&&redo.length){undo.push(d);ui.draft=redo.pop();refresh();}
+    if(id==="reverse")change(l=>{l.stops.reverse();l.heights.reverse();});
+    if(id==="drop")change(l=>{l.stops.splice(n,1);l.heights.splice(n,1);});
+    if(id==="commit")send("line",d);
+    if(id==="remove")confirm("拆除本线，车辆回库。已投入资金不退还。",()=>send("remove",{id:d.id}));
+    if(id==="station"){hide3d();ui.river=false;pause();ui.placing=!ui.placing;drawer("");refresh();}
+    if(id==="stop")gesture("select",n);
+    if(id==="cancel"||id==="close"){ui.stop=null;ui.placing=false;ui.river=false;ui.draft=null;drawer("");refresh();}
+    if(["expand","hub","build","demolish"].includes(id)){
+      pause();confirm(target.textContent+" · "+ui.s.places[ui.stop].name+"？",()=>send(id,{stop:ui.stop}));
+    }
+  };
+  root.addEventListener("park-limit",()=>{ui.speed=0;root.dataset.playing="false";show("今日游戏时间已用完",button("menu","返回选城"));});
+  function keys(e){
+    if(!ui.s||dialog.open||e.target.matches("input,select,textarea")||e.repeat)return;
+    if(e.code==="Space"){e.preventDefault();speed(ui.speed?0:1);}
+    if(e.key==="Escape")gesture("cancel");
+    if(!ui.draft&&(e.ctrlKey||e.metaKey)&&["KeyZ","KeyY"].includes(e.code)){e.preventDefault();$("[data-m="+(e.code==="KeyZ"?"undoBuild":"redoBuild")+"]")?.click();}
+    if(ui.draft&&(e.ctrlKey||e.metaKey)&&["KeyZ","KeyY"].includes(e.code)){
+      e.preventDefault();$('[data-m="'+(e.code==="KeyZ"&&!e.shiftKey?"undo":"redo")+'"]')?.click();
+    }
+  }
+  window.addEventListener("keydown",keys);
+  const visibility=()=>{if(document.hidden&&ui.s)pause();};
+  document.addEventListener("visibilitychange",visibility);
+  const musicTimer=setInterval(()=>{if(music&&ui.speed&&!document.hidden)chime([220,330,392,294,247,330,440,392][ui.s.t%8],true);},1200);
+  const timer=setInterval(()=>{if(ui.speed&&!busy&&!document.hidden)send("clock",{speed:ui.speed});},800);
+  menu();
+  return ()=>{alive=false;window.removeEventListener("keydown",keys);clearTimeout(toastTimer);clearInterval(timer);clearInterval(musicTimer);stop();audio?.close();document.removeEventListener("visibilitychange",visibility);root.remove();};
+};

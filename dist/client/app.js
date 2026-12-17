@@ -955,7 +955,7 @@ document.addEventListener("click", (e) => {
 window.addEventListener("storage", (e) => {
   if (cacheKey && e.key === cacheKey) {
     state = read();
-    if (page === "games" && document.querySelector("main .sky-stage, main .magic-studio, main .guess-game, main .sc-game")) {
+    if (page === "games" && document.querySelector("main .sky-stage, main .magic-studio, main .guess-game, main .sc-game, main .mc-game")) {
       updateHeaderWallet();
       return;
     }
@@ -975,7 +975,7 @@ if(lan && document.documentElement.dataset.magic && location.hash==="#magic"){
   go("games");
   return;
 }
-if (lan && ["#flight","#skyline","#guess","#chase"].includes(location.hash)) {
+if (lan && ["#metro","#flight","#skyline","#guess","#chase"].includes(location.hash)) {
   sessionStorage.setItem(cacheKey+":park-app:"+grade,location.hash==="#guess"?"draw_guess":location.hash.slice(1));
   history.replaceState(null,"",location.pathname);
   go("games");

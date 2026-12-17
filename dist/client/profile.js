@@ -98,7 +98,14 @@ const studentProfile = (() => {
         sessionStorage.setItem(cacheKey+":chase-report","1");
         go("games");
       };
-      host.querySelector(".profile-actions").append(report);
+      const transit=document.createElement("button");
+      transit.type="button";transit.className="outline";transit.textContent="地铁成就";
+      transit.onclick=()=>{
+        sessionStorage.setItem(cacheKey+":park-app:"+grade,"metro");
+        sessionStorage.setItem(cacheKey+":metro-medals","1");
+        go("games");
+      };
+      host.querySelector(".profile-actions").append(report,transit);
     }
     if(document.documentElement.dataset.magic){
       const shelf=document.createElement("button");

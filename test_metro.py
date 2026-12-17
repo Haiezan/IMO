@@ -1,0 +1,390 @@
+"""Deterministic operations, route and account contract checks."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import games
+import growth_awards
+import lan
+import metro
+import metro_city as city
+import metro_network as net
+import metro_sim as sim
+from park_rules import Rule
+
+
+def plan(s):
+    """One affordable network for each scenario on the reference seed."""
+    lv = s["level"]
+    groups = [[0,2,1,3]] if lv == 1 else [[0,2,1,3,4]] if lv == 2 else [[0,2,1,5],[2,6,4,3]]
+    if lv >= 4:
+        groups[0].insert(2, 7)
+    if lv >= 5:
+        groups[1].insert(1, 8)
+    if lv >= 6:
+        groups[0].append(9)
+    if lv >= 7:
+        groups.append([0,1,10])
+    if lv >= 8:
+        groups.append([0,12,11,3]+list(range(13, min(16,len(s["places"])))))
+    if lv >= 10:
+        groups.append([3]+list(range(16,len(s["places"]))))
+    for i, group in enumerate(groups):
+        net.edit(s, dict(action="line", stops=group, loop=lv==7 and i==0, speed=1+int(lv>=8 and i!=2),
+                         peak=lv>=8, express=i==2, count=1+int(lv>=5 and (lv!=8 or i==0)), bridge=i==0, cars=1+int(lv>=6)))
+    for a in [2,0,3] if lv>=9 else [2] if lv>=3 else []:
+        net.edit(s, dict(action="hub",stop=a))
+    if lv >= 8:
+        for i,p in enumerate(s["places"]):
+            if lv==10 and i==8:
+                for _ in range(4):
+                    net.edit(s,dict(action="expand",stop=i))
+            if p["kind"] == 0:
+                net.edit(s, dict(action="expand",stop=i))
+
+
+class Simulation(unittest.TestCase):
+    def test_twelve_solvable_challenges_and_population_conservation(self):
+        for lv in range(1,13):
+            with self.subTest(level=lv):
+                s = city.new_city(dict(mode="challenge",level=lv),154)
+                plan(s)
+                routes = None
+                for _ in range(350):
+                    routes = sim.tick(s,routes)
+                    aboard = sum(f[5] for f in sim.frame(s))
+                    self.assertEqual(s["generated"], aboard+sum(g[2] for g in s["wait"])+s["delivered"]+s["lost"])
+                    self.assertTrue(all(f[5] <= f[6] for f in sim.frame(s)))
+                    if s["end"]:
+                        break
+                self.assertEqual(s["end"], "通关")
+                self.assertGreater(sim.view(s)["stars"], 0)
+
+    def test_hub_required_and_replanning(self):
+        s = city.new_city(dict(mode="tutorial"),42)
+        s["wait"] = [[0,3,6,0,0,0,0,0,0]]
+        for group in [[0,1],[1,3]]:
+            net.edit(s,dict(action="line", stops=group))
+        self.assertIsNone(net.Routes(s).plan(0,3))
+        net.edit(s,dict(action="hub",stop=1))
+        self.assertEqual(net.Routes(s).plan(0,3), (0,1,1,1,False))
+        for _ in range(55):
+            sim.tick(s)
+        self.assertGreaterEqual(s["transfers"],6)
+        net.edit(s,dict(action="remove",id=1))
+        self.assertIsNone(net.Routes(s).plan(0,3))
+
+    def test_train_capacity_and_rerouting(self):
+        s = city.new_city(dict(mode="tutorial"),47)
+        s["wait"][0][2] = 20
+        net.edit(s,dict(action="line",stops=[0,1]))
+        sim.tick(s)
+        self.assertEqual(sim.frame(s)[0][5],8)
+        net.edit(s,dict(action="line",id=1,stops=[0,1,2],express=True))
+        self.assertGreaterEqual(sum(g[2] for g in s["wait"]),26)
+        self.assertIsNone(net.Routes(s).plan(0,1))
+        self.assertIsNotNone(net.Routes(s).plan(0,2))
+
+    def test_crossing_and_budget(self):
+        s = city.new_city(dict(mode="challenge",level=4),31)
+        t = json.loads(json.dumps(s))
+        net.edit(s,dict(action="line",stops=[0,1],bridge=True))
+        net.edit(t,dict(action="line",stops=[0,1]))
+        self.assertEqual(t["spent"]-s["spent"],175)
+        self.assertEqual(s["bridges"],t["bridges"]-1)
+        with self.assertRaises(Rule):
+            net.edit(s,dict(action="line",stops=[0,0]))
+        s["cash"] = 1
+        with self.assertRaises(Rule):
+            net.edit(s,dict(action="line",stops=[1,2]))
+
+    def test_no_service_fails_and_events_are_announced(self):
+        s = city.new_city(dict(mode="endless"),51)
+        for _ in range(45):
+            sim.tick(s)
+        self.assertTrue(s["notice"])
+        self.assertFalse(s["event"])
+        for _ in range(150):
+            sim.tick(s)
+            if s["end"]:
+                break
+        self.assertEqual(s["end"],"停运")
+        self.assertEqual(s["delivered"],0)
+
+    def test_sandbox_and_geography(self):
+        for title in city.CITIES:
+            s = city.new_city(dict(mode="city",city=title),123)
+            self.assertTrue(s["water"])
+            self.assertFalse(any(city.wet(s,p["x"],p["y"]) for p in s["places"]))
+        s = city.new_city(dict(mode="sandbox",size=60,rate=300,events=False),3)
+        for _ in range(200):
+            sim.tick(s)
+        self.assertFalse(s["end"] or s["event"] or s["notice"])
+        self.assertEqual(len(s["places"]),60)
+
+
+class Account(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name)/"city.sqlite3"
+        lan.initialize(path)
+        self.db = lan.connect(path)
+        self.addCleanup(self.db.close)
+        with self.db:
+            self.db.execute("INSERT INTO users(id,name,salt,password,grade) VALUES('kid','Metro',X'',X'',3)")
+            self.db.execute("INSERT INTO park_settings VALUES(1,1)")
+        self.rev = 0
+
+    def command(self, action, **options):
+        d = dict(op="metro",action=action,grade=3,slot=1,rev=self.rev,parkClient="tablet")
+        d.update(options)
+        r = games.command(self.db, ("kid","Metro",False,3), d, lan.account_snapshot)
+        self.rev = r.get("rev", self.rev)
+        return r
+
+    def test_host_clock_stale_devices_and_limits(self):
+        with patch("time.time",return_value=1800000000):
+            self.command("new",mode="endless")
+            self.command("clock",speed=8)
+            with self.assertRaises(Rule):
+                self.command("save",rev=1)
+        with patch("time.time",return_value=1800000001):
+            result = self.command("clock",speed=4,score=9999,elapsed=9999)
+            self.assertEqual(result["city"]["t"],8)
+            self.assertEqual(result["city"]["info"]["score"],0)
+            self.command("load",parkClient="other")
+            with self.assertRaises(Rule):
+                self.command("line",stops=[0,1])
+            with self.assertRaises(Rule):
+                self.command("new",mode="sandbox",grade=4)
+        with self.db:
+            self.db.execute("INSERT INTO park_limits VALUES('kid',0)")
+        with self.assertRaises(Rule):
+            self.command("load")
+
+    def test_first_win_cap_and_growth_wallet(self):
+        before = lan.account_snapshot(self.db,"kid")
+        for i,level in enumerate([1,1,2,3]):
+            self.command("new",mode="challenge",level=level)
+            state = json.loads(self.db.execute("SELECT state FROM metro_cities").fetchone()[0])
+            # Put the server one edit before a win, then use normal authorization and settlement.
+            state.update(delivered=100,school=1,pupils=1)
+            with self.db:
+                self.db.execute("UPDATE metro_cities SET state=?", (json.dumps(state),))
+            if level == 3:
+                self.command("line",stops=[0,2,1])
+                stops = [2,4,3]
+            else:
+                stops = [0,2,1,3]
+            result = self.command("line",stops=stops)
+            if level==3:
+                result=self.command("hub",stop=2)
+            self.assertEqual(result["city"]["end"],"通关")
+            self.assertEqual(result["paid"],int(i in (0,2)))
+            with self.assertRaises(Rule):
+                self.command("finish")
+        after = lan.account_snapshot(self.db,"kid")
+        self.assertEqual(after["points"]-before["points"],2)
+        self.assertEqual(self.db.execute("SELECT sum(xp) FROM family_ledger").fetchone()[0],2)
+        self.assertIn("初级规划师", [b["title"] for b in growth_awards.game_keepsakes(self.db,"kid")])
+        self.assertEqual(len(self.command("status")["history"]),4)
+
+    def test_archive_isolation_revision_conflicts_and_recovery(self):
+        self.command("new",mode="tutorial")
+        self.command("line",stops=[0,1])
+        saved=self.command("save")
+        db=self.db
+        with db:
+            db.execute("INSERT INTO users(id,name,salt,password,grade) VALUES('kid2','Friend',X'',X'',3)")
+        self.assertFalse(metro.status(db,"kid2")["saves"])
+        with self.assertRaises(Rule):
+            games.command(db,("kid2","Friend",False,3),dict(grade=3,op="metro",slot=1,action="load",
+                          parkClient="tablet"),lan.account_snapshot)
+        self.assertEqual(self.command("load")["city"]["lines"],saved["city"]["lines"])
+        old=self.rev
+        self.assertEqual(self.command("rename",name="收藏")["saves"][0]["title"],"收藏")
+        with self.assertRaises(Rule):
+            self.command("delete",rev=old)
+        self.command("load")
+        self.assertFalse(self.command("delete")["saves"])
+        with self.assertRaises(Rule):
+            self.command("load")
+
+    def test_daily_clock_pause_and_network_authority(self):
+        def operate(speed):
+            with patch("time.time",return_value=1800000000):
+                self.command("new",mode="daily",seed=1)
+                self.command("line",stops=[0,2,1,3],peak=True,count=2)
+                self.command("clock",speed=speed)
+            for i in range(1,80//speed+1):
+                with patch("time.time",return_value=1800000000+i):
+                    last=self.command("clock",speed=speed if i<80//speed else 0)
+            with patch("time.time",return_value=1800000090):
+                self.assertEqual(self.command("clock",speed=0)["city"]["t"],80)
+            c=last["city"]
+            return [c[k] for k in ("seed","info","delivered","lines","event","cash","places")]+[last["frames"][-1]]
+        reference=operate(1)
+        for speed in (2,4,8):
+            self.assertEqual(reference,operate(speed))
+        self.assertFalse(self.command("status")["daily"])
+
+    def test_edit_undo_redo_and_study(self):
+        self.command("new",mode="business")
+        s=self.command("line",stops=[0,1],count=2,cars=2)["city"]
+        self.assertEqual(self.command("undo")["city"]["lines"],[])
+        again=self.command("redo")["city"]
+        for key in ("cash","cars","fleet","lines"):
+            self.assertEqual(s[key],again[key])
+        self.assertEqual(self.command("study",question=1,answer=32)["city"]["cash"],s["cash"]+65)
+        with self.assertRaises(Rule):
+            self.command("study",question=1,answer=32)
+        with self.assertRaises(Rule):
+            self.command("undo")
+        self.command("research",key=0)
+        self.assertEqual(self.command("load")["city"]["research"],[0])
+        with self.assertRaises(Rule):
+            self.command("research",key=0)
+
+    def test_all_research_effects_and_authority(self):
+        self.command("new",mode="sandbox",terrain="river",size=12)
+        self.command("line",stops=[0,1],count=2)
+        with self.assertRaises(Rule):
+            self.command("research",key=1)
+        for k in range(20):
+            self.command("research",key=k)
+        for k in range(5):
+            with patch("time.time",return_value=1800000000+k):
+                last=self.command("clock",speed=8)["city"]
+        self.assertEqual(last["places"][0]["cap"],36)
+        self.assertEqual(last["trains"][0]["capacity"],11)
+        self.assertEqual(last["research"],list(range(20)))
+        with self.assertRaises(Rule):
+            self.command("line",stops=[1,0],count=99)
+
+    def test_v1_migration_keeps_legacy_riders(self):
+        self.command("new",mode="challenge",level=1)
+        self.command("line",stops=[0,1])
+        s=json.loads(self.db.execute("SELECT state FROM metro_cities").fetchone()[0])
+        s.pop("schema")
+        s["wait"]=[[0,1,4,0,0,0,0,0,0]]
+        s["lines"][0]["trains"]=[dict(at=0,to=1,direction=1,left=1,total=9,
+                                      riders=[[0,1,3,0,0,0,0,0,0,1,True]])]
+        with self.db:
+            self.db.execute("UPDATE metro_cities SET state=?",(json.dumps(s),))
+        self.assertTrue(self.command("load")["city"]["legacy"])
+        with patch("time.time",return_value=1800000000):
+            self.command("clock",speed=1)
+        with patch("time.time",return_value=1800000001):
+            self.assertEqual(self.command("clock",speed=0)["city"]["delivered"],3)
+
+    def test_daily_board_and_replay_only_trust_server(self):
+        with patch("time.time",return_value=1800000000):
+            daily=self.command("new",mode="daily")["city"]
+            self.command("line",stops=[0,2,1,3,4],count=2)
+            self.command("clock",speed=8)
+        for i in range(1,25):
+            with patch("time.time",return_value=1800000000+i):
+                result=self.command("clock",speed=8,delivered=10**6,score=999999)
+                if result["city"]["end"]:
+                    break
+        with patch("time.time",return_value=1800000030):
+            final=result["city"]
+            board=self.command("status")["daily"]
+            self.assertGreater(final["delivered"],0)
+            self.assertEqual(board[0]["score"],final["info"]["score"])
+            self.assertLess(board[0]["score"],999999)
+            replay=self.command("replay")["city"]
+            self.assertEqual(daily["places"],replay["places"])
+            self.assertEqual(replay["delivered"],0)
+
+    def test_park_lock_and_sandbox_tools(self):
+        with self.db:
+            self.db.execute("UPDATE park_settings SET entertainment=0")
+        with self.assertRaises(Rule):
+            self.command("new",mode="sandbox")
+        with self.db:
+            self.db.execute("UPDATE park_settings SET entertainment=1")
+        self.command("new",mode="sandbox",terrain="plain",size=4)
+        result=self.command("river",points=[[40,20],[840,20]])
+        self.assertEqual(len(result["city"]["water"]),1)
+        self.command("station",kind=10,x=850,y=580)
+        self.command("event",event="演唱会")
+        self.command("line",stops=[0,4],mode="机场快线")
+        with self.assertRaises(Rule):
+            self.command("river",points=[[40,35],[810,35]])
+        self.assertTrue(self.command("load")["city"]["lines"][0]["express"])
+
+    def test_sandbox_and_practice_never_credit(self):
+        self.command("new",mode="endless")
+        self.command("finish")
+        self.command("practice")
+        self.command("line",stops=[0,1,2],loop=True)
+        self.assertFalse(self.command("finish")["paid"])
+        self.assertFalse(self.db.execute("SELECT count(*) FROM family_ledger").fetchone()[0])
+        self.assertNotIn("环线设计师",self.command("status")["badges"])
+
+
+class Traffic(unittest.TestCase):
+    def test_transfer_chain_break_and_reconnect(self):
+        s=city.new_city(dict(mode="tutorial"),77)
+        s.update(rate=0,generated=1,wait=[[0,3,1,0,0,0,0,0,0]])
+        for i in range(3):
+            net.edit(s,dict(action="line",stops=[i,i+1]))
+        for i in (1,2):
+            net.edit(s,dict(action="hub",stop=i))
+        paths=net.Routes(s)
+        self.assertIsNotNone(paths.plan(0,3))
+        net.edit(s,dict(action="remove",id=2))
+        paths=sim.tick(s,paths)
+        self.assertIsNone(paths.plan(0,3))
+        net.edit(s,dict(action="line",stops=[1,2]))
+        for _ in range(100):
+            paths=sim.tick(s,paths)
+        self.assertEqual((s["delivered"],s["transfers"]),(1,2))
+
+    def test_loop_shuttle_spacing_and_fleet(self):
+        s=city.new_city(dict(mode="tutorial"),9)
+        s.update(fleet=10,cars=20,cash=2000000,rate=0)
+        for _ in range(50):
+            net.edit(s,dict(action="line",stops=[0,1,2],loop=True,count=4,cars=3,gap=2))
+            key=s["lines"][0]["id"]
+            for j in range(25):
+                sim.tick(s)
+                occupied=[(a,b) for _,_,a,b,t,*_ in sim.frame(s) if t<1]
+                self.assertEqual(len(set(occupied)),len(occupied))
+                self.assertTrue(all((b-a)%3==1 for a,b in occupied))
+            net.edit(s,dict(action="line",id=key,stops=[0,3,1,2],count=3,cars=2))
+            net.edit(s,dict(action="line",id=key,stops=[0,1]))
+            net.edit(s,dict(action="remove",id=key))
+            self.assertEqual((s["fleet"],s["cars"]),(10+s["t"]//60,20+s["t"]//60))
+            self.assertEqual(s["generated"],sum(g[2] for g in s["wait"])+s["delivered"]+s["lost"])
+        net.edit(s,dict(action="line",stops=[0,1]))
+        for _ in range(15):
+            sim.tick(s)
+        self.assertEqual(sim.frame(s)[0][2:4],[1,0])
+
+    def test_extreme_budget_and_disconnected_abandonment(self):
+        s=city.new_city(dict(mode="extreme"),31)
+        with self.assertRaises(Rule):
+            net.edit(s,dict(action="line",stops=[0,1],count=7))
+        s=city.new_city(dict(mode="sandbox",rate=5),75)
+        for _ in range(400):
+            sim.tick(s)
+        self.assertGreater(s["lost"],0)
+        self.assertEqual(s["generated"],s["lost"]+len(s["wait"]))
+        self.assertLessEqual(len(s["history"]),40)
+
+    def test_all_transit_types_and_heights(self):
+        import metro_ops
+        for mode in metro_ops.MODES:
+            s=city.new_city(dict(mode="sandbox",terrain="river",size=12),27)
+            a,b=min(((i,j) for i in range(12) for j in range(i)
+                      if (mode!="轮渡" or net.edge(s,i,j)[1]) and (mode!="机场快线" or i==10)
+                      and net.edge(s,i,j)[0]>120),key=lambda k:net.edge(s,*k)[0])
+            net.edit(s,dict(action="line",stops=[a,b],mode=mode,heights=[-1,1]))
+            self.assertTrue(net.Routes(s).plan(a,b))
+            sim.tick(s)
+            self.assertEqual(len(sim.frame(s)),1)

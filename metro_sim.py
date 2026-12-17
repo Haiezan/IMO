@@ -1,0 +1,170 @@
+"""One simulated second per tick. The browser receives only aggregate statistics."""
+from collections import Counter
+from metro_ops import MODES
+from metro_city import calendar, develop
+from metro_network import Routes, move, capacity, service, ticket
+
+
+def network(s):
+    counts = Counter(a for line in s["lines"] for a in line["stops"])
+    hubs = [i for i, n in counts.items() if n > 1 and s["places"][i]["hub"]]
+    districts = [i for i, p in enumerate(s["places"]) if p["kind"] >= 0]
+    served = {i for line in s["lines"] for i in service(s, line)}
+    return dict(connected=len(counts), hubs=len(hubs), cross=any(l["water"] for l in s["lines"]),
+                loop=any(l["loop"] for l in s["lines"]), size=len(districts),
+                cover=round(100*len(served.intersection(districts))/len(districts)))
+
+
+def stats(s):
+    info = network(s)
+    n = max(1, s["delivered"])
+    waits = Counter()
+    flows = Counter()
+    delays, changes = Counter(), Counter()
+    for g in s["wait"]:
+        delays[g[0]] += (s["t"]-g[4])*g[2]
+        if g[7]:
+            changes[g[0]] += g[2]
+    for a, b, count, *_ in s["wait"]:
+        waits[a] += count
+        flows[a, b] += count
+    info.update(delay=[round(delays[i]/max(1,waits[i])) for i in range(len(s["places"]))],
+                changing=[changes[i] for i in range(len(s["places"]))],
+                ride=round(s.get("ride",0)/n,1), waiting=[waits[i] for i in range(len(s["places"]))],
+                flows=[[a,b,count] for (a,b),count in flows.most_common(18)],
+                queue=sum(waits.values()), avgWait=round(s["waitTime"]/n, 1),
+                avgTrip=round(s["travel"]/n, 1), avgChange=round(s["transfers"]/n, 2),
+                load=round(s["loads"]*100/max(1,s["seats"])), date=calendar(s),
+                efficiency=round(s["delivered"]*100/max(1, s["spent"]), 2),
+                congestion=round(100*sum(waits[i] >= p["cap"] for i,p in enumerate(s["places"]))/len(s["places"])))
+    quality = max(.1, (s["happy"]+info["cover"]+100-info["congestion"])/300)
+    info["score"] = round((s["delivered"]*10 + min(s["t"], s["delivered"]*5) +
+                           info["size"]*8 + min(100, info["efficiency"])*8)*quality/(1+info["avgWait"]/45)) if s["delivered"] else 0
+    return info
+
+
+def accomplished(s, info):
+    lines = s["lines"]
+    if s["mode"] == "city":
+        return info["cross"] and s["transfers"] > 0
+    if s["mode"] == "tutorial":
+        return s["lesson"] >= 10
+    linked = any(l["loop"] and not r["loop"] and any(s["places"][a]["hub"] and a in r["stops"]
+                 for a in l["stops"]) for l in lines for r in lines)
+    if not s.get("legacy"):
+        served=set(a for l in lines for a in service(s,l))
+        centers=sum(s["places"][a]["kind"]==1 for a in served)
+        return [bool(lines),s["pupils"]>0,info["hubs"]>0,info["cross"],s["peaks"]>=10,
+                centers>=2 and s["transfers"]>0,linked,info["avgWait"]<=36,s["airport"]>0,
+                s["fans"]>=12,sum(l["water"] for l in lines)>=3 and info["hubs"]>=3,
+                len(lines)>=4 and s["happy"]>=75][s["level"]-1]
+    return [bool(lines), s["school"] > 0, len(lines) >= 2, info["cross"], s["transfers"] > 0,
+            linked, s["airport"] > 0, info["avgWait"] <= 24, info["hubs"] >= 3,
+            len(lines) >= 4 and s["happy"] >= 75][s["level"]-1]
+
+
+def assess(s):
+    info = stats(s)
+    if s["mode"] == "tutorial":
+        checks = [s.get("inspected") or bool(s["lines"]), bool(s["lines"]), s["delivered"]>0,
+                  any(len(l["stops"])>=3 for l in s["lines"]), any(l["count"]>=2 for l in s["lines"]),
+                  len(s["lines"])>=2, info["hubs"]>0, s["places"][0]["cap"]>8 or s["cleared"],
+                  s["peaks"]>=6, info["cover"]==100 and s["delivered"]>=s["goal"]]
+        while s["lesson"] < len(checks) and checks[s["lesson"]]:
+            s["lesson"] += 1
+    if s["mode"]=="daily" and s["t"]>=180:
+        s["end"]="到时"
+    if s["mode"] in ("tutorial","challenge","city") and s["delivered"] >= s["goal"] and info["cover"] >= s["coverage"] and accomplished(s, info):
+        s["end"] = "通关"
+    if s["mode"] not in ("sandbox","tutorial") and (s.get("critical",0) >= 10 or s["cash"] < -250):
+        s["end"] = "停运"
+        s["reason"]="负债超过 250" if s["cash"] < -250 else "服务指数连续 10 秒低于 20"
+    return info
+
+
+def tick(s, routes=None):
+    s.pop("undo",None)
+    s.pop("redo",None)
+    day,_,period=calendar(s)
+    s["t"] += 1
+    event, size = s["event"], len(s["places"])
+    develop(s)
+    if s["t"]%6 == 0:
+        for line in s["lines"]:
+            if 13 in s["research"]:
+                line["busyStart"]=sum(g[2] for g in s["wait"] if g[0]==line["stops"][0])>=6
+            line["crowd"] = sum(g[2] for tr in line["trains"] for g in tr["riders"])/(line["count"]*capacity(line))
+    if not routes or period!=calendar(s)[2] or routes.version != s.get("version",0) or event != s["event"] or len(s["places"]) != size or s["t"]%6 == 0:
+        routes = Routes(s)
+    move(s, routes)
+    if s["t"]%5 == 0:
+        cost = sum(l["count"]*(l["cars"]+l["speed"]+l["express"]+l["peak"]) for l in s["lines"])
+        if s["mode"]=="business":
+            cost += sum(p["built"] for p in s["places"])+sum(l["count"]*MODES[l["mode"]][3] for l in s["lines"])
+            rent = sum(4 for p in s["places"] if p["hub"] or p["kind"]==3 and p["built"])
+            s["cash"]+=rent
+            s["income"]+=rent
+        if 5 in s["research"]:
+            cost=round(.75*cost)
+        s["cash"] -= cost
+        s["expenses"] += cost
+    s["dailyBest"]=max(s["dailyBest"],s["delivered"]-s["startDay"])
+    if day!=calendar(s)[0]:
+        s["accounts"]=(s["accounts"]+[[day,s["income"],s["expenses"],s["subsidy"],s["spent"],s["cash"]]])[-30:]
+        s["startDay"]=s["delivered"]
+    # Tickets keep individual waiting times, including after a train is withdrawn.
+    groups, waiting = [], Counter()
+    for g in s["wait"]:
+        if s["t"]-g[3] > ticket(g)["patience"]:
+            s["lost"] += g[2]
+            continue
+        groups.append(g)
+        waiting[g[0]] += g[2]
+    s["wait"] = groups
+    worst, damage = 0, 0
+    for i, p in enumerate(s["places"]):
+        n = waiting[i]
+        worst = max(worst, n/p["cap"])
+        p["jam"] = p["jam"]+1 if n >= p["cap"] else max(0, p["jam"]-2)
+        if p["jam"] > 12:
+            damage += 1 if p["jam"] < 28 else 3
+    if worst >= 1:
+        s["rush"] = True
+    if s["rush"] and worst < .6 and s["delivered"] >= 15:
+        s["cleared"] = True
+    s["calm"] = s["calm"]+1 if worst < .5 and s["lines"] and s["delivered"] else 0
+    if s["t"] > 75 and not s["lines"]:
+        damage += 1
+    if s["t"] > 75 and s["lost"] > s["generated"]*.34:
+        damage += 1
+    if s["t"]%5 == 0 and s["t"]>30:
+        served = network(s)["cover"]
+        mean = sum((s["t"]-g[4])*g[2] for g in groups)/max(1,sum(waiting.values()))
+        if mean > 46 or served < 40 or s["delivered"] < (s["generated"]-sum(waiting.values()))*.4:
+            damage += 2
+    s["happy"] = max(0, min(100, s["happy"]-damage+(not damage and s["t"]%3 == 0)))
+    s["critical"] = s.get("critical",0)+1 if s["happy"]<20 else 0
+    if s["t"]%8 == 0:
+        s["history"] = (s["history"]+[[s["generated"], s["delivered"], sum(waiting.values())]])[-40:]
+    assess(s)
+    return routes
+
+
+def frame(s):
+    return [[l["id"], i, tr["at"], tr["to"], round(1-tr["left"]/tr["total"], 3),
+             sum(g[2] for g in tr["riders"]), capacity(l)]
+            for l in s["lines"] for i, tr in enumerate(l["trains"])]
+
+
+def view(s):
+    result = {k:v for k,v in s.items() if k not in ("wait","lines","undo","redo")}
+    result["lines"] = [{k:v for k,v in line.items() if k != "trains"} for line in s["lines"]]
+    result["trains"]=[dict(line=l["id"],number=j+1,at=tr["at"],to=tr["to"],direction=tr["direction"],
+                           load=sum(g[2] for g in tr["riders"]),capacity=capacity(l),
+                           status="停站" if not tr["left"] else "进站" if tr["left"]==1 else "出发" if tr["left"]==tr["total"] else "运行")
+                       for l in s["lines"] for j,tr in enumerate(l["trains"])]
+    result.update(canUndo=bool(s.get("undo")),canRedo=bool(s.get("redo")))
+    result["info"] = info = stats(s)
+    info["met"] = accomplished(s, info)
+    result["stars"] = 1+int(s["happy"] >= 80)+int(info["avgWait"] <= 18 and info["congestion"] == 0) if s["end"] == "通关" else 0
+    return result
