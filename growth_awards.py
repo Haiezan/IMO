@@ -141,6 +141,9 @@ def observations(db, owner, end, *, math_events=None):
 
 def game_keepsakes(db, owner):
     result = []
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='metro_honors'").fetchone():
+        for title,grade,day in db.execute("SELECT badge,grade,day FROM metro_honors WHERE owner=? ORDER BY rowid",(owner,)):
+            result.append(dict(title=title,grade=grade,source="地铁之城",unlockedOn=day))
     from speed_chase import BADGES as chase_badges
     for badge,grade,day in db.execute("SELECT badge,grade,day FROM chase_badges WHERE owner=? ORDER BY day,badge",(owner,)):
         if badge in chase_badges:

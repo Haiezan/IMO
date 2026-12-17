@@ -50,6 +50,8 @@ python -m venv .venv
 
 ## 家庭任务、积分和游戏时间
 
+家庭版新增[地铁之城](docs/games/metro-city.md)，从「游戏乐园 → 地铁之城」或 `/#metro` 进入。可以规划线路、设置换乘、调整运力，体验八步教学、十关挑战、无尽运营、自由沙盒及四座城市示意图。每个账号有六个存档。挑战关首次通关增加 1 积分和 1 经验，每天最多两关。其他模式只发游戏荣誉。
+
 家庭版在「游戏乐园 → 生死时速」提供[三维打字追逐](docs/games/speed-chase.md)，也可直接访问 `/#chase`。浏览器需要支持 WebGL 2。手机和平板可直接点按屏幕键盘，触屏和实体键盘分别统计成绩。普通打字只积累游戏金币和成就。教材盲拼按英语练习原规则结算，家长设置的教材范围、入园条件和游戏时长继续生效。
 
 - **批量安排。** 管理员进入「家庭任务 → 批量安排任务」，勾选多个孩子或全选学生。全选包含所有普通学生，管理员和测试账号不在名单内。可以手动添加任务，也可以填写提示词和生成数量。例如输入「每天阅读 10 分钟、练英语口语 5 分钟、整理书桌 5 分钟」，选择生成 3 项。每批最多 10 项。模型不可用时会提供模板草稿，请逐项核对完成条件、开始日期、重复方式和审核要求。
@@ -82,6 +84,7 @@ python tools/check_family_insights.py
 python tools/check_navigation.py
 python tools/check_math_center.py
 python tools/check_park_ui.py
+python tools/check_metro.py
 python tools/check_speed_chase.py
 python tools/check_speed_chase.py --touch
 python tools/check_magic_board.py
