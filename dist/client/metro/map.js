@@ -1,5 +1,7 @@
 import {ink,symbols,pairs,same,curve,onCurve} from "./plan.js?v=20261217-city2";
 
+import {ends} from "./direct.js?v=20261218-direct1";
+
 function dot(c,x,y,r,color){
   c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.fill();
 }
@@ -164,16 +166,19 @@ export function createMap(canvas,ui){
       }
       if(mode===5&&s.lines.some(l=>l.stops.includes(i)))dot(c,p.x,p.y,96,"#00ac8250");
     }
-    const lines=s.lines.filter(l=>l.id!==ui.draft?.id||exporting);
-    if(ui.draft&&!exporting)lines.push(ui.draft);
+    const stroke=!exporting&&ui.stroke,plan=!exporting&&(stroke?.d||ui.draft||ui.pendingLine);
+    const caps=!exporting&&!plan&&!ui.placing&&!ui.river&&!s.end?ends(s,scale,ui.selected):[];
+    const lines=s.lines.filter(l=>l.id!==plan?.id);
+    if(plan)lines.push(plan);
     for(const l of lines){
       const color=ink(l.color||l.id||s.nextId);
       for(const [a,b] of pairs(l)){
+        if(l===plan&&stroke&&!stroke.q&&stroke.anchors[0]===a&&stroke.anchors[1]===b)continue;
         const {p,q,x,y}=curve(s,l,a,b);
         c.beginPath();c.moveTo(p.x,p.y);c.quadraticCurveTo(x,y,q.x,q.y);
         c.lineWidth=15;c.strokeStyle="#fffdf6";c.stroke();
         if(ui.pattern)c.setLineDash([[12,5],[3,9],[18,5,3,5]][(l.id||s.nextId)%3]);
-        if(l===ui.draft){c.setLineDash([15,7]);c.lineDashOffset=reduce?0:-now/45;}
+        if(l===plan){c.setLineDash([15,7]);c.lineDashOffset=reduce?0:-now/45;}
         c.lineWidth=10;c.strokeStyle=color;c.stroke();c.setLineDash([]);
         if(l.bridges?.some(k=>same(k,[a,b]))){c.lineWidth=3;c.strokeStyle="#fff8";c.stroke();}
         if(l.express){c.lineWidth=2;c.strokeStyle="#fff";c.setLineDash([6,6]);c.stroke();c.setLineDash([]);}
@@ -182,9 +187,12 @@ export function createMap(canvas,ui){
         dot(c,0,0,11,color);text(c,l.id||s.nextId,0,0,14,"white");c.restore();
       }
     }
-    if(!exporting&&ui.pointer&&ui.draft?.stops.length){
-      const p=s.places[ui.draft.stops.at(-1)];
-      line(c,[[p.x,p.y],[ui.pointer.x,ui.pointer.y]],"#16395981",5);
+    if(ui.pointer&&plan?.stops.length&&!stroke?.q){
+      for(const a of stroke?.anchors||[plan.stops.at(-1)]){
+        const p=s.places[a],points=[[p.x,p.y],[ui.pointer.x,ui.pointer.y]];
+        line(c,points,"#fffc",14);line(c,points,ink(plan.color),9);
+      }
+      dot(c,ui.pointer.x,ui.pointer.y,9/scale,ink(plan.color));
     }
     if(mode===3||s.mode==="tutorial"&&!s.lines.length&&!exporting){
       for(const [a,b,n] of s.info.flows.slice(0,7)){
@@ -197,7 +205,7 @@ export function createMap(canvas,ui){
     }
     for(const {id,i,a,b,n,max,u} of positions(now)){
       const l=lines.find(l=>l.id===id);
-      if(!l||l===ui.draft||exporting)continue;
+      if(!l||l===plan||exporting)continue;
       const pos=onCurve(curve(s,l,a,b),u);
       const load=n===max?"#e34533":n/max>.7?"#efa52c":n?"#11986e":"#7795ac";
       c.save();c.translate(pos.x,pos.y);c.rotate(pos.angle);
@@ -209,7 +217,7 @@ export function createMap(canvas,ui){
     }
     const k=Math.min(1.85,Math.max(.85,.96/scale));
     for(const [i,p] of s.places.entries()){
-      const n=s.info.waiting[i],r=n/p.cap,active=!exporting&&ui.draft?.stops.includes(i),sel=!exporting&&ui.stop===i;
+      const n=s.info.waiting[i],r=n/p.cap,active=plan&&plan.stops.includes(i),sel=!exporting&&ui.stop===i;
       const alert=r>=1.35||p.jam>12?"#c42d37":r>=1?"#ef5735":r>=.75?"#f49d19":r>=.5?"#d4a527":"#138674";
       c.save();c.translate(p.x,p.y);if(portrait)c.rotate(-Math.PI/2);c.scale(k,k);
       if(sel||active||s.mode==="tutorial"&&!s.lines.length&&i<2&&!exporting)dot(c,0,0,31+wave*3,"#02c2c34d");
@@ -236,8 +244,26 @@ export function createMap(canvas,ui){
       }
       if(scale>.64||sel||s.places.length<12||exporting){
         const label=p.name+(p.hub?" ⇄":""),w=label.length*14+12;
-        box(c,-w/2,25,w,21,6,night?"#18354e":"#fffef7ef");text(c,label,0,36,13,night?"#fff":"#163952");
+        // Keep the station name clear of a downward-facing extension handle.
+        const below=caps.find(h=>h.node===i&&(portrait?h.x-p.x:h.y-p.y)*scale>15);
+        const right=below&&(portrait?p.y-below.y:below.x-p.x)>0;
+        const offset=below?(right?-1:1)*(w/2+12):0;
+        box(c,offset-w/2,25,w,21,6,night?"#18354e":"#fffef7ef");text(c,label,offset,36,13,night?"#fff":"#163952");
       }
+      c.restore();
+    }
+    if(stroke?.q){
+      const p=s.places[stroke.target];
+      c.beginPath();c.arc(p.x,p.y,Math.max(26/scale,24*k),0,2*Math.PI);
+      c.strokeStyle=stroke.q.error?"#c42d37":ink(plan.color);c.lineWidth=3/scale;c.stroke();
+    }
+    for(const h of caps){
+      const color=ink(h.line.color),p=s.places[h.node];
+      const dx=h.x-p.x,dy=h.y-p.y;
+      line(c,[[p.x+dx*.56,p.y+dy*.56],[h.x,h.y]],color,4/scale);
+      c.save();c.translate(h.x,h.y);c.scale(1/scale,1/scale);
+      dot(c,0,0,12,"white");dot(c,0,0,10,color);
+      line(c,[[-5,0],[5,0]],"white",2);line(c,[[0,-5],[0,5]],"white",2);
       c.restore();
     }
     const elapsed=(now-started)/650;
@@ -254,7 +280,7 @@ export function createMap(canvas,ui){
     if(exporting)text(c,"地铁大亨   /   "+s.title+"   ·   "+s.delivered+" 人次",500,634,19,"#153956");
   }
   function loop(time){
-    if(!canvas.closest(".view3d")&&time-last>=(ui.reduce?80:ui.low?33:ui.speed||ui.pointer||ui.draft?14:48)&&!document.hidden){render(time);last=time;}
+    if(!canvas.closest(".view3d")&&time-last>=(ui.reduce?80:ui.low?33:ui.speed||ui.pointer||ui.pendingLine||ui.draft?14:48)&&!document.hidden){render(time);last=time;}
     raf=requestAnimationFrame(loop);
   }
   raf=requestAnimationFrame(loop);

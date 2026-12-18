@@ -1,7 +1,9 @@
 import {ink,quote,names} from "./plan.js?v=20261217-city2";
-import {createMap} from "./map.js?v=20261217-city2";
-import {gestures} from "./touch.js?v=20261217-city2";
-import {button,escape,home,library,inspector,mission,report} from "./panels.js?v=20261217-city2";
+import {createMap} from "./map.js?v=20261218-direct1";
+import {gestures} from "./touch.js?v=20261218-direct1";
+import {button,escape,home,library,inspector,mission,report} from "./panels.js?v=20261218-direct1";
+
+import {proposal} from "./direct.js?v=20261218-direct1";
 
 const layers=["城市地图","简约线路","客流热力","客流方向","车站拥堵","交通覆盖","列车载客","平均等待","人口密度","换乘压力"];
 const titles={challenge:"关卡挑战",city:"城市挑战",sandbox:"自由沙盒",archive:"城市存档",medals:"规划师手册",board:"运营榜单"};
@@ -113,9 +115,16 @@ window.mountMetro=function(box,host){
     pending=i=>create(i,saves.find(x=>x.slot===i).rev);
     show("选择替换的存档",saves.map(x=>button("overwrite:"+x.slot,x.slot+" · "+x.title+"　"+x.delivered+" 人次","row")).join(""));
   }
+  function direct({d,q}){
+    if(q.error){toast(q.error);return;}
+    if(ui.pendingLine||busy&&busy!=="clock"&&busy!=="inspect"){toast("正在施工，请稍候");return;}
+    ui.pendingLine=d;
+    if(!busy)send("line",d);
+  }
   async function send(action,args={}){
     if(busy){if(action==="clock")queued=args;else toast("正在同步，请稍候再操作。");return;}
-    busy=true;
+    busy=action;
+    const instant=action==="line"&&args===ui.pendingLine;
     const entry=["new","load","replay","practice"].includes(action);
     if(entry)dialog.close();
     try{
@@ -132,6 +141,8 @@ window.mountMetro=function(box,host){
       }
       const prior=ui.s;
       ui.s=result.city;
+      if(instant)ui.pendingLine=null;
+      if(ui.s.end){ui.cancelStroke?.();ui.pendingLine=null;}
       if(action==="clock"&&!ui.s.speed&&!queued){
         if(ui.speed&&!ui.s.end)toast(ui.s.notice?"预告 · "+ui.s.notice.name+"，调整后按 ▶ 继续":ui.s.t===60?"补给送达，按 ▶ 继续":"首批乘客已到达，试试延长线路");
         ui.speed=0;
@@ -139,7 +150,9 @@ window.mountMetro=function(box,host){
       if(action!=="clock"&&action!=="inspect"){
         ui.river=false;ui.path=null;
         if(dialog.open)dialog.close();
-        ui.speed=0;ui.stop=null;ui.draft=null;ui.placing=false;drawer("");
+        if(instant&&ui.speed&&!document.hidden&&!dialog.open)queued={speed:ui.speed};
+        else ui.speed=0;
+        ui.selected=null;ui.stop=null;ui.draft=null;ui.placing=false;drawer("");
       }
       if(action==="load")restorePlan();
       map.animate(result.frames,action==="clock"?ui.speed:0);
@@ -164,7 +177,7 @@ window.mountMetro=function(box,host){
       }else if(prior.lesson!==ui.s.lesson)chime(880);
       refresh();
     }catch(e){
-      ui.speed=0;queued=null;
+      ui.speed=0;queued=null;ui.pendingLine=null;
       if(!alive)return;
       if(ui.s)refresh();
       if(e.message.includes("别处")||e.message.includes("设备")||e.message.includes("家长")||e.message.includes("时间已用完")){
@@ -172,7 +185,8 @@ window.mountMetro=function(box,host){
       }else{dialog.close();toast(e.message);}
     }finally{
       busy=false;
-      if(queued&&ui.s&&!ui.s.end&&alive){const q=queued;queued=null;send("clock",q);}
+      if(ui.pendingLine&&alive)send("line",ui.pendingLine);
+      else if(queued&&ui.s&&!ui.s.end&&alive){const q=queued;queued=null;send("clock",q);}
     }
   }
   function showReport(note=""){
@@ -194,7 +208,7 @@ window.mountMetro=function(box,host){
       <div class="mc-space" data-view="map">
         <aside class="mc-tools"></aside>
         <div class="mc-world"><canvas aria-label="地铁规划地图"></canvas>
-          <div class="mc-task"></div>
+          <div class="mc-task"></div><div class="mc-hint" hidden></div>
           <div class="mc-views"><select aria-label="地图图层">${layers.map((l,i)=>`<option value="${i}">${l}</option>`).join("")}</select>
           ${button("theme","◐")}${button("out","−")}${button("reset","定位")}${button("in","＋")}${button("focus","沉浸")}</div>
           <div class="mc-build"></div>
@@ -215,7 +229,9 @@ window.mountMetro=function(box,host){
     const s=ui.s,i=s.info,d=ui.draft;
     if(d||ui.cachedDraft){cachePlan();ui.cachedDraft=!!d;}
     $(".mc-hud").innerHTML=`<b>第 ${i.date[0]} 天 ${i.date[1]} · ${i.date[2]}</b><span>资金 <b>${s.mode==="sandbox"?"∞":s.cash}</b></span><span>送达 <b>${s.delivered}</b></span><span>服务 <b>${s.happy}%</b></span>`;
-    $(".mc-task").innerHTML=mission(ui);
+    const selected=s.lines.find(l=>l.id===ui.selected);
+    $(".mc-task").innerHTML=d?(d.stops.length<2?"依次点选车站，或拖过多个站点":(quote(s,d,libraryData.modes).error||d.stops.length+" 站 · 点首站闭环，拖动站点可替换")):
+      selected?"拖动 ＋ 延长，拖起线段插站 · 点空白退出":mission(ui);
     $(".mc-res").innerHTML=(s.mode==="sandbox"?"资源 ∞":`线 ${s.lines.length}/${s.maxLines} · 列车 ${s.fleet} · 车厢 ${s.cars} · 桥 ${s.bridges} · 技术 ${s.tech}`)+
       (!d&&!s.end?(s.canUndo?button("undoBuild","撤回施工"):s.canRedo?button("redoBuild","恢复施工"):""):"");
     const highlight=s.mode==="tutorial"&&s.lesson<6;
@@ -229,31 +245,58 @@ window.mountMetro=function(box,host){
     const e=s.notice||s.event;
     const target=e?(["暴雨限速","线路维修","列车故障","临时停运"].includes(e.name)?e.line+" 号线 · ":e.name==="车站关闭"?s.places[e.stop].name+" · ":""):"";
     $(".mc-event").textContent=s.end?"本局已结束":e?(s.notice?(s.nextEvent-s.t)+" 秒后 · ":"进行中 · ")+target+e.name:
-      s.places.some(p=>p.jam>0)?"拥堵警报 · 查看站点负荷":ui.speed?"运营中 · "+(60-s.t%60)+" 秒后补贴":"已暂停 · 完成规划后按 ▶";
+      s.places.some(p=>p.jam>0)?"拥堵警报 · 查看站点负荷":ui.speed?"运营中 · "+(60-s.t%60)+" 秒后补贴":!s.lines.length?"拖过车站，松手建线":"拖 ＋ 延长 · 拖线插站 · ▶ 运营";
     const build=$(".mc-build");
-    build.hidden=!d&&!ui.placing&&!ui.river;
+    build.hidden=!d&&!ui.placing&&!ui.river&&!selected;
+    if(selected){
+      const plus=(field,label,limit)=>{
+        const next=proposal(s,selected);next[field]++;
+        const q=quote(s,next,libraryData.modes);
+        return button("boost:"+field,label+"<small>"+(selected[field]>=limit?"已满":s.mode==="sandbox"?"免费":"−"+q.cost)+"</small>","",selected[field]>=limit);
+      };
+      update(".mc-build",'<i style="background:'+ink(selected.color)+'">'+selected.id+'</i>'+
+        plus("count","＋ 列车",10)+plus("cars","＋ 车厢",5)+button("edit:"+selected.id,"调整")+button("close","关闭"));
+      return;
+    }
     const q=d&&quote(s,d,libraryData.modes);
-    build.innerHTML=d?button("undo","撤销","",!undo.length)+button("redo","重做","",!redo.length)+button("details","方案 · "+d.stops.length+" 站 / "+q.cost,"primary")+button("cancel","取消"):ui.placing?"点空地设站 · 60 "+button("cancel","取消"):ui.river?"拖动画河 "+button("cancel","取消"):"";
+    build._markup=null;
+    build.innerHTML=d?button("undo","撤销","",!undo.length)+button("redo","重做","",!redo.length)+button("details","方案")+button("quickCommit","通车"+(s.mode==="sandbox"?"":" · "+q.cost),"primary",!!q.error)+button("cancel","取消"):ui.placing?"点空地设站 · 60 "+button("cancel","取消"):ui.river?"拖动画河 "+button("cancel","取消"):"";
   }
   function draft(old,first){
     if(ui.draft||ui.s.end)return;
     hide3d();pause();ui.placing=false;ui.river=false;undo=[];redo=[];
-    ui.draft=old?{...old,heights:[...old.heights],stops:[...old.stops],bridge:false}:{mode:"地铁",name:"",color:(ui.s.nextId-1)%9+1,heights:first===undefined?[]:[0],stops:first===undefined?[]:[first],count:1,cars:1,gap:6,speed:1,loop:false,express:false,bridge:false,peak:false};
+    ui.selected=null;ui.draft=proposal(ui.s,old,first);
     ui.stop=null;drawer(old?"info":"");refresh();
   }
   function change(fn){
     if(undo.length>=80)undo.shift();undo.push(structuredClone(ui.draft));redo=[];fn(ui.draft);refresh();
   }
   function gesture(action,value){
+    if(action==="touch"){$(".mc-toast").hidden=true;return;}
+    if(action==="hint"){
+      const el=$(".mc-hint");el.hidden=!value;
+      if(!value)return;
+      const {kind,d,q,target}=value;
+      el.style.borderColor=q?.error?"#bf372a":ink(d.color);
+      el.textContent=kind+" "+(d.id||ui.s.nextId)+" 号线 · "+(!q?"拖到站点，空白松手取消":
+        ui.s.places[target].name+" · "+(q.error||((ui.s.mode==="sandbox"?"":q.cost+" 资金 · ")+"松手确认")));
+      return;
+    }
     if(ui.s.end)return;
-    if(action==="draw")draft(null,value);
+    if(action==="direct"){direct(value);return;}
+    if(action==="track"){
+      ui.stop=null;ui.selected=ui.selected===value?null:value;drawer("");refresh();return;
+    }
+    if(action==="cancel"||action==="select"){ui.cancelStroke();ui.selected=null;}
     if(action==="cancel"){ui.river=false;ui.stop=null;ui.draft=null;ui.placing=false;drawer("");refresh();}
     if(action==="river"){
       const points=value.map(p=>[Math.max(0,Math.min(1000,Math.round(p.x))),Math.max(0,Math.min(660,Math.round(p.y)))]);
       send("river",{points});
     }
     if(action==="select"){
-      if(value!==null&&ui.s.mode==="tutorial"&&!ui.s.lesson)send("inspect");
+      if(value!==null&&ui.s.mode==="tutorial"&&!ui.s.lesson){
+        ui.stop=value;drawer("");toast(ui.s.places[value].name+" · "+ui.s.info.waiting[value]+" 人候车");send("inspect");return;
+      }
       ui.stop=value;drawer(value===null?"":"info");refresh();}
     if(action==="add")change(d=>{
       const idx=d.insert>=0?d.insert:d.stops.length;
@@ -287,6 +330,7 @@ window.mountMetro=function(box,host){
   root.onclick=e=>{
     const target=e.target.closest("[data-m]");if(!target)return;
     const [id,arg]=target.dataset.m.split(":"),n=Number(arg),d=ui.draft;
+    if(ui.pendingLine&&id!=="speed"){toast("正在施工，请稍候");return;}
     if(id==="dismiss"){dialog.close();return;}
     if(id==="ok"){dialog.close();pending();return;}
     if(id==="menu"){if(!busy)menu();else toast("同步中，请稍候。");return;}
@@ -306,7 +350,13 @@ window.mountMetro=function(box,host){
       launch(options);return;
     }
     if(id==="load"){send("load",{slot:n});return;}
-    if(id==="scene"){drawer("");view3d();return;}
+    if(id==="scene"){ui.selected=null;refresh();drawer("");view3d();return;}
+    if(id==="boost"){
+      const line=ui.s.lines.find(l=>l.id===ui.selected);
+      if(!line)return;
+      const d=proposal(ui.s,line);d[arg]++;
+      direct({d,q:quote(ui.s,d,libraryData.modes)});return;
+    }
     if(id==="closeTools"){drawer("");return;}
     if(id==="practice"||id==="replay"){send(id);return;}
     if(id==="share"||id==="export"){share(id==="export");return;}
@@ -323,7 +373,7 @@ window.mountMetro=function(box,host){
     }
     if(["reduce","low","pattern"].includes(id)){settings[id]=ui[id]=!ui[id];remember();dialog.close();toast(ui[id]?"已开启":"已关闭");return;}
     if(id==="music"){music=!music;target.textContent=music?"关闭音乐":"打开音乐";chime(330);return;}
-    if(id==="river"){hide3d();dialog.close();ui.river=true;ui.path=[];ui.placing=false;drawer("");refresh();return;}
+    if(id==="river"){ui.selected=null;hide3d();dialog.close();ui.river=true;ui.path=[];ui.placing=false;drawer("");refresh();return;}
     if(id==="event"){send("event",{event:$("#mc-event").value});return;}
     if(id==="undoBuild"||id==="redoBuild"){send(id.slice(0,4));return;}
     if(id==="research"){
@@ -343,7 +393,7 @@ window.mountMetro=function(box,host){
       ["reduce","low","pattern"].map((k,j)=>button(k,(ui[k]?"✓ ":"")+["减少动效","低画质","色弱线型"][j])).join("")+
       (ui.s.mode==="sandbox"&&!d?button("river","绘制河流","",!!ui.s.lines.length)+'<select id="mc-event">'+libraryData.events.map(e=>'<option>'+e+'</option>').join("")+'</select>'+button("event","安排事件"):"")+
       button("music",music?"关闭音乐":"打开音乐")+button("guide","怎么玩")+button("full","全屏切换")+button("sound",muted?"打开音效":"关闭音效")+button("export","导出线路图")+button("share","分享网络")+button("finish","结束本局","danger"));return;}
-    if(id==="guide"){pause();show("调度手册",`<p>单指平移，双指缩放。点「画线」后依次点站，或拖过站点，再点「方案」确认。拖动草案节点到另一站可替换。改线会让列车上的乘客回到上一站等车。</p>
+    if(id==="guide"){pause();show("调度手册",`<p>从站点拖过多个站，松手建线。拖线头的 ＋ 延长，拖回相邻站缩短，接到另一端闭环。拖彩色线段到站点可插站，点线可加车。空白处松手取消，空白起拖平移，双指缩放。</p><p>从已有端点另开线路，可先点「画线」，依次点站后点「通车」。点「方案」调整细节，拖动草案节点到另一站可替换。改线会让列车上的乘客回到上一站等车。</p>
     <p>站旁数字是排队人数，小图形代表主要目的地。红环持续 12 秒会损失满意度。两线经过同一站后还要点站开通换乘。高峰加密会缩短始发间隔，编组决定容量。</p>
     <p>每送达一人收入 6，每 60 秒发补贴和工程资源。双线交叉没有站台，不能换乘。建站 60，隧道 175，列车投运 115，库存用尽后加购 120。</p>`+library("medals",libraryData));return;}
     if(id==="report"){pause();showReport();return;}
@@ -362,11 +412,11 @@ window.mountMetro=function(box,host){
     if(id==="redo"&&redo.length){undo.push(d);ui.draft=redo.pop();refresh();}
     if(id==="reverse")change(l=>{l.stops.reverse();l.heights.reverse();});
     if(id==="drop")change(l=>{l.stops.splice(n,1);l.heights.splice(n,1);});
-    if(id==="commit")send("line",d);
+    if(id==="commit"||id==="quickCommit")send("line",d);
     if(id==="remove")confirm("拆除本线，车辆回库。已投入资金不退还。",()=>send("remove",{id:d.id}));
-    if(id==="station"){hide3d();ui.river=false;pause();ui.placing=!ui.placing;drawer("");refresh();}
+    if(id==="station"){ui.selected=null;hide3d();ui.river=false;pause();ui.placing=!ui.placing;drawer("");refresh();}
     if(id==="stop")gesture("select",n);
-    if(id==="cancel"||id==="close"){ui.stop=null;ui.placing=false;ui.river=false;ui.draft=null;drawer("");refresh();}
+    if(id==="cancel"||id==="close"){ui.selected=null;ui.stop=null;ui.placing=false;ui.river=false;ui.draft=null;drawer("");refresh();}
     if(["expand","hub","build","demolish"].includes(id)){
       pause();confirm(target.textContent+" · "+ui.s.places[ui.stop].name+"？",()=>send(id,{stop:ui.stop}));
     }
@@ -374,6 +424,7 @@ window.mountMetro=function(box,host){
   root.addEventListener("park-limit",()=>{ui.speed=0;root.dataset.playing="false";show("今日游戏时间已用完",button("menu","返回选城"));});
   function keys(e){
     if(!ui.s||dialog.open||e.target.matches("input,select,textarea")||e.repeat)return;
+    if(ui.stroke){if(e.key==="Escape")ui.cancelStroke();return;}
     if(e.code==="Space"){e.preventDefault();speed(ui.speed?0:1);}
     if(e.key==="Escape")gesture("cancel");
     if(!ui.draft&&(e.ctrlKey||e.metaKey)&&["KeyZ","KeyY"].includes(e.code)){e.preventDefault();$("[data-m="+(e.code==="KeyZ"?"undoBuild":"redoBuild")+"]")?.click();}
@@ -382,7 +433,7 @@ window.mountMetro=function(box,host){
     }
   }
   window.addEventListener("keydown",keys);
-  const visibility=()=>{if(document.hidden&&ui.s)pause();};
+  const visibility=()=>{if(document.hidden&&ui.s){ui.cancelStroke();pause();}};
   document.addEventListener("visibilitychange",visibility);
   const musicTimer=setInterval(()=>{if(music&&ui.speed&&!document.hidden)chime([220,330,392,294,247,330,440,392][ui.s.t%8],true);},1200);
   const timer=setInterval(()=>{if(ui.speed&&!busy&&!document.hidden)send("clock",{speed:ui.speed});},800);

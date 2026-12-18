@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 18 日 · 地铁大亨地图操作
+
+家庭站 `20261218-direct1` 可从 `/#metro` 进入。支持直接拖动建线、延长、插站、缩短、闭环和点线加车。[使用说明](games/metro-city.md)和[测试记录](games/metro-city-tests.md)已更新。只更新 8 个前端文件，入口模板与加载器按正式站原文件合并版本号。无服务重启、数据库迁移和奖励变更。
+
+发布目录为 `/opt/mathatlas/releases/metro-direct-20261218-01`，含 `git-commit`、`manifest.json`、`site-change.diff`、`app.before` 和 `candidate`。已演练切换和回退。核对线上入口、未登录接口保护及 7 个公开资源的 SHA-256。进入发布目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核验。确认没有后续版本且核验通过后，可改用 `rollback` 恢复此前的 7 个文件并撤下新增的 `metro/direct.js`，保留最新用户数据。切换版本后重新加载游戏页面。
+
 ## 2026 年 12 月 17 日 · 地铁大亨
 
 家庭站版本 `20261217-city2`，从游戏乐园或 `/#metro` 进入。见[玩法与迁移](games/metro-city.md)和[测试记录](games/metro-city-tests.md)。按正式站已有文件合并 23 个程序和资源文件，保留原有学科、同步与画室加载方式。挑战关首通每关 1 积分和 1 经验，每账号每天最多两关，其余模式不新增学习积分。

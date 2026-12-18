@@ -1,5 +1,6 @@
 """Exercise the real family entry, save/restore and touch layouts with a temporary DB."""
 import argparse
+import math
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 import sys
@@ -38,7 +39,7 @@ def check(browser, base, token, args, width, height):
         else:
             b.click()
 
-    def station(i):
+    def xy_for(i):
         hud = page.locator("canvas").bounding_box()
         z = min(hud["width"]/1000,hud["height"]/660)
         p = data["places"][i]
@@ -46,6 +47,10 @@ def check(browser, base, token, args, width, height):
         if hud["height"] > hud["width"]*1.23:
             z = min(hud["width"]/660,hud["height"]/1000)
             xy = (hud["x"]+hud["width"]/2+z*(330-p["y"]), hud["y"]+hud["height"]/2+z*(p["x"]-500))
+        return xy
+
+    def station(i):
+        xy = xy_for(i)
         if width < 1200:
             page.touchscreen.tap(*xy)
         else:
@@ -66,29 +71,74 @@ def check(browser, base, token, args, width, height):
         click("theme")
         page.wait_for_timeout(160)
         snap("night")
-        if width==1024 and args.channel=="chrome":
-            # Real touch event stream through Chromium, including pointer capture.
-            r = page.locator(".mc-world canvas").bounding_box()
-            z = min(r["width"]/1000,r["height"]/660)
-            cdp = context.new_cdp_session(page)
-            def send(kind,k):
-                a,b=data["places"][:2]
-                point=dict(x=r["x"]+r["width"]/2+z*(a["x"]+(b["x"]-a["x"])*k-500),
-                           y=r["y"]+r["height"]/2+z*(a["y"]+(b["y"]-a["y"])*k-330))
-                cdp.send("Input.dispatchTouchEvent",dict(type=kind,touchPoints=[] if kind=="touchEnd" else [point]))
-            send("touchStart",0)
-            for j in range(1,13):
-                send("touchMove",j/12)
-            send("touchEnd",1)
-            cdp.detach()
-            page.wait_for_timeout(350)
+        direct = width==1366 or args.channel=="chrome"
+        touch = width<1200 and direct
+        cdp = context.new_cdp_session(page) if touch else None
+
+        def pointer(kind, xy):
+            if touch:
+                point = dict(x=xy[0], y=xy[1])
+                cdp.send("Input.dispatchTouchEvent", dict(type="touch"+kind,
+                         touchPoints=[] if kind=="End" else [point]))
+            else:
+                page.mouse.move(*xy)
+                if kind=="Start":
+                    page.mouse.down()
+                if kind=="End":
+                    page.mouse.up()
+
+        def stroke(start, end, label, cancel=False):
+            pointer("Start", start)
+            for j in range(1, 10):
+                pointer("Move", tuple(a+(b-a)*j/9 for a,b in zip(start,end)))
+            expect(page.locator(".mc-hint")).to_contain_text(label)
+            if cancel:
+                page.keyboard.press("Escape")
+                pointer("End",end)
+                expect(page.locator(".mc-hint")).to_be_hidden()
+                return
+            with page.expect_response(command("line")) as result:
+                pointer("End", end)
+            return result.value.json()["city"]
+
+        def command(action):
+            return lambda r: r.url.endswith("/api/game") and r.request.post_data_json.get("action")==action
+
+        def mid():
+            return tuple((a+b)/2 for a,b in zip(xy_for(0),xy_for(1)))
+
+        if direct:
+            station(0)
+            expect(page.locator(".mc-task")).to_contain_text("2/10")
+            stroke(xy_for(0),xy_for(1),"松手确认",cancel=True)
+            pointer("Start",xy_for(0))
+            pointer("Move",xy_for(1))
+            expect(page.locator(".mc-hint")).to_contain_text("松手确认")
+            if touch:
+                # Second finger cancels the sketch, even if the first has snapped.
+                pts = [dict(x=x,y=y,id=j) for j,(x,y) in enumerate([xy_for(1),xy_for(2)])]
+                cdp.send("Input.dispatchTouchEvent", dict(type="touchStart",touchPoints=pts))
+                pts[1]["x"] += 28
+                cdp.send("Input.dispatchTouchEvent", dict(type="touchMove",touchPoints=pts))
+                cdp.send("Input.dispatchTouchEvent", dict(type="touchEnd",touchPoints=[]))
+                click("reset")
+                page.wait_for_timeout(150)
+            else:
+                box=page.locator(".mc-world canvas").bounding_box()
+                pointer("End",(box["x"]+15,box["y"]+90))
+            expect(page.locator(".mc-hint")).to_be_hidden()
+            assert page.locator('[data-m="undoBuild"]').count()==0
+            line = stroke(xy_for(0),xy_for(1),"新建")
+            assert line["lines"][0]["stops"] == [0,1]
+            assert line["t"] == 0
+            page.wait_for_timeout(150)
+            snap("direct")
         else:
             click("newLine")
             station(0)
             station(1)
-        click("details")
-        snap("draft")
-        click("commit")
+            snap("draft")
+            click("quickCommit")
         expect(page.locator(".mc-task")).to_contain_text("3/10")
         click("speed:4")
         page.wait_for_timeout(3000)
@@ -100,6 +150,45 @@ def check(browser, base, token, args, width, height):
         click("menu")
         click("load:"+str(res.value.json()["slot"]))
         expect(page.locator(".mc-task")).to_contain_text("4/10")
+        if direct:
+            inserted = stroke(mid(),xy_for(2),"插站")
+            assert inserted["lines"][0]["stops"] == [0,2,1]
+            with page.expect_response(command("undo")) as undone:
+                click("undoBuild")
+            assert undone.value.json()["city"]["lines"][0]["stops"] == [0,1]
+            expect(page.locator('[data-m="redoBuild"]')).to_be_visible()
+            a,b=xy_for(0),xy_for(1)
+            handle=tuple(v+(v-u)*37/math.dist(a,b) for u,v in zip(a,b))
+            extended=stroke(handle,xy_for(2),"延长")
+            assert extended["lines"][0]["stops"]==[0,1,2]
+            expect(page.locator(".mc-task")).to_contain_text("5/10")
+            if touch:
+                page.touchscreen.tap(*mid())
+            else:
+                page.mouse.click(*mid())
+            expect(page.locator(".mc-build")).to_contain_text("列车")
+            page.wait_for_timeout(150)
+            snap("quick")
+            with page.expect_response(command("line")) as boosted:
+                click("boost:count")
+            assert boosted.value.json()["city"]["lines"][0]["count"]==2
+            expect(page.locator(".mc-task")).to_contain_text("6/10")
+            if cdp:
+                cdp.detach()
+            if width==1366:
+                # Edit in motion. A line update must not silently stop the clock.
+                with page.expect_response(command("clock")):
+                    click("speed:1")
+                with page.expect_response(lambda r:command("clock")(r) and r.request.post_data_json.get("speed")==1):
+                    reduced = stroke(xy_for(2),xy_for(1),"缩短")
+                    assert reduced["lines"][0]["stops"]==[0,1]
+                expect(page.locator('[data-m="speed:1"]')).to_have_class("active")
+                with page.expect_response(command("clock")):
+                    click("speed:0")
+                page.wait_for_timeout(150)
+                restored = stroke(xy_for(1),xy_for(2),"延长")
+                assert restored["lines"][0]["stops"]==[0,1,2]
+                expect(page.locator(".mc-task")).to_contain_text("6/10")
         if width==1366 and args.channel=="chrome":
             click("scene")
             expect(page.locator(".mc-scene canvas")).to_be_visible()
@@ -122,10 +211,7 @@ def check(browser, base, token, args, width, height):
         if width == 1366:
             click("tools")
             click("edit:1")
-            click("details")
-            station(2)
-            click("details")
-            page.locator('[data-field="count"]').select_option("2")
+            page.locator('[data-field="gap"]').select_option("5")
             click("commit")
             expect(page.locator(".mc-task")).to_contain_text("实习")
             click("tools")
@@ -180,6 +266,19 @@ def check(browser, base, token, args, width, height):
             data=res.value.json()["city"]
             expect(page.locator(".mc-stage")).to_be_visible()
             page.wait_for_timeout(160)
+            # Trace a loop without visiting the planner or confirming in a drawer.
+            pointer("Start",xy_for(0))
+            for stop in (1,2,0):
+                pointer("Move",xy_for(stop))
+            expect(page.locator(".mc-hint")).to_contain_text("闭环")
+            with page.expect_response(command("line")) as loop:
+                pointer("End",xy_for(0))
+            ring=loop.value.json()["city"]["lines"][0]
+            assert ring["loop"] and ring["stops"]==[0,1,2]
+            with page.expect_response(command("undo")) as undone:
+                click("undoBuild")
+            assert not undone.value.json()["city"]["lines"]
+            expect(page.locator('[data-m="redoBuild"]')).to_be_visible()
             click("newLine")
             station(0)
             station(1)
@@ -187,7 +286,7 @@ def check(browser, base, token, args, width, height):
             page.reload()
             expect(page.locator(".mc-home")).to_be_visible()
             click("load:"+str(saved_slot))
-            expect(page.locator(".mc-build")).to_contain_text("2 站")
+            expect(page.locator(".mc-task")).to_contain_text("2 站")
             click("details")
             page.locator('[data-field="insert"]').select_option("1")
             station(2)

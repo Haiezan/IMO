@@ -55,7 +55,7 @@ body:has(.mc-game){overflow:hidden}
 .mc-stops{max-height:112px;overflow:auto}
 #park .mc-game .mc-stops button{padding:4px;font-size:12px;min-height:32px}
 .mc-commit{position:sticky;bottom:0;padding:6px 0;background:white}
-.mc-toast{position:absolute;bottom:88px;left:50%;transform:translateX(-50%);border-radius:16px;padding:13px 18px;background:var(--navy);color:white;z-index:30;pointer-events:none;animation:metroPop .25s ease-out}
+.mc-toast{position:absolute;bottom:clamp(118px,22vh,190px);left:50%;transform:translateX(-50%);border-radius:16px;padding:13px 18px;background:var(--navy);color:white;z-index:30;pointer-events:none;animation:metroPop .25s ease-out}
 .mc-dialog{margin:auto;padding:22px;border-radius:21px;border:0;color:var(--navy);background:white;width:min(600px,94vw);max-height:90dvh;overscroll-behavior:contain}
 .mc-dialog::backdrop{background:#0d2d43a6;backdrop-filter:blur(4px)}
 #park .mc-game .mc-dialog button{margin:3px}
@@ -169,7 +169,7 @@ body:has(.mc-game){overflow:hidden}
  .mc-time{flex:1}
  .mc-bar strong{overflow:hidden;white-space:nowrap;min-width:0;text-overflow:ellipsis}
  .mc-foot{gap:2px}
- .mc-res{min-height:20px}
+ .mc-res{min-height:30px}
  #park .mc-game .mc-res button{min-height:30px;font-size:12px;padding:3px 5px}
  #park .mc-game .mc-mobile button{min-width:52px}
  #park .mc-game .mc-views :is(button,select){padding:4px;min-width:34px}
@@ -183,4 +183,15 @@ body:has(.mc-game){overflow:hidden}
  .mc-event,.mc-res,.mc-bar strong{display:none}
  .mc-views{bottom:2px}
  .mc-build{bottom:2px;left:auto;right:2px}
+}
+
+.mc-hint{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:max-content;max-width:96%;pointer-events:none;background:#142f43;color:#fff;font-size:14px;font-weight:650;padding:9px 15px;border-left:7px solid;border-radius:12px;box-shadow:0 4px 14px #142f4330}
+.mc-world:has(.mc-hint:not([hidden])) :is(.mc-task,.mc-views,.mc-build),.mc-world:has(.mc-build:not([hidden])) .mc-views{display:none}
+.mc-stage .mc-build{bottom:7px;left:50%;right:auto;transform:translateX(-50%);max-width:99%;width:max-content}
+#park .mc-game .mc-build button{min-width:44px;min-height:44px}
+#park .mc-game .mc-build small{font-size:11px}
+@media(max-width:480px){
+ .mc-build{gap:3px}
+ #park .mc-game .mc-build button{flex-direction:column;gap:0;padding:3px 5px}
+ .mc-hint{font-size:12px;padding:7px 9px}
 }
