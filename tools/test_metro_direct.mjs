@@ -314,3 +314,57 @@ test("shuttles and different lines traversing a shared section in opposite stop 
     for(const car of [...p,...q])assert.equal(hitCoach([...p,...q],car,k).id,car.id);
   }
 });
+
+import {trainPlayback} from "../dist/client/metro/map.js";
+
+test("four same-direction trains leave room for trailers across the loop seam",()=>{
+  const s=setup([0,1,2,3]),l=s.lines[0];
+  Object.assign(l,{count:4,cars:2,loop:true,directions:[1,1,1,1]});
+  s.places=[[0,0],[450,0],[450,350],[0,350]].map(([x,y])=>({x,y}));
+  const train={capacity:16,seats:seatPlan({capacity:16,destinations:[[2,7]]},2)};
+  for(const k of [.65,1,2]){
+    const fleet=[.01,1.2,2.5,3.99].map((t,i)=>{
+      const a=Math.floor(t);
+      return coaches(s,l,{a,b:(a+1)%4,u:t-a,i},train,k,false);
+    });
+    assert.ok(fleet[0][0].cell<=15);
+    separateTrains(fleet,k);
+    for(const car of fleet.flat()){
+      for(const other of fleet.flat()){
+        if(car.index!==other.index)assert.ok(overlap(car,other,k)<0);
+      }
+      assert.equal(hitCoach(fleet.flat(),car,k).index,car.index);
+    }
+  }
+});
+
+test("duplicate or jittery replies never restart cruise motion at any game speed",()=>{
+  for(const speed of [1,2,4,8]){
+    const player=trainPlayback();
+    let tick=0,previous=0,next=0,index=0;
+    for(let ms=0;ms<=20000;ms+=10){
+      if(ms>=next){
+        const t=Math.floor(ms*speed/1000),n=Math.max(1,t-tick);
+        const frames=Array.from({length:n},(_,i)=>[[1,0,0,1,.3+(t-n+i+1)/1000,0,8]]);
+        player.push(t,frames,speed,ms);
+        next=ms+[800,750,900,710,810,830][index++%6];
+        tick=t;
+      }
+      const p=player.positions(ms)[0].u;
+      if(ms>=3000)assert.ok(p>previous&&p-previous<.00002*speed);
+      previous=p;
+    }
+  }
+});
+
+test("new trains start at dispatch, pause and edits snap to authoritative frames",()=>{
+  const player=trainPlayback(),at=u=>[[1,0,0,1,u,0,8]];
+  player.push(0,[[]],4,0);
+  player.push(3,[at(0),at(.25),at(.5)],4,800);
+  assert.equal(player.positions(800)[0].u,0);
+  assert.ok(player.positions(1100)[0].u>0);
+  player.push(3,[at(.5)],0,1100);
+  assert.equal(player.positions(5000)[0].u,.5);
+  player.push(3,[[]],0,5000);
+  assert.deepEqual(player.positions(6000),[]);
+});

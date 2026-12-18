@@ -488,6 +488,34 @@ class Traffic(unittest.TestCase):
             paths=sim.tick(s,paths)
         self.assertEqual((s["delivered"],s["transfers"]),(1,2))
 
+    @staticmethod
+    def headways(line,cycle,sign):
+        phase=sorted(cycle.position(tr,sign) for tr in line["trains"] if tr["direction"]==sign)
+        return [b-a for a,b in zip(phase,phase[1:]+[phase[0]+cycle.length])]
+
+    def test_loop_rebalances_after_breakdown_in_each_direction(self):
+        for plan in ([1]*4,[-1]*5,[1]*10,[1,-1]*3):
+            s=city.new_city(dict(mode="sandbox",size=12,terrain="plain"),9)
+            net.edit(s,dict(action="line",stops=[0,1,2],loop=True,count=len(plan),gap=2,directions=plan))
+            line=s["lines"][0]
+            paths=net.Routes(s)
+            for t in range(1,241):
+                s["t"]=t
+                s["event"]=dict(name="列车故障",line=line["id"]) if 85<=t<105 else None
+                net.move(s,paths)
+                if t==85:
+                    stationary=sim.frame(s)[0]
+                if 85<t<105:
+                    self.assertEqual(sim.frame(s)[0],stationary)
+                if 70<=t<=84 or t>200:
+                    self.assertEqual(len(line["trains"]),len(plan))
+                    for sign in set(plan):
+                        cycle=paths.cycles[line["id"]][sign]
+                        gaps=self.headways(line,cycle,sign)
+                        self.assertAlmostEqual(sum(gaps),cycle.length)
+                        self.assertGreaterEqual(min(gaps),2-1e-6)
+                        self.assertLessEqual(max(gaps)-min(gaps),1.000001,(t,plan,gaps))
+
     def test_loop_shuttle_spacing_and_fleet(self):
         s=city.new_city(dict(mode="tutorial"),9)
         s.update(fleet=10,cars=20,cash=2000000,rate=0)
@@ -495,9 +523,11 @@ class Traffic(unittest.TestCase):
             net.edit(s,dict(action="line",stops=[0,1,2],loop=True,count=4,cars=3,gap=2))
             key=s["lines"][0]["id"]
             for j in range(25):
-                sim.tick(s)
+                paths=sim.tick(s)
                 occupied=[(a,b) for _,_,a,b,t,*_ in sim.frame(s) if t<1]
-                self.assertEqual(len(set(occupied)),len(occupied))
+                # The moving block permits two trains in a long span, but
+                # enforces clearance even over station and loop boundaries.
+                self.assertGreaterEqual(min(self.headways(s["lines"][0],paths.cycles[key][1],1)),2-1e-6)
                 self.assertTrue(all((b-a)%3==1 for a,b in occupied))
             net.edit(s,dict(action="line",id=key,stops=[0,3,1,2],count=3,cars=2))
             net.edit(s,dict(action="line",id=key,stops=[0,1]))

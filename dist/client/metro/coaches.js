@@ -51,7 +51,10 @@ export function coaches(s,l,frame,train,scale,large){
   const cols=Math.max(2,Math.ceil(capacity/rows));
   const units=cols+1.45;
   const margin=l.loop?0:Math.min(length*.14,24*Math.max(1,scale*.85));
-  const cell=Math.min((large?1.18:1)*Math.min(19,11.2+scale*2.9), (length-2*margin)/(l.cars*units+1));
+  const count=l.loop?(l.directions?.filter(d=>d===dir).length||l.count):Math.ceil(l.count/2);
+  const available=Math.min(length-2*margin,length*.87/Math.max(1,count));
+  const normal=Math.min(15,8.4+scale*2.6);
+  const cell=Math.min(large?Math.min(22,13+scale*3.4):normal,available/(l.cars*units+1));
   const pitch=units*cell,hh=(rows*.5+.37)*cell;
   const tail=pitch*(l.cars-1);
   let center=at;
@@ -59,11 +62,53 @@ export function coaches(s,l,frame,train,scale,large){
     const clearance=margin+(tail+pitch)*.5;
     center+=berth(at,clearance)-berth(length-at,clearance);
   }
-  return train.seats.map((car,j)=>{
+  const cars=train.seats.map((car,j)=>{
     const p=locate(route,dir,(center+dir*(tail*.5-j*pitch))/scale);
     return {...p,dir,id:l.id,index:i,field:j?"cars":"count",car,j,rows,cols,cell,
       hw:cell*(cols*.5+(j ? .29 : .55)),hh,color:ink(l.color||l.id)};
   });
+  if(cars.length)cars[0].berth={center,pitch,route,loop:l.loop};
+  return cars;
+}
+
+// Stopped trains have finite length. Make room along the same rail when
+// easing into a station would draw a following car over the leader's tail.
+function clearTails(consists,scale,dir){
+  const group=[];
+  for(const cars of consists){
+    if(cars[0]?.dir!==dir||!cars[0].berth)continue;
+    const {center,pitch}=cars[0].berth;
+    group.push({cars,center,half:pitch*cars.length/2});
+  }
+  if(group.length<2)return;
+  group.sort((a,b)=>a.center-b.center);
+  const {route,loop}=group[0].cars[0].berth,length=route.length*scale;
+  const n=group.length;
+  for(let pass=0;pass<2*n;pass++){
+    let moved=false;
+    for(let i=0;i<(loop?n:n-1);i++){
+      const a=group[i],b=group[(i+1)%n];
+      const gap=b.center-a.center+(i===n-1?length:0);
+      const space=Math.min(a.half+b.half+4,length/n);
+      if(gap>=space-.05)continue;
+      const shift=(space-gap)/2;
+      a.center-=shift;b.center+=shift;
+      if(!loop){
+        a.center=Math.max(a.half,a.center);
+        b.center=Math.min(length-b.half,b.center);
+      }
+      moved=true;
+    }
+    if(!moved)break;
+  }
+  for(const {center,cars} of group){
+    const berth=cars[0].berth;
+    if(center===berth.center)continue;
+    for(const car of cars){
+      const distance=center+dir*((cars.length-1)/2-car.j)*berth.pitch;
+      Object.assign(car,locate(route,dir,distance/scale));
+    }
+  }
 }
 
 // A shuttle serves both directions, even when only one train is dispatched.
@@ -112,7 +157,10 @@ function clearCorners(p,q,scale){
 // Offset the rendered poses only. Train indices, passenger seats, and physical
 // station coordinates stay unchanged. Use one approach factor for a whole train.
 export function separateTrains(consists,scale){
-  if(consists.length<2||!consists.some(cars=>cars[0]?.dir!==consists[0][0]?.dir))return;
+  if(consists.length<2)return;
+  clearTails(consists,scale,1);
+  clearTails(consists,scale,-1);
+  if(!consists.some(cars=>cars[0]?.dir!==consists[0][0]?.dir))return;
   const gaps=consists.map(()=>0),near=[];
   for(let i=0;i<consists.length;i++)for(let j=i+1;j<consists.length;j++){
     const a=consists[i],b=consists[j];
@@ -173,7 +221,7 @@ export function hitCoach(vehicles,p,scale){
     const v=vehicles[i];
     const dx=(p.x-v.x)*scale,dy=(p.y-v.y)*scale;
     const cos=Math.cos(v.angle),sin=Math.sin(v.angle);
-    if(Math.abs(dx*cos+dy*sin)<=v.hw+2&&Math.abs(dy*cos-dx*sin)<=v.hh+3)return v;
+    if(Math.abs(dx*cos+dy*sin)<=v.hw+3&&Math.abs(dy*cos-dx*sin)<=Math.max(19,v.hh+3))return v;
   }
 }
 

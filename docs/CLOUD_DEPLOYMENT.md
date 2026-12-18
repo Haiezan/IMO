@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 18 日 · 地铁大亨同向间距和连续行驶
+
+家庭站 `/#metro` 版本 `20261218-spacing1` 更新 `metro_network.py` 与 `dist/client/metro/` 中的 `main.js`、`coaches.js`、`map.js`、`touch.js`。主模块沿用原地址重新验证。服务重启生效，无数据库迁移和积分变更。[操作说明](games/metro-city.md)和[验收记录](games/metro-city-tests.md)。
+
+发布目录 `/opt/mathatlas/releases/metro-spacing-20261218-01` 保存 `git-commit`、`manifest.json`、`site-change.diff`、`candidate`、`app.before` 及数据库与画室快照。进入该目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 可核对线上程序、接口、资源及隔离库测试。本版仍在线且核验通过时，将 `verify` 换为 `rollback`，空闲检查和备份后恢复上版五个文件，保留最新用户数据。
+
 ## 2026 年 12 月 18 日 · 地铁大亨方向箭头和会车显示
 
 家庭站 `/#metro` 的 `20261218-lanes1` 仅发布 `dist/client/metro/` 中的 `coaches.js`、`map.js`、`scene.js` 和 `main.js`。主模块沿用原地址重新验证。无数据库迁移、积分变更或服务重启。[操作说明](games/metro-city.md)和[验收记录](games/metro-city-tests.md)。

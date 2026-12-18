@@ -266,7 +266,7 @@ def check(browser, base, token, args, width, height):
                 [data["places"][a][k] for k in ("x","y")],
                 [data["places"][b][k] for k in ("x","y")])
             rear=page.evaluate("""async ([s,a,b,u,scale])=>{
-                const {coaches}=await import('/metro/coaches.js?v=20261218-ipad1');
+                const {coaches}=await import('/metro/coaches.js?v=20261218-spacing1');
                 const t={...s.trains[0],seats:[{},{}]};
                 return coaches(s,s.lines[0],{a,b,u,i:0},t,scale,false)[1];
             }""",[longer,a,b,u,scale])
@@ -606,7 +606,7 @@ def check_dispatch(browser,base,token,args):
         if args.output:
             page.screenshot(path=str(args.output/"passing.png"))
         heads=page.evaluate("""async ({city:s,frames})=>{
-          const {coaches,separateTrains}=await import('/metro/coaches.js?v=20261218-lanes1');
+          const {coaches,separateTrains}=await import('/metro/coaches.js?v=20261218-spacing1');
           const box=document.querySelector('.mc-world canvas').getBoundingClientRect();
           const portrait=box.height>box.width*1.23;
           const k=Math.min(box.width/(portrait?660:1000),box.height/(portrait?1000:660));
@@ -631,6 +631,29 @@ def check_dispatch(browser,base,token,args):
                 page.screenshot(path=str(args.output/"passing-3d.png"))
             tap("scene")
         print("OK passing trains selected separately",flush=True)
+        tap("tools")
+        tap("edit:1")
+        page.select_option('[data-field="count"]',"4")
+        pick.select_option("1")
+        with command("line") as enlarged:
+            tap("commit")
+        assert enlarged.value.json()["city"]["lines"][0]["directions"]==[1]*4
+        with command("clock") as tick:
+            tap("speed:4")
+        for _ in range(16):
+            if tick.value.json()["city"]["t"]>=48:
+                break
+            with command("clock") as tick:
+                pass
+        assert tick.value.json()["city"]["t"]>=48
+        with command("clock") as stopped:
+            tap("speed:0")
+        fleet=stopped.value.json()["frames"][-1]
+        assert len(fleet)==4 and len({tuple(v[2:5]) for v in fleet})==4,fleet
+        page.wait_for_timeout(220)
+        if args.output:
+            page.screenshot(path=str(args.output/"pack.png"))
+        print("OK four clockwise trains at 4x",flush=True)
         assert not errors,errors
         print("OK loop counter-running, individual reversal and cancellation",flush=True)
     finally:

@@ -1,5 +1,5 @@
 import {roundedRect} from "./canvas.js?v=20261218-ipad1";
-import {coaches,drawCoach,serviceSigns,arrowFractions,separateTrains,separateShared,spanKey} from "./coaches.js?v=20261218-lanes1";
+import {coaches,drawCoach,serviceSigns,arrowFractions,separateTrains,separateShared,spanKey} from "./coaches.js?v=20261218-spacing1";
 import {seatPlan,trainKey,waitingFor} from "./riders.js?v=20261218-seat1";
 import {ink,pairs,same,curve,onCurve} from "./plan.js?v=20261218-seat1";
 
@@ -128,8 +128,61 @@ function landmark(c,p){
   c.restore();
 }
 
+// The host returns zero or more whole simulation steps per network reply.
+// Play them on one continuous clock; repeated snapshots never restart a leg.
+export function trainPlayback(){
+  let samples=[],tick=0,cursor=0,rate=0,stamp=0;
+  function advance(now){
+    const elapsed=Math.max(0,now-stamp)/1000;
+    stamp=Math.max(now,stamp);
+    cursor=Math.min(tick,cursor+elapsed*rate);
+  }
+  function push(t,frames,speed,now){
+    advance(now);
+    const delta=t-tick;
+    if(!samples.length||!speed||delta<0||delta>frames.length){
+      samples=[frames.at(-1)||[]];
+      tick=cursor=t;rate=speed;
+      return;
+    }
+    if(delta){
+      samples.push(...frames.slice(-delta));
+      tick=t;
+    }
+    // Buffer one polling interval plus half a simulation step. Smooth out
+    // network jitter without letting display latency grow without bound.
+    const ideal=.9*speed+.65;
+    cursor=Math.max(cursor,tick-2*speed-1);
+    rate=speed+Math.max(-.25*speed,Math.min(.4*speed,(tick-cursor-ideal)*.45));
+    samples=samples.slice(-Math.ceil(tick-cursor)-1);
+  }
+  function positions(now){
+    advance(now);
+    const index=samples.length-1-Math.ceil(tick-cursor);
+    const current=samples[index]||[],latest=samples.at(-1)||[];
+    const after=samples[index+1],fraction=cursor-Math.floor(cursor);
+    // During a multi-step update, show new trains at their launch pose
+    // until playback reaches dispatch. Never jump back from a later pose.
+    const visible=current.slice();
+    for(let j=index+1;visible.length<latest.length&&j<samples.length;j++){
+      for(const frame of samples[j]){
+        if(!visible.some(v=>v[0]===frame[0]&&v[1]===frame[1]))visible.push(frame);
+      }
+    }
+    const next=new Map(after?.map(f=>[f[0]*16+f[1],f]));
+    return visible.map(([id,i,a,b,t,n,max])=>{
+      const f=next.get(id*16+i);
+      const target=!f?t:f[2]===a&&f[3]===b?f[4]:1;
+      const u=t+(target-t)*fraction;
+      return {id,i,a,b,n,max,u:u<.2?3.125*u*u:u>.8?1-3.125*(1-u)**2:(u-.1)*1.25};
+    });
+  }
+  return {push,positions};
+}
+
 export function createMap(canvas,ui){
-  let bg,key,portrait=false,scale=1,ox=0,oy=0,frames=[],started=0,span=1,raf,last=0,previous=[],fresh=new Map();
+  let bg,key,portrait=false,scale=1,ox=0,oy=0,started=0,raf,last=0,fresh=new Map();
+  const {push,positions}=trainPlayback();
   const c=canvas.getContext("2d");
   function world(x,y){
     const rect=canvas.getBoundingClientRect();
@@ -145,6 +198,9 @@ export function createMap(canvas,ui){
   let lastCity,passengers=[],trains=new Map(),tags=[];
   function animate(f,speed){
     const s=ui.s;
+    const now=performance.now();
+    push(s.t,f,speed,now);
+    if(speed&&lastCity?.t===s.t&&lastCity.version===s.version)return;
     passengers=[];
     if(lastCity&&!ui.reduce&&speed)s.places.forEach((_,i)=>{
       const before=new Map(waitingFor(lastCity,i)||[]),after=new Map(waitingFor(s,i));
@@ -165,9 +221,7 @@ export function createMap(canvas,ui){
     }
     const counts=new Map(s.lines.map(l=>[l.id,l.cars]));
     trains=new Map(s.trains.map(t=>[trainKey(t),{...t,seats:seatPlan(t,counts.get(t.line))}]));
-    previous=frames.at(-1)||[];
-    frames=speed?[previous,...f]:f.slice(-1);
-    started=performance.now();span=Math.min(1300,1000*f.length/(speed||1));
+    started=now;
   }
   function render(now,exporting=false,layer=1){
     const s=ui.s,reduce=ui.reduce;if(!s)return;
@@ -304,7 +358,7 @@ export function createMap(canvas,ui){
           line(c,[[a.x,a.y],[b.x,b.y]],"#15364c",6/scale);
         }
         for(const car of cars.reverse()){
-          drawCoach(c,s,car,scale,portrait);
+          if(mode!==6)drawCoach(c,s,car,scale,portrait);
           ui.vehicles.push(car);
         }
       }
@@ -348,6 +402,8 @@ export function createMap(canvas,ui){
       }
       c.restore();
     }
+    // In the seat view, a platform symbol must not hide an entire coach.
+    if(!exporting&&mode===6)for(const car of ui.vehicles)drawCoach(c,s,car,scale,portrait);
     if(stroke?.q){
       const p=s.places[stroke.target];
       c.beginPath();c.arc(p.x,p.y,Math.max(26,26*signs[stroke.target].z)/scale,0,2*Math.PI);
@@ -449,18 +505,6 @@ export function createMap(canvas,ui){
     raf=requestAnimationFrame(loop);
   }
   raf=requestAnimationFrame(loop);
-  function positions(now){
-    const ratio=Math.min(1,(now-started)/span)*Math.max(0,frames.length-1),index=Math.floor(ratio);
-    const current=frames[index]||[];
-    const latest=frames.at(-1)||[];
-    const visible=current.length<latest.length?current.concat(latest.filter(t=>!current.some(v=>v[0]===t[0]&&v[1]===t[1]))):current;
-    return visible.map(([id,i,a,b,t,n,max])=>{
-      const after=frames[index+1]?.find(f=>f[0]===id&&f[1]===i);
-      const target=after?.[2]===a&&after[3]===b?after[4]:1;
-      const u=t+(target-t)*(ratio-index);
-      return {id,i,a,b,n,max,u:u<.2?3.125*u*u:u>.8?1-3.125*(1-u)**2:(u-.1)*1.25};
-    });
-  }
   function ticket(x,y){
     const r=canvas.getBoundingClientRect();
     return tags.find(t=>Math.abs(t.x+r.left-x)<=t.w+2&&Math.abs(t.y+r.top-y)<=t.h+2);

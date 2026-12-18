@@ -1,4 +1,4 @@
-import {hitCoach} from "./coaches.js?v=20261218-ipad1";
+import {hitCoach} from "./coaches.js?v=20261218-spacing1";
 import {distance} from "./plan.js?v=20261218-seat1";
 import {aim,begin,ends,hitTrack} from "./direct.js?v=20261218-seat1";
 
@@ -14,13 +14,14 @@ export function gestures(canvas,ui,map,act){
   };
   function pick(p){
     const i=nearest(p);
-    if(i!==null||ui.draft||ui.placing||ui.river||ui.s.end)return [i,null];
+    if(ui.draft||ui.placing||ui.river||ui.s.end)return [i,null];
+    if(i!==null&&ui.layer!==6)return [i,null];
     const cap=ends(ui.s,map.scale(),ui.selected).find(h=>distance(p,h)*map.scale()<19);
     if(cap)return [cap.node,cap];
     const vehicle=hitCoach(ui.vehicles,p,map.scale());
     const line=vehicle&&ui.s.lines.find(l=>l.id===vehicle.id);
     if(line)return [null,{line,index:vehicle.section,vehicle}];
-    return [null,hitTrack(ui.s,p,map.scale(),ui.selected)];
+    return i!==null?[i,null]:[null,hitTrack(ui.s,p,map.scale(),ui.selected)];
   }
   const add=i=>{
     if(i===null||!ui.draft)return;

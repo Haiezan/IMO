@@ -1,7 +1,7 @@
 import {soundscape} from "./audio.js?v=20261218-turn1";
 import {ink,quote,names} from "./plan.js?v=20261218-seat1";
-import {createMap} from "./map.js?v=20261218-lanes1";
-import {gestures} from "./touch.js?v=20261218-ipad1";
+import {createMap} from "./map.js?v=20261218-spacing1";
+import {gestures} from "./touch.js?v=20261218-spacing1";
 import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan} from "./panels.js?v=20261218-turn1";
 
 import {proposal} from "./direct.js?v=20261218-seat1";
@@ -137,6 +137,12 @@ window.mountMetro=function(box,host){
         stage();host.clock();
       }
       const prior=ui.s;
+      if(action==="clock"&&ui.speed&&result.city.speed===ui.speed&&prior.speed===ui.speed&&
+         result.city.t===prior.t&&result.city.version===prior.version&&!result.city.end&&!result.unlocked.length){
+        // Keep the interpolation clock fed without rebuilding the same map and panels.
+        map.animate(result.frames,ui.speed);
+        return;
+      }
       ui.s=result.city;
       if(dialog.open&&dialog.querySelector(".mc-manifest"))show("全城乘客去向",passengerBoard(ui.s));
       if(instant)ui.pendingLine=null;
@@ -226,7 +232,7 @@ window.mountMetro=function(box,host){
     if(!ui.train)sound.unfollow();
     const s=ui.s,i=s.info,d=ui.draft;
     if(d||ui.cachedDraft){cachePlan();ui.cachedDraft=!!d;}
-    $(".mc-hud").innerHTML=`<b>第 ${i.date[0]} 天 ${i.date[1]} · ${i.date[2]}</b><span>资金 <b>${s.mode==="sandbox"?"∞":s.cash}</b></span><span>送达 <b>${s.delivered}</b></span><span>服务 <b>${s.happy}%</b></span>`;
+    update(".mc-hud",`<b>第 ${i.date[0]} 天 ${i.date[1]} · ${i.date[2]}</b><span>资金 <b>${s.mode==="sandbox"?"∞":s.cash}</b></span><span>送达 <b>${s.delivered}</b></span><span>服务 <b>${s.happy}%</b></span>`);
     const selected=s.lines.find(l=>l.id===ui.selected);
     const task=d?(d.stops.length<2?"依次点选车站，或拖过多个站点":(quote(s,d,libraryData.modes).error||d.stops.length+" 站 · 点首站闭环，拖动站点可替换")):
       selected?"拖动 ＋ 延长，拖起线段插站 · 点空白退出":mission(ui);
@@ -235,8 +241,8 @@ window.mountMetro=function(box,host){
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 5q7 7 0 14"/></svg>
       </button><span>${task}</span>`:task);
     syncDepot($(".mc-stage"),ui);
-    $(".mc-res").innerHTML=(s.mode==="sandbox"?"资源 ∞":`线 ${s.lines.length}/${s.maxLines} · 桥 ${s.bridges} · 技术 ${s.tech}`)+
-      (!d&&!s.end?(s.canUndo?button("undoBuild","撤回施工"):s.canRedo?button("redoBuild","恢复施工"):""):"");
+    update(".mc-res",(s.mode==="sandbox"?"资源 ∞":`线 ${s.lines.length}/${s.maxLines} · 桥 ${s.bridges} · 技术 ${s.tech}`)+
+      (!d&&!s.end?(s.canUndo?button("undoBuild","撤回施工"):s.canRedo?button("redoBuild","恢复施工"):""):""));
     const highlight=s.mode==="tutorial"&&s.lesson<6;
     update(".mc-tools",`<h3>线路调度</h3>${button("newLine","＋ 新建线路","row primary"+(highlight&&s.lesson!==2?" glow":""),!!d)}
       ${button("station",ui.placing?"取消设站":"＋ 独立设站","row",!!d)}

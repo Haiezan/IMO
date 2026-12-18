@@ -309,17 +309,18 @@ class Routes:
         self.version = s.get("version",0)
         self.near = {}
         self.plans = {}
-        self.headway = {}
+        self.headway, self.cycles = {}, {}
         for line in s["lines"]:
             lid = line["id"]
             if suspended(s,line):
                 continue
             stops = service(s, line)
             plan = directions(line)
-            sections = [(a,b,duration(s,line,a,b)) for a,b in pairs(line)]
-            cycle = sum(travel + int(a in stops) for a,b,travel in sections)
-            if not line["loop"]:
-                cycle *= 2
+            self.cycles[lid] = {sign:ServiceCycle(s,line,stops,sign)
+                                for sign in ((1,-1) if line["loop"] else (1,))}
+            forward = self.cycles[lid][1]
+            sections = [(a,b,forward.travel[a,1]) for a,b in pairs(line)]
+            cycle = forward.length
             # An anticlockwise train does not reduce the clockwise wait.
             for sign in (1,-1):
                 count = plan.count(sign) if line["loop"] else line["count"]
@@ -457,6 +458,133 @@ def suspended(s,line):
     return event.get("name")=="临时停运" and event["line"]==line["id"]
 
 
+class ServiceCycle:
+    """Position in travel seconds, measured around a loop or a full shuttle trip."""
+
+    def __init__(self, s, line, served, sign):
+        stops = line["stops"]
+        if line["loop"]:
+            order = stops if sign == 1 else stops[:1] + stops[:0:-1]
+        else:
+            order = stops + stops[-2:0:-1]
+        self.departure, self.travel, self.dwell = {}, {}, {}
+        self.loop = line["loop"]
+        self.platforms, self.boarding = [], {}
+        clock = 0
+        for i, a in enumerate(order):
+            b = order[(i+1) % len(order)]
+            direction = sign if line["loop"] else (1 if i < len(stops)-1 else -1)
+            leg = (a, direction)
+            self.departure[leg] = clock
+            self.travel[leg] = duration(s, line, a, b)
+            if not self.loop and a in (stops[0],stops[-1]):
+                self.boarding[a] = min(5,self.travel[leg])
+            if a in served and not closed(s,a):
+                self.platforms.append(leg)
+            self.dwell[b] = int(b in served and not closed(s,b) and not
+                                (not line["loop"] and 15 in s["research"] and b in (stops[0],stops[-1])))
+            clock += self.travel[leg] + self.dwell[b]
+        self.length = clock
+
+    def position(self, tr, sign):
+        leg = (tr["at"], sign)
+        if leg not in self.departure:  # An arriving shuttle at a terminus.
+            leg = (tr["at"], -sign)
+        start = self.departure[leg]
+        if not tr["left"]:
+            return (start-self.dwell[tr["at"]]) % self.length
+        # The speed limit may have changed since the train entered this span.
+        return start + self.travel[leg]*(1-tr["left"]/tr["total"])
+
+    def entry(self, group, preferred):
+        if not self.platforms:
+            return None
+        if not group and preferred in self.platforms:
+            return preferred[0]
+        def clearance(leg):
+            at = (self.departure[leg]-self.dwell[leg[0]]) % self.length
+            return min((min(abs(at-p), self.length-abs(at-p)) for p,_ in group), default=self.length)
+        # Insert additional loop trains at a station in a free gap. A shuttle
+        # must still depart from the terminus selected by the player.
+        choices = self.platforms if preferred is None else [preferred]
+        best = max(choices, key=clearance)
+        if len(group)>=self.length:
+            return None
+        # A dense line may have no four-second gap. Reserve one step for
+        # insertion and let the following train wait until its guard is clear.
+        minimum = 1 if self.length < 4*(len(group)+1) else 2
+        return best[0] if clearance(best)+1e-6 >= minimum else None
+
+    def holds(self, group, trains, broken, interval):
+        if len(group)<2:
+            return set()
+        ordered = sorted(group)
+        gaps = [ordered[(i+1)%len(group)][0]-p for i,(p,_) in enumerate(ordered)]
+        gaps[-1] += self.length
+        target = self.length/len(group)
+        guard = min(2, max(1,int(target)))
+        held = set()
+        for j,(_,i) in enumerate(ordered):
+            front, back = gaps[j], gaps[j-1]
+            # Regulate at platforms, not by repeatedly braking in open track.
+            # A shuttle serves a directional rush from its chosen terminal.
+            # Spacing it across an entire round trip would starve that platform.
+            if self.loop:
+                regulate = front < int(target)-.01 or back > ceil(target)+.01
+            else:
+                # Allow a short boarding window at a busy terminus, even
+                # when peak dispatch halves the scheduled interval.
+                boarding = self.boarding.get(trains[i]["at"],0)
+                regulate = front < min(max(interval,boarding),int(target))-.01
+            if i==broken or front < guard-1e-6 or (
+                    not trains[i]["left"] and regulate and back > front+.99):
+                held.add(i)
+        # A stopped leader protects the section behind it. Work backward
+        # through the queue, including across the circular origin.
+        for j in range(2*len(ordered)-1,-1,-1):
+            k=j%len(ordered)
+            if gaps[k]<=guard+.001 and ordered[(k+1)%len(ordered)][1] in held:
+                held.add(ordered[k][1])
+        if len(held)==len(group) and broken not in held:
+            held.remove(ordered[gaps.index(max(gaps))][1])
+        return held
+
+
+def dispatch(s, line, routes):
+    trains, stops = line["trains"], line["stops"]
+    plan = directions(line)
+    e = s["event"] or {}
+    broken = 0 if e.get("name")=="列车故障" and e["line"]==line["id"] else None
+    groups = {1:[], -1:[]}
+    cycles = routes.cycles[line["id"]]
+    for i,tr in enumerate(trains):
+        sign = tr["direction"]
+        if not tr["left"]:
+            if line["loop"]:
+                sign = plan[i]
+            elif tr.get("turn") and tr["at"] not in (stops[0],stops[-1]):
+                sign *= -1
+        key = sign if line["loop"] else 1
+        groups[key].append((cycles[key].position(tr,sign),i))
+    if len(trains)<line["count"] and (not trains or s["t"]-line["launch"]>=interval(s,line)):
+        sign = plan[len(trains)]
+        key = sign if line["loop"] else 1
+        cycle = cycles[key]
+        origin = stops[0] if line["loop"] or sign==1 else stops[-1]
+        preferred = None if line["loop"] and groups[key] else (origin,sign)
+        start = cycle.entry(groups[key],preferred)
+        if start is not None:
+            tr = dict(at=start,to=start,direction=sign,left=0,total=1,riders=[])
+            groups[key].append((cycle.position(tr,sign),len(trains)))
+            trains.append(tr)
+            line["launch"] = s["t"]
+    held = {broken} if broken is not None else set()
+    for key,group in groups.items():
+        if group:
+            held.update(cycles[key].holds(group,trains,broken,interval(s,line)))
+    return held
+
+
 def move(s, routes):
     queues = {}
     for line in s["lines"]:
@@ -468,17 +596,11 @@ def move(s, routes):
                 line["reserve"]=2
             elif not any(sum(g[2] for g in tr["riders"])>capacity(line)-2 for tr in trains):
                 line["reserve"]=0
-        gap = interval(s, line)
-        if len(trains) < line["count"] and (not trains or s["t"]-line["launch"] >= gap):
-            sign = directions(line)[len(trains)]
-            start = stops[0] if line["loop"] or sign==1 else stops[-1]
-            trains.append(dict(at=start, to=start, direction=sign, left=0, total=1, riders=[]))
-            line["launch"] = s["t"]
-        e = s["event"] or {}
+        held = dispatch(s,line,routes)
         for i, tr in enumerate(trains):
             for g in tr["riders"]:
                 ticket(g)["ride"] += 1
-            if i == 0 and e.get("name") == "列车故障" and e["line"] == line["id"]:
+            if i in held:
                 continue
             if tr["left"]:
                 tr["left"] -= 1
@@ -501,15 +623,6 @@ def move(s, routes):
                 elif tr.pop("turn", False):
                     tr["direction"] *= -1
             dest = stops[(idx+tr["direction"])%len(stops)]
-            # Separate tracks for opposite directions. Reserve each directed section
-            # until the leading train clears it, even during a breakdown.
-            if any(other["left"] and other["at"] == tr["at"] and other["to"] == dest for other in trains):
-                continue
-            if idx == 0:
-                stamp = "lastReverse" if tr["direction"]<0 else "last"
-                if len(trains)>1 and s["t"]-line.get(stamp,-100)<gap:
-                    continue
-                line[stamp] = s["t"]
             tr["to"] = dest
             if tr["at"] in routes.served[line["id"]] and not closed(s, tr["at"]):
                 board(s, line, tr, routes, queues)
