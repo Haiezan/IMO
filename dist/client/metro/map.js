@@ -1,4 +1,5 @@
-import {coaches,drawCoach} from "./coaches.js?v=20261218-seat1";
+import {roundedRect} from "./canvas.js?v=20261218-ipad1";
+import {coaches,drawCoach} from "./coaches.js?v=20261218-ipad1";
 import {seatPlan,trainKey,waitingFor} from "./riders.js?v=20261218-seat1";
 import {ink,pairs,same,curve,onCurve} from "./plan.js?v=20261218-seat1";
 
@@ -10,7 +11,7 @@ function dot(c,x,y,r,color){
   c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.fill();
 }
 function box(c,x,y,w,h,r,color){
-  c.fillStyle=color;c.beginPath();c.roundRect(x,y,w,h,r);c.fill();
+  c.fillStyle=color;c.beginPath();roundedRect(c,x,y,w,h,r);c.fill();
 }
 function text(c,value,x,y,size,color,weight=700){
   c.fillStyle=color;c.font=weight+" "+size+"px system-ui, sans-serif";
@@ -42,9 +43,12 @@ function building(c,x,y,w,h,roof){
 function tree(c,x,y,r){
   dot(c,x+2,y+3,r,"#609579");dot(c,x,y,r,"#86bf89");dot(c,x-1,y-1,r*.61,"#a6d598");
 }
-function backdrop(s,simple){
-  const bg=document.createElement("canvas");bg.width=2200;bg.height=1520;
-  const c=bg.getContext("2d");c.scale(2,2);c.translate(50,50);
+function backdrop(s,simple,quality){
+  const bg=document.createElement("canvas");
+  bg.width=1100*quality;bg.height=760*quality;
+  const c=bg.getContext("2d");
+  if(!c){bg.width=0;return null;}
+  c.scale(quality,quality);c.translate(50,50);
   let seed=s.seed;
   const random=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
   c.fillStyle=simple?"#f7f8f3":"#ebeddd";c.fillRect(-50,-50,1100,760);
@@ -159,9 +163,22 @@ export function createMap(canvas,ui){
     c.translate(ox,oy);c.scale(scale,scale);
     if(portrait){c.translate(660,0);c.rotate(Math.PI/2);}
     c.lineCap=c.lineJoin="round";
-    const mode=exporting?layer:ui.layer, simple=mode===1, next=s.seed+":"+simple+":"+s.water.length+":"+ui.theme;
-    if(key!==next){bg=backdrop(s,simple);key=next;fresh.clear();}
-    c.drawImage(bg,-50,-50,1100,760);
+    const mode=exporting?layer:ui.layer, simple=mode===1, next=s.seed+":"+simple+":"+s.water.length+":"+ui.low;
+    if(key!==next){
+      // Free the old surface before allocating another on memory-limited tablets.
+      if(bg)bg.width=0;
+      bg=backdrop(s,simple,ui.low?1:2);
+      if(!bg&&!ui.low)bg=backdrop(s,simple,1);
+      key=next;fresh.clear();
+    }
+    if(bg)c.drawImage(bg,-50,-50,1100,760);
+    else{
+      // A decorative background must never prevent drawing the network.
+      for(const poly of s.water){
+        c.beginPath();for(const [x,y] of poly)c.lineTo(x,y);
+        c.closePath();c.fillStyle="#83cfe0";c.fill();
+      }
+    }
     if(ui.theme>=3){
       c.fillStyle=["#06408673","#2e983537","#8228ca44"][ui.theme-3];
       c.fillRect(-4000,-3000,9000,7000);
@@ -413,6 +430,10 @@ export function createMap(canvas,ui){
     const r=canvas.getBoundingClientRect();
     return tags.find(t=>Math.abs(t.x+r.left-x)<=t.w+2&&Math.abs(t.y+r.top-y)<=t.h+2);
   }
-  return {ticket,positions,world,zoom,animate,scale:()=>scale,stop:()=>cancelAnimationFrame(raf),
+  return {ticket,positions,world,zoom,animate,scale:()=>scale,stop(){
+      cancelAnimationFrame(raf);
+      if(bg)bg.width=0;
+      canvas.width=0;
+    },
     export(layer=1){render(performance.now(),true,layer);const data=canvas.toDataURL();render(performance.now());return data;}};
 }

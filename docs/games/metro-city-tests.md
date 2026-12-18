@@ -1,5 +1,11 @@
 # 地铁大亨 · 验收与性能记录
 
+## 2026-12-18 · iPad 地图空白
+
+`20261218-ipad1` 修复二维地图在浏览器缺少 Canvas `roundRect` 时首帧中断的问题。修复前，在 WebKit 的 iPad 第七代设备配置里禁用该接口，810 × 891 CSS 像素的画布只采到一种颜色，顶部和底部仍能点击。报错为 `c.roundRect is not a function`。普通 WebKit 能绘制同一关卡。这个实验可复现症状，无法据此确定用户设备的具体系统版本或唯一成因。
+
+`python -B tools/check_metro.py --ipad` 使用独立临时库。关闭圆角接口后检查画布实际像素、横竖屏切换及进入和退出画线模式。再模拟背景画布的两次分配均失败，验证主画布仍能显示地图内容。两种条件均通过。WebKit 横屏 1024 × 768 用例还禁用原生圆角接口，检查线路、列车、座位和读档。Chrome、WebKit 各四种尺寸，另以家庭站静态资源组合验证 WebKit 候选。`node --test tools/test_metro_direct.mjs` 通过 18 项。地铁模块通过 `node --check`。使用浏览器模拟，未在实体 iPad 上实测。
+
 ## 2026-12-18 · 车内座位与目的地
 
 `20261218-seat1` 是二维前端更新。地铁模块 `node --check` 通过。`node --test tools/test_metro_direct.mjs` 通过 18 项，包括编号为零的目的站、空车、满载、额外运力、1 至 5 节的容量守恒、折返、环线接缝和旋转后的拖动命中。`python -B -m unittest test_metro -q` 通过 24 项。`python -B tools/check_park_ui.py` 通过。

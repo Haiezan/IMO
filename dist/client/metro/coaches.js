@@ -1,3 +1,4 @@
+import {roundedRect} from "./canvas.js?v=20261218-ipad1";
 import {curve,onCurve,pairs,ink} from "./plan.js?v=20261218-seat1";
 import {pictogram} from "./icons.js?v=20261218-seat1";
 
@@ -81,11 +82,11 @@ export function drawCoach(c,s,v,scale,portrait){
   const nose=j?0:cell*.76;
   const r=Math.min(hh*.7,cell*.45);
   c.beginPath();
-  c.roundRect(-hw,-hh,hw*2,hh*2,j?r:[r,hh*.85,hh*.85,r]);
+  roundedRect(c,-hw,-hh,hw*2,hh*2,j?r:[r,hh*.85,hh*.85,r]);
   c.strokeStyle="white";c.lineWidth=3;c.stroke();
   c.fillStyle=color;c.fill();c.lineWidth=1.25;c.strokeStyle="#12324b";c.stroke();
   if(!j){
-    c.beginPath();c.roundRect(hw-nose,-hh*.64,nose*.78,hh*1.28,[1,r,r,1]);
+    c.beginPath();roundedRect(c,hw-nose,-hh*.64,nose*.78,hh*1.28,[1,r,r,1]);
     c.fillStyle="#12324b";c.fill();
     for(const sign of [-1,1]){
       c.beginPath();c.arc(hw-nose*.63,sign*hh*.37,cell*.088,0,Math.PI*2);
@@ -93,7 +94,7 @@ export function drawCoach(c,s,v,scale,portrait){
     }
   }
   const mid=-nose*.5;
-  c.beginPath();c.roundRect(mid-(cols*.5+.05)*cell,-(rows*.5+.06)*cell,
+  c.beginPath();roundedRect(c,mid-(cols*.5+.05)*cell,-(rows*.5+.06)*cell,
     (cols+.1)*cell,(rows+.12)*cell,cell*.23);
   c.fillStyle="white";c.fill();
   for(const [k,stop] of car.stops.entries()){
@@ -101,7 +102,7 @@ export function drawCoach(c,s,v,scale,portrait){
     const rowSize=Math.min(cols,car.stops.length-row*cols);
     c.save();c.translate(mid+(col-(rowSize-1)/2)*cell,(row-(rows-1)/2)*cell);
     if(stop===null){
-      c.beginPath();c.roundRect(-.32*cell,-.32*cell,.64*cell,.64*cell,.18*cell);
+      c.beginPath();roundedRect(c,-.32*cell,-.32*cell,.64*cell,.64*cell,.18*cell);
       c.fillStyle="#edf3f6";c.fill();c.lineWidth=Math.min(1.15,cell*.1);c.strokeStyle="#94acbd";c.stroke();
     }else{
       c.rotate(-angle-(portrait?Math.PI/2:0));

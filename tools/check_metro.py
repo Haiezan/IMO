@@ -24,6 +24,9 @@ def check(browser, base, token, args, width, height):
     context = browser.new_context(viewport=dict(width=width, height=height), has_touch=width<1200)
     context.add_cookies([dict(url=base, name=lan.COOKIE+"_student", value=token)])
     page = context.new_page()
+    if args.channel=="webkit" and width==1024:
+        # Include the first moving, occupied train in the compatibility path.
+        page.add_init_script("delete CanvasRenderingContext2D.prototype.roundRect")
     page.set_default_timeout(12000)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -244,7 +247,7 @@ def check(browser, base, token, args, width, height):
                 [data["places"][a][k] for k in ("x","y")],
                 [data["places"][b][k] for k in ("x","y")])
             rear=page.evaluate("""async ([s,a,b,u,scale])=>{
-                const {coaches}=await import('/metro/coaches.js?v=20261218-seat1');
+                const {coaches}=await import('/metro/coaches.js?v=20261218-ipad1');
                 const t={...s.trains[0],seats:[{},{}]};
                 return coaches(s,s.lines[0],{a,b,u,i:0},t,scale,false)[1];
             }""",[longer,a,b,u,scale])
@@ -488,10 +491,75 @@ def check(browser, base, token, args, width, height):
         context.close()
 
 
+def check_ipad(browser, device, base, token, args):
+    # Reproduce a missing Canvas API, then repeat with no memory for a backdrop.
+    for no_background in (False, True):
+        context = browser.new_context(**device)
+        context.add_cookies([dict(url=base, name=lan.COOKIE+"_student", value=token)])
+        try:
+            page = context.new_page()
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.add_init_script("delete CanvasRenderingContext2D.prototype.roundRect")
+            if no_background:
+                page.add_init_script("""{
+                    const get = HTMLCanvasElement.prototype.getContext;
+                    HTMLCanvasElement.prototype.getContext = function(kind, ...rest) {
+                        if (kind === '2d' && !this.isConnected && this.width >= 1100) {
+                            window.blockedLayers = (window.blockedLayers || 0) + 1;
+                            return null;
+                        }
+                        return get.call(this,kind,...rest);
+                    };
+                }""")
+            page.goto(base+"/#metro")
+            page.locator('[data-m="tutorial"]').first.tap()
+            canvas = page.locator(".mc-world canvas")
+            expect(canvas).to_be_visible()
+            assert page.evaluate("typeof CanvasRenderingContext2D.prototype.roundRect")=="undefined"
+
+            def painted():
+                # Check actual pixels. A valid DOM and a correctly sized canvas
+                # alone did not catch a fatal error on the first drawing call.
+                page.wait_for_function("""()=>{
+                    const c=document.querySelector('.mc-world canvas');
+                    if (!c || c.height<400 || c.width<400) return false;
+                    const ctx=c.getContext('2d'), colors=new Set();
+                    const data=ctx.getImageData(0,0,c.width,c.height).data;
+                    const pixels=new Uint32Array(data.buffer);
+                    for(let i=0;i<pixels.length;i+=337) {
+                        colors.add(pixels[i]);
+                        if(colors.size>25)return true;
+                    }
+                    return false;
+                }""", timeout=6000)
+                assert not errors, errors
+
+            painted()
+            if no_background:
+                assert page.evaluate("window.blockedLayers")>=2
+            if args.output:
+                args.output.mkdir(exist_ok=True,parents=True)
+                page.screenshot(path=str(args.output/f"ipad-background-{not no_background}.png"),scale="css")
+            page.set_viewport_size(dict(width=1080,height=810))
+            page.wait_for_function("""()=>{
+                const c=document.querySelector('.mc-world canvas');
+                return c.clientWidth>c.clientHeight && c.width===c.clientWidth*2;
+            }""",timeout=6000)
+            painted()
+            page.locator('[data-m="newLine"]:visible').first.tap()
+            expect(page.locator(".mc-task")).to_contain_text("点选")
+            page.locator('[data-m="cancel"]:visible').first.tap()
+            print("OK iPad WebKit without roundRect, background",not no_background,flush=True)
+        finally:
+            context.close()
+
+
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--output",type=Path)
     parser.add_argument("--channel",default="chrome")
+    parser.add_argument("--ipad",action="store_true",help="Run only the WebKit iPad fallback checks")
     args=parser.parse_args()
     with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
         server.database=Path(folder)/"city.sqlite3"
@@ -501,9 +569,15 @@ if __name__=="__main__":
         threading.Thread(target=server.serve_forever,daemon=True).start()
         try:
             with sync_playwright() as p:
-                browser=p.webkit.launch() if args.channel=="webkit" else p.chromium.launch(channel=args.channel)
-                for width,height in [(1366,820),(1024,768),(768,1024),(390,844)]:
-                    check(browser,"http://"+host,token,args,width,height)
+                browser=p.webkit.launch() if args.ipad or args.channel=="webkit" else p.chromium.launch(channel=args.channel)
+                if not args.ipad:
+                    for width,height in [(1366,820),(1024,768),(768,1024),(390,844)]:
+                        check(browser,"http://"+host,token,args,width,height)
+                if args.ipad or args.channel=="webkit":
+                    # The full UI run already occupies five of the six save slots.
+                    server.database=Path(folder)/"ipad.sqlite3"
+                    token=seed(lan,server.database)
+                    check_ipad(browser,p.devices["iPad (gen 7)"],"http://"+host,token,args)
                 browser.close()
         finally:
             server.shutdown()

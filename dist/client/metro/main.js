@@ -1,6 +1,6 @@
 import {ink,quote,names} from "./plan.js?v=20261218-seat1";
-import {createMap} from "./map.js?v=20261218-seat1";
-import {gestures} from "./touch.js?v=20261218-seat1";
+import {createMap} from "./map.js?v=20261218-ipad1";
+import {gestures} from "./touch.js?v=20261218-ipad1";
 import {button,escape,home,library,inspector,mission,report,passengerBoard} from "./panels.js?v=20261218-seat1";
 
 import {proposal} from "./direct.js?v=20261218-seat1";

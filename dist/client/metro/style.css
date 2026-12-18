@@ -24,7 +24,7 @@ body:has(.mc-game){overflow:hidden}
 #park .mc-game .mc-modes button{align-items:flex-start;padding:18px;flex-direction:column;text-align:left;border-radius:18px;gap:8px}
 .mc-game .mc-modes strong{font-size:19px}
 .mc-game i{display:inline-grid;place-items:center;border-radius:11px;width:35px;height:35px;font:800 15px system-ui;color:white;flex:none}
-.mc-stage{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:white}
+.mc-stage{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100vh;height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:white}
 .mc-bar,.mc-foot,.mc-hud,.mc-time,.mc-mobile,.mc-commit,.mc-build,.mc-views{display:flex;align-items:center;gap:7px}
 .mc-bar,.mc-foot{padding:10px 14px;justify-content:space-between;box-shadow:0 1px 8px #18364919;z-index:2}
 .mc-hud{flex:1;justify-content:space-evenly;font-size:14px;font-variant-numeric:tabular-nums}
@@ -56,7 +56,7 @@ body:has(.mc-game){overflow:hidden}
 #park .mc-game .mc-stops button{padding:4px;font-size:12px;min-height:32px}
 .mc-commit{position:sticky;bottom:0;padding:6px 0;background:white}
 .mc-toast{position:absolute;bottom:clamp(118px,22vh,190px);left:50%;transform:translateX(-50%);border-radius:16px;padding:13px 18px;background:var(--navy);color:white;z-index:30;pointer-events:none;animation:metroPop .25s ease-out}
-.mc-dialog{margin:auto;padding:22px;border-radius:21px;border:0;color:var(--navy);background:white;width:min(600px,94vw);max-height:90dvh;overscroll-behavior:contain}
+.mc-dialog{margin:auto;padding:22px;border-radius:21px;border:0;color:var(--navy);background:white;width:min(600px,94vw);max-height:90vh;max-height:90dvh;overscroll-behavior:contain}
 .mc-dialog::backdrop{background:#0d2d43a6;backdrop-filter:blur(4px)}
 #park .mc-game .mc-dialog button{margin:3px}
 #park .mc-game .mc-levels button{flex-direction:column;align-items:flex-start;text-align:left}
