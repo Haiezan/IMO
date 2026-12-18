@@ -46,7 +46,8 @@ def run(browser, url, cookie, token, idle_only):
             expect(page.locator(".park-entry")).to_have_count(3)
             expect(page.locator('[data-park="open-metro"]')).to_be_visible()
             page.get_by_role("button",name="全部",exact=True).click()
-            expect(page.locator(".park-entry")).to_have_count(8)
+            expect(page.locator(".park-entry")).to_have_count(9)
+            expect(page.locator('[data-park="open-extreme-skiing"]')).to_be_visible()
             expect(page.locator('[data-park="open-chase"]')).to_be_visible()
             for width,height in [(1366,900),(768,1024),(390,844)]:
                 page.set_viewport_size(dict(width=width,height=height))

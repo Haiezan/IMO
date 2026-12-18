@@ -1,0 +1,756 @@
+#park .ski-game :is(button, select, input) {
+  margin: 0;
+}
+#park .ski-game .sk-panel > button {
+  margin-top: 7px;
+}
+#park .ski-game button.sk-primary {
+  margin: 12px 0 16px;
+}
+body:has(.ski-game) {
+  overflow: hidden;
+}
+.ski-game {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  isolation: isolate;
+  overflow: hidden;
+  color: #103354;
+  background: #84cefa;
+  font:
+    600 16px/1.42 'Microsoft YaHei UI',
+    'PingFang SC',
+    sans-serif;
+  user-select: none;
+  touch-action: none;
+  text-align: left;
+  --safe: max(18px, env(safe-area-inset-left));
+  --top: max(18px, env(safe-area-inset-top));
+  --bottom: max(20px, env(safe-area-inset-bottom));
+  --blue: #0766bd;
+  --navy: #093463;
+  --glass: #fbfefff0;
+}
+.ski-game * {
+  box-sizing: border-box;
+}
+.ski-game canvas,
+.sk-ui,
+.sk-home,
+.sk-hud {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.ski-game canvas {
+  touch-action: none;
+}
+.sk-ui {
+  pointer-events: none;
+}
+.ski-game button,
+.ski-game aside,
+.sk-panel,
+.ski-game input,
+.ski-game select {
+  pointer-events: auto;
+}
+.ski-game button,
+.ski-game aside {
+  font: inherit;
+  color: var(--navy);
+  line-height: 1.25;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  background: var(--glass);
+  border: 1px solid #fff;
+  box-shadow: 0 4px 14px #0c40631c;
+  min-height: 46px;
+  padding: 10px 16px;
+  border-radius: 15px;
+  cursor: pointer;
+  transition:
+    transform 0.16s,
+    background 0.16s;
+  white-space: nowrap;
+  margin: 0;
+}
+.ski-game button:hover,
+.ski-game button.active {
+  color: #fff;
+  background: #0868b6;
+  transform: translateY(-2px);
+}
+.ski-game button:active {
+  transform: scale(0.96);
+}
+.ski-game svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+.sk-top {
+  position: absolute;
+  left: var(--safe);
+  right: var(--safe);
+  top: var(--top);
+  display: flex;
+  justify-content: space-between;
+}
+.ski-game aside {
+  cursor: default;
+  border-radius: 25px;
+  background: #053867dc;
+  color: white;
+  border-color: #faffff63;
+}
+.ski-game aside svg {
+  color: #ffdc69;
+}
+.sk-brand {
+  position: absolute;
+  left: 7.6%;
+  top: 48%;
+  transform: translateY(-50%);
+  width: min(390px, 39vw);
+}
+.sk-brand > small {
+  display: inline-block;
+  color: white;
+  letter-spacing: 4px;
+  font:
+    900 italic clamp(12px, 1.13vw, 18px) Arial,
+    sans-serif;
+  text-shadow: 0 2px 6px #045593;
+  background: #067acc;
+  transform: skew(-10deg);
+  padding: 5px 15px;
+}
+.sk-brand h1,
+.sk-brand h2,
+.sk-panel h2,
+.sk-panel h3 {
+  font-family: inherit;
+  margin: 0;
+  line-height: 1.23;
+  letter-spacing: normal;
+}
+.sk-brand h1 {
+  white-space: nowrap;
+  color: white;
+  font-size: min(7.8vw, 100px);
+  letter-spacing: -0.075em;
+  font-weight: 1000;
+  -webkit-text-stroke: 2px #fff;
+  transform: skew(-10deg);
+  text-shadow:
+    0 0.067em #063a79,
+    0 0.11em 0.2em #033675a6;
+}
+.sk-brand h2 {
+  font-size: clamp(22px, 2.4vw, 36px);
+  color: #ff5b1c;
+  font-weight: 1000;
+  transform: skew(-10deg);
+  text-shadow:
+    0 2px white,
+    0 -2px white,
+    2px 0 white,
+    -2px 0 white,
+    0 4px 12px #15478159;
+  margin: 3px 0 3.5vh 3px;
+}
+.ski-game button.sk-primary,
+.sk-touch button[data-hold='jump'] {
+  background: linear-gradient(170deg, #ff9127, #fa4715);
+  color: white;
+  border: 2px solid #fff;
+  box-shadow:
+    0 5px 0 #c83c16,
+    0 12px 20px #17386438;
+}
+.ski-game .sk-primary {
+  width: 100%;
+  font-size: 21px;
+  font-weight: 900;
+  min-height: 55px;
+  margin: 9px 0 16px;
+}
+.sk-brand button.sk-primary {
+  justify-content: space-between;
+  padding: 12px 28px;
+  font-size: clamp(24px, 2.25vw, 32px);
+  text-align: left;
+  border-radius: 21px;
+  transform: skew(-5deg);
+}
+.sk-brand .sk-primary:hover {
+  transform: skew(-5deg) scale(1.04);
+}
+.sk-primary small,
+.sk-hud small {
+  display: block;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.94;
+  letter-spacing: 1px;
+}
+.sk-primary svg {
+  width: 38px;
+  height: 38px;
+}
+.sk-modes,
+.sk-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 9px;
+}
+.sk-modes {
+  margin-top: 10px;
+}
+.sk-modes button {
+  font-size: 17px;
+  min-height: 52px;
+}
+.sk-modes svg,
+.sk-dock svg {
+  color: #0085bb;
+}
+.sk-modes button:hover svg,
+.sk-dock button:hover svg {
+  color: white;
+}
+.sk-dock {
+  display: flex;
+  gap: 8px;
+  position: absolute;
+  right: 3.4%;
+  bottom: var(--bottom);
+}
+.sk-dock button {
+  flex-direction: column;
+  font-size: 14px;
+  min-width: 80px;
+  gap: 5px;
+}
+.sk-dock svg {
+  width: 26px;
+  height: 26px;
+}
+.sk-panel {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(455px, 93%);
+  max-height: calc(100% - var(--top) - var(--bottom));
+  background: #f2fafff7;
+  border: 2px solid white;
+  border-radius: 24px;
+  padding: 20px;
+  overflow: auto;
+  touch-action: pan-y;
+  box-shadow: 0 18px 74px #04235655;
+  scrollbar-width: thin;
+}
+.sk-panel.sk-map {
+  left: 4%;
+  transform: translateY(-50%);
+  width: min(364px, 41vw);
+}
+.sk-panel header,
+.sk-pager,
+.sk-panel label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 47px;
+}
+.sk-panel header {
+  position: static;
+  color: var(--navy);
+  justify-content: start;
+  font-size: 24px;
+  margin-bottom: 14px;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  border: none;
+}
+.sk-panel button {
+  font-size: 15px;
+  border: 1px solid #c6e4f5;
+  box-shadow: none;
+  padding: 9px;
+  border-radius: 12px;
+}
+.sk-panel > button {
+  margin-top: 6px;
+  width: 100%;
+}
+.sk-panel button em {
+  margin-left: auto;
+  color: #f49a05;
+  letter-spacing: 2px;
+  font-style: normal;
+}
+.sk-panel button i {
+  height: 20px;
+  width: 20px;
+  border-radius: 50%;
+}
+.sk-panel h2,
+.sk-panel h3 {
+  color: #0765af;
+  margin: 10px 0;
+}
+.sk-panel p {
+  margin: 12px 0;
+  color: #365576;
+  line-height: 1.75;
+  font-size: 14px;
+}
+.sk-panel select,
+.sk-panel input {
+  width: auto;
+  max-width: 63%;
+  color: #093764;
+  background: white;
+  padding: 6px;
+  border: 1px solid #c9e3f4;
+  min-height: 34px;
+  border-radius: 8px;
+  font: inherit;
+}
+.sk-panel input[type='checkbox'] {
+  width: 22px;
+}
+.sk-pager button {
+  width: 41px;
+  font-size: 23px;
+}
+.sk-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.sk-stats div {
+  padding: 7px 9px;
+  background: #e1f0fb;
+  border-radius: 10px;
+  font-size: 12px;
+  color: #416688;
+}
+.sk-stats strong {
+  display: block;
+  color: var(--navy);
+  font-size: 18px;
+}
+@media (min-width: 960px) {
+  .sk-result {
+    left: 6%;
+    transform: translateY(-50%);
+    width: 400px;
+  }
+}
+.sk-result h2 {
+  color: #f07a00;
+  animation: sk-pop 0.55s ease-out;
+}
+@keyframes sk-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+}
+.sk-hud > div:not(.sk-touch),
+.sk-flash,
+.ski-game output,
+.ski-game pre {
+  position: absolute;
+  color: #fff;
+  background: #042e55cc;
+  text-shadow: 0 1px 3px #06213d6b;
+  border-radius: 16px;
+  padding: 10px 16px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 4px 16px #0430611f;
+}
+.sk-race,
+.sk-tools,
+.sk-time {
+  top: var(--top);
+}
+.sk-race,
+.sk-speed {
+  left: var(--safe);
+}
+.sk-tools,
+.sk-energy {
+  right: var(--safe);
+}
+.sk-time,
+.sk-flash,
+.ski-game output {
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+}
+.sk-time {
+  font:
+    900 italic 26px Arial,
+    sans-serif;
+}
+.sk-hud .sk-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px 5px 14px !important;
+}
+.sk-tools button {
+  padding: 8px;
+  min-width: 42px;
+  min-height: 42px;
+  background: #ffffff24;
+  color: white;
+  border-color: #ffffff5c;
+}
+.sk-speed,
+.sk-energy {
+  bottom: var(--bottom);
+}
+.sk-speed strong {
+  font:
+    900 italic 42px Arial,
+    sans-serif;
+  color: #fff;
+}
+.sk-energy {
+  min-width: 174px;
+}
+.ski-game progress {
+  display: block;
+  appearance: none;
+  margin: 6px 0 0;
+  width: 100%;
+  height: 6px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: none;
+}
+.ski-game progress::-webkit-progress-bar {
+  background: #ffffff30;
+}
+.ski-game progress::-webkit-progress-value {
+  background: #39e3e5;
+  transition: width 0.12s;
+}
+.sk-energy progress::-webkit-progress-value {
+  background: #ffc837;
+}
+.sk-flash {
+  top: 22%;
+  max-width: 94%;
+  width: max-content;
+  font-size: 21px;
+}
+.sk-flash.count {
+  top: 13%;
+  font: 900 italic 96px Arial;
+  background: none !important;
+  text-shadow: 0 6px 2px #0068af !important;
+  box-shadow: none !important;
+}
+.sk-flash:empty,
+.ski-game output:empty {
+  display: none;
+}
+.ski-game output {
+  top: 67%;
+  max-width: 96%;
+  width: max-content;
+  z-index: 2;
+}
+.ski-game pre {
+  left: 18px;
+  top: 34%;
+  font: 12px/1.6 monospace;
+  pointer-events: none;
+}
+.sk-float {
+  position: absolute;
+  left: var(--safe);
+  top: var(--top);
+}
+.sk-touch {
+  display: none;
+}
+.ski-game.boost .sk-hud {
+  box-shadow: inset 0 0 100px #00e5ff94;
+}
+.ski-game.danger .sk-hud {
+  box-shadow: inset 0 0 110px #ff562acc;
+}
+@media (pointer: coarse), (max-width: 920px) {
+  .sk-touch {
+    position: absolute;
+    left: var(--safe);
+    right: var(--safe);
+    bottom: var(--bottom);
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+  }
+  .sk-touch.left {
+    flex-direction: row-reverse;
+  }
+  .sk-touch section {
+    display: flex;
+    gap: 7px;
+    align-items: end;
+  }
+  .sk-touch button {
+    padding: 0;
+    border-radius: 50%;
+    min-width: 0;
+    width: clamp(49px, 7.6vw, 76px);
+    height: clamp(49px, 7.6vw, 76px);
+    color: white;
+    background: #093766b8;
+    touch-action: none;
+  }
+  .sk-touch [data-hold='stick'] {
+    width: 90px;
+    height: 90px;
+    font-size: 58px;
+  }
+  .sk-touch [data-hold='jump'] {
+    font-size: 22px;
+  }
+  .sk-speed,
+  .sk-energy {
+    bottom: calc(var(--bottom) + 95px);
+  }
+  .sk-speed strong {
+    font-size: 26px;
+  }
+  .sk-dock button {
+    min-width: 0;
+    font-size: 13px;
+    padding: 9px;
+  }
+  .sk-modes button {
+    min-height: 42px;
+    font-size: 14px;
+    padding: 6px;
+  }
+}
+@media (max-aspect-ratio: 9/10) {
+  .sk-brand {
+    top: 10%;
+    left: 6%;
+    width: 88%;
+    transform: none;
+    height: 79%;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .sk-brand h1 {
+    font-size: min(14vw, 95px);
+  }
+  .sk-brand h2 {
+    font-size: 22px;
+  }
+  #park .ski-game .sk-brand button.sk-primary {
+    margin-top: auto;
+    margin-bottom: 7px;
+    padding: 7px 20px;
+    max-width: 400px;
+  }
+  .sk-modes {
+    grid-template-columns: repeat(3, 1fr);
+    width: 100%;
+    gap: 5px;
+  }
+  .sk-modes button {
+    gap: 3px;
+    font-size: 13px;
+    padding: 5px 1px;
+  }
+  .sk-modes svg {
+    width: 16px;
+  }
+  .sk-dock {
+    bottom: 10px;
+    left: 5%;
+    right: 5%;
+    justify-content: center;
+  }
+  .sk-dock button {
+    flex: 1;
+    flex-direction: row;
+    padding: 5px;
+    font-size: 12px;
+    gap: 3px;
+  }
+  .sk-dock svg {
+    width: 17px;
+  }
+  .sk-panel.sk-map {
+    top: auto;
+    bottom: 12px;
+    transform: none;
+    width: 92%;
+    max-height: 45%;
+  }
+  .sk-touch section:last-child {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .sk-energy {
+    bottom: calc(var(--bottom) + 125px);
+    min-width: 91px;
+  }
+  .sk-speed small {
+    display: none;
+  }
+  .sk-speed {
+    bottom: calc(var(--bottom) + 65px);
+  }
+  .ski-game .sk-top aside {
+    padding: 5px 9px;
+    gap: 5px;
+  }
+  .ski-game[data-screen='gear'] .sk-panel,
+  .ski-game[data-screen='demo'] .sk-panel {
+    max-height: 44%;
+  }
+  .sk-time {
+    top: calc(var(--top) + 76px);
+    font-size: 18px;
+  }
+  .sk-flash {
+    top: 26%;
+  }
+  .sk-hud,
+  .ski-game aside,
+  .sk-top button {
+    font-size: 12px;
+  }
+  .sk-hud > div:not(.sk-touch) {
+    padding: 7px;
+  }
+  .sk-tools {
+    gap: 3px !important;
+  }
+  .sk-tools b {
+    max-width: 48px;
+  }
+  .sk-top > * {
+    padding: 7px !important;
+  }
+  .sk-hud small {
+    font-size: 11px;
+  }
+}
+@media (max-height: 650px) and (orientation: landscape) {
+  .ski-game {
+    --top: 9px;
+    --bottom: 10px;
+    --safe: max(12px, env(safe-area-inset-left));
+    font-size: 13px;
+  }
+  .sk-brand {
+    top: 54%;
+    width: 42%;
+    left: 4%;
+  }
+  .sk-brand h1 {
+    font-size: min(13vh, 7vw);
+  }
+  .sk-brand h2 {
+    font-size: 18px;
+    margin: 1px 0;
+  }
+  .sk-brand > small {
+    display: none;
+  }
+  .sk-brand button.sk-primary {
+    font-size: 20px;
+    padding: 5px 18px;
+    margin-bottom: 7px;
+  }
+  .sk-modes {
+    gap: 5px;
+  }
+  .sk-modes button {
+    min-height: 34px;
+    font-size: 13px;
+    padding: 6px;
+  }
+  .sk-dock button,
+  .sk-top button,
+  .sk-top aside {
+    font-size: 12px;
+    min-height: 33px;
+    padding: 5px 10px;
+  }
+  .sk-dock svg {
+    height: 21px;
+  }
+  .sk-hud > div:not(.sk-touch) {
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+  .sk-speed,
+  .sk-energy {
+    bottom: 78px;
+  }
+  .sk-speed small {
+    display: none;
+  }
+  .sk-flash {
+    top: 23%;
+  }
+  .sk-time {
+    font-size: 18px !important;
+  }
+  .sk-touch button {
+    width: 54px;
+    height: 54px;
+  }
+}
+.ski-game .sk-top {
+  align-items: flex-start;
+  height: auto;
+  bottom: auto;
+}
+.ski-game .sk-top aside {
+  position: static;
+  display: inline-flex;
+  flex-direction: row;
+  width: auto;
+  height: auto;
+  min-height: 46px;
+  max-height: 55px;
+  padding: 10px 16px;
+  overflow: visible;
+}
+.ski-game .sk-top button {
+  height: auto;
+  max-height: 55px;
+}

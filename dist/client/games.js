@@ -3,6 +3,7 @@ const parkNames = {pairs:"翻牌配对",maze:"伙伴迷宫",ai:"AI 陪练",chall
 const parkApps = {
   magic_paintbrush:{name:"神笔马良",group:"创作",difficulty:"自由绘画",description:"画出自己的伙伴，给它取名字，把原画变成一幅绘本。"},
   draw_guess:{name:"你画我猜",group:"创作",tags:["多人"],difficulty:"2–6 人",description:"轮流画，抢着猜！邀请朋友，或者请 AI 画友一起玩。"},
+  "extreme-skiing":{name:"极限滑雪",group:"运动",tags:["反应","休闲"],difficulty:"雪山大冒险",description:"穿过雪松和冰峡，飞越跳台，在极光下刷新速降纪录。"},
   metro:{name:"地铁大亨",group:"建造",tags:["策略"],difficulty:"城市运营",description:"跨江架桥，调度列车，让每一位乘客准时到达。"},
   skyline:{name:"摩天之城",group:"建造",tags:["休闲"],difficulty:"两种玩法",description:"经营河畔街区，或在摩天大楼挑战单塔高度。"},
   flight:{name:"纸翼穿风",group:"反应",tags:["休闲"],difficulty:"渐进挑战",description:"轻点抬升纸飞机，在彩纸门之间找到飞行节奏。"},
@@ -112,6 +113,7 @@ async function gamePage() {
   function clockActivity(){
     if(data?.game?.phase==="play")return data.game.id;
     if(box.querySelector(".flight-stage"))return "flight";
+    if(box.querySelector(".ski-game"))return "extreme-skiing";
     if(box.querySelector(".mc-game"))return "metro";
     if(box.querySelector(".sc-game"))return "chase";
     const skyline=box.querySelector(".sky-game");
@@ -119,7 +121,7 @@ async function gamePage() {
   }
   async function syncPlayClock(){
     if(!live()||clockBusy)return;
-    const active=!document.hidden && ((data?.game?.phase==="play" && !data.game.paused) || Boolean(box.querySelector('.sky-game[data-playing="true"],.mc-game[data-playing="true"],.sc-game[data-playing="true"],.flight-pause:not([hidden])')));
+    const active=!document.hidden && ((data?.game?.phase==="play" && !data.game.paused) || Boolean(box.querySelector('.sky-game[data-playing="true"],.ski-game[data-playing="true"],.mc-game[data-playing="true"],.sc-game[data-playing="true"],.flight-pause:not([hidden])')));
     if(!active&&!lastClockActive)return;
     if(active)lastClockActivity=clockActivity();
     clockBusy=true;lastClockActive=active;
@@ -127,15 +129,16 @@ async function gamePage() {
       const value=await requestGame({op:active?"parkPulse":"parkStop",clockActivity:lastClockActivity});
       if(live()&&data){
         data.playTime=value;showClock(value);
+        if(active)box.querySelector('.ski-game[data-playing="true"]')?.dispatchEvent(new CustomEvent("ski-clock",{detail:value}));
         if(active && value.remainingSeconds===0)
-          box.querySelector('.mc-game[data-playing="true"],.sc-game[data-playing="true"]')?.dispatchEvent(new Event("park-limit"));
+          box.querySelector('.ski-game[data-playing="true"],.mc-game[data-playing="true"],.sc-game[data-playing="true"]')?.dispatchEvent(new Event("park-limit"));
       }
     }catch{/* The host enforces the limit again at the next game action. */}
     finally{clockBusy=false;}
   }
   const meterTimer=setInterval(syncPlayClock,8000);
   const stopClock=()=>{
-    if(lastClockActive||data?.game?.phase==="play"||box.querySelector('.sky-game[data-playing="true"],.mc-game[data-playing="true"],.sc-game[data-playing="true"],.flight-pause:not([hidden])')){
+    if(lastClockActive||data?.game?.phase==="play"||box.querySelector('.sky-game[data-playing="true"],.ski-game[data-playing="true"],.mc-game[data-playing="true"],.sc-game[data-playing="true"],.flight-pause:not([hidden])')){
       lastClockActive=false;requestGame({op:"parkStop",clockActivity:clockActivity()||lastClockActivity}).catch(()=>{});
     }
   };
@@ -367,7 +370,7 @@ async function gamePage() {
     const rest=data.playTime?.remainingSeconds===0;
     const flightKey=cacheKey+":flight-best:"+level;
     const flightBest=Number(localStorage.getItem(flightKey))||0;
-    const appIcon=key=>key==="metro"?'<img width="86" height="76" src="metro/icon.svg" alt="">':key==="draw_guess"?'<img width="86" height="76" src="guess-friends.svg" alt="">':key==="magic_paintbrush"?'<img width="86" height="76" src="magic-cat.svg" alt="">':key==="flight"?'<span class="flight-icon" aria-hidden="true"><i></i></span>':key==="expedition"?'<span class="exp-icon" aria-hidden="true">'+portrait("pokemon-25")+portrait("pokemon-7")+'</span>':'<img loading="lazy" width="80" height="80" src="game-icons/'+key+'.webp" alt="">';
+    const appIcon=key=>key==="extreme-skiing"?'<img width="86" height="76" src="extreme-skiing/icon.svg" alt="">':key==="metro"?'<img width="86" height="76" src="metro/icon.svg" alt="">':key==="draw_guess"?'<img width="86" height="76" src="guess-friends.svg" alt="">':key==="magic_paintbrush"?'<img width="86" height="76" src="magic-cat.svg" alt="">':key==="flight"?'<span class="flight-icon" aria-hidden="true"><i></i></span>':key==="expedition"?'<span class="exp-icon" aria-hidden="true">'+portrait("pokemon-25")+portrait("pokemon-7")+'</span>':'<img loading="lazy" width="80" height="80" src="game-icons/'+key+'.webp" alt="">';
     const balance='<p>当前可用 '+data.balance+' 积分 '+(!data.unlocked?navbutton("去打卡","daily"):"")+'</p>';
     const app=parkApps[screen];
     if(!app) {
@@ -404,7 +407,7 @@ async function gamePage() {
         '<div class="park-shelf">'+items.map(([key,item])=>'<button type="button" class="park-app park-entry" data-park="open-'+key+'">'+
           '<span class="park-cover">'+appIcon(key)+'</span><span class="park-summary"><small>'+item.group+' · '+item.difficulty+'</small><strong>'+item.name+'</strong>'+
           '<span>'+item.description+'</span><small class="park-record">'+(best[key]||(hubRecords?"尚无通关纪录":hubFailed?"纪录暂未读取":"正在读取纪录…"))+'</small></span>'+
-          '<span class="park-entry-foot"><small>'+(["chase","metro"].includes(key)?"免费 · 继续游戏":key==="magic_paintbrush"?"绘画免门票":["draw_guess","flight"].includes(key)?"免费":priceLabel(["duel","skyline"].includes(key)?"ai":key)+" / 局")+'</small>'+
+          '<span class="park-entry-foot"><small>'+(["chase","metro","extreme-skiing"].includes(key)?"免费 · 继续游戏":key==="magic_paintbrush"?"绘画免门票":["draw_guess","flight"].includes(key)?"免费":priceLabel(["duel","skyline"].includes(key)?"ai":key)+" / 局")+'</small>'+
           (hubRecords?.recent[key]?'<small>上次 '+dateLabel(hubRecords.recent[key])+'</small>':'')+'<b aria-hidden="true">↗</b></span></button>').join("")+'</div>'+
         (lan?'<div class="zh-launch"><button type="button" data-go="chinese" data-zh-park>趣味语文</button></div>':'')+
         (hubFailed?'<p role="status">个人纪录暂时无法读取。 '+btn("重试","retry-hub")+'</p>':'')+
@@ -416,6 +419,14 @@ async function gamePage() {
         requestGame({op:"hub"}).then(reply=>{hubRecords=reply;}).catch(()=>{hubFailed=true;}).finally(()=>{
           hubPending=false;if(live()&&!screen&&box.querySelector(".park-library"))lobby();
         });
+      }
+      return;
+    }
+    if(screen==="extreme-skiing"){
+      if(!box.querySelector(".ski-game")){
+        box.setAttribute("aria-live","off");
+        releaseMiniGame=window.mountSki(box,{request:requestGame,grade:level,clock:syncPlayClock,
+          stopClock,volume:()=>duelAudio.volume,key:cacheKey+":ski"});
       }
       return;
     }

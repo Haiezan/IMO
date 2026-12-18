@@ -9,6 +9,7 @@ const parkAppFiles = {
   duel:["duel-effects.js"],
   expedition:["duel-effects.js","expedition-story.js","expedition-effects.js","expedition-preview.js","expedition-field.js","expedition.js"],
   flight:["paper-flight.css","paper-flight-scenery.js","paper-flight-gates.js","paper-flight.js"],
+  "extreme-skiing":["extreme-skiing/style.css","extreme-skiing/main.js"],
   metro:["metro/style.css","metro/main.js"],
   chase:["speed-chase/game.css","speed-chase/main.js"],
   skyline:["skyline.css","skyline-scenery.js","skyline-art.js","skyline-voyage.js","skyline-map.js","skyline.js"]
@@ -19,15 +20,16 @@ function parkResource(file) {
     parkResources.set(file, new Promise((resolve, reject) => {
       const css = file.endsWith(".css");
       const tag = document.createElement(css ? "link" : "script");
-      const url=parkAppFiles.metro.includes(file) ? file+"?v=20261218-seat1" :
+      const url=parkAppFiles["extreme-skiing"].includes(file) ? file+"?v=20261218-ski1" :
+        parkAppFiles.metro.includes(file) ? file+"?v=20261218-seat1" :
         parkAppFiles.skyline.includes(file) ? file+"?v=20261212-skyline2" :
         parkAppFiles.chase.includes(file) ? file+"?v=20261213-cast1" :
         parkAppFiles.flight.includes(file) ? file+"?v=20261212-flight1" : file;
       if (css) { tag.rel = "stylesheet"; tag.href = url; }
       else {
-        if (file==="speed-chase/main.js" || file==="metro/main.js") tag.type="module";
+        if (file==="extreme-skiing/main.js" || file==="speed-chase/main.js" || file==="metro/main.js") tag.type="module";
         tag.async = false;
-        tag.src = file==="games.js" ? file+"?v=20261217-city2" : file.startsWith("guess-") ? file+"?v=20261212-guess1" : file.startsWith("magic-") ? file+"?v=20261212-magic3" : url;
+        tag.src = file==="games.js" ? file+"?v=20261218-ski1" : file.startsWith("guess-") ? file+"?v=20261212-guess1" : file.startsWith("magic-") ? file+"?v=20261212-magic3" : url;
       }
       tag.onload = resolve;
       tag.onerror = () => { parkResources.delete(file); tag.remove(); reject(Error(file)); };

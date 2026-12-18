@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 18 日 · 极限滑雪
+
+家庭站 `20261218-ski1` 由 `/#extreme-skiing` 进入。按正式站原文件合入入口和服务逻辑，保留站点脚本、语文练习保护与画室版本。新增 `ski_profiles`、`ski_runs` 和 `ski_history` 索引。沿用既有入园与限时规则，滑雪奖励只计入游戏内档案。[玩法、配置与验收记录](games/extreme-skiing.md)。
+
+在 `/opt/mathatlas/releases/ski-20261218-02` 查看 `git-commit`、`manifest.json`、`site-change.diff`、`app.before` 和 `candidate`。运行 `/opt/mathatlas/venv/bin/python -B release_ski.py verify` 核验。切换前已演练回退，空闲时停服联合备份并校验 SQLite 和画室。上线后检查通过，原 165 张表行数和已有游戏快照未变。回退前先确认仍为此版、核验通过且服务空闲，再将 `verify` 换成 `rollback`。脚本重新备份并恢复上版程序，保留最新数据和新增表。后续版本已更新共享文件时需要先合并回退差异。
+
 ## 2026 年 12 月 18 日 · 地铁大亨声音与教学语音
 
 家庭站 `20261218-sound1` 由 `/#metro` 进入。更新主模块和样式，新增 `audio.js`、`score.js`、`guide-zh.mp3`、`platform.mp3`。加载器继续使用原地址重新验证主模块和样式。游戏音量和开关只保存在本设备当前账号下，无数据库迁移或重启。[操作说明](games/metro-city.md)与[验收记录](games/metro-city-tests.md)。

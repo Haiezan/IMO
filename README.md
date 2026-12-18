@@ -50,6 +50,8 @@ python -m venv .venv
 
 ## 家庭任务、积分和游戏时间
 
+家庭版游戏乐园新增[极限滑雪 · 雪山大冒险](docs/games/extreme-skiing.md)，支持 [本机直达](http://127.0.0.1:8766/#extreme-skiing)。需要 WebGL 2。六座雪山、30 关，含速降、旗门、特技、雪崩、无尽、探索和知识滑雪。沿用家庭游戏时限，滑雪雪花和经验独立于学习积分。
+
 家庭版「游戏乐园」新增[地铁大亨 · Metro City](docs/games/metro-city.md)，也可打开 [本机地铁入口](http://127.0.0.1:8766/#metro)。从一条线路开始，连接整座城市。支持触摸画线、换乘、运营、12 关挑战、每日家庭榜与可选三维视图。沿用家长入园条件和游戏时长。挑战首通每关 1 积分、1 经验，每账号每天最多两关。游戏内建设资金单独结算。见[测试及性能记录](docs/games/metro-city-tests.md)。
 
 家庭版在「游戏乐园 → 生死时速」提供[三维打字追逐](docs/games/speed-chase.md)，也可直接访问 `/#chase`。浏览器需要支持 WebGL 2。手机和平板可直接点按屏幕键盘，触屏和实体键盘分别统计成绩。普通打字只积累游戏金币和成就。教材盲拼按英语练习原规则结算，家长设置的教材范围、入园条件和游戏时长继续生效。
@@ -84,6 +86,9 @@ python tools/check_family_insights.py
 python tools/check_navigation.py
 python tools/check_math_center.py
 python tools/check_park_ui.py
+python tools/check_ski_courses.py
+python tools/check_ski.py --full
+python tools/check_ski.py --touch
 python tools/check_speed_chase.py
 python tools/check_speed_chase.py --touch
 python tools/check_magic_board.py
