@@ -1,6 +1,6 @@
 import { mountains, modes, times, weathers, landmarks } from './course.js'
 import { names, defaults, colors, slots } from './rider.js'
-import { keys, actions } from './controls.js'
+import { keys, actions } from './controls.js?v=20261218-tilt1'
 const paths = {
   back: 'M20 12H4m7-7-7 7 7 7',
   map: 'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16m6-14v16',
@@ -147,7 +147,9 @@ export function settings(o) {
     '<label>' + name + '<input type="checkbox" data-opt="' + k + '" ' + (o[k] ? 'checked' : '') + '></label>'
   return panel(
     '游戏设置',
-    select('quality', '画质', ['节能', '流畅', '高清', '极致'], o.quality) +
+    select('touch', '操控方式', ['触摸按钮', '虚拟摇杆', '重力感应', '键盘'], o.touch) +
+      btn('tilt', '重力感应 · 校准与测试') +
+      select('quality', '画质', ['节能', '流畅', '高清', '极致'], o.quality) +
       toggle('adaptive', '自动调节分辨率') +
       toggle('assist', '儿童辅助 · 转向与落地') +
       toggle('ghost', '挑战本机最佳幽灵') +
@@ -155,16 +157,12 @@ export function settings(o) {
       toggle('shake', '镜头震动') +
       toggle('speech', '朗读知识题目') +
       toggle('left', '左手操作') +
-      select('touch', '触控方式', ['左右分区', '虚拟摇杆', '倾斜感应'], o.touch) +
-      btn('calibrate', '授权并校准倾斜感应') +
-      ['sensitivity', 'music', 'ambient', 'sfx']
+      ['music', 'ambient', 'sfx']
         .map(
           (k, i) =>
             '<label>' +
-            ['倾斜灵敏度', '背景音乐', '环境', '动作'][i] +
-            '<input type="range" min="0" max="' +
-            (i ? 1 : 2) +
-            '" step=".05" data-opt="' +
+            ['背景音乐', '环境', '动作'][i] +
+            '<input type="range" min="0" max="1" step=".05" data-opt="' +
             k +
             '" value="' +
             o[k] +

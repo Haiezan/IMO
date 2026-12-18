@@ -20,7 +20,7 @@ function parkResource(file) {
     parkResources.set(file, new Promise((resolve, reject) => {
       const css = file.endsWith(".css");
       const tag = document.createElement(css ? "link" : "script");
-      const url=parkAppFiles["extreme-skiing"].includes(file) ? file+"?v=20261218-ski1" :
+      const url=parkAppFiles["extreme-skiing"].includes(file) ? file+"?v=20261218-tilt1" :
         parkAppFiles.metro.includes(file) ? file+"?v=20261218-seat1" :
         parkAppFiles.skyline.includes(file) ? file+"?v=20261212-skyline2" :
         parkAppFiles.chase.includes(file) ? file+"?v=20261213-cast1" :

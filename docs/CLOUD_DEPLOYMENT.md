@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 18 日 · 极限滑雪体感操控
+
+家庭站 `/#extreme-skiing` 的 `20261218-tilt1` 更新滑雪主模块、输入、设置、样式、加载器和学生入口，新增 `tilt.js`、`tilt-panel.js`。仅更新静态文件，保留正式站脚本与加载配置。沿用原设置接口，不涉及数据库、积分、权限规则或服务重启。[体感操作和模拟验收](games/extreme-skiing.md#手机和-ipad-的重力感应)。
+
+在 `/opt/mathatlas/releases/ski-tilt-20261218-01` 查看 `git-commit`、`manifest.json`、`site-change.diff`、`app.before` 和 `candidate`。执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 检查程序、登录入口、受保护接口和资源摘要。已备份并演练切换和回退。仍为本版且核验通过时，将 `verify` 换成 `rollback` 可恢复前版六个文件并撤下两个新模块，保留用户数据。
+
 ## 2026 年 12 月 18 日 · 地铁大亨列车方向和完整乘车提醒
 
 家庭站 `/#metro` 的 `20261218-turn1` 更新 `metro_network.py`、`metro_sim.py` 和地铁模块的 `audio.js`、`main.js`、`panels.js`。沿用原有存档表和积分规则。旧档按站序发车，无需迁移。见[操作说明](games/metro-city.md)与[验收记录](games/metro-city-tests.md)。

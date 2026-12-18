@@ -1,7 +1,6 @@
 """Real family login session, WebGL, touch and race checks. No production account."""
 
 import argparse
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 import sys
 import tempfile
@@ -70,6 +69,9 @@ def check(browser, base, token, args):
         page.goto(base)
         page.locator('nav [data-go="games"]:visible').first.click()
         page.locator('[data-park="open-extreme-skiing"]').click()
+        if touch:
+            expect(page.locator(".sk-tilt")).to_be_visible()
+            click("useTouch")
         expect(page.locator(".sk-home")).to_be_visible()
         print(
             page.evaluate(
@@ -382,7 +384,7 @@ if __name__ == "__main__":
     for flag in ("touch", "full", "video", "scenes", "limit", "cameras", "lifecycle"):
         parser.add_argument("--" + flag, action="store_true")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+    with tempfile.TemporaryDirectory() as folder, lan.lan_tls.FamilyServer(("127.0.0.1", 0), Handler) as server:
         server.database = Path(folder) / "ski.sqlite3"
         token = seed(lan, server.database)
         if args.limit:

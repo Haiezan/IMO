@@ -494,55 +494,51 @@ body:has(.ski-game) {
   left: var(--safe);
   top: var(--top);
 }
-.sk-touch {
-  display: none;
-}
 .ski-game.boost .sk-hud {
   box-shadow: inset 0 0 100px #00e5ff94;
 }
 .ski-game.danger .sk-hud {
   box-shadow: inset 0 0 110px #ff562acc;
 }
-@media (pointer: coarse), (max-width: 920px) {
-  .sk-touch {
-    position: absolute;
-    left: var(--safe);
-    right: var(--safe);
-    bottom: var(--bottom);
-    display: flex;
-    align-items: end;
-    justify-content: space-between;
-  }
-  .sk-touch.left {
-    flex-direction: row-reverse;
-  }
-  .sk-touch section {
-    display: flex;
-    gap: 7px;
-    align-items: end;
-  }
-  .sk-touch button {
-    padding: 0;
-    border-radius: 50%;
-    min-width: 0;
-    width: clamp(49px, 7.6vw, 76px);
-    height: clamp(49px, 7.6vw, 76px);
-    color: white;
-    background: #093766b8;
-    touch-action: none;
-  }
-  .sk-touch [data-hold='stick'] {
-    width: 90px;
-    height: 90px;
-    font-size: 58px;
-  }
-  .sk-touch [data-hold='jump'] {
-    font-size: 22px;
-  }
-  .sk-speed,
-  .sk-energy {
-    bottom: calc(var(--bottom) + 95px);
-  }
+.sk-touch {
+  position: absolute;
+  left: var(--safe);
+  right: var(--safe);
+  bottom: var(--bottom);
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+}
+.sk-touch.left {
+  flex-direction: row-reverse;
+}
+.sk-touch section {
+  display: flex;
+  gap: 7px;
+  align-items: end;
+}
+.sk-touch button {
+  padding: 0;
+  border-radius: 50%;
+  min-width: 0;
+  width: clamp(49px, 7.6vw, 76px);
+  height: clamp(49px, 7.6vw, 76px);
+  color: white;
+  background: #093766b8;
+  touch-action: none;
+}
+.sk-touch [data-hold='stick'] {
+  width: 90px;
+  height: 90px;
+  font-size: 58px;
+}
+.sk-touch [data-hold='jump'] {
+  font-size: 22px;
+}
+.sk-hud:has(.sk-touch) :is(.sk-speed, .sk-energy) {
+  bottom: calc(var(--bottom) + 95px);
+}
+@media (any-pointer: coarse), (max-width: 920px) {
   .sk-speed strong {
     font-size: 26px;
   }
@@ -621,7 +617,7 @@ body:has(.ski-game) {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
   }
-  .sk-energy {
+  .sk-hud:has(.sk-touch) .sk-energy {
     bottom: calc(var(--bottom) + 125px);
     min-width: 91px;
   }
@@ -670,8 +666,8 @@ body:has(.ski-game) {
 @media (max-height: 650px) and (orientation: landscape) {
   .ski-game {
     --top: 9px;
-    --bottom: 10px;
-    --safe: max(12px, env(safe-area-inset-left));
+    --bottom: max(10px, env(safe-area-inset-bottom));
+    --safe: max(12px, env(safe-area-inset-left), env(safe-area-inset-right));
     font-size: 13px;
   }
   .sk-brand {
@@ -716,9 +712,8 @@ body:has(.ski-game) {
     padding: 6px 10px;
     font-size: 13px;
   }
-  .sk-speed,
-  .sk-energy {
-    bottom: 78px;
+  .sk-hud:has(.sk-touch) :is(.sk-speed, .sk-energy) {
+    bottom: max(78px, calc(var(--bottom) + 62px));
   }
   .sk-speed small {
     display: none;
@@ -753,4 +748,321 @@ body:has(.ski-game) {
 .ski-game .sk-top button {
   height: auto;
   max-height: 55px;
+}
+
+/* Tilt instrument: keep the reference line fixed while the tablet moves. */
+.ski-game[data-screen='tilt'] pre,
+.sk-tilt button[hidden] {
+  display: none;
+}
+.sk-device::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  background: #4986ad;
+  border-radius: inherit;
+  transform: translateZ(-5px);
+}
+.sk-panel.sk-tilt {
+  width: min(755px, 96%);
+  background: linear-gradient(145deg, #fff, #e8f7ff 90%);
+  padding: 20px 24px;
+  overscroll-behavior: contain;
+}
+.sk-tilt header small {
+  margin-left: auto;
+  font-size: 13px;
+  color: #226694;
+}
+.sk-tilt-layout {
+  display: grid;
+  grid-template-columns: 1.14fr 1fr;
+  gap: 22px;
+}
+.sk-tilt-layout > div {
+  min-width: 0;
+}
+.sk-tilt .sk-instrument {
+  height: 196px;
+  background:
+    radial-gradient(ellipse at 50% 32%, #107bb8, transparent 75%), linear-gradient(168deg, #073965, #051f43);
+  border-radius: 18px;
+  position: relative;
+  perspective: 540px;
+  color: #eefaff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 1px 5px #002b53;
+  padding-bottom: 50px;
+}
+.sk-horizon {
+  position: absolute;
+  width: 93%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #c6f0ff;
+}
+.sk-horizon:after {
+  content: '';
+  position: absolute;
+  left: 9%;
+  right: 9%;
+  border-top: 2px dashed #71e8f9a6;
+}
+.sk-device {
+  position: relative;
+  width: 143px;
+  height: 84px;
+  transform-style: preserve-3d;
+  border-radius: 14px;
+  background: #032957;
+  box-shadow:
+    0 4px 0 #022447,
+    0 10px 18px #01183699;
+  border: 2px solid #85e6ff;
+}
+.sk-device > div {
+  position: absolute;
+  inset: 5px;
+  border-radius: 8px;
+  overflow: hidden;
+  transform: translateZ(3px);
+  background: linear-gradient(#219ce4, #c3f2ff);
+}
+.sk-device i {
+  position: absolute;
+  background: linear-gradient(140deg, #fff 50%, #d8f6ff 50%);
+  width: 65%;
+  height: 100%;
+  left: -14%;
+  bottom: -55%;
+  transform: rotate(45deg);
+}
+.sk-device i:nth-child(2) {
+  left: 22%;
+  bottom: -42%;
+}
+.sk-device i:nth-child(3) {
+  left: 62%;
+}
+.sk-device strong {
+  position: absolute;
+  left: 12%;
+  top: 4%;
+  font-size: 24px;
+  color: white;
+}
+.sk-tilt-read {
+  position: absolute;
+  bottom: 20px;
+  left: 5%;
+  right: 5%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.sk-tilt-read strong {
+  color: #74ffde;
+}
+.sk-tilt-line {
+  position: absolute;
+  bottom: 10px;
+  left: 5%;
+  width: 90%;
+  height: 4px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #70b4ec, #fff, #70b4ec);
+}
+.sk-tilt-line i {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  height: 12px;
+  width: 12px;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: #ff751c;
+}
+.sk-tilt progress {
+  display: block;
+  width: 96%;
+  margin: 7px auto 0;
+  height: 4px;
+  accent-color: #05af99;
+}
+.sk-tilt p[role] {
+  margin: 9px 0;
+  min-height: 42px;
+  line-height: 1.45;
+}
+.sk-tilt-actions {
+  display: flex;
+  gap: 8px;
+}
+.sk-tilt-actions button {
+  flex: 1;
+  min-width: 0;
+}
+.ski-game .sk-tilt-actions button.sk-primary {
+  font-size: 18px;
+  min-height: 46px;
+  white-space: normal;
+}
+#park .ski-game .sk-tilt button.sk-primary {
+  margin: 0;
+}
+.sk-tilt button:disabled {
+  cursor: default;
+  opacity: 0.55;
+  transform: none;
+}
+.sk-tilt button.sk-skip,
+.sk-tilt-options > button {
+  width: 100%;
+}
+#park .sk-tilt :is(button.sk-skip, .sk-tilt-options > button) {
+  margin-top: 8px;
+}
+.sk-tilt label,
+.sk-tilt summary {
+  min-height: 42px;
+  font-size: 14px;
+}
+.sk-tilt summary {
+  padding: 10px 0;
+  color: var(--blue);
+  cursor: pointer;
+}
+.sk-tilt .sk-tilt-options label {
+  border-bottom: 1px solid #287faa1c;
+}
+.sk-tilt label b {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  min-width: 52px;
+  text-align: right;
+  color: #005db0;
+}
+.sk-tilt label input[type='range'] {
+  min-width: 0;
+  padding: 0;
+  width: 45%;
+  margin-left: auto;
+  accent-color: var(--blue);
+  touch-action: pan-y;
+}
+.sk-tilt input[type='checkbox'] {
+  accent-color: var(--blue);
+}
+.sk-tilt details small {
+  display: block;
+  margin-bottom: 8px;
+  line-height: 1.55;
+}
+.sk-tilt [data-ski='simulate'] {
+  width: 100%;
+}
+.sk-tools [data-ski='quickTilt'] {
+  font-size: 13px;
+  min-width: 44px;
+}
+.sk-touch button:active {
+  background: #028dad;
+  box-shadow: 0 0 0 3px #fffb;
+}
+@media (max-width: 650px) and (orientation: portrait) {
+  .sk-tilt-layout {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .sk-panel.sk-tilt {
+    padding: 14px;
+  }
+  .sk-tilt header {
+    font-size: 19px;
+    margin-bottom: 10px;
+  }
+  .sk-tilt header small {
+    font-size: 11px;
+  }
+  .sk-tilt .sk-instrument {
+    height: 162px;
+  }
+  .sk-tilt p[role] {
+    min-height: 22px;
+  }
+  .sk-hud:has(.sk-gravity) .sk-tools b {
+    display: none;
+  }
+  .sk-hud:has(.sk-gravity) .sk-race {
+    max-width: calc(100% - 2 * var(--safe) - 168px);
+  }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .sk-panel.sk-tilt {
+    padding: 10px 14px;
+    width: min(740px, calc(100% - 2 * var(--safe)));
+  }
+  .sk-tilt-layout {
+    gap: 16px;
+    grid-template-columns: 1.1fr 1fr;
+  }
+  .sk-tilt header {
+    margin: 0 0 6px;
+    font-size: 19px;
+  }
+  .sk-tilt header button {
+    min-height: 36px;
+    padding: 6px;
+  }
+  .sk-tilt-layout > div:first-child {
+    position: sticky;
+    top: 0;
+    align-self: start;
+  }
+  .sk-tilt-layout > div:has(.sk-simulator[open]) {
+    position: static;
+  }
+  .sk-tilt .sk-instrument {
+    height: clamp(102px, 36dvh, 154px);
+    padding-bottom: 37px;
+  }
+  .sk-device {
+    width: 110px;
+    height: 61px;
+  }
+  .sk-tilt p[role] {
+    margin: 4px 0;
+    font-size: 13px;
+    min-height: 20px;
+  }
+  .sk-tilt label {
+    min-height: 38px;
+  }
+  .sk-tilt button {
+    min-height: 39px;
+  }
+  .sk-tilt-read {
+    font-size: 12px;
+  }
+  .sk-hud:has(.sk-gravity) .sk-tools b {
+    display: none;
+  }
+}
+@media (max-height: 348px) {
+  .sk-tilt-layout > div:first-child {
+    position: static;
+  }
+}
+@media (min-width: 921px) and (any-pointer: coarse) {
+  .sk-touch section:last-child {
+    gap: 8px;
+  }
 }

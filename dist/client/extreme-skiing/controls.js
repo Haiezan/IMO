@@ -38,8 +38,6 @@ export function controls(el, signal, settings, api) {
     contacts = new Map()
   let release = false,
     gesture = null,
-    tilt = 0,
-    zero = null,
     binding = null
   function on(target, name, fn) {
     target.addEventListener(name, fn, { signal })
@@ -54,14 +52,18 @@ export function controls(el, signal, settings, api) {
     contacts.clear()
     release = false
     gesture = null
-    tilt = 0
-    zero = null
+    api.motion.simulated.fill(0)
   }
   on(window, 'keydown', (e) => {
     if (binding) {
       e.preventDefault()
       binding(e.code)
       binding = null
+      return
+    }
+    if (api.motion.simulation && api.active() && ['KeyI', 'KeyJ', 'KeyK', 'KeyL'].includes(e.code)) {
+      e.preventDefault()
+      held.set(e.code, e.code)
       return
     }
     const action = Object.keys(keys).find((a) => settings.keys[a] === e.code) || arrows[e.code]
@@ -82,7 +84,7 @@ export function controls(el, signal, settings, api) {
     contacts.set(id, { x, y, u: x, v: y, action })
     if (api.active()) {
       if (action) held.set(id, action)
-      else if (settings.touch !== 1) held.set(id, x < innerWidth / 2 ? 'left' : 'right')
+      else if (settings.touch === 0) held.set(id, x < innerWidth / 2 ? 'left' : 'right')
     }
   })
   on(el, 'pointermove', (e) => {
@@ -125,33 +127,29 @@ export function controls(el, signal, settings, api) {
     clear()
     api.pause()
   })
+  on(window, 'pagehide', api.suspend)
   on(document, 'visibilitychange', () => {
     if (document.hidden) {
       clear()
-      api.pause()
+      api.suspend()
     }
-  })
-  on(window, 'deviceorientation', (e) => {
-    if (settings.touch !== 2 || e.gamma === null) return
-    const angle = ((window.screen.orientation?.angle || window.orientation || 0) * Math.PI) / 180
-    const raw = e.gamma * Math.cos(angle) + e.beta * Math.sin(angle)
-    if (zero === null) zero = raw
-    tilt = ((raw - zero) / 23) * settings.sensitivity
   })
   return {
     clear,
     bind(fn) {
       binding = fn
     },
-    calibrate() {
-      zero = null
-    },
     read() {
       const k = Object.fromEntries([...held.values()].map((a) => [a, true]))
       if (gesture?.until > performance.now()) k[gesture.name] = true
       const stick = [...contacts.values()].find((a) => a.action === 'stick')
-      k.steer =
-        +!!k.right - +!!k.left + (stick ? (stick.u - stick.x) / 44 : 0) + (settings.touch === 2 ? tilt : 0)
+      k.steer = +!!k.right - +!!k.left + (stick ? (stick.u - stick.x) / 44 : 0)
+      if (api.motion.simulation) {
+        api.motion.simulated[0] = 25 * (+!!k.KeyL - +!!k.KeyJ)
+        api.motion.simulated[1] = 20 * (+!!k.KeyK - +!!k.KeyI)
+      }
+      api.motion.apply(k, api.air())
+      k.steer = Math.min(1, Math.max(-1, k.steer))
       k.release = release
       release = false
       return k

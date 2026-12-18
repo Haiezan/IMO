@@ -2,8 +2,10 @@ import { Course, modes, mountains, weathers, times, clamp } from './course.js'
 import { Clock, speed } from './physics.js'
 import { Run } from './run.js'
 import { view } from './view.js'
-import { keys, controls, audio } from './controls.js'
-import * as ui from './panels.js'
+import { keys, controls, audio } from './controls.js?v=20261218-tilt1'
+import * as ui from './panels.js?v=20261218-tilt1'
+import { motion, ranges, tiltDefaults } from './tilt.js'
+import { tiltPanel, displayTilt } from './tilt-panel.js'
 const { btn, icon, panel, exit, format, esc, select } = ui
 const op = 'extreme-skiing'
 const tips = {
@@ -15,7 +17,8 @@ const tips = {
   roam: '寻找宝箱与地标，暂停可搭乘缆车',
   quiz: '滑进正确答案的旗门',
 }
-function preferences(p) {
+const touchDevice = () => navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches
+function preferences(p, localMethod) {
   const s = p.settings,
     reduce = matchMedia('(prefers-reduced-motion:reduce)').matches
   const base = {
@@ -27,8 +30,8 @@ function preferences(p) {
     shake: !reduce,
     speech: false,
     left: false,
-    touch: 0,
-    sensitivity: 1,
+    touch: touchDevice() ? 0 : 3,
+    ...tiltDefaults,
     music: 0.3,
     ambient: 0.62,
     sfx: 0.7,
@@ -36,11 +39,12 @@ function preferences(p) {
     board: false,
   }
   for (const k in base)
-    if (typeof s[k] === typeof base[k])
-      base[k] =
-        typeof base[k] === 'number'
-          ? clamp(s[k], 0, k === 'quality' ? 3 : k === 'touch' || k === 'sensitivity' ? 2 : 1)
-          : s[k]
+    if (!(k in ranges) && typeof s[k] === typeof base[k])
+      base[k] = typeof base[k] === 'number' ? clamp(s[k], 0, k === 'quality' || k === 'touch' ? 3 : 1) : s[k]
+  for (const [k, [, min, max]] of Object.entries(ranges))
+    base[k] = Number.isFinite(s[k]) ? clamp(s[k], min, max) : tiltDefaults[k]
+  if ([0, 1, 2, 3].includes(localMethod)) base.touch = localMethod
+  else if (!touchDevice()) base.touch = 3
   base.keys = { ...keys }
   for (const k in keys)
     if (typeof s.keys?.[k] === 'string' && /^[A-Za-z0-9]{1,22}$/.test(s.keys[k])) base.keys[k] = s.keys[k]
@@ -100,6 +104,12 @@ window.mountSki = (box, host) => {
     frame,
     limit = Infinity,
     pending = false
+  const deviceKey = host.key + ':input'
+  let method, sensor, tiltFrom, tiltNext, initialTilt
+  try {
+    const saved = localStorage.getItem(deviceKey)
+    if (['0', '1', '2', '3'].includes(saved)) method = Number(saved)
+  } catch {}
   let lastLease = 0
   let metric = 'time',
     personal = false,
@@ -144,13 +154,56 @@ window.mountSki = (box, host) => {
     )
   }
   function home() {
-    Object.assign(options, preferences(profile))
+    Object.assign(options, preferences(profile, method))
+    if (sensor.simulation && options.debug) options.touch = 2
+    if (options.touch !== 2 || (!options.debug && sensor.simulation)) sensor.stop()
     input.clear()
     el.classList.remove('boost', 'danger')
     playing(false)
     run = null
     load()
     show('home', ui.home(profile, levels[level]))
+  }
+  function openTilt(from, first = false) {
+    tiltFrom = from
+    initialTilt = first
+    tiltNext =
+      from === 'resume' ? '继续滑雪' : from === 'lift' ? '返回山顶' : from === 'start' ? '出发' : '保存'
+    show('tilt', tiltPanel(options, first, tiltNext))
+    displayTilt(get, sensor, options, tiltNext)
+  }
+  function sensorChange(event, reason) {
+    if (signal.aborted) return
+    if (event === 'fallback') {
+      options.touch = 0
+      method = 0
+      input.clear()
+      if (isLive()) hud()
+      else if (state === 'tilt') get('[data-opt=touch]').value = '0'
+      else if (state === 'settings') show('settings', ui.settings(options))
+    } else if (isLive()) {
+      pause()
+      openTilt('resume')
+    }
+    if (state !== 'tilt') message(reason)
+  }
+  async function saveSettings() {
+    const settings = { ...options }
+    if (sensor.simulation) settings.touch = method ?? (touchDevice() ? 0 : 3)
+    const result = await api('save', {
+      outfit: ['gear', 'demo'].includes(state) ? draft : profile.outfit,
+      settings,
+    })
+    if (signal.aborted) return
+    profile = result.profile
+    if (!sensor.simulation) {
+      method = options.touch
+      try {
+        localStorage.setItem(deviceKey, String(method))
+      } catch {}
+    }
+    if (options.touch !== 2) sensor.stop()
+    if (run) run.assist = options.assist
   }
   function openMap() {
     playing(false)
@@ -223,14 +276,23 @@ window.mountSki = (box, host) => {
   }
   function hud() {
     const hold = (a, t) => '<button data-hold="' + a + '">' + t + '</button>'
+    const tilt = options.touch === 2 && sensor.ready
+    const direction = options.touch === 1 ? hold('stick', '◎') : hold('left', '◀') + hold('right', '▶')
+    const speedKeys = hold('brake', '刹车') + hold('tuck', '下蹲')
+    const touch =
+      options.touch === 3
+        ? ''
+        : `<div class="sk-touch ${options.left ? 'left' : ''} ${tilt ? 'sk-gravity' : ''}">
+      <section>${tilt ? speedKeys : direction}</section>
+      <section>${tilt ? hold('grab', '抓板') : speedKeys}${hold('sprint', '冲刺')}${hold('jump', '跳')}</section>
+    </div>`
     show(
       countdown > 0 ? 'count' : 'play',
       `<div class="sk-hud">
    <div class="sk-race"><b>${modes[mode]}　·　${levels[level].name}</b><div id="sk-mission"></div><small id="sk-limit"></small><progress max="1"></progress></div>
-   <div class="sk-time"></div><div class="sk-tools"><b></b>${btn('camera', icon('camera'))}${btn('pause', icon('pause'))}</div>
+   <div class="sk-time"></div><div class="sk-tools"><b></b>${tilt ? btn('quickTilt', '校准') : ''}${btn('camera', icon('camera'))}${btn('pause', icon('pause'))}</div>
    <div class="sk-flash"></div><div class="sk-speed"></div><div class="sk-energy"></div>
-   <div class="sk-touch ${options.left ? 'left' : ''}"><section>${options.touch === 1 ? hold('stick', '◎') : hold('left', '◀') + hold('right', '▶')}</section>
-   <section>${hold('brake', '刹车')}${hold('tuck', '下蹲')}${hold('sprint', '冲刺')}${hold('jump', '跳')}</section></div></div>`,
+   ${touch}</div>`,
     )
     refresh()
   }
@@ -332,6 +394,7 @@ window.mountSki = (box, host) => {
           tips[mode] +
           '</p><p>方向键或 WASD 控制，空格蓄力后松开起跳，Shift 冲刺，C 切视角，R 回到检查点。触屏可同时转向和跳跃，空中滑动做动作。</p>' +
           (mode === 'roam' ? btn('lift', '乘缆车回山顶') : '') +
+          btn('quickTilt', '操作方式 · 体感校准') +
           btn('orbit', '自由观察') +
           btn('again', '重新开始') +
           (run.p.elapsed >= 5 ? btn('finish', '结束并结算') : '') +
@@ -349,7 +412,25 @@ window.mountSki = (box, host) => {
   function setLimit(clock) {
     limit = clock.remainingSeconds ?? Infinity
   }
+  async function resume(lift = false) {
+    if (options.touch === 2 && !sensor.ready) return openTilt(lift ? 'lift' : 'resume')
+    const result = await api('resume')
+    if (signal.aborted) return
+    setLimit(result.clock)
+    camera = camera % 4
+    if (lift) {
+      const { reset } = await import('./physics.js')
+      reset(run.c, run.p, 0)
+      run.last = 0
+      countdown = 2
+      camera = 0
+    }
+    playing(true)
+    hud()
+    if (document.hidden || (options.touch === 2 && !sensor.ready)) pause()
+  }
   async function start() {
+    if (options.touch === 2 && !sensor.ready) return openTilt('start')
     sound.enable()
     const res = await api('start')
     if (signal.aborted) return
@@ -383,7 +464,7 @@ window.mountSki = (box, host) => {
     input.clear()
     playing(true)
     hud()
-    if (document.hidden) pause()
+    if (document.hidden || (options.touch === 2 && !sensor.ready)) pause()
   }
   async function finish() {
     playing(false)
@@ -457,16 +538,9 @@ window.mountSki = (box, host) => {
         case 'pause':
           pause()
           break
-        case 'resume': {
-          const result = await api('resume')
-          if (signal.aborted) break
-          setLimit(result.clock)
-          camera = camera % 4
-          playing(true)
-          hud()
-          if (document.hidden) pause()
+        case 'resume':
+          await resume()
           break
-        }
         case 'orbit':
           camera = 4
           show('orbit', btn('pauseMenu', '返回暂停菜单', 'sk-float'))
@@ -482,19 +556,9 @@ window.mountSki = (box, host) => {
           camera = (camera + 1) % 4
           message(['跟随', '追尾', '全景', '第一人称'][camera])
           break
-        case 'lift': {
-          const res = await api('resume')
-          setLimit(res.clock)
-          if (signal.aborted) break
-          const { reset } = await import('./physics.js')
-          reset(run.c, run.p, 0)
-          run.last = 0
-          countdown = 2
-          camera = 0
-          playing(true)
-          hud()
+        case 'lift':
+          await resume(true)
           break
-        }
         case 'finish':
           await finish()
           break
@@ -540,22 +604,59 @@ window.mountSki = (box, host) => {
         case 'settings':
           show('settings', ui.settings(options))
           break
-        case 'calibrate': {
-          const request = window.DeviceOrientationEvent?.requestPermission
-          if (
-            !window.DeviceOrientationEvent ||
-            (request && (await request.call(DeviceOrientationEvent)) !== 'granted')
-          ) {
-            options.touch = 0
-            message('已切换为触屏操作')
-          } else {
-            options.touch = 2
-            input.calibrate()
-            message('保持设备水平，左右倾斜转向')
-          }
-          show('settings', ui.settings(options))
+        case 'quickTilt': {
+          const quick = isLive() && sensor.ready && options.touch === 2
+          pause()
+          openTilt('resume')
+          if (quick) sensor.begin(sensor.simulation)
           break
         }
+        case 'tilt':
+          openTilt('settings')
+          break
+        case 'simulate':
+        case 'calibrate':
+          options.touch = 2
+          get('[data-opt=touch]').value = '2'
+          if (name === 'simulate') {
+            for (const node of el.querySelectorAll('.sk-simulator input')) {
+              node.value = 0
+              node.nextElementSibling.textContent = '0°'
+            }
+          }
+          sensor.begin(name === 'simulate')
+          break
+        case 'resetTilt':
+          Object.assign(options, tiltDefaults, { assist: true })
+          show('tilt', tiltPanel(options, initialTilt, tiltNext))
+          displayTilt(get, sensor, options, tiltNext)
+          break
+        case 'leaveTilt':
+          if (tiltFrom === 'settings') {
+            show('settings', ui.settings(options))
+          } else if (tiltFrom === 'resume' || tiltFrom === 'lift') {
+            Object.assign(options, preferences(profile, method))
+            if (options.touch !== 2) sensor.stop()
+            state = 'play'
+            pause()
+          } else {
+            if (initialTilt) method = 0
+            home()
+          }
+          break
+        case 'useTouch':
+        case 'applyTilt':
+          if (name === 'useTouch') {
+            sensor.stop()
+            options.touch = 0
+          }
+          if (options.touch === 2 && !sensor.ready) break
+          await saveSettings()
+          if (signal.aborted) break
+          if (tiltFrom === 'start') await start()
+          else if (tiltFrom === 'resume' || tiltFrom === 'lift') await resume(tiltFrom === 'lift')
+          else home()
+          break
         case 'bind':
           message('按下新按键')
           input.bind((code) => {
@@ -587,12 +688,11 @@ window.mountSki = (box, host) => {
           state = 'demo'
           break
         case 'save':
-          profile = (
-            await api('save', {
-              outfit: ['gear', 'demo'].includes(state) ? draft : profile.outfit,
-              settings: options,
-            })
-          ).profile
+          if (options.touch === 2 && !sensor.ready) {
+            openTilt('settings')
+            break
+          }
+          await saveSettings()
           if (!signal.aborted) home()
           break
         case 'trophies':
@@ -615,6 +715,14 @@ window.mountSki = (box, host) => {
     }
   }
   el.addEventListener('click', (e) => act(e.target.closest('[data-ski]')?.dataset.ski))
+  el.addEventListener('input', (e) => {
+    const id = e.target.dataset.tilt
+    if (!id) return
+    const value = Number(e.target.value)
+    if (id === 'roll' || id === 'pitch') sensor.simulated[id === 'roll' ? 0 : 1] = value
+    else options[id] = value
+    e.target.nextElementSibling.textContent = value + (ranges[id]?.[4] ?? '°')
+  })
   el.addEventListener('change', (e) => {
     const k = e.target.dataset.opt,
       v = Number(e.target.value)
@@ -626,6 +734,15 @@ window.mountSki = (box, host) => {
     else if (k === 'mode') chooseMode(Object.keys(modes)[v])
     else if (k === 'metric') metric = ['time', 'distance', 'style', 'score', 'accuracy'][v]
     else options[k] = e.target.type === 'checkbox' ? e.target.checked : v
+    if (k === 'touch') {
+      if (v !== 2) sensor.stop()
+      else if (state === 'settings') openTilt('settings')
+    }
+    if (k === 'debug' && !options.debug && sensor.simulation) {
+      sensor.stop()
+      options.touch = method ?? (touchDevice() ? 0 : 3)
+      get('[data-opt=touch]').value = String(options.touch)
+    }
     if (state === 'rank') ranking().catch((e) => message(e.message))
     if (state === 'modes') choose()
   })
@@ -658,6 +775,11 @@ window.mountSki = (box, host) => {
     const dt = Math.min(0.125, (now - (last || now)) / 1000)
     last = now
     if (document.hidden) return
+    sensor.tick(now)
+    if (state === 'tilt' && now - lastUI > 32) {
+      displayTilt(get, sensor, options, tiltNext)
+      lastUI = now
+    }
     if (now > toastUntil) toast.textContent = ''
     let alpha = 1,
       playback = null
@@ -708,6 +830,14 @@ window.mountSki = (box, host) => {
             ' ms　绘制 ' +
             (performance.now() - render).toFixed(2) +
             ' ms',
+          sensor.ready
+            ? (sensor.simulation ? '模拟' : '体感') +
+              ' 转向 ' +
+              sensor.steer.toFixed(2) +
+              '　俯仰 ' +
+              sensor.filter.pitch.toFixed(1) +
+              '°'
+            : '',
           'Calls ' +
             info.calls +
             ' / △ ' +
@@ -735,11 +865,18 @@ window.mountSki = (box, host) => {
     .then((data) => {
       if (signal.aborted) return
       ;({ profile, levels, daily, study } = data)
-      options = preferences(profile)
+      options = preferences(profile, method)
+      sensor = motion(options, signal, sensorChange)
       sound = audio(options, host.volume)
       engine = view(canvas)
       input = controls(el, signal, options, {
         active: isLive,
+        motion: sensor,
+        suspend() {
+          input.clear()
+          pause()
+          sensor.stop('idle', '已暂停体感，重新握稳后请校准')
+        },
         air: () => isLive() && run.p.air,
         act,
         pause,
@@ -754,6 +891,10 @@ window.mountSki = (box, host) => {
         },
       })
       home()
+      if (touchDevice() && method === undefined) {
+        options.touch = 2
+        openTilt('home', true)
+      } else if (options.touch === 2) openTilt('home')
       frame = requestAnimationFrame(loop)
     })
     .catch((e) => show('error', panel('无法打开雪场', '<p>' + esc(e.message) + '</p>' + exit)))
