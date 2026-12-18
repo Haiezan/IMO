@@ -12,11 +12,12 @@ from check_metro import Handler, seed, lan, sync_playwright, expect
 
 # Observe actual playback without replacing the browser's decoder or scheduler.
 OBSERVE = """()=>{
-  window.guides=[];
+  window.guides=[];window.calls=[];
   if(!window.AudioBufferSourceNode)return;
   const start=AudioBufferSourceNode.prototype.start;
   AudioBufferSourceNode.prototype.start=function(...args){
     const result=start.apply(this,args);
+    if(args.length===3&&this.buffer?.duration<9&&this.context instanceof AudioContext)calls.push(this);
     if(this.buffer?.duration>50){
       guides.push({offset:args[1],duration:args[2]});
       window.lastGuide=this;
@@ -27,7 +28,7 @@ OBSERVE = """()=>{
 
 RENDER = """async exportSample=>{
   const {instruments}=await import('/metro/score.js?v=20261218-sound1');
-  const {lessons}=await import('/metro/audio.js?v=20261218-sound1');
+  const {lessons}=await import('/metro/audio.js?v=20261218-pa1');
   const sr=24000;
   const ctx=new OfflineAudioContext(1,18*sr,sr);
   const band=instruments(ctx,{music:ctx.destination,ambience:ctx.destination,effects:ctx.destination});
@@ -45,14 +46,73 @@ RENDER = """async exportSample=>{
     return p;
   }
   const voices=lessons.map(([a,d])=>peak(pcm.subarray(Math.floor(a*sr),Math.floor((a+d)*sr))));
+  const {stationAudio,reminders}=await import('/metro/announcements.js?v=20261218-pa1');
+  const build=stationAudio(ctx);
+  const clips=await Promise.all([
+    {name:"星湖中心",arrived:false,transfers:[2]},
+    {name:"珠江新城",arrived:true,transfers:[3,5]},
+    ...reminders,{name:"新站23",transfers:[12]},{name:"青松医院",transfers:[]}
+  ].map(build));
+  const calls=clips.map(clip=>peak(clip.getChannelData(0)));
   const out=(await ctx.startRendering()).getChannelData(0);
   const effects=[0,5.5,8,10,12,14,16].map(t=>peak(out.subarray(t*sr,(t+1.65)*sr)));
-  let bytes='';
-  if(exportSample){
+  function encode(out){
+    let bytes='';
+    if(!exportSample)return "";
     const data=new Uint8Array(Int16Array.from(out,n=>Math.round(n*32767)).buffer);
     for(let i=0;i<data.length;i+=4096)bytes+=String.fromCharCode(...data.subarray(i,i+4096));
+    return btoa(bytes);
   }
-  return {voices,effects,peak:peak(out),pcm:btoa(bytes)};
+  const demo=Float32Array.from(clips.slice(0,3).flatMap(c=>[...c.getChannelData(0),...new Array(sr/2).fill(0)]));
+  return {voices,effects,calls,peak:peak(out),pcm:encode(out),demo:encode(demo)};
+}"""
+
+
+# Keep the browser's real decoder and sources. Advance only the game's audio clock.
+DISPATCH = """async ()=>{
+  const {soundscape}=await import('/metro/audio.js?v=20261218-pa1');
+  const Real=window.AudioContext,interval=window.setInterval;
+  const prefs={level:80,voice:true,broadcast:true,reminders:true};
+  const s={places:[{name:'青松家园'},{name:'星湖中心',hub:true},{name:'珠江新城'}],
+    lines:[{id:1,stops:[0,1]},{id:2,stops:[1,2]}],info:{queue:0},
+    trains:[{line:1,number:1,at:0,to:1,direction:1},{line:2,number:1,at:1,to:2,direction:1}]};
+  const sound=soundscape({volume:()=>100},prefs,()=>{});
+  let tick,now=0;
+  const advance=seconds=>{for(let i=0;i<seconds*4;i++){now+=.25;tick();}};
+  const check=(ok,msg)=>{if(!ok)throw Error(msg);};
+  try{
+    window.AudioContext=class extends Real{get currentTime(){return now;}};
+    window.setInterval=(fn,ms)=>{if(ms===90)tick=fn;else return interval(fn,ms);};
+    calls.length=0;
+    sound.unlock();
+    await Promise.all([sound.follow(s,"1-1",true),sound.follow(s,"2-1",true)]);
+    check(calls.length===1 && calls[0].buffer.duration<2,"stale voice after rapid selection");
+    const first=calls[0];
+    const stopped=new Promise(resolve=>first.addEventListener("ended",resolve));
+    await sound.follow(s,"1-1",true);
+    await Promise.race([stopped,new Promise((_,fail)=>setTimeout(()=>fail(Error("old source playing")),800))]);
+    check(calls.length===2 && calls[1].buffer.duration>3,"missing transfer speech");
+    sound.unfollow();
+    sound.run(s,8);
+    await calls[0].context.resume();
+    advance(54);
+    await new Promise(resolve=>setTimeout(resolve,20));
+    check(calls.length===2,"early reminder");
+    advance(2);
+    await new Promise(resolve=>setTimeout(resolve,50));
+    check(calls.length===3,"missing reminder");
+    sound.run(s,0);
+    advance(200);
+    sound.run(s,1);
+    advance(95);
+    await new Promise(resolve=>setTimeout(resolve,20));
+    check(calls.length===3,"pause counted as service");
+    advance(6);
+    await new Promise(resolve=>setTimeout(resolve,50));
+    check(calls.length===4 && calls[2].buffer.duration!==calls[3].buffer.duration,"reminders did not rotate");
+  }finally{
+    sound.dispose();window.AudioContext=Real;window.setInterval=interval;
+  }
 }"""
 
 
@@ -97,9 +157,14 @@ def check(browser, base, token, args):
         for key in ("music","ambience","depart","unhappy","cheer","arrive","voice"):
             tap("sample:"+key)
         page.wait_for_function("guides.length===3")
-        for key in ("effects","voice","ambience","music"):
+        tap("sample:broadcast")
+        page.wait_for_function("calls.length===1")
+        page.evaluate("()=>calls[0].addEventListener('ended',()=>window.ended=true)")
+        tap("sample:reminders")
+        page.wait_for_function("calls.length===2 && window.ended",timeout=1500)
+        for key in ("effects","voice","ambience","music","broadcast","reminders"):
             tap("toggle:"+key)
-        expect(dialog.locator("button[disabled]")).to_have_count(7)
+        expect(dialog.locator("button[disabled]")).to_have_count(9)
         tap("dismiss")
         expect(page.locator('[data-m="listen"]')).to_have_count(0)
         tap("menu")
@@ -110,21 +175,29 @@ def check(browser, base, token, args):
         assert page.evaluate("guides.length") == 0
         tap("more")
         tap("mixer")
-        for key in ("effects","voice","ambience","music"):
+        for key in ("effects","voice","ambience","music","broadcast","reminders"):
             tap("toggle:"+key)
         tap("dismiss")
         tap("listen")
         page.wait_for_function("guides.length===1")
+        tap("more")
+        tap("mixer")
+        page.evaluate(DISPATCH)
         result=page.evaluate(RENDER,bool(args.output))
         pcm=result.pop("pcm")
+        demo=result.pop("demo")
+        assert min(result["calls"])>.05 and len(result["calls"])==9, result
         if args.output:
+            with wave.open(str(args.output/"announcements.wav"),"wb") as w:
+                w.setparams((1,2,24000,0,"NONE","NONE"))
+                w.writeframes(base64.b64decode(demo))
             with wave.open(str(args.output/"metro.wav"),"wb") as w:
                 w.setparams((1,2,24000,0,"NONE","NONE"))
                 w.writeframes(base64.b64decode(pcm))
         assert len(result["voices"])==11 and min(result["voices"])>.05, result
         assert min(result["effects"])>.01 and result["peak"]<1, result
         assert not errors, errors
-        print(args.channel, "11 Mandarin clips, 7 cue samples, switch persistence and replay OK",result["effects"])
+        print(args.channel, "11 lessons, 9 announcements, 9 cue samples, switch persistence and replay OK",result["effects"])
     finally:
         context.close()
 

@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {reaction,lessons} from "../dist/client/metro/audio.js";
+import {announcement,phrases,reminders} from "../dist/client/metro/announcements.js";
+import {pa,city} from "../dist/client/metro/pa-clips.js";
+import {reaction,lessons,soundscape} from "../dist/client/metro/audio.js";
 
 const initial={delivered:1,happy:100,places:[{jam:0}],lost:0,subsidy:0,lesson:0};
 function cue(changes={},action="clock",frames=[]){
@@ -39,4 +41,99 @@ test("ten tutorial prompts plus the closing evaluation are sequential",()=>{
     assert.ok(Math.abs(start-next)<.001&&duration>1&&text.length>5);
     next=start+duration;
   }
+});
+
+function network(){
+  const places=["青松家园","星湖中心","南湾学校","珠江新城"].map((name,i)=>({name,hub:i===1,kind:1}));
+  const lines=[[0,1,2],[3,1],[0,3]].map((stops,i)=>({id:i+1,count:1,stops}));
+  const trains=lines.map(l=>({line:l.id,number:1,direction:1,at:l.stops[0],to:l.stops[1]}));
+  return {...initial,places,lines,trains,info:{queue:0}};
+}
+test("announce the selected service and only working transfers at an open hub",()=>{
+  const s=network(),t=s.trains[0],call=()=>announcement(s,t);
+  assert.equal(call().text,"下一站，星湖中心，可换乘2号线");
+  t.at=1;
+  assert.equal(call().text,"星湖中心，到了，可换乘2号线");
+  s.places[1].hub=false;
+  assert.deepEqual(call().transfers,[]);
+  s.places[1].hub=true;
+  for(const name of ["临时停运","列车故障"]){
+    s.event={name,line:2};
+    assert.deepEqual(call().transfers,[]);
+    s.event.line=1;
+    assert.equal(call(),null);
+  }
+  s.lines[0].count=2;
+  t.number=2;
+  assert.deepEqual(call().transfers,[2]);
+  s.end="停运";
+  assert.equal(call(),null);
+});
+test("follow express, loop, closed station and turnback in travel order",()=>{
+  const s=network(),l=s.lines[0],t=s.trains[0],stop=()=>announcement(s,t).stop;
+  l.express=true;
+  assert.equal(stop(),1);
+  s.places[1].hub=false;
+  assert.equal(stop(),2);
+  t.direction=-1;t.at=2;
+  assert.equal(stop(),0);
+  s.event={name:"车站关闭",stop:0};
+  t.to=0;
+  assert.equal(stop(),2);
+  l.loop=true;l.express=false;
+  assert.equal(stop(),2);
+  l.loop=false;
+  assert.equal(stop(),1);
+  t.to=3;
+  assert.equal(announcement(s,t),null);
+});
+test("local clips cover names, numbers and all five reminders, long interchanges stay brief",()=>{
+  const call={name:"新站108",transfers:[2,12,31,55]};
+  assert.deepEqual(phrases(call)[1],["新站","一","百","零","八"]);
+  assert.deepEqual(phrases(call).slice(-2),[["三","十","一","号线"],["等线路"]]);
+  assert.equal(new Set(reminders).size,5);
+  for(const item of [...reminders,call,...["青松医院","珠江新城","星湖中心"].map(name=>({name,transfers:[10]}))]){
+    for(const key of phrases(item).flat())assert.ok(pa[key]||city[key],key);
+  }
+});
+test("one speech owner across multiple trains, clock ticks, lessons and deselection",t=>{
+  const s=network(),calls=[];
+  let active;
+  globalThis.document={hidden:false};
+  globalThis.narration={
+    play(owner,[chunk],opts){
+      assert.equal(owner,"metro");
+      assert.ok(!active);
+      calls.push(chunk.text);
+      active=opts;
+    },
+    stop(){active?.done();active=null;}
+  };
+  const prefs={level:100,broadcast:true,voice:true,reminders:true};
+  const sound=soundscape({volume:()=>100},prefs,assert.fail);
+  t.after(()=>{sound.dispose();delete globalThis.narration;delete globalThis.document;});
+  const clock=key=>sound.update(s,s,"clock",{frames:[],unlocked:[]},false,8,key);
+  clock(null);
+  assert.deepEqual(calls,[]);
+  sound.follow(s,"1-1",true);
+  clock("1-1");
+  sound.follow(s,"2-1",true);
+  assert.deepEqual(calls,["下一站，星湖中心，可换乘2号线","下一站，星湖中心，可换乘1号线"]);
+  narration.stop();
+  s.trains[0].at=1;
+  clock("2-1");
+  assert.equal(calls.length,2);
+  sound.speak(1);
+  s.trains[1].at=1;
+  clock("2-1");
+  assert.equal(calls.at(-1),lessons[1][2]);
+  narration.stop();
+  clock("2-1");
+  assert.equal(calls.at(-1),"星湖中心，到了，可换乘1号线");
+  sound.unfollow();
+  assert.ok(!active);
+  prefs.broadcast=false;
+  sound.follow(s,"1-1",true);
+  assert.ok(!active);
+  sound.run(s,0);
 });

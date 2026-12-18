@@ -6,6 +6,12 @@
 
 在 `/opt/mathatlas/releases/ski-20261218-02` 查看 `git-commit`、`manifest.json`、`site-change.diff`、`app.before` 和 `candidate`。运行 `/opt/mathatlas/venv/bin/python -B release_ski.py verify` 核验。切换前已演练回退，空闲时停服联合备份并校验 SQLite 和画室。上线后检查通过，原 165 张表行数和已有游戏快照未变。回退前先确认仍为此版、核验通过且服务空闲，再将 `verify` 换成 `rollback`。脚本重新备份并恢复上版程序，保留最新数据和新增表。后续版本已更新共享文件时需要先合并回退差异。
 
+## 2026 年 12 月 18 日 · 地铁大亨报站与换乘提醒
+
+家庭站 `/#metro` 的 `20261218-pa1` 仅更新 `dist/client/metro/`。主模块沿用加载器地址并重新验证，更新 `audio.js`、`panels.js`，新增 `announcements.js`、`pa-clips.js`、`pa-zh.mp3` 和 `city-zh.mp3`。无需迁移数据库或重启，不改游戏奖励和存档。[使用说明](games/metro-city.md)与[验收记录](games/metro-city-tests.md)。
+
+在 `/opt/mathatlas/releases/metro-pa-20261218-01` 查看 `git-commit`、`manifest.json`、`site-change.diff`、`app.before` 和 `candidate`。执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核验。已完成备份和切换回退演练。本版仍在线且核验通过时将命令中的 `verify` 换为 `rollback`，可恢复前版三个脚本、撤下四个新文件并保留最新数据。
+
 ## 2026 年 12 月 18 日 · 地铁大亨声音与教学语音
 
 家庭站 `20261218-sound1` 由 `/#metro` 进入。更新主模块和样式，新增 `audio.js`、`score.js`、`guide-zh.mp3`、`platform.mp3`。加载器继续使用原地址重新验证主模块和样式。游戏音量和开关只保存在本设备当前账号下，无数据库迁移或重启。[操作说明](games/metro-city.md)与[验收记录](games/metro-city-tests.md)。

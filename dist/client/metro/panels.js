@@ -1,3 +1,4 @@
+import {announcement} from "./announcements.js?v=20261218-pa1";
 import {ink,colors,quote,names} from "./plan.js?v=20261218-seat1";
 import {symbol,legend} from "./icons.js?v=20261218-seat1";
 import {seatPlan,trainKey,waitingFor} from "./riders.js?v=20261218-seat1";
@@ -102,8 +103,10 @@ export function inspector(ui){
   }
   if(ui.train){
     const t=s.trains.find(t=>trainKey(t)===ui.train);
+    const call=announcement(s,t);
     if(t)return `<h3>${t.line} 号线 · 第 ${t.number} 列车</h3>
-      <p>${escape(s.places[t.at].name)} → ${escape(s.places[t.to].name)} · ${t.status}</p>
+      <p>${call?escape(call.text)+" · "+t.status:"暂停服务"}</p>
+      ${call&&ui.broadcast?button("reannounce","重听报站","row"):""}
       <h2>车上 ${t.load} / ${t.capacity} 人</h2>
       ${cabins(s,t)}
       <h3>乘客最终目的站</h3>${t.load?breakdown(s,t.destinations||[]):"<p>当前空车</p>"}

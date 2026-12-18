@@ -1,8 +1,8 @@
-import {soundscape} from "./audio.js?v=20261218-sound1";
+import {soundscape} from "./audio.js?v=20261218-pa1";
 import {ink,quote,names} from "./plan.js?v=20261218-seat1";
 import {createMap} from "./map.js?v=20261218-ipad1";
 import {gestures} from "./touch.js?v=20261218-ipad1";
-import {button,escape,home,library,inspector,mission,report,passengerBoard} from "./panels.js?v=20261218-seat1";
+import {button,escape,home,library,inspector,mission,report,passengerBoard} from "./panels.js?v=20261218-pa1";
 
 import {proposal} from "./direct.js?v=20261218-seat1";
 
@@ -20,7 +20,7 @@ window.mountMetro=function(box,host){
   let libraryData,ui={},map,release,rev,slot,busy=false,alive=true,toastTimer,pending,queued;
   let undo=[],redo=[],city3d,loading3d=false;
   const preferences=host.storageKey+":options";
-  let settings={music:true,ambience:true,effects:true,voice:true,level:80,reduce:matchMedia("(prefers-reduced-motion:reduce)").matches,low:false,pattern:false,theme:0,labels:0,largeSigns:false};
+  let settings={music:true,ambience:true,effects:true,voice:true,broadcast:true,reminders:true,level:80,reduce:matchMedia("(prefers-reduced-motion:reduce)").matches,low:false,pattern:false,theme:0,labels:0,largeSigns:false};
   try{Object.assign(settings,JSON.parse(localStorage.getItem(preferences)||"{}"));}catch{}
   const sound=soundscape(host,settings,toast);
   const cache=host.storageKey+":draft:";
@@ -157,7 +157,7 @@ window.mountMetro=function(box,host){
       ui.s.earned=result.city.badges;
       if(action==="study")toast("回答正确 · 城市资金 +65");
       if(action==="research")toast("研发成功，技术已生效");
-      sound.update(prior,ui.s,action,result,entry,ui.speed);
+      sound.update(prior,ui.s,action,result,entry,ui.speed,ui.train);
       if(action==="save")toast("城市已保存到 "+slot+" 号存档");
       if(result.unlocked.length)toast("获得 · "+result.unlocked.join("、"));
       if(ui.s.end){
@@ -217,6 +217,7 @@ window.mountMetro=function(box,host){
     if(node._markup!==html){node.innerHTML=html;node._markup=html;}
   }
   function refresh(){
+    if(!ui.train)sound.unfollow();
     const s=ui.s,i=s.info,d=ui.draft;
     if(d||ui.cachedDraft){cachePlan();ui.cachedDraft=!!d;}
     $(".mc-hud").innerHTML=`<b>第 ${i.date[0]} 天 ${i.date[1]} · ${i.date[2]}</b><span>资金 <b>${s.mode==="sandbox"?"∞":s.cash}</b></span><span>送达 <b>${s.delivered}</b></span><span>服务 <b>${s.happy}%</b></span>`;
@@ -283,6 +284,7 @@ window.mountMetro=function(box,host){
     if(ui.s.end)return;
     if(action==="direct"){direct(value);return;}
     if(action==="train"){
+      sound.follow(ui.s,value,true);
       ui.train=value;ui.stop=null;ui.selected=null;drawer("info");refresh();return;
     }
     if(["select","cancel","track"].includes(action))ui.train=null;
@@ -325,7 +327,8 @@ window.mountMetro=function(box,host){
   }
   function audioPanel(){
     const rows=[["music","背景音乐","高峰期加快节奏"],["ambience","地铁环境","站台人声、车轮与轨道"],
-      ["effects","运营音效","进出站、建线和乘客反应"],["voice","教学语音","跟随实习进度，用中文讲解"]];
+      ["effects","运营音效","进出站、建线和乘客反应"],["voice","教学语音","跟随实习进度，用中文讲解"],
+      ["broadcast","列车报站","点选列车，听到站和换乘信息"],["reminders","乘车提醒","运营中偶尔播报安全提示"]];
     show("声音设置",`<div class="mc-mixer">
       <label>游戏音量 <input type="range" data-level min="0" max="100" step="5" value="${settings.level}"><output>${settings.level}%</output></label>
       ${rows.map(([key,name,desc])=>`<div><span><b>${name}</b><small>${desc}</small></span>
@@ -367,11 +370,12 @@ window.mountMetro=function(box,host){
     const [id,arg]=target.dataset.m.split(":"),n=Number(arg),d=ui.draft;
     if(ui.pendingLine&&id!=="speed"){toast("正在施工，请稍候");return;}
     if(id==="dismiss"){dialog.close();return;}
+    if(id==="reannounce"){sound.follow(ui.s,ui.train,true);return;}
     if(id==="listen"){sound.speak(ui.s.lesson);return;}
     if(id==="mixer"){sound.reset();sound.run(ui.s,0);audioPanel();return;}
     if(id==="sample"){sound.preview(arg);return;}
     if(id==="toggle"){
-      settings[arg]=!settings[arg];remember();sound.changed(arg);refresh();
+      settings[arg]=ui[arg]=!settings[arg];remember();sound.changed(arg);refresh();
       audioPanel();dialog.querySelector('[data-m="toggle:'+arg+'"]').focus({preventScroll:true});return;
     }
     if(id==="ok"){dialog.close();pending();return;}
@@ -442,11 +446,12 @@ window.mountMetro=function(box,host){
       button("guide","怎么玩")+button("full","全屏切换")+button("export","导出线路图")+button("share","分享网络")+button("finish","结束本局","danger"));return;}
     if(id==="passengers"){pause();show("全城乘客去向",passengerBoard(ui.s));return;}
     if(id==="guide"){pause();show("调度手册",`<p>从站点拖过多个站，松手建线。拖线头的 ＋ 延长，拖回相邻站缩短，接到另一端闭环。拖彩色线段到站点可插站，点线可加车。空白处松手取消，空白起拖平移，双指缩放。</p><p>底部列车和车厢可拖到线路上。将车头或车厢拖回底部回收，也可把线段拖到对应库存。发车前或点选线路后，线旁还有回收图标。每条线至少一列，每列至少一节。全线统一编组，加挂一次每列用一节。回收返还车辆，不退施工费。满载缩编时超出座位的乘客返回上一站。</p><p>从已有端点另开线路，可先点「画线」，依次点站后点「通车」。点「方案」调整细节，拖动草案节点到另一站可替换。改线会让列车上的乘客回到上一站等车。</p>
-    <p>人形旁是候车总数。车厢内每个图标代表一名乘客的最终目的站，浅色空框表示空位。点车厢看每节人数和空位。「列车载客」图层会放大座位。红环持续 12 秒会损失满意度。两线经过同一站后还要点站开通换乘。高峰加密会缩短始发间隔，编组决定容量。</p>
+    <p>人形旁是候车总数。车厢内每个图标代表一名乘客的最终目的站，浅色空框表示空位。点车厢看人数和空位，也能听这列车报站。点「重听报站」再听一遍，返回地图停止跟听。可在「更多 → 声音设置」分别开关报站和乘车提醒。「列车载客」图层会放大座位。红环持续 12 秒会损失满意度。两线经过同一站后还要点站开通换乘。高峰加密会缩短始发间隔，编组决定容量。</p>
     <p>每送达一人收入 6，每 60 秒发补贴和工程资源。双线交叉没有站台，不能换乘。建站 60，隧道 175，列车投运 115，库存用尽后加购 120。</p>`+library("medals",libraryData));return;}
     if(id==="report"){pause();showReport();return;}
     if(id==="tools"||id==="details"){
       const a=$(".mc-stage"),side=id==="tools"?"tools":"info";
+      if(ui.train&&(a.dataset.drawer===side||id==="tools")){ui.train=null;refresh();}
       drawer(a.dataset.drawer===side?"":side);return;
     }
     if(ui.s.end){showReport();return;}

@@ -1,3 +1,5 @@
+import {announcement,reminders,stationAudio} from "./announcements.js?v=20261218-pa1";
+import {trainKey} from "./riders.js?v=20261218-seat1";
 import {instruments} from "./score.js?v=20261218-sound1";
 
 // [offset, duration, fallback text] in the local Mandarin recording.
@@ -34,6 +36,7 @@ export function soundscape(host,prefs,notify){
   const channels=["music","ambience","effects","voice"];
   let ctx,master,band,timer,city,playing=false,step=0,next=0,platform=0;
   let recording,voice,serial=0,speaking=false,closed=false;
+  let build,kind="",focus=null,said="",tipIndex=0,tipIn=55,previousTick=0;
   const bus={},last=new Map();
   const volume=()=>Math.min(1,Math.max(0,host.volume()/100))*prefs.level/100;
   function mix(){
@@ -42,7 +45,7 @@ export function soundscape(host,prefs,notify){
     smooth(master,volume());
     for(const k of channels){
       const level={music:.63,ambience:.82,effects:.86,voice:1}[k];
-      smooth(bus[k],prefs[k]?level*(speaking&&k!=="voice" ? .26 : 1):0);
+      smooth(bus[k],(k==="voice"||prefs[k])?level*(speaking&&k!=="voice" ? .26 : 1):0);
     }
   }
   // Unlock synchronously on the first gesture, before requesting the city.
@@ -70,33 +73,60 @@ export function soundscape(host,prefs,notify){
     serial++;
     if(voice){voice.onended=null;voice.stop();voice.disconnect();voice=null;}
     if(speaking&&typeof narration!=="undefined")narration.stop("metro");
-    speaking=false;mix();
+    speaking=false;kind="";mix();
   }
-  async function speak(index){
+  // One speech channel. Invalidate pending downloads as well as active sources.
+  async function say(key,item){
     quiet();
-    if(!lessons[index]||!prefs.voice||!volume()||document.hidden||closed)return;
-    const [offset,duration,text]=lessons[index],id=serial;
-    const current=()=>id===serial&&!closed&&!document.hidden&&prefs.voice&&volume()>0;
-    const done=()=>{if(serial===id){speaking=false;voice=null;mix();}};
-    const failed=()=>{done();if(current())notify("语音暂不可用，按任务提示操作即可。");};
+    if(!prefs[key]||!volume()||document.hidden||closed)return;
+    kind=key;
+    const id=serial,text=key==="voice"?lessons[item][2]:key==="broadcast"?item.text:item;
+    const current=()=>id===serial&&!closed&&!document.hidden&&prefs[key]&&volume()>0;
+    const done=()=>{if(serial===id){speaking=false;kind="";voice=null;mix();}};
+    const failed=()=>{done();if(current()&&key==="voice")notify("语音暂不可用，按任务提示操作即可。");};
     try{
       if(!ctx)throw Error("audio");
-      recording??=fetch(new URL("./guide-zh.mp3?v=20261218-sound1",import.meta.url)).then(r=>{
-        if(!r.ok)throw Error("guide");
-        return r.arrayBuffer();
-      }).then(bytes=>ctx.decodeAudioData(bytes));
-      const clip=await recording;
-      if(!current())return;
+      let clip,offset=0,duration;
+      if(key==="voice"){
+        [offset,duration]=lessons[item];
+        recording??=fetch(new URL("./guide-zh.mp3?v=20261218-sound1",import.meta.url)).then(r=>{
+          if(!r.ok)throw Error("guide");
+          return r.arrayBuffer();
+        }).then(bytes=>ctx.decodeAudioData(bytes)).catch(e=>{recording=null;throw e;});
+        clip=await recording;
+      }else{
+        build??=stationAudio(ctx);
+        clip=await build(item);duration=clip.duration;
+      }
+      if(!current())return done();
       speaking=true;mix();
+      if(key==="reminders")cue("step");
       voice=ctx.createBufferSource();voice.buffer=clip;voice.connect(bus.voice);
       voice.onended=done;voice.start(ctx.currentTime,offset,duration);
     }catch{
-      recording=null;
-      if(!current())return;
+      if(!current())return done();
       speaking=true;mix();
       if(typeof narration==="undefined")return failed();
       narration.play("metro",[{lang:"zh-CN",text}],{rate:()=>.94,done,error:failed});
     }
+  }
+  function speak(index){
+    if(lessons[index]&&prefs.voice)return say("voice",index);
+  }
+  function unfollow(){
+    if(focus&&kind==="broadcast")quiet();
+    focus=null;said="";
+  }
+  function follow(s,key,manual=false){
+    if(key!==focus){unfollow();focus=key;}
+    if(!key||!prefs.broadcast)return;
+    const call=announcement(s,s.trains.find(t=>trainKey(t)===key));
+    if(!call){unfollow();return;}
+    // Never queue stale stations at high simulation speeds.
+    const signature=[call.stop,call.arrived,...call.transfers].join("/");
+    if(!manual&&(kind||signature===said))return;
+    said=signature;
+    return say("broadcast",call);
   }
   function cue(name,force=false){
     if(!name||!band||!volume()||!prefs.effects||document.hidden||closed)return;
@@ -108,6 +138,16 @@ export function soundscape(host,prefs,notify){
   function tick(){
     if(!playing||document.hidden||!band||ctx.state!=="running"||!volume())return;
     const now=ctx.currentTime;
+    // Count actual time in service, independent of simulation speed or pauses.
+    const elapsed=Math.min(.25,now-previousTick);
+    previousTick=now;
+    if(prefs.reminders&&city.trains.length){
+      tipIn-=elapsed;
+      if(tipIn<=0&&!kind&&!city.event&&city.trains.some(t=>t.at!==t.to)){
+        say("reminders",reminders[tipIndex++%reminders.length]);
+        tipIn=100;
+      }
+    }
     const pressure=Math.min(1,city.info.queue/Math.max(12,city.places.length*4));
     if(prefs.music){
       const beat=city.info.date[2].includes("高峰") ? .305 : .355;
@@ -126,29 +166,34 @@ export function soundscape(host,prefs,notify){
     playing=on;
     clearInterval(timer);
     if(on){
-      next=platform=0;tick();timer=setInterval(tick,90);
+      previousTick=ctx?.currentTime||0;next=platform=0;tick();timer=setInterval(tick,90);
     }else{
+      if(kind==="broadcast"||kind==="reminders")quiet();
       band?.stop("music");band?.stop("ambience");
     }
   }
   function reset(){
+    unfollow();tipIn=55;tipIndex=0;
     run(null,0);quiet();band?.stop();last.clear();step=0;
   }
-  function update(old,s,action,result,entry,speed){
+  function update(old,s,action,result,entry,speed,selection){
     if(entry)reset();
     run(s,speed);
     if(document.hidden)return;
     if(!entry)cue(reaction(old,s,action,result),!!s.end);
     if(s.mode==="tutorial"&&(entry&&!s.end||old.lesson!==s.lesson))speak(s.lesson);
     else if(s.end)quiet();
+    else if(action==="clock"&&speed)follow(s,selection);
   }
   function changed(key){
-    if(!prefs.voice||!volume())quiet();
+    if(kind&&!prefs[kind]||!volume())quiet();
     if(!prefs[key]&&key!=="level")band?.stop(key);
     mix();
   }
   function preview(key){
     if(!volume())return notify("请先调高乐园和游戏音量");
+    if(key==="broadcast")return say(key,{name:"星湖中心",arrived:false,transfers:[2],text:"下一站，星湖中心，可换乘2号线"});
+    if(key==="reminders")return say(key,reminders[0]);
     if(key==="voice")return speak(city?.mode==="tutorial"?city.lesson:0);
     if(!band)return notify("此设备暂时无法播放游戏音效");
     quiet();band.stop();
@@ -160,5 +205,5 @@ export function soundscape(host,prefs,notify){
   function dispose(){
     closed=true;reset();ctx?.close().catch(()=>{});
   }
-  return {unlock,run,update,speak,changed,preview,reset,dispose};
+  return {unlock,run,update,speak,follow,unfollow,changed,preview,reset,dispose};
 }

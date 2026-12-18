@@ -218,6 +218,16 @@ def check(browser, base, token, args, width, height):
         assert first["load"]==7 and first["destinations"]==[[1,7]], first
         page.wait_for_timeout(200)
         snap("aboard")
+        if args.channel=="chrome":
+            page.evaluate("""()=>{
+              window.trainCalls=0;
+              const start=AudioBufferSourceNode.prototype.start;
+              AudioBufferSourceNode.prototype.start=function(...args){
+                const result=start.apply(this,args);
+                if(args.length===3 && args[1]===0 && this.buffer.duration<3)trainCalls++;
+                return result;
+              };
+            }""")
         _,_,a,b,t,*_=live["frames"][-1][0]
         u=3.125*t*t if t<.2 else 1-3.125*(1-t)**2 if t>.8 else (t-.1)*1.25
         train=tuple(x+(y-x)*u for x,y in zip(xy_for(a),xy_for(b)))
@@ -227,6 +237,12 @@ def check(browser, base, token, args, width, height):
             page.mouse.click(*train)
         expect(page.locator(".mc-info")).to_contain_text("乘客最终目的站")
         expect(page.locator('.mc-info [data-destination="1"]')).to_contain_text("7 人")
+        expect(page.locator(".mc-info")).to_contain_text("下一站，星湖中心")
+        if args.channel=="chrome":
+            page.wait_for_function("trainCalls===1")
+        click("reannounce")
+        if args.channel=="chrome":
+            page.wait_for_function("trainCalls===2")
         expect(page.locator(".mc-cabin")).to_contain_text("7 人 · 空 1 位")
         expect(page.locator(".mc-seats svg")).to_have_count(7)
         expect(page.locator(".mc-seats i")).to_have_count(1)
@@ -343,7 +359,11 @@ def check(browser, base, token, args, width, height):
             click("tools")
             station(0)
             click("expand")
-            click("ok")
+            # Expansion can leave the tutorial at 6/10. Wait for the new balance
+            # before starting a draft, which the server response would clear.
+            with page.expect_response(command("expand")) as expanded:
+                click("ok")
+            expect(page.locator(".mc-hud")).to_contain_text(f"资金 {expanded.value.json()['city']['cash']}")
             expect(page.locator(".mc-task")).to_contain_text("6/10")
             click("newLine")
             for a in (1,2,3,4,5):
