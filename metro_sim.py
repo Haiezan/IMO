@@ -15,7 +15,7 @@ def network(s):
                 cover=round(100*len(served.intersection(districts))/len(districts)))
 
 
-def stats(s):
+def stats(s, *, all_flows=False):
     info = network(s)
     n = max(1, s["delivered"])
     waits = Counter()
@@ -31,7 +31,7 @@ def stats(s):
     info.update(delay=[round(delays[i]/max(1,waits[i])) for i in range(len(s["places"]))],
                 changing=[changes[i] for i in range(len(s["places"]))],
                 ride=round(s.get("ride",0)/n,1), waiting=[waits[i] for i in range(len(s["places"]))],
-                flows=[[a,b,count] for (a,b),count in flows.most_common(18)],
+                flows=[[a,b,count] for (a,b),count in flows.most_common(None if all_flows else 18)],
                 queue=sum(waits.values()), avgWait=round(s["waitTime"]/n, 1),
                 avgTrip=round(s["travel"]/n, 1), avgChange=round(s["transfers"]/n, 2),
                 load=round(s["loads"]*100/max(1,s["seats"])), date=calendar(s),
@@ -156,15 +156,24 @@ def frame(s):
             for l in s["lines"] for i, tr in enumerate(l["trains"])]
 
 
+def destinations(riders):
+    # Ticket slot 1 is the final destination. Slot 10 is only the next alighting stop.
+    counts = Counter()
+    for g in riders:
+        counts[g[1]] += g[2]
+    return [[stop, n] for stop, n in counts.most_common()]
+
+
 def view(s):
     result = {k:v for k,v in s.items() if k not in ("wait","lines","undo","redo")}
     result["lines"] = [{k:v for k,v in line.items() if k != "trains"} for line in s["lines"]]
     result["trains"]=[dict(line=l["id"],number=j+1,at=tr["at"],to=tr["to"],direction=tr["direction"],
                            load=sum(g[2] for g in tr["riders"]),capacity=capacity(l),
+                           destinations=destinations(tr["riders"]),
                            status="停站" if not tr["left"] else "进站" if tr["left"]==1 else "出发" if tr["left"]==tr["total"] else "运行")
                        for l in s["lines"] for j,tr in enumerate(l["trains"])]
     result.update(canUndo=bool(s.get("undo")),canRedo=bool(s.get("redo")))
-    result["info"] = info = stats(s)
+    result["info"] = info = stats(s, all_flows=True)
     info["met"] = accomplished(s, info)
     result["stars"] = 1+int(s["happy"] >= 80)+int(info["avgWait"] <= 18 and info["congestion"] == 0) if s["end"] == "通关" else 0
     return result

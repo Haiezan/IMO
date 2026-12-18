@@ -147,7 +147,7 @@ test("crowded labels respect boundaries and keep the busiest destination",()=>{
   const view={project:p=>p,scale:1,caps:[],w:300,h:240,mode:0,blocked:[]};
   const ui={labels:1,largeSigns:true};
   const [a,b]=layoutSigns(s,ui,view);
-  assert.equal(a.badge.dest,1);
+  assert.equal(a.badge.tickets.items[0].stop,1);
   assert.equal(a.badge.value,"7");
   assert.ok(a.x+(a.badge.x+a.badge.width)*a.z<=view.w);
   assert.equal(b.label.value,"办公区");
@@ -168,4 +168,37 @@ test("the overview prioritizes stops, shrinking only closely spaced signs",()=>{
   assert.equal(a.label,undefined);
   assert.equal(c.z,1);
   assert.equal(c.label.value,"居民区");
+});
+
+import {ticketRows,trainSpot,waitingFor} from "../dist/client/metro/riders.js";
+
+test("small queues show each rider and keep same-kind destinations distinct",()=>{
+  const city=setup();
+  city.places[1].kind=city.places[2].kind="school";
+  city.info.flows=[[0,1,2],[3,2,4],[0,2,1]];
+  const tickets=waitingFor(city,0);
+  assert.deepEqual(tickets,[[1,2],[2,1]]);
+  assert.deepEqual(ticketRows(tickets,3)[0].items.map(i=>i.stop),[1,1,2]);
+  assert.deepEqual(ticketRows(waitingFor(city,5),0),[]);
+  assert.deepEqual(waitingFor({...city,info:{flows:[]}},0),[]);
+});
+
+test("every compact label counts omitted riders, not the number of hidden destinations",()=>{
+  const rows=ticketRows([[8,14],[1,7],[3,6],[4,4],[5,3],[6,2]],36);
+  assert.ok(rows.length>=2);
+  for(const {items,width} of rows){
+    assert.ok(width<=124);
+    assert.equal(items.reduce((sum,t)=>sum+t.n,0),36);
+    assert.equal(items.at(-1).stop,undefined);
+  }
+  assert.equal(rows.at(-1).items.at(-1).n,22);
+});
+
+test("train labels clear obstacles, stay on the preferred side and skip blocked areas",()=>{
+  const place=(occupied,side)=>trainSpot(100,100,32,10,220,220,occupied,side);
+  const first=place([]);
+  const next=place([first]);
+  assert.notEqual(first.side,next.side);
+  assert.deepEqual(place([],next.side),next);
+  assert.equal(place([{x:110,y:110,w:110,h:110}]),null);
 });

@@ -1,8 +1,9 @@
-import {ink,pairs,same,curve,onCurve,carPosition} from "./plan.js?v=20261218-sign1";
+import {ticketRows,trainSpot,trainKey,waitingFor} from "./riders.js?v=20261218-trip1";
+import {ink,pairs,same,curve,onCurve,carPosition} from "./plan.js?v=20261218-trip1";
 
-import {ends} from "./direct.js?v=20261218-sign1";
+import {ends} from "./direct.js?v=20261218-trip1";
 
-import {pictogram,passenger,layoutSigns} from "./icons.js?v=20261218-sign1";
+import {pictogram,passenger,layoutSigns} from "./icons.js?v=20261218-trip1";
 
 function dot(c,x,y,r,color){
   c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.fill();
@@ -18,6 +19,19 @@ function line(c,pts,color,w){
   c.beginPath();for(const [x,y] of pts)c.lineTo(x,y);
   c.lineWidth=w;c.strokeStyle=color;c.stroke();
 }
+function drawTickets(c,s,row,x,y){
+  if(!row)return;
+  x+=2;
+  for(const {stop,n,width} of row.items){
+    if(stop===undefined)text(c,"+"+n,x+width/2,y,12,"#29445d");
+    else{
+      pictogram(c,s.places[stop].kind,x+9,y,17);
+      if(n>1)text(c,"×"+n,x+18+(width-18)/2,y,12,"#14304b",800);
+    }
+    x+=width;
+  }
+}
+
 function building(c,x,y,w,h,roof){
   box(c,x+4,y+6,w,h,3,"#48787119");
   box(c,x,y+4,w,h,2,"#afc1bb");
@@ -106,15 +120,23 @@ export function createMap(canvas,ui){
     const k=ui.zoom/a,dx=(x??canvas.clientWidth/2)-canvas.clientWidth/2,dy=(y??canvas.clientHeight/2)-canvas.clientHeight/2;
     ui.x=dx+(ui.x-dx)*k;ui.y=dy+(ui.y-dy)*k;
   }
-  let waiting=[],passengers=[];
+  let lastCity,passengers=[],trains=new Map(),sides=new Map(),tags=[];
+  const screen=p=>({x:ox+(portrait?660-p.y:p.x)*scale,y:oy+(portrait?p.x:p.y)*scale});
   function animate(f,speed){
-    const next=ui.s.info.waiting;
+    const s=ui.s;
     passengers=[];
-    if(!ui.reduce&&speed)next.forEach((n,i)=>{
-      const change=n-waiting[i];
-      if(change)passengers.push({i,enter:change>0,size:Math.min(5,Math.abs(change))});
+    if(lastCity&&!ui.reduce&&speed)s.places.forEach((_,i)=>{
+      const before=new Map(waitingFor(lastCity,i)||[]),after=new Map(waitingFor(s,i));
+      const kinds=[];
+      for(const stop of new Set([...before.keys(),...after.keys()])){
+        const delta=(after.get(stop)||0)-(before.get(stop)||0);
+        for(let j=0;j<Math.abs(delta)&&kinds.length<4;j++)kinds.push({kind:s.places[stop].kind,enter:delta>0});
+      }
+      if(kinds.length)passengers.push({i,kinds});
     });
-    waiting=next;
+    lastCity=s;
+    trains=new Map(s.trains.map(t=>[trainKey(t),{...t,rows:ticketRows(t.destinations,t.load,4)}]));
+    for(const id of sides.keys())if(!trains.has(id))sides.delete(id);
     previous=frames.at(-1)||[];
     frames=speed?[previous,...f]:f.slice(-1);
     started=performance.now();span=Math.min(1300,1000*f.length/(speed||1));
@@ -215,15 +237,21 @@ export function createMap(canvas,ui){
         c.save();c.translate(pos.x,pos.y);c.rotate(pos.angle);line(c,[[-10,-8],[1,0],[-10,8]],night?"#ffe795":"#183853",5);c.restore();
       }
     }
+    const onBoard=[];
     if(!exporting){
+      tags=[];
       layoutFleet(s);
       ui.vehicles=[];
     }
-    for(const {id,i,a,b,n,max,u} of positions(now)){
+    for(const {id,i,a,b,u} of positions(now)){
       const l=lines.find(l=>l.id===id);
       if(!l||l===plan||exporting)continue;
       const track=curve(s,l,a,b),pos=onCurve(track,u);
-      const dir=s.trains.find(t=>t.line===id&&t.number===i+1)?.direction||1;
+      // Interpolate only geometry. Queue and train counts share one server snapshot.
+      const train=trains.get(id+"-"+(i+1));
+      if(!train)continue;
+      const {direction:dir,load:n,capacity:max}=train;
+      if(!simple&&(n||mode===6))onBoard.push({train,pos:screen(pos),angle:pos.angle+(portrait?Math.PI/2:0),color:ink(l.color||id)});
       for(let j=l.cars-1;j>=1;j--){
         const car=carPosition(s,l,a,b,dir,u,j);
         if(!car)continue;
@@ -245,9 +273,8 @@ export function createMap(canvas,ui){
       c.beginPath();c.moveTo(6,-8);c.lineTo(16,0);c.lineTo(6,8);c.fillStyle="#112f46";c.fill();
       if(n)box(c,-17,9,30*n/max,3,1,load);
       c.restore();
-      if(mode===6){c.save();c.translate(pos.x,pos.y);if(portrait)c.rotate(-Math.PI/2);box(c,-25,-35,50,21,7,load);text(c,n+"/"+max,0,-24,14,"white");c.restore();}
     }
-    const signs=signPositions(s,mode,caps,w,h,exporting);
+    const {rows:signs,reserved}=signPositions(s,mode,caps,w,h,exporting);
     for(const [i,p] of s.places.entries()){
       const n=s.info.waiting[i],r=n/p.cap,active=plan&&plan.stops.includes(i),sel=!exporting&&ui.stop===i;
       const {radius,z,badge,label}=signs[i],k=z/scale;
@@ -271,16 +298,13 @@ export function createMap(canvas,ui){
         c.strokeStyle=alert;c.lineWidth=3.5;c.stroke();
       }
       if(badge){
-        const {value,x,y,width,size,dest,metric}=badge;
+        const {value,x,y,width,size,tickets,metric}=badge;
         box(c,x-1.5,y-1.5,width+3,23,11,"white");
         box(c,x,y,size,20,10,metric?"#243b56":alert);
         if(!metric)passenger(c,x+9,y+10,13);
         text(c,value,x+(size+(metric?0:15))/2,y+10,13,"white",800);
-        if(dest!==undefined){
-          line(c,[[x+size+3,y+10],[x+size+12,y+10]],"#163653",1.7);
-          line(c,[[x+size+9,y+7],[x+size+12,y+10],[x+size+9,y+13]],"#163653",1.7);
-          pictogram(c,dest,x+size+23,y+10,17);
-        }
+        drawTickets(c,s,tickets,x+size,y+10);
+        if(!exporting)tags.push({x:signs[i].x+(x+width/2)*z,y:signs[i].y+(y+10)*z,w:width*z/2,h:12*z,stop:i});
       }
       if(label){
         if(label.y===0)line(c,[[Math.sign(label.x)*radius,0],[label.x,0]],night?"#fff":"#163952",2);
@@ -304,15 +328,49 @@ export function createMap(canvas,ui){
       c.restore();
     }
     const elapsed=(now-started)/650;
-    if(elapsed<1&&!exporting&&!simple){
-      for(const {i,enter,size} of passengers){
+    if(elapsed<1&&!exporting&&!simple&&!ui.low){
+      for(const {i,kinds} of passengers){
         const p=s.places[i],k=signs[i].z/scale;
-        for(let j=0;j<size;j++){
-          const a=2.4+j*.35,r=(enter?69-46*elapsed:25+40*elapsed)*k;
+        for(const [j,{kind,enter}] of kinds.entries()){
+          const a=2.6+j*.3,r=(enter?70-46*elapsed:25+42*elapsed)*k;
           const x=p.x+Math.cos(a)*r,y=p.y+Math.sin(a)*r;
-          dot(c,x,y,5*k,"#fff");dot(c,x,y,3.5*k,p.hub?"#e59b25":enter?"#1f6091":"#15936d");
+          dot(c,x,y,7*k,"#fff");
+          c.save();c.translate(x,y);if(portrait)c.rotate(-Math.PI/2);
+          pictogram(c,kind,0,0,12*k);c.restore();
         }
       }
+    }
+    if(onBoard.length&&!ui.stroke&&!ui.haul){
+      c.save();c.setTransform(dpr,0,0,dpr,0,0);
+      const occupied=reserved.slice();
+      for(const v of ui.vehicles)occupied.push({...screen(v),w:13,h:13});
+      for(const {train,pos,color,angle} of onBoard){
+        if(pos.x<0||pos.y<0||pos.x>w||pos.y>h)continue;
+        const key=trainKey(train),label=mode===6?train.load+"/"+train.capacity:String(train.load);
+        const size=13+label.length*8,z=ui.largeSigns?1.15:1;
+        for(const row of [...train.rows,null]){
+          const width=size+(row?.width||0);
+          const vertical=Math.abs(Math.sin(angle))>.7;
+          const preferred=sides.get(key)??(vertical?2:0);
+          const spot=trainSpot(pos.x,pos.y,(width/2+3)*z,13*z,w,h,occupied,preferred);
+          if(!spot)continue;
+          sides.set(key,spot.side);occupied.push(spot);tags.push({...spot,train:key});
+          const dx=spot.x-pos.x,dy=spot.y-pos.y,dist=Math.hypot(dx,dy);
+          const angleToLabel=Math.atan2(dy,dx)-angle;
+          const gap=Math.min(.85,scale*(11+8*Math.cos(angleToLabel)**2)/dist);
+          const leader=[[pos.x+dx*gap,pos.y+dy*gap],[spot.x,spot.y]];
+          line(c,leader,"white",4);line(c,leader,color,2);
+          c.save();c.translate(spot.x,spot.y);c.scale(z,z);
+          box(c,-width/2-3,-13,width+6,26,8,"white");
+          box(c,-width/2-2,-12,width+4,24,7,color);
+          box(c,-width/2,-10,width,20,5,"white");
+          box(c,-width/2,-10,size,20,5,"#17354e");
+          text(c,label,(size-width)/2,0,13,"white");
+          drawTickets(c,s,row,size-width/2,0);c.restore();
+          break;
+        }
+      }
+      c.restore();
     }
     if(exporting)text(c,"地铁大亨   /   "+s.title+"   ·   "+s.delivered+" 人次",500,634,19,"#153956");
   }
@@ -321,7 +379,7 @@ export function createMap(canvas,ui){
     const project=p=>({x:ox+(portrait?660-p.y:p.x)*scale,y:oy+(portrait?p.x:p.y)*scale});
     const key=[w,h,ox,oy,scale,mode,ui.stop,ui.largeSigns,ui.labels,ui.low,ui.selected,!!ui.draft,
       !!ui.haul,!!ui.stroke,!!ui.pendingLine,ui.placing,ui.river,caps.length,!!canvas.closest(".focus")].join(":");
-    if(!exporting&&s===signCache?.s&&key===signCache.key)return signCache.rows;
+    if(!exporting&&s===signCache?.s&&key===signCache.key)return signCache;
     const blocked=[];
     if(!exporting){
       const rect=canvas.getBoundingClientRect();
@@ -333,13 +391,16 @@ export function createMap(canvas,ui){
     for(const l of s.lines)for(const [a,b] of pairs(l)){
       blocked.push({...project(onCurve(curve(s,l,a,b),.5)),w:12,h:12});
     }
-    const rows=layoutSigns(s,ui,{project,scale,caps,w,h,mode,exporting,blocked});
-    if(!exporting)signCache={s,key,rows};
-    return rows;
+    const reserved=[];
+    const rows=layoutSigns(s,ui,{project,scale,caps,w,h,mode,exporting,blocked,reserved});
+    const result={s,key,rows,reserved};
+    if(!exporting)signCache=result;
+    return result;
   }
   let layoutStamp="",lastTag;
   function layoutFleet(s){
     const overlay=canvas.parentElement.querySelector(".mc-allocated");
+    if(!overlay)return;
     const stamp=[s.version,scale,ox,oy,portrait,canvas.width,canvas.height,overlay._content].join(":");
     if(stamp===layoutStamp&&overlay.firstElementChild===lastTag)return;
     lastTag=overlay.firstElementChild;
@@ -382,13 +443,20 @@ export function createMap(canvas,ui){
   raf=requestAnimationFrame(loop);
   function positions(now){
     const ratio=Math.min(1,(now-started)/span)*Math.max(0,frames.length-1),index=Math.floor(ratio);
-    return (frames[index]||[]).map(([id,i,a,b,t,n,max])=>{
+    const current=frames[index]||[];
+    const latest=frames.at(-1)||[];
+    const visible=current.length<latest.length?current.concat(latest.filter(t=>!current.some(v=>v[0]===t[0]&&v[1]===t[1]))):current;
+    return visible.map(([id,i,a,b,t,n,max])=>{
       const after=frames[index+1]?.find(f=>f[0]===id&&f[1]===i);
       const target=after?.[2]===a&&after[3]===b?after[4]:1;
       const u=t+(target-t)*(ratio-index);
       return {id,i,a,b,n,max,u:u<.2?3.125*u*u:u>.8?1-3.125*(1-u)**2:(u-.1)*1.25};
     });
   }
-  return {positions,world,zoom,animate,scale:()=>scale,stop:()=>cancelAnimationFrame(raf),
+  function ticket(x,y){
+    const r=canvas.getBoundingClientRect();
+    return tags.find(t=>Math.abs(t.x+r.left-x)<=t.w+2&&Math.abs(t.y+r.top-y)<=t.h+2);
+  }
+  return {ticket,positions,world,zoom,animate,scale:()=>scale,stop:()=>cancelAnimationFrame(raf),
     export(layer=1){render(performance.now(),true,layer);const data=canvas.toDataURL();render(performance.now());return data;}};
 }

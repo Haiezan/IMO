@@ -103,6 +103,9 @@ class Simulation(unittest.TestCase):
         self.assertEqual((s["fleet"], s["cars"]), (2,8))
         self.assertEqual(sum(g[2] for g in first["riders"]), 8)
         self.assertEqual(sum(g[2] for g in s["wait"]), 7)
+        snapshot = sim.view(s)
+        self.assertEqual(snapshot["info"]["flows"], [[0,1,7]])
+        self.assertEqual(snapshot["trains"][0]["destinations"], [[1,8]])
         self.assertEqual(first["left"], prior["left"])
         self.assertIsNot(first["riders"][0][9], s["wait"][0][9])
         net.edit(s, dict(action="line", id=1, stops=[0,1], count=1, recall=0))
@@ -125,6 +128,44 @@ class Simulation(unittest.TestCase):
             self.assertEqual(json.dumps(s), before)
         net.edit(s, dict(action="line", id=1, stops=[0,1], gap=2, count=1, recall=0))
         self.assertEqual(s["lines"][0]["trains"], [second])
+
+    def test_destination_totals_include_small_flows_and_match_platforms(self):
+        s = city.new_city(dict(mode="tutorial"), 22)
+        s["wait"] = [[a,b,1,0,0,0,0,0,0] for a in range(6) for b in range(6) if a != b]
+        s["wait"].append([0,1,3,0,0,0,0,0,0])
+        info = sim.view(s)["info"]
+        self.assertEqual(len(info["flows"]), 30)
+        self.assertEqual(info["flows"][0], [0,1,4])
+        self.assertEqual(len(sim.stats(s)["flows"]), 18)
+        for i,n in enumerate(info["waiting"]):
+            self.assertEqual(sum(k for a,b,k in info["flows"] if a==i),n)
+        self.assertEqual(sum(info["waiting"]), 33)
+
+    def test_destination_groups_follow_passengers_through_transfer(self):
+        s = city.new_city(dict(mode="tutorial"), 42)
+        s["wait"] = [[0,3,4,0,0,0,0,0,0], [0,1,2,0,0,0,0,0,0]]
+        s["places"][3]["kind"] = s["places"][1]["kind"]
+        for stops in ([0,1],[1,3]):
+            net.edit(s,dict(action="line",stops=stops))
+        net.edit(s,dict(action="hub",stop=1))
+        routes = net.Routes(s)
+        net.move(s,routes)
+        first = sim.view(s)["trains"][0]
+        self.assertEqual(first["destinations"],[[3,4],[1,2]])
+        self.assertEqual(first["load"],6)
+        seen_transfer = seen_connection = False
+        for _ in range(65):
+            s["t"] += 1
+            net.move(s,routes)
+            result=sim.view(s)
+            seen_transfer |= [1,3,4] in result["info"]["flows"]
+            for tr in result["trains"]:
+                self.assertEqual(tr["load"],sum(n for _,n in tr["destinations"]))
+                if tr["line"]==2 and tr["destinations"]==[[3,4]]:
+                    seen_connection=True
+            self.assertEqual(sum(tr["load"] for tr in result["trains"])+result["info"]["queue"]+s["delivered"],6)
+        self.assertTrue(seen_transfer and seen_connection)
+        self.assertEqual(s["delivered"],6)
 
     def test_crossing_and_budget(self):
         s = city.new_city(dict(mode="challenge",level=4),31)

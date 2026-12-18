@@ -265,3 +265,11 @@ body:has(.mc-game){overflow:hidden}
  #park .mc-game .mc-views :is(button,select){padding:3px;min-width:30px}
  .mc-views{gap:1px;max-width:calc(100% - 8px)}
 }
+
+.mc-manifest{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.mc-manifest svg{vertical-align:middle}
+@media(max-width:560px){.mc-manifest{grid-template-columns:1fr}}
+.mc-destinations{display:grid;gap:5px;margin:4px 0 14px}
+.mc-destinations>div{display:flex;align-items:center;gap:9px;padding:9px 11px;border-radius:12px;background:#eff5f6;font-size:14px}
+.mc-destinations b{margin-left:auto;white-space:nowrap;color:var(--teal)}
+.mc-destinations svg{flex:none}

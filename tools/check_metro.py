@@ -199,8 +199,41 @@ def check(browser, base, token, args, width, height):
             snap("draft")
             click("quickCommit")
         expect(page.locator(".mc-task")).to_contain_text("3/10")
+        station(0)
+        expect(page.locator(".mc-info")).to_contain_text("候车乘客目的站")
+        expect(page.locator('.mc-info [data-destination="1"]')).to_contain_text("7 人")
+        expect(page.locator('.mc-info [data-destination="1"] svg')).to_have_count(1)
+        snap("waiting")
+        click("close")
+        with page.expect_response(command("clock")):
+            click("speed:4")
+        page.wait_for_timeout(1130)
+        with page.expect_response(lambda r: command("clock")(r) and r.request.post_data_json["speed"]==0) as stopped:
+            click("speed:0")
+        live=stopped.value.json()
+        first=live["city"]["trains"][0]
+        assert first["load"]==7 and first["destinations"]==[[1,7]], first
+        page.wait_for_timeout(200)
+        snap("aboard")
+        _,_,a,b,t,*_=live["frames"][-1][0]
+        u=3.125*t*t if t<.2 else 1-3.125*(1-t)**2 if t>.8 else (t-.1)*1.25
+        train=tuple(x+(y-x)*u for x,y in zip(xy_for(a),xy_for(b)))
+        if width<1200:
+            page.touchscreen.tap(*train)
+        else:
+            page.mouse.click(*train)
+        expect(page.locator(".mc-info")).to_contain_text("乘客最终目的站")
+        expect(page.locator('.mc-info [data-destination="1"]')).to_contain_text("7 人")
+        snap("onboard-detail")
+        click("close")
+        click("details")
+        click("passengers")
+        expect(page.locator(".mc-dialog[open] .mc-manifest")).to_contain_text("车上 7 人")
+        snap("passenger-board")
+        click("dismiss")
+        click("details")
         click("speed:4")
-        page.wait_for_timeout(3000)
+        expect(page.locator(".mc-task")).to_contain_text("4/10",timeout=10000)
         snap("run")
         click("speed:0")
         page.wait_for_timeout(300)
@@ -223,7 +256,7 @@ def check(browser, base, token, args, width, height):
             expect(page.locator(".mc-task")).to_contain_text("5/10")
             # The bent first segment no longer passes through the chord midpoint.
             point=page.evaluate("""async city=>{
-                const {curve,onCurve}=await import('/metro/plan.js?v=20261218-sign1');
+                const {curve,onCurve}=await import('/metro/plan.js?v=20261218-trip1');
                 return onCurve(curve(city,city.lines[0],0,1),.5);
             }""",extended)
             data["places"].append(point)

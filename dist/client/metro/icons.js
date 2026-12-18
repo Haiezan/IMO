@@ -1,4 +1,5 @@
-import {names} from "./plan.js?v=20261218-sign1";
+import {waitingFor,ticketRows} from "./riders.js?v=20261218-trip1";
+import {names} from "./plan.js?v=20261218-trip1";
 
 // One 24-unit silhouette per destination, shared by the map and the HTML key.
 // Interior cutouts survive monochrome printing and small tablet displays.
@@ -46,7 +47,8 @@ export function legend(){
       <span><i class="mc-unbuilt"></i>待建站</span><span><i class="mc-built"></i>已建站</span><span><i class="mc-hub"></i>换乘站</span>
       <span><i class="mc-number">1</i>线路编号</span><span><i class="mc-plus">＋</i>延长线路</span><span><i class="mc-jam"></i>拥堵</span>
     </div>
-    <div class="mc-example"><span>${svg(person,"white")}7</span> → ${symbol(1)}<strong>7 人候车，主要前往办公区</strong></div>
+    <div class="mc-example"><span>${svg(person,"white")}3</span>${symbol(2)}${symbol(2)}${symbol(1)}<strong>2 人去学校，1 人去办公区</strong></div>
+    <p>一个图标代表一人。人多时按目的站合并，图标后的 × 表示人数，+ 表示还有多少人。随车移动的彩边标签显示车上乘客。点车站、车头或标签可查全部目的站。</p>
     <p>彩色外圈越长，站台越满。红环表示站台已满或仍有积压。尖头是车头，方形车厢跟在后面。</p>`;
 }
 
@@ -54,7 +56,7 @@ const intersects=(a,b)=>Math.abs(a.x-b.x)<a.w+b.w+2&&Math.abs(a.y-b.y)<a.h+b.h+2
 
 // Place symbols first, then passenger totals in order of platform pressure.
 // Text is optional at overview scale. All collision checks use CSS pixels.
-export function layoutSigns(s,ui,{project,scale,caps,w,h,mode,exporting,blocked}){
+export function layoutSigns(s,ui,{project,scale,caps,w,h,mode,exporting,blocked,reserved}){
   const points=s.places.map(project);
   const nominal=Math.min(1.9*scale,Math.max(.85*scale,1))*(ui.largeSigns?1.18:1);
   const occupied=blocked.slice();
@@ -83,20 +85,19 @@ export function layoutSigns(s,ui,{project,scale,caps,w,h,mode,exporting,blocked}
     }
     return null;
   }
-  const busiest=new Map();
-  for(const [a,b] of s.info.flows)if(!busiest.has(a))busiest.set(a,s.places[b].kind);
   for(const row of ordered){
     const {i,radius:r,z}=row,n=s.info.waiting[i],metric=mode===7||mode===9;
     if((!metric&&(!n||mode===1))||(z<.62&&!row.sel))continue;
     const value=mode===7?s.info.delay[i]+"s":mode===9?s.info.changing[i]+"人":
       mode===4?n+"/"+s.places[i].cap:String(n);
     const size=(metric?12:21)+value.length*9;
-    const target=!metric&&mode!==4&&z>.8&&(!ui.low||row.sel)?busiest.get(i):undefined;
-    for(const dest of target===undefined?[undefined]:[target,undefined]){
-      const width=size+(dest===undefined?0:35),dx=width/2-6,dy=-r-9;
+    const groups=waitingFor(s,i);
+    const options=!metric&&z>.72?ticketRows(groups,n,ui.low?2:5):[];
+    for(const tickets of [...options,null]){
+      const width=size+(tickets?.width||0),dx=width/2-6,dy=-r-9;
       const spot=fit(row,width+3,23,[[0,dy],[dx,dy],[-dx,dy],[0,-dy],[dx,-dy],[-dx,-dy]]);
       if(spot){
-        row.badge={x:spot.x-width/2,y:spot.y-10,width,size,value,dest,metric};
+        row.badge={x:spot.x-width/2,y:spot.y-10,width,size,value,tickets,metric};
         break;
       }
     }
@@ -109,5 +110,6 @@ export function layoutSigns(s,ui,{project,scale,caps,w,h,mode,exporting,blocked}
     const spot=fit(row,width,21,[[0,dy],[-10,dy],[10,dy],[dx,0],[-dx,0]]);
     if(spot)row.label={...spot,width,value};
   }
+  if(reserved)reserved.push(...occupied);
   return rows;
 }

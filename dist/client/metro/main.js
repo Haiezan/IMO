@@ -1,13 +1,13 @@
-import {ink,quote,names} from "./plan.js?v=20261218-sign1";
-import {createMap} from "./map.js?v=20261218-sign1";
-import {gestures} from "./touch.js?v=20261218-sign1";
-import {button,escape,home,library,inspector,mission,report} from "./panels.js?v=20261218-sign1";
+import {ink,quote,names} from "./plan.js?v=20261218-trip1";
+import {createMap} from "./map.js?v=20261218-trip1";
+import {gestures} from "./touch.js?v=20261218-trip1";
+import {button,escape,home,library,inspector,mission,report,passengerBoard} from "./panels.js?v=20261218-trip1";
 
-import {proposal} from "./direct.js?v=20261218-sign1";
+import {proposal} from "./direct.js?v=20261218-trip1";
 
-import {depotMarkup,syncDepot} from "./depot.js?v=20261218-sign1";
+import {depotMarkup,syncDepot} from "./depot.js?v=20261218-trip1";
 
-import {legend} from "./icons.js?v=20261218-sign1";
+import {legend} from "./icons.js?v=20261218-trip1";
 
 const layers=["城市地图","简约线路","客流热力","客流方向","车站拥堵","交通覆盖","列车载客","平均等待","人口密度","换乘压力"];
 const titles={challenge:"关卡挑战",city:"城市挑战",sandbox:"自由沙盒",archive:"城市存档",medals:"规划师手册",board:"运营榜单"};
@@ -64,7 +64,7 @@ window.mountMetro=function(box,host){
     loading3d=true;
     const owner=ui;
     try{
-      const {scene}=await import("./scene.js?v=20261218-sign1");
+      const {scene}=await import("./scene.js?v=20261218-trip1");
       if(owner!==ui||!alive)return;
       const wrap=document.createElement("div");
       wrap.className="mc-scene";$(".mc-world").append(wrap);
@@ -145,6 +145,7 @@ window.mountMetro=function(box,host){
       }
       const prior=ui.s;
       ui.s=result.city;
+      if(dialog.open&&dialog.querySelector(".mc-manifest"))show("全城乘客去向",passengerBoard(ui.s));
       if(instant)ui.pendingLine=null;
       if(ui.s.end){ui.cancelStroke?.();ui.pendingLine=null;}
       if(action==="clock"&&!ui.s.speed&&!queued){
@@ -156,7 +157,7 @@ window.mountMetro=function(box,host){
         if(dialog.open)dialog.close();
         if(instant&&ui.speed&&!document.hidden&&!dialog.open)queued={speed:ui.speed};
         else ui.speed=0;
-        ui.selected=null;ui.stop=null;ui.draft=null;ui.placing=false;drawer("");
+        ui.train=null;ui.selected=null;ui.stop=null;ui.draft=null;ui.placing=false;drawer("");
       }
       if(action==="load")restorePlan();
       map.animate(result.frames,action==="clock"?ui.speed:0);
@@ -270,7 +271,7 @@ window.mountMetro=function(box,host){
   function draft(old,first){
     if(ui.draft||ui.s.end)return;
     hide3d();pause();ui.placing=false;ui.river=false;undo=[];redo=[];
-    ui.selected=null;ui.draft=proposal(ui.s,old,first);
+    ui.train=null;ui.selected=null;ui.draft=proposal(ui.s,old,first);
     ui.stop=null;drawer(old?"info":"");refresh();
   }
   function change(fn){
@@ -291,6 +292,10 @@ window.mountMetro=function(box,host){
     }
     if(ui.s.end)return;
     if(action==="direct"){direct(value);return;}
+    if(action==="train"){
+      ui.train=value;ui.stop=null;ui.selected=null;drawer("info");refresh();return;
+    }
+    if(["select","cancel","track"].includes(action))ui.train=null;
     if(action==="track"){
       ui.stop=null;ui.selected=ui.selected===value?null:value;drawer("");refresh();return;
     }
@@ -299,6 +304,11 @@ window.mountMetro=function(box,host){
     if(action==="river"){
       const points=value.map(p=>[Math.max(0,Math.min(1000,Math.round(p.x))),Math.max(0,Math.min(660,Math.round(p.y)))]);
       send("river",{points});
+    }
+    if(action==="queue"){
+      ui.cancelStroke();ui.train=null;ui.selected=null;ui.stop=value;drawer("info");refresh();
+      if(ui.s.mode==="tutorial"&&!ui.s.lesson)send("inspect");
+      return;
     }
     if(action==="select"){
       if(value!==null&&ui.s.mode==="tutorial"&&!ui.s.lesson){
@@ -412,8 +422,9 @@ window.mountMetro=function(box,host){
       ["reduce","low","pattern"].map((k,j)=>button(k,(ui[k]?"✓ ":"")+["减少动效","低画质","色弱线型"][j])).join("")+
       (ui.s.mode==="sandbox"&&!d?button("river","绘制河流","",!!ui.s.lines.length)+'<select id="mc-event">'+libraryData.events.map(e=>'<option>'+e+'</option>').join("")+'</select>'+button("event","安排事件"):"")+
       button("music",music?"关闭音乐":"打开音乐")+button("guide","怎么玩")+button("full","全屏切换")+button("sound",muted?"打开音效":"关闭音效")+button("export","导出线路图")+button("share","分享网络")+button("finish","结束本局","danger"));return;}
+    if(id==="passengers"){pause();show("全城乘客去向",passengerBoard(ui.s));return;}
     if(id==="guide"){pause();show("调度手册",`<p>从站点拖过多个站，松手建线。拖线头的 ＋ 延长，拖回相邻站缩短，接到另一端闭环。拖彩色线段到站点可插站，点线可加车。空白处松手取消，空白起拖平移，双指缩放。</p><p>底部列车和车厢可拖到线路上。将车头、车厢或线路旁的图标拖回底部回收，也可把线段拖到对应库存。每条线至少一列，每列至少一节。全线统一编组，加挂一次每列用一节。回收返还车辆，不退施工费。满载缩编时超出座位的乘客返回上一站。</p><p>从已有端点另开线路，可先点「画线」，依次点站后点「通车」。点「方案」调整细节，拖动草案节点到另一站可替换。改线会让列车上的乘客回到上一站等车。</p>
-    <p>人形旁的数字是候车总人数，箭头指向主要目的地类型。红环持续 12 秒会损失满意度。两线经过同一站后还要点站开通换乘。高峰加密会缩短始发间隔，编组决定容量。</p>
+    <p>人形旁是候车总数，彩边标签内是车上人数。乘客图标代表最终目的站，点车站或列车可查看每站人数。红环持续 12 秒会损失满意度。两线经过同一站后还要点站开通换乘。高峰加密会缩短始发间隔，编组决定容量。</p>
     <p>每送达一人收入 6，每 60 秒发补贴和工程资源。双线交叉没有站台，不能换乘。建站 60，隧道 175，列车投运 115，库存用尽后加购 120。</p>`+library("medals",libraryData));return;}
     if(id==="report"){pause();showReport();return;}
     if(id==="tools"||id==="details"){
@@ -435,7 +446,8 @@ window.mountMetro=function(box,host){
     if(id==="remove")confirm("拆除本线，车辆回库。已投入资金不退还。",()=>send("remove",{id:d.id}));
     if(id==="station"){ui.selected=null;hide3d();ui.river=false;pause();ui.placing=!ui.placing;drawer("");refresh();}
     if(id==="stop")gesture("select",n);
-    if(id==="cancel"||id==="close"){ui.selected=null;ui.stop=null;ui.placing=false;ui.river=false;ui.draft=null;drawer("");refresh();}
+    if(id==="train")gesture("train",arg);
+    if(id==="cancel"||id==="close"){ui.train=null;ui.selected=null;ui.stop=null;ui.placing=false;ui.river=false;ui.draft=null;drawer("");refresh();}
     if(["expand","hub","build","demolish"].includes(id)){
       pause();confirm(target.textContent+" · "+ui.s.places[ui.stop].name+"？",()=>send(id,{stop:ui.stop}));
     }

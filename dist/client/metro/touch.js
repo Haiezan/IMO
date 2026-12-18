@@ -1,11 +1,11 @@
-import {distance} from "./plan.js?v=20261218-sign1";
-import {aim,begin,ends,hitTrack} from "./direct.js?v=20261218-sign1";
+import {distance} from "./plan.js?v=20261218-trip1";
+import {aim,begin,ends,hitTrack} from "./direct.js?v=20261218-trip1";
 
-import {depotControls} from "./depot.js?v=20261218-sign1";
+import {depotControls} from "./depot.js?v=20261218-trip1";
 
 export function gestures(canvas,ui,map,act){
   const points=new Map(),depot=depotControls(canvas,ui,map,act);
-  let start,node,hit,drag,pinch,timer,held,center,stroke;
+  let start,node,hit,drag,pinch,timer,held,center,stroke,tag;
   const nearest=(p,r=23)=>{
     let best=Math.max(21,r/map.scale()),id=null;
     ui.s.places.forEach((q,i)=>{const d=distance(p,q);if(d<best){best=d;id=i;}});
@@ -50,6 +50,9 @@ export function gestures(canvas,ui,map,act){
   }
   const blockScroll=e=>{if(e.cancelable)e.preventDefault();};
   canvas.addEventListener("touchmove",blockScroll,{passive:false});
+  // A drawer can appear under the finger on pointerup. Suppress the synthetic
+  // click so it cannot activate a button in the newly opened drawer.
+  canvas.addEventListener("touchend",blockScroll,{passive:false});
   canvas.oncontextmenu=e=>{e.preventDefault();if(!held)act("cancel");};
   canvas.onpointerdown=e=>{
     if(e.button!==0)return;
@@ -59,6 +62,7 @@ export function gestures(canvas,ui,map,act){
     start=point(e);drag=false;
     const p=map.world(start.x,start.y);
     [node,hit]=pick(p);
+    tag=!ui.draft&&!ui.placing&&!ui.river&&map.ticket(start.x,start.y);
     if(ui.river){ui.path=[p];return;}
     if(!ui.draft&&!ui.placing&&node!==null&&!hit)timer=setTimeout(()=>{held=true;act("select",node);},520);
   };
@@ -117,7 +121,10 @@ export function gestures(canvas,ui,map,act){
         act("replace",[node,i]);
       }else if(!drag||node===null)add(i);
     }else if(!drag){
-      if(hit)act("track",hit.line.id);
+      if(hit?.vehicle)act("train",hit.line.id+"-"+(hit.vehicle.index+1));
+      else if(tag?.train)act("train",tag.train);
+      else if(tag)act("queue",tag.stop);
+      else if(hit)act("track",hit.line.id);
       else act(ui.placing?"place":"select",ui.placing?p:i);
     }
   };
@@ -127,5 +134,5 @@ export function gestures(canvas,ui,map,act){
     e.preventDefault();if(!stroke)map.zoom(e.deltaY>0?.88:1.13,e.offsetX,e.offsetY);
   };
   ui.cancelStroke=reset;
-  return ()=>{depot.destroy();clearTimeout(timer);canvas.removeEventListener("touchmove",blockScroll);};
+  return ()=>{depot.destroy();clearTimeout(timer);canvas.removeEventListener("touchmove",blockScroll);canvas.removeEventListener("touchend",blockScroll);};
 }

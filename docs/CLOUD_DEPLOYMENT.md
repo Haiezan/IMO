@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 18 日 · 地铁大亨乘客去向
+
+家庭站 `20261218-trip1` 由 `/#metro` 进入。服务端返回每个站台和每列车的最终目的站分组，平面地图用对应站点图形显示人数。更新 `metro_sim.py` 和 12 个前端文件，保留正式站专有入口和加载器设置。存档、积分和数据库结构沿用原版，无需迁移。参见[操作说明](games/metro-city.md)与[验收记录](games/metro-city-tests.md)。
+
+在 `/opt/mathatlas/releases/metro-trips-20261218-01` 查看 `git-commit`、`manifest.json`、`site-change.diff`、`app.before` 和 `candidate`。用 `/opt/mathatlas/venv/bin/python -B release.py verify` 核验程序、入口、权限、资源及数据库。发布前已演练回退，停服后备份并校验 SQLite 和画室。回退时先确认本版仍在线、服务空闲且核验通过，将 `verify` 换成 `rollback`。脚本再次备份，恢复上版程序并移除新增的 `metro/riders.js`，保留最新数据。
+
 ## 2026 年 12 月 18 日 · 地铁大亨站点标识
 
 家庭站 `20261218-sign1` 由 `/#metro` 进入。更新 12 个前端文件，入口和加载器沿用正式站其他配置，仅修改地铁版本。已按正式站依赖在独立库通过 Chrome 四种尺寸验收、备份旧文件并演练回退。发布后确认登录、接口权限及 11 个公开资源摘要。无需重启服务或迁移数据库。[操作说明](games/metro-city.md)与[验收记录](games/metro-city-tests.md)。

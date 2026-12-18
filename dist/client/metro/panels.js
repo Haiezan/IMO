@@ -1,5 +1,6 @@
-import {ink,colors,quote,names} from "./plan.js?v=20261218-sign1";
-import {symbol,legend} from "./icons.js?v=20261218-sign1";
+import {ink,colors,quote,names} from "./plan.js?v=20261218-trip1";
+import {symbol,legend} from "./icons.js?v=20261218-trip1";
+import {trainKey,waitingFor} from "./riders.js?v=20261218-trip1";
 export const button=(id,label,cls="",disabled=false)=>`<button type="button" data-m="${id}" class="${cls}" ${disabled?"disabled":""}>${label}</button>`;
 export const escape=value=>String(value).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
 export const star=n=>"★".repeat(n)+"☆".repeat(3-n);
@@ -47,6 +48,24 @@ export function mission(ui){
   if(["sandbox","endless"].includes(s.mode))return s.mode==="sandbox"?"自由沙盒 · 尽情规划，随时收官":"经典挑战 · 服务指数连续 10 秒低于 20或负债超过 250 时停运";
   return `${i.met?"✓ ":""}${s.task}　${s.delivered}/${s.goal} 人　覆盖 ${i.cover}/${s.coverage}%`;
 }
+function breakdown(s,groups){
+  return '<div class="mc-destinations">'+groups.map(([b,n])=>
+    `<div data-destination="${b}">${symbol(s.places[b].kind)}<span>${escape(s.places[b].name)}</span><b>${n} 人</b></div>`
+  ).join("")+"</div>";
+}
+
+export function passengerBoard(s){
+  const onboard=s.trains.reduce((sum,t)=>sum+t.load,0);
+  const queues=s.info.waiting.map((n,i)=>({i,n})).filter(q=>q.n).sort((a,b)=>b.n-a.n);
+  const stationRows=queues.map(({i,n})=>
+    `<section><h3>${symbol(s.places[i].kind)} ${escape(s.places[i].name)} · ${n} 人</h3>${breakdown(s,waitingFor(s,i))}</section>`).join("");
+  const trainRows=s.trains.filter(t=>t.load).map(t=>
+    `<section><h3>${t.line} 号线 · 第 ${t.number} 列 · ${t.load} 人</h3>${breakdown(s,t.destinations)}</section>`).join("");
+  return `<p>第 ${s.info.date[0]} 天 ${s.info.date[1]} · 按最终目的站统计</p>
+    <div class="mc-manifest"><div><h2>候车 ${s.info.queue} 人</h2>${stationRows||"<p>无人候车</p>"}</div>
+    <div><h2>车上 ${onboard} 人</h2>${trainRows||"<p>暂无乘客</p>"}</div></div>`;
+}
+
 export function inspector(ui){
   const s=ui.s,i=s.info;
   if(ui.draft){
@@ -70,18 +89,27 @@ export function inspector(ui){
     <div class="mc-commit">${button("commit","确认通车 · "+q.cost,"primary",!!q.error)}${button("cancel","取消")}</div>
     ${d.id?button("remove","拆除线路","danger"):""}`;
   }
+  if(ui.train){
+    const t=s.trains.find(t=>trainKey(t)===ui.train);
+    if(t)return `<h3>${t.line} 号线 · 第 ${t.number} 列车</h3>
+      <p>${escape(s.places[t.at].name)} → ${escape(s.places[t.to].name)} · ${t.status}</p>
+      <h2>车上 ${t.load} / ${t.capacity} 人</h2>
+      <h3>乘客最终目的站</h3>${t.load?breakdown(s,t.destinations||[]):"<p>当前空车</p>"}
+      ${button("close","返回地图","row")}`;
+  }
   if(ui.stop!==null){
     const a=ui.stop,p=s.places[a],list=s.lines.filter(l=>l.stops.includes(a)),n=i.waiting[a];
     return `<h3>${symbol(p.kind)} ${p.name}</h3><small>${names[p.kind]||"自建站"} · ${p.hub?"换乘站":p.built?"普通站":"待建站"}</small>
       <p>片区人口 ${p.residents??9000} · 平均已等 ${i.delay[a]} 秒 · 换乘中 ${i.changing[a]} 人</p><h2>${n} / ${p.cap} 人</h2><p>${p.jam>28?"交通瘫痪":n>=p.cap?"严重拥堵":n>=p.cap*.75?"拥挤":n>=p.cap*.5?"繁忙":"正常"} · ${list.map(l=>l.id+" 号线").join(" / ")||"暂无线路"}</p>
-      ${i.flows.filter(f=>f[0]===a).slice(0,4).map(([,b,n])=>`<p>→ ${symbol(s.places[b].kind)} ${s.places[b].name}　${n} 人</p>`).join("")}
+      ${n?"<h3>候车乘客目的站</h3>"+breakdown(s,waitingFor(s,a)):"<p>当前无人候车</p>"}
       ${button("from","从这里画线","row primary")}
       ${p.built?button("expand","扩容 16 人 · "+(s.research.includes(10)?55:90),"row",p.cap>=120)+(!p.hub?button("hub","设换乘站 · "+(s.research.includes(12)?85:135),"row",list.length<2):"")+button("demolish","拆站","danger",list.length>0):button("build","建设车站 · 60","row")}
       ${button("close","返回")}`;
   }
   return `<h3>运营概览</h3><div class="mc-numbers"><span>候车人数<b>${i.queue}</b></span><span>覆盖率<b>${i.cover}%</b></span><span>平均候车<b>${i.avgWait}s</b></span><span>载客率<b>${i.load}%</b></span></div>
+    ${button("passengers","全城乘客去向","row primary")}
     <h3>主要需求</h3>${i.flows.slice(0,4).map(([a,b,n])=>button("stop:"+a,`${s.places[a].name} → ${s.places[b].name}<b>${n}</b>`,"row flow")).join("")||"<p>暂无排队</p>"}
-    <details><summary>在途列车 · ${s.trains.length} 列</summary>${s.trains.map(t=>`<p>${t.line} 线 ${t.number} 车 · ${t.load}/${t.capacity}<br>${s.places[t.at].name} → ${s.places[t.to].name} · ${t.status}</p>`).join("")}</details>
+    <h3>在途列车 · ${s.trains.length} 列</h3>${s.trains.map(t=>button("train:"+trainKey(t),`${t.line} 线 ${t.number} 车 · ${t.load}/${t.capacity} 人 · 查看去向`,"row")).join("")}
     <h3>交通顾问</h3><p>${advisor(s)}</p>
     <h3>工程资源</h3><p>${s.mode==="sandbox"?"库存不限":"列车 "+s.fleet+"　车厢 "+s.cars+"<br>桥梁 "+s.bridges+"　技术 "+s.tech}</p>
     ${button("report","查看分析 ↗","row") }${button("guide","操作说明","row")}`;
