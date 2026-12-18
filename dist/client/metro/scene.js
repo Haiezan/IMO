@@ -1,3 +1,4 @@
+import {serviceSigns} from "./coaches.js?v=20261218-lanes1";
 import * as T from "../speed-chase/three.module.min.js";
 import {pairs,curve,onCurve,carPosition,ink,water} from "./plan.js?v=20261218-seat1";
 
@@ -31,7 +32,11 @@ export function scene(host,ui,map){
     group.removeFromParent();
   }
   const floor=(l,i)=>l.heights[l.stops.indexOf(i)]||0;
-  function rebuild(s){
+  let snapshot,services,serviceKey;
+  const lanes=new Map();
+  const offset=8.5;
+  function rebuild(s,services){
+    lanes.clear();
     dispose(base);
     base=new T.Group();land=new T.Group();rails=new T.Group();world.add(base);base.add(land,rails);
     block(land,500,-6,330,1030,12,690,0xd4e6c7);
@@ -70,17 +75,35 @@ export function scene(host,ui,map){
       if(p.built)block(land,p.x,5,p.y,36,10,22,0x354f71);
     }
     for(const l of s.lines){
+      const signs=services.get(l.id);
+      lanes.set(l.id,signs.length>1?offset:0);
       const color=ink(l.color),group=new T.Group();rails.add(group);
       for(const [a,b] of pairs(l)){
         const track=curve(s,l,a,b),ha=floor(l,a),hb=floor(l,b);
-        const pts=Array.from({length:13},(_,i)=>{
-          const k=i/12,p=onCurve(track,k);
-          return new T.Vector3(p.x,9+32*(ha+(hb-ha)*k),p.y);
-        });
-        const rail=new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts),18,4.5,8,false),paint(color,true));
-        rail.visible=layer===2||ha===layer||hb===layer;group.add(rail);
-        if(rail.visible)for(const v of pts.filter((_,i)=>i%3===1)){
-          if(v.y>12||water(s,v.x,v.z)&&v.y>0)block(group,v.x,v.y/2,v.z,5,v.y,5,0x7b898a);
+        for(const sign of signs){
+          const lateral=sign*lanes.get(l.id);
+          function point(k){
+            const p=onCurve(track,k);
+            return new T.Vector3(p.x-Math.sin(p.angle)*lateral,9+32*(ha+(hb-ha)*k),p.y+Math.cos(p.angle)*lateral);
+          }
+          const pts=Array.from({length:19},(_,i)=>point(i/18));
+          const rail=new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts),24,4.5,8,false),paint(color,true));
+          rail.visible=layer===2||ha===layer||hb===layer;group.add(rail);
+          if(!rail.visible)continue;
+          for(const v of pts.filter((_,i)=>i%5===1)){
+            if(v.y>12||water(s,v.x,v.z)&&v.y>0)block(group,v.x,v.y/2,v.z,5,v.y,5,0x7b898a);
+          }
+          if(track.length<54)continue;
+          const count=Math.ceil(track.length/185);
+          for(let i=0;i<count;i++){
+            const k=(i+.5)/count,p=point(k),tip=new T.Group();
+            tip.position.copy(p);tip.position.y+=4.6;
+            tip.rotation.y=-onCurve(track,k).angle+(sign<0?Math.PI:0);
+            group.add(tip);
+            for(const side of [-1,1]){
+              block(tip,0,0,side*2,10,1.4,2.4,0xffffff,true).rotation.y=side*.52;
+            }
+          }
         }
       }
       for(const a of l.stops){
@@ -100,8 +123,14 @@ export function scene(host,ui,map){
     const s=ui.s,w=host.clientWidth,h=host.clientHeight;
     if(!w||!h)return;
     if(canvas.width!==w||canvas.height!==h)renderer.setSize(w,h,false);
-    const key=[s.version,s.places.length,layer,ghost].join(":");
-    if(stamp!==key){stamp=key;rebuild(s);}
+    if(snapshot!==s){
+      snapshot=s;
+      const active=new Map(s.trains.map(t=>[t.line+"-"+t.number,t]));
+      services=new Map(s.lines.map(l=>[l.id,serviceSigns(l,active)]));
+      serviceKey=Array.from(services.values()).join("/");
+    }
+    const key=[s.version,s.places.length,layer,ghost,serviceKey].join(":");
+    if(stamp!==key){stamp=key;rebuild(s,services);}
     const night=ui.theme===2||(!ui.theme&&s.info.date[2]==="夜间");
     renderer.setClearColor(night?0x122848:0xe1eff3);
     sun.intensity=night?.48:2;sky.intensity=night?.94:1.8;
@@ -111,7 +140,10 @@ export function scene(host,ui,map){
       const l=s.lines.find(r=>r.id===id);if(!l)continue;
       const dir=s.trains.find(t=>t.line===id&&t.number===i+1)?.direction||1;
       for(let j=0;j<l.cars;j++){
-        const p=carPosition(s,l,a,b,dir,u,j);
+        // At a platform use the tangent of the incoming span, not a zero-length segment.
+        const n=l.stops.length,previous=l.stops.indexOf(a)-dir;
+        const from=a===b&&(l.loop||previous>=0&&previous<n)?l.stops[(previous+n)%n]:a;
+        const p=carPosition(s,l,from,b,dir,a===b?1:u,j);
         if(!p)continue;
         const tag=id+":"+i+":"+j,ha=floor(l,p.a),hb=floor(l,p.b);
         if(layer!==2&&ha!==layer&&hb!==layer)continue;
@@ -123,7 +155,8 @@ export function scene(host,ui,map){
           if(!j)block(train,12,6,0,6,3,8,0xffbc47,true);
         }
         train.visible=true;
-        train.position.set(p.x,18+32*(ha+(hb-ha)*p.fraction),p.y);
+        const lateral=lanes.get(id)||0;
+        train.position.set(p.x-Math.sin(p.angle)*lateral,18+32*(ha+(hb-ha)*p.fraction),p.y+Math.cos(p.angle)*lateral);
         train.rotation.y=-p.angle;
         if(follow&&!tracked){center.copy(train.position);tracked=true;}
       }

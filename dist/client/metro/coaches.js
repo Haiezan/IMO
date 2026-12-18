@@ -61,10 +61,111 @@ export function coaches(s,l,frame,train,scale,large){
   }
   return train.seats.map((car,j)=>{
     const p=locate(route,dir,(center+dir*(tail*.5-j*pitch))/scale);
-    return {...p,id:l.id,index:i,field:j?"cars":"count",car,j,rows,cols,cell,
+    return {...p,dir,id:l.id,index:i,field:j?"cars":"count",car,j,rows,cols,cell,
       hw:cell*(cols*.5+(j ? .29 : .55)),hh,color:ink(l.color||l.id)};
   });
 }
+
+// A shuttle serves both directions, even when only one train is dispatched.
+// Follow dispatched trains until a requested turn really happens. Include
+// scheduled departures so a new loop also shows its service before launch.
+export function serviceSigns(l,running){
+  if(!l.loop)return [1,-1];
+  const signs=new Set();
+  for(let i=0;i<(l.count||1);i++)signs.add(running?.get(l.id+"-"+(i+1))?.direction??l.directions?.[i]??l.directions?.[0]??1);
+  return signs.size===2?[1,-1]:[...signs];
+}
+
+export function arrowFractions(pixels,zoom=1){
+  // Reserve the platforms and the central route number. Keep long spans legible.
+  const inset=32*zoom,stop=pixels/2-19*zoom;
+  if(stop<inset)return [];
+  const count=1+Math.floor((stop-inset)/(130*zoom)),out=[];
+  for(let i=0;i<count;i++){
+    const u=(inset+(stop-inset)*(i+.5)/count)/pixels;
+    out.push(u,1-u);
+  }
+  return out;
+}
+
+// On a bend, a corner can reach across the gap even if both centres are
+// correctly spaced. Test the four rectangle axes and clear the nearest edge.
+function clearCorners(p,q,scale){
+  const dx=(p.x-q.x)*scale,dy=(p.y-q.y)*scale;
+  if(Math.abs(dx)>p.hw+q.hw+p.hh+q.hh||Math.abs(dy)>p.hw+q.hw+p.hh+q.hh)return;
+  const extent=(v,a)=>Math.abs(Math.cos(a-v.angle))*v.hw+Math.abs(Math.sin(a-v.angle))*v.hh;
+  let min=Infinity,sx=0,sy=0;
+  for(const a of [p.angle+Math.PI/2,q.angle+Math.PI/2,p.angle,q.angle]){
+    const x=Math.cos(a),y=Math.sin(a),d=x*dx+y*dy;
+    const overlap=extent(p,a)+extent(q,a)+3-Math.abs(d);
+    if(overlap<=.01)return;
+    if(overlap<min){
+      min=overlap;
+      const shift=(d<0?-1:1)*min/(2*scale);
+      sx=x*shift;sy=y*shift;
+    }
+  }
+  p.x+=sx;p.y+=sy;q.x-=sx;q.y-=sy;
+  return true;
+}
+
+// Offset the rendered poses only. Train indices, passenger seats, and physical
+// station coordinates stay unchanged. Use one approach factor for a whole train.
+export function separateTrains(consists,scale){
+  if(consists.length<2||!consists.some(cars=>cars[0]?.dir!==consists[0][0]?.dir))return;
+  const gaps=consists.map(()=>0),near=[];
+  for(let i=0;i<consists.length;i++)for(let j=i+1;j<consists.length;j++){
+    const a=consists[i],b=consists[j];
+    if(!a.length||!b.length||a[0].dir===b[0].dir)continue;
+    for(const p of a)for(const q of b){
+      const distance=Math.hypot(p.x-q.x,p.y-q.y)*scale;
+      if(distance>p.hw+q.hw+p.hh+q.hh+90)continue;
+      near.push([p,q]);
+      const t=Math.min(1,Math.max(0,(p.hw+q.hw+90-distance)/80));
+      const approach=t*t*(3-2*t);
+      gaps[i]=Math.max(gaps[i],approach);
+      gaps[j]=Math.max(gaps[j],approach);
+    }
+  }
+  for(const [i,cars] of consists.entries())for(const p of cars){
+    const offset=(5+(p.hh-1.5)*gaps[i])/scale;
+    p.x-=Math.sin(p.angle)*offset;
+    p.y+=Math.cos(p.angle)*offset;
+  }
+  for(let pass=0;pass<4;pass++){
+    let moved=false;
+    for(const [p,q] of near)if(clearCorners(p,q,scale))moved=true;
+    if(!moved)break;
+  }
+}
+
+// Multiple routes may use the same physical section in different stop
+// orders. Compare the direction between station IDs, not the route's sign.
+export function separateShared(fleet,shared,scale){
+  if(!shared.size)return;
+  const sections=new Map();
+  for(const [l,group] of fleet)for(const cars of group)for(const p of cars){
+    const a=l.stops[p.section],b=l.stops[(p.section+1)%l.stops.length];
+    const key=spanKey(a,b);
+    if(!shared.has(key))continue;
+    const sign=a<b?p.dir:-p.dir;
+    if(!sections.has(key))sections.set(key,[]);
+    const others=sections.get(key);
+    for(const [q,other] of others){
+      if(other===sign||p.id===q.id)continue;
+      const dx=(p.x-q.x)*scale,dy=(p.y-q.y)*scale;
+      const t=Math.min(1,Math.max(0,(p.hw+q.hw+75-Math.hypot(dx,dy))/65));
+      if(!t)continue;
+      // Preserve the ordering of the parallel tracks while opening a gap.
+      const nx=-Math.sin(p.angle),ny=Math.cos(p.angle),d=dx*nx+dy*ny;
+      const push=Math.max(0,p.hh+q.hh+6-Math.abs(d))*(d<0?-1:1)*t*t*(3-2*t)/(2*scale);
+      p.x+=nx*push;p.y+=ny*push;q.x-=nx*push;q.y-=ny*push;
+      clearCorners(p,q,scale);
+    }
+    others.push([p,sign]);
+  }
+}
+export const spanKey=(a,b)=>Math.min(a,b)*1000+Math.max(a,b);
 
 export function hitCoach(vehicles,p,scale){
   // Hit-test the rotated body in screen pixels, respecting paint order.

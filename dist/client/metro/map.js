@@ -1,5 +1,5 @@
 import {roundedRect} from "./canvas.js?v=20261218-ipad1";
-import {coaches,drawCoach} from "./coaches.js?v=20261218-ipad1";
+import {coaches,drawCoach,serviceSigns,arrowFractions,separateTrains,separateShared,spanKey} from "./coaches.js?v=20261218-lanes1";
 import {seatPlan,trainKey,waitingFor} from "./riders.js?v=20261218-seat1";
 import {ink,pairs,same,curve,onCurve} from "./plan.js?v=20261218-seat1";
 
@@ -20,6 +20,22 @@ function text(c,value,x,y,size,color,weight=700){
 function line(c,pts,color,w){
   c.beginPath();for(const [x,y] of pts)c.lineTo(x,y);
   c.lineWidth=w;c.strokeStyle=color;c.stroke();
+}
+function drawArrows(c,path,signs,scale,color,large,shared){
+  const size=Math.max(large?1.18:1,scale*.56);
+  const twin=!shared&&signs.length===2,pixels=path.length*scale;
+  const stagger=twin?Math.min(8,Math.max(0,pixels/4/size-26)):0;
+  for(const u of arrowFractions(pixels,size))for(const sign of signs){
+    if(shared&&signs.length===2&&(u<.5)!==(sign>0))continue;
+    // Stagger opposing heads so the white arrows remain distinct on a tablet.
+    const p=onCurve(path,u+sign*stagger*size/pixels);
+    c.save();c.translate(p.x,p.y);c.rotate(p.angle+(sign<0?Math.PI:0));c.scale(size/scale,size/scale);
+    if(twin)c.translate(0,4);
+    const h=twin?3.35:4.2;
+    c.beginPath();c.moveTo(5.5,0);c.lineTo(-4.5,h);c.lineTo(-2.5,0);c.lineTo(-4.5,-h);c.closePath();
+    c.lineWidth=2;c.strokeStyle=color;c.stroke();c.fillStyle="white";c.fill();
+    c.restore();
+  }
 }
 function drawTickets(c,s,row,x,y){
   if(!row)return;
@@ -125,6 +141,7 @@ export function createMap(canvas,ui){
     const k=ui.zoom/a,dx=(x??canvas.clientWidth/2)-canvas.clientWidth/2,dy=(y??canvas.clientHeight/2)-canvas.clientHeight/2;
     ui.x=dx+(ui.x-dx)*k;ui.y=dy+(ui.y-dy)*k;
   }
+  const shared=new Set();
   let lastCity,passengers=[],trains=new Map(),tags=[];
   function animate(f,speed){
     const s=ui.s;
@@ -139,6 +156,13 @@ export function createMap(canvas,ui){
       if(kinds.length)passengers.push({i,kinds});
     });
     lastCity=s;
+    shared.clear();
+    const spans=new Set();
+    for(const l of s.lines)for(const [a,b] of pairs(l)){
+      const key=spanKey(a,b);
+      if(spans.has(key))shared.add(key);
+      spans.add(key);
+    }
     const counts=new Map(s.lines.map(l=>[l.id,l.cars]));
     trains=new Map(s.trains.map(t=>[trainKey(t),{...t,seats:seatPlan(t,counts.get(t.line))}]));
     previous=frames.at(-1)||[];
@@ -213,20 +237,24 @@ export function createMap(canvas,ui){
     if(plan)lines.push(plan);
     for(const l of lines){
       const color=ink(l.color||l.id||s.nextId);
+      const signs=serviceSigns(l,l===plan?null:trains),twin=signs.length===2;
+      const width=twin?Math.max(12,16/scale):Math.max(10,9/scale);
       for(const [a,b] of pairs(l)){
         if(l===plan&&stroke&&!stroke.q&&stroke.anchors[0]===a&&stroke.anchors[1]===b)continue;
-        const track=curve(s,l,a,b);
+        const track=curve(s,l,a,b),compact=shared.has(spanKey(a,b));
         c.beginPath();c.moveTo(track.p.x,track.p.y);
         for(const v of track.samples)c.lineTo(v.x,v.y);
         if(!exporting&&ui.haul&&ui.haul.id===l.id){
           c.lineWidth=18/scale+9;c.strokeStyle=ui.haul.error?"#d6434966":color+"65";c.stroke();
         }
-        c.lineWidth=15;c.strokeStyle="#fffdf6";c.stroke();
+        c.lineWidth=compact?14:width+Math.max(4,4/scale);c.strokeStyle="#fffdf6";c.stroke();
         if(ui.pattern)c.setLineDash([[12,5],[3,9],[18,5,3,5]][(l.id||s.nextId)%3]);
         if(l===plan){c.setLineDash([15,7]);c.lineDashOffset=reduce?0:-now/45;}
-        c.lineWidth=10;c.strokeStyle=color;c.stroke();c.setLineDash([]);
+        c.lineWidth=compact?10:width;c.strokeStyle=color;c.stroke();c.setLineDash([]);
         if(l.bridges?.some(k=>same(k,[a,b]))){c.lineWidth=3;c.strokeStyle="#fff8";c.stroke();}
         if(l.express){c.lineWidth=2;c.strokeStyle="#fff";c.setLineDash([6,6]);c.stroke();c.setLineDash([]);}
+        if(twin&&!compact){c.lineWidth=1.3/scale;c.strokeStyle="#fff9";c.stroke();}
+        drawArrows(c,track,signs,scale,color,ui.largeSigns,compact);
         const mid=onCurve(track,.5);
         c.save();c.translate(mid.x,mid.y);if(portrait)c.rotate(-Math.PI/2);
         const route=l.id||s.nextId,w=route>9?28:22;
@@ -258,12 +286,19 @@ export function createMap(canvas,ui){
       tags=[];
       layoutFleet(s);
       ui.vehicles=[];
+      const fleet=new Map();
       for(const frame of positions(now)){
         const l=lines.find(l=>l.id===frame.id);
         const train=trains.get(frame.id+"-"+(frame.i+1));
         if(!train||!l||l===plan)continue;
         // Interpolate only geometry. Queue and train counts share one snapshot.
         const cars=coaches(s,l,frame,train,scale,ui.largeSigns||mode===6);
+        if(!fleet.has(l))fleet.set(l,[]);
+        fleet.get(l).push(cars);
+      }
+      for(const group of fleet.values())separateTrains(group,scale);
+      separateShared(fleet,shared,scale);
+      for(const group of fleet.values())for(const cars of group){
         for(let j=1;j<cars.length;j++){
           const a=cars[j-1],b=cars[j];
           line(c,[[a.x,a.y],[b.x,b.y]],"#15364c",6/scale);

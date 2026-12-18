@@ -583,6 +583,54 @@ def check_dispatch(browser,base,token,args):
         with command("turn") as undo:
             tap("turn")
         assert undo.value.json()["city"]["lines"][0]["directions"]==[1,-1]
+        # Let the real dispatcher bring the two trains together on the
+        # second span, then pause and tap each separated car on the canvas.
+        tap("close")
+        def travel(a,b):
+            p,q=data["places"][a],data["places"][b]
+            return 1+math.ceil(math.hypot(p["x"]-q["x"],p["y"]-q["y"])/64)
+
+        meet=round(2+(travel(0,1)+line["gap"]+travel(0,2)+travel(1,2))/2)
+        with command("clock") as tick:
+            tap("speed:1")
+        for _ in range(20):
+            if tick.value.json()["city"]["t"]>=meet:
+                break
+            with command("clock") as tick:
+                pass
+        with command("clock") as stopped:
+            tap("speed:0")
+        paused=stopped.value.json()
+        assert [f[2:4] for f in paused["frames"][-1]]==[[1,2],[2,1]]
+        page.wait_for_timeout(220)
+        if args.output:
+            page.screenshot(path=str(args.output/"passing.png"))
+        heads=page.evaluate("""async ({city:s,frames})=>{
+          const {coaches,separateTrains}=await import('/metro/coaches.js?v=20261218-lanes1');
+          const box=document.querySelector('.mc-world canvas').getBoundingClientRect();
+          const portrait=box.height>box.width*1.23;
+          const k=Math.min(box.width/(portrait?660:1000),box.height/(portrait?1000:660));
+          const cars=frames.at(-1).map(([id,i,a,b,t])=>{
+            const u=t<.2?3.125*t*t:t>.8?1-3.125*(1-t)**2:(t-.1)*1.25;
+            return coaches(s,s.lines[0],{i,a,b,u},{...s.trains[i],seats:[{}]},k,false);
+          });
+          separateTrains(cars,k);
+          return cars.map(([p])=>[box.x+box.width/2+(portrait?330-p.y:p.x-500)*k,
+            box.y+box.height/2+(portrait?p.x-500:p.y-330)*k]);
+        }""",paused)
+        assert math.dist(*heads)>35,heads
+        for number,head in enumerate(heads,1):
+            page.touchscreen.tap(*head)
+            expect(page.locator(".mc-info")).to_contain_text(f"第 {number} 列车")
+            tap("close")
+        if args.channel=="chrome":
+            tap("scene")
+            expect(page.locator(".mc-scene canvas")).to_be_visible()
+            page.wait_for_timeout(450)
+            if args.output:
+                page.screenshot(path=str(args.output/"passing-3d.png"))
+            tap("scene")
+        print("OK passing trains selected separately",flush=True)
         assert not errors,errors
         print("OK loop counter-running, individual reversal and cancellation",flush=True)
     finally:

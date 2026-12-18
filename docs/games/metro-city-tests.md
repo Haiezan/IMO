@@ -1,5 +1,13 @@
 # 地铁大亨 · 验收与性能记录
 
+## 2026-12-18 · 方向箭头和会车显示
+
+`20261218-lanes1` 的地铁脚本通过 `node --check`。`node --test tools/test_metro_direct.mjs tools/test_metro_sound.mjs` 通过 29 项，`python -B -m unittest test_metro` 通过 27 项。覆盖单向和双向箭头、待换向列车、短区间、急弯和闭环接缝、共用区间、车厢命中及原数据不变。
+
+在 Windows 上另用 Node 扫测四组环线（正方形、两种三角形、五站环线），缩放取 0.55、1 和 2，分别测试一节、三节编组。每个区间的两个相向车次各取 51 个位置，合计 234090 组。按车厢旋转矩形在四条轴上的投影判定，所测相向车厢没有重叠。这个结果只针对上述二维组合，未覆盖任意自交线路、站牌遮挡或所有三维视角。
+
+`python -B tools/check_metro.py` 和 `--channel webkit` 用独立测试库与正式站静态资源组合，在平板竖屏建双向环线，等待实际列车在第二个区间相遇，暂停后分别点车，核对两列车的详情编号。Chrome 另检查 3D 视图，指定 `--output` 可输出 `passing.png`、`passing-3d.png`。乐园 `tools/check_park_ui.py` 回归通过。实体 iPad 尚未实测。
+
 ## 2026-12-18 · 乘车提醒完整播放和列车方向
 
 `20261218-turn1` 的地铁脚本通过 `node --check`。运行 `node --test tools/test_metro_direct.mjs tools/test_metro_sound.mjs` 通过 26 项，`python -B -m unittest test_metro` 通过 27 项。覆盖双向环线分流、逆向单环、旧档默认方向、往返线两端发车、单列换向与存档恢复、乘客和车辆守恒、回收后的方向及无效指令。服务器候选程序与正式程序也分别用独立库跑过 27 项。

@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 18 日 · 地铁大亨方向箭头和会车显示
+
+家庭站 `/#metro` 的 `20261218-lanes1` 仅发布 `dist/client/metro/` 中的 `coaches.js`、`map.js`、`scene.js` 和 `main.js`。主模块沿用原地址重新验证。无数据库迁移、积分变更或服务重启。[操作说明](games/metro-city.md)和[验收记录](games/metro-city-tests.md)。
+
+在 `/opt/mathatlas/releases/metro-lanes-20261218-01` 查看 `git-commit`、`manifest.json`、`site-change.diff`、`app.before` 和 `candidate`。执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核对线上程序、登录、接口及静态资源。已备份并演练切换与回退。本版仍在线且核验通过时，将命令中的 `verify` 换为 `rollback` 即可恢复此前四个文件，保留用户数据。
+
 ## 2026 年 12 月 18 日 · 极限滑雪体感操控
 
 家庭站 `/#extreme-skiing` 的 `20261218-tilt1` 更新滑雪主模块、输入、设置、样式、加载器和学生入口，新增 `tilt.js`、`tilt-panel.js`。仅更新静态文件，保留正式站脚本与加载配置。沿用原设置接口，不涉及数据库、积分、权限规则或服务重启。[体感操作和模拟验收](games/extreme-skiing.md#手机和-ipad-的重力感应)。

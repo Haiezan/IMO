@@ -1,6 +1,6 @@
 import {soundscape} from "./audio.js?v=20261218-turn1";
 import {ink,quote,names} from "./plan.js?v=20261218-seat1";
-import {createMap} from "./map.js?v=20261218-ipad1";
+import {createMap} from "./map.js?v=20261218-lanes1";
 import {gestures} from "./touch.js?v=20261218-ipad1";
 import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan} from "./panels.js?v=20261218-turn1";
 
@@ -67,7 +67,7 @@ window.mountMetro=function(box,host){
     loading3d=true;
     const owner=ui;
     try{
-      const {scene}=await import("./scene.js?v=20261218-seat1");
+      const {scene}=await import("./scene.js?v=20261218-lanes1");
       if(owner!==ui||!alive)return;
       const wrap=document.createElement("div");
       wrap.className="mc-scene";$(".mc-world").append(wrap);

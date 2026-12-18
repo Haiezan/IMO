@@ -194,7 +194,7 @@ test("every compact label counts omitted riders, not the number of hidden destin
   assert.equal(rows.at(-1).items.at(-1).n,22);
 });
 
-import {coaches,hitCoach} from "../dist/client/metro/coaches.js";
+import {coaches,hitCoach,serviceSigns,arrowFractions,separateTrains,separateShared,spanKey} from "../dist/client/metro/coaches.js";
 
 test("seat maps preserve stop zero, all destinations, and individual empty seats",()=>{
   const t={capacity:16,destinations:[[0,4],[2,3]]};
@@ -253,4 +253,64 @@ test("taps on rotated seat rows distinguish the engine from a trailer",()=>{
     assert.equal(hitCoach(cars,at,1).field,i?"cars":"count");
   }
   assert.equal(hitCoach(cars,s.places[0],1),undefined);
+});
+
+function overlap(p,q,scale){
+  const dx=(p.x-q.x)*scale,dy=(p.y-q.y)*scale;
+  const extent=(v,a)=>Math.abs(Math.cos(a-v.angle))*v.hw+Math.abs(Math.sin(a-v.angle))*v.hh;
+  return Math.min(...[p.angle,q.angle,p.angle+Math.PI/2,q.angle+Math.PI/2].map(a=>
+    extent(p,a)+extent(q,a)-Math.abs(dx*Math.cos(a)+dy*Math.sin(a))));
+}
+
+test("arrow signs follow actual departures, including pending turns and legacy rings",()=>{
+  const l={id:3,loop:true,count:2};
+  assert.deepEqual(serviceSigns(l),[1]);
+  l.directions=[-1,-1];
+  assert.deepEqual(serviceSigns(l),[-1]);
+  const active=new Map([["3-1",{direction:1}]]);
+  assert.deepEqual(serviceSigns(l,active),[1,-1]);
+  l.loop=false;
+  assert.deepEqual(serviceSigns(l),[1,-1]);
+  assert.deepEqual(arrowFractions(70),[]);
+  for(const span of [120,500,1200]){
+    const arrows=arrowFractions(span);
+    assert.ok(arrows.length>=2);
+    for(const u of arrows)assert.ok(Math.min(u,1-u)*span>=32&&Math.abs(u-.5)*span>=19);
+  }
+});
+
+test("opposite coaches clear corners and keep their own hit areas on a loop, including the seam",()=>{
+  const s=setup([0,1,2]),l=s.lines[0];
+  Object.assign(l,{count:2,cars:3,loop:true,directions:[1,-1]});
+  Object.assign(s.places[1],{x:450,y:50});
+  Object.assign(s.places[2],{x:205,y:-120});
+  const train={capacity:24,seats:seatPlan({capacity:24,destinations:[[2,7]]},3)};
+  const before=JSON.stringify([s,train]);
+  for(const scale of [.55,1,2])for(const a of l.stops){
+    const b=(a+1)%3;
+    for(let i=0;i<=24;i++)for(let j=0;j<=24;j++){
+      const left=coaches(s,l,{i:0,a,b,u:i/24},train,scale,false);
+      const right=coaches(s,l,{i:1,a:b,b:a,u:j/24},train,scale,false);
+      separateTrains([left,right],scale);
+      for(const p of left)for(const q of right)assert.ok(overlap(p,q,scale)<0);
+      const visible=[...left,...right];
+      for(const p of visible)assert.equal(hitCoach(visible,p,scale).index,p.index);
+    }
+  }
+  assert.equal(JSON.stringify([s,train]),before);
+});
+
+test("shuttles and different lines traversing a shared section in opposite stop order stay selectable",()=>{
+  const s=setup([0,5],[5,0]);
+  const [l,r]=s.lines,train={capacity:8,seats:[{}]};
+  for(const k of [.55,1,3]){
+    const pose=(line,i,a,b)=>coaches(s,line,{i,a,b,u:.5},train,k,true);
+    const a=pose(l,0,0,5),b=pose(l,1,5,0);
+    separateTrains([a,b],k);
+    assert.ok(overlap(a[0],b[0],k)<0);
+    const p=pose(l,0,0,5),q=pose(r,0,5,0);
+    separateShared(new Map([[l,[p]],[r,[q]]]),new Set([spanKey(5,0)]),k);
+    assert.ok(overlap(p[0],q[0],k)<0);
+    for(const car of [...p,...q])assert.equal(hitCoach([...p,...q],car,k).id,car.id);
+  }
 });
