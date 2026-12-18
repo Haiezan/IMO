@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 18 日 · 地铁大亨声音与教学语音
+
+家庭站 `20261218-sound1` 由 `/#metro` 进入。更新主模块和样式，新增 `audio.js`、`score.js`、`guide-zh.mp3`、`platform.mp3`。加载器继续使用原地址重新验证主模块和样式。游戏音量和开关只保存在本设备当前账号下，无数据库迁移或重启。[操作说明](games/metro-city.md)与[验收记录](games/metro-city-tests.md)。
+
+在 `/opt/mathatlas/releases/metro-sound-20261218-01` 查看 `git-commit`、`manifest.json`、`site-change.diff`、`app.before` 和 `candidate`。用 `/opt/mathatlas/venv/bin/python -B release.py verify` 核验，已备份程序并演练回退。确认本版仍在线且核验通过后，将 `verify` 改为 `rollback` 可恢复前版主模块和样式、撤下四个新增文件，保留用户数据。
+
 ## 2026 年 12 月 18 日 · 地铁大亨 iPad 绘图兼容
 
 家庭站 `20261218-ipad1` 更新 `dist/client/metro/` 内六个静态文件。主入口与样式沿用加载器现有地址并由服务器重新验证，`main.js` 引入带新版标识的绘图和触摸模块。未修改共享入口、数据库、存档或奖励，无需重启服务。[验收记录](games/metro-city-tests.md)。

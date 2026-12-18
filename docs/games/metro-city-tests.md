@@ -1,5 +1,13 @@
 # 地铁大亨 · 验收与性能记录
 
+## 2026-12-18 · 地铁声音和中文教学
+
+`20261218-sound1` 通过 `node --check` 检查地铁模块。`node --test tools/test_metro_direct.mjs tools/test_metro_sound.mjs` 通过 22 项，覆盖首批送达、百人里程碑、服务下降、客流积压、停运、通关、进出站及教学音频分段。
+
+`python -B tools/check_metro_sound.py --output 输出目录` 在独立测试库的 Chrome 159.0.8154.108 中以触摸输入进入教学，验证首段实际播放、手动重听、四类开关、重载记忆、七种试听。浏览器解码全部 11 段教学，使用 OfflineAudioContext 渲染配乐、站台、发车、进站、不满、欢呼及施工，检查各段有信号且混音峰值低于满幅。输出 `mixer.png` 和 `metro.wav` 供复核。正式站依赖组合另跑 Chrome 声音验收。
+
+`python -B tools/check_metro.py` 和 `--channel webkit` 使用 1366×820、1024×768、768×1024、390×844 四种尺寸。教学、车厢、存档、结算和 iPad 地图兼容检查通过。游戏乐园回归通过。本机 Playwright WebKit 缺少 Web Audio，`tools/check_metro_sound.py --channel webkit` 只验证文字教学和关闭语音后地图仍可操作，实体 iPad 播放尚未实测。
+
 ## 2026-12-18 · iPad 地图空白
 
 `20261218-ipad1` 修复二维地图在浏览器缺少 Canvas `roundRect` 时首帧中断的问题。修复前，在 WebKit 的 iPad 第七代设备配置里禁用该接口，810 × 891 CSS 像素的画布只采到一种颜色，顶部和底部仍能点击。报错为 `c.roundRect is not a function`。普通 WebKit 能绘制同一关卡。这个实验可复现症状，无法据此确定用户设备的具体系统版本或唯一成因。

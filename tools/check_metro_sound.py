@@ -1,0 +1,149 @@
+"""Exercise sound on an isolated real account and render cues with Web Audio."""
+import argparse
+import base64
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+import tempfile
+import threading
+import wave
+
+from check_metro import Handler, seed, lan, sync_playwright, expect
+
+
+# Observe actual playback without replacing the browser's decoder or scheduler.
+OBSERVE = """()=>{
+  window.guides=[];
+  if(!window.AudioBufferSourceNode)return;
+  const start=AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start=function(...args){
+    const result=start.apply(this,args);
+    if(this.buffer?.duration>50){
+      guides.push({offset:args[1],duration:args[2]});
+      window.lastGuide=this;
+    }
+    return result;
+  };
+}"""
+
+RENDER = """async exportSample=>{
+  const {instruments}=await import('/metro/score.js?v=20261218-sound1');
+  const {lessons}=await import('/metro/audio.js?v=20261218-sound1');
+  const sr=24000;
+  const ctx=new OfflineAudioContext(1,18*sr,sr);
+  const band=instruments(ctx,{music:ctx.destination,ambience:ctx.destination,effects:ctx.destination});
+  const platform=await ctx.decodeAudioData(await (await fetch('/metro/platform.mp3?v=20261218-sound1')).arrayBuffer());
+  if(platform.duration<9.95)throw Error("incomplete platform audio");
+  band.setPlatform(platform);
+  for(let i=0;i<16;i++)band.music(i,i*.32,.32);
+  band.station(5.5,.9,true);
+  for(const [i,id] of ['depart','arrive','unhappy','cheer','build'].entries())band.effect(id,8+i*2);
+  const clip=await ctx.decodeAudioData(await (await fetch('/metro/guide-zh.mp3?v=20261218-sound1')).arrayBuffer());
+  const pcm=clip.getChannelData(0);
+  function peak(samples){
+    let p=0;
+    for(const n of samples)p=Math.max(p,Math.abs(n));
+    return p;
+  }
+  const voices=lessons.map(([a,d])=>peak(pcm.subarray(Math.floor(a*sr),Math.floor((a+d)*sr))));
+  const out=(await ctx.startRendering()).getChannelData(0);
+  const effects=[0,5.5,8,10,12,14,16].map(t=>peak(out.subarray(t*sr,(t+1.65)*sr)));
+  let bytes='';
+  if(exportSample){
+    const data=new Uint8Array(Int16Array.from(out,n=>Math.round(n*32767)).buffer);
+    for(let i=0;i<data.length;i+=4096)bytes+=String.fromCharCode(...data.subarray(i,i+4096));
+  }
+  return {voices,effects,peak:peak(out),pcm:btoa(bytes)};
+}"""
+
+
+def check(browser, base, token, args):
+    context = browser.new_context(viewport=dict(width=390, height=844), has_touch=True)
+    context.add_cookies([dict(url=base, name=lan.COOKIE+"_student", value=token)])
+    page = context.new_page()
+    page.set_default_timeout(10000)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.add_init_script("("+OBSERVE+")()")
+
+    def tap(name):
+        page.locator(f'[data-m="{name}"]:visible').first.tap()
+
+    try:
+        page.goto(base+"/#metro")
+        tap("tutorial")
+        if not page.evaluate("!!(window.AudioContext||window.webkitAudioContext)"):
+            expect(page.locator(".mc-task")).to_contain_text("青松家园")
+            tap("listen")
+            tap("more")
+            tap("mixer")
+            tap("toggle:voice")
+            tap("dismiss")
+            expect(page.locator('[data-m="listen"]')).to_have_count(0)
+            expect(page.locator(".mc-world canvas")).to_be_visible()
+            assert not errors, errors
+            print(args.channel, "Web Audio unavailable, text and controls OK, audio playback untested")
+            return
+        page.wait_for_function("guides.length===1 && lastGuide.context.state==='running'")
+        assert page.evaluate("guides[0].offset") == 0
+        tap("listen")
+        page.wait_for_function("guides.length===2")
+        tap("more")
+        tap("mixer")
+        dialog=page.locator(".mc-dialog[open]")
+        assert dialog.evaluate("el=>el.scrollWidth<=el.clientWidth")
+        if args.output:
+            args.output.mkdir(exist_ok=True,parents=True)
+            page.screenshot(path=str(args.output/"mixer.png"))
+        for key in ("music","ambience","depart","unhappy","cheer","arrive","voice"):
+            tap("sample:"+key)
+        page.wait_for_function("guides.length===3")
+        for key in ("effects","voice","ambience","music"):
+            tap("toggle:"+key)
+        expect(dialog.locator("button[disabled]")).to_have_count(7)
+        tap("dismiss")
+        expect(page.locator('[data-m="listen"]')).to_have_count(0)
+        tap("menu")
+        page.reload()
+        tap("tutorial")
+        expect(page.locator(".mc-task")).to_be_visible()
+        expect(page.locator('[data-m="listen"]')).to_have_count(0)
+        assert page.evaluate("guides.length") == 0
+        tap("more")
+        tap("mixer")
+        for key in ("effects","voice","ambience","music"):
+            tap("toggle:"+key)
+        tap("dismiss")
+        tap("listen")
+        page.wait_for_function("guides.length===1")
+        result=page.evaluate(RENDER,bool(args.output))
+        pcm=result.pop("pcm")
+        if args.output:
+            with wave.open(str(args.output/"metro.wav"),"wb") as w:
+                w.setparams((1,2,24000,0,"NONE","NONE"))
+                w.writeframes(base64.b64decode(pcm))
+        assert len(result["voices"])==11 and min(result["voices"])>.05, result
+        assert min(result["effects"])>.01 and result["peak"]<1, result
+        assert not errors, errors
+        print(args.channel, "11 Mandarin clips, 7 cue samples, switch persistence and replay OK",result["effects"])
+    finally:
+        context.close()
+
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--channel",default="chrome")
+    parser.add_argument("--output",type=Path)
+    args=parser.parse_args()
+    with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
+        server.database=Path(folder)/"audio.sqlite3"
+        token=seed(lan,server.database)
+        name=f"127.0.0.1:{server.server_port}"
+        server.hosts={name}
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        try:
+            with sync_playwright() as pw:
+                browser=pw.webkit.launch() if args.channel=="webkit" else pw.chromium.launch(channel=args.channel)
+                check(browser,"http://"+name,token,args)
+                browser.close()
+        finally:
+            server.shutdown()
