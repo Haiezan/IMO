@@ -1,13 +1,13 @@
-import {ink,quote,names} from "./plan.js?v=20261218-trip1";
-import {createMap} from "./map.js?v=20261218-trip1";
-import {gestures} from "./touch.js?v=20261218-trip1";
-import {button,escape,home,library,inspector,mission,report,passengerBoard} from "./panels.js?v=20261218-trip1";
+import {ink,quote,names} from "./plan.js?v=20261218-seat1";
+import {createMap} from "./map.js?v=20261218-seat1";
+import {gestures} from "./touch.js?v=20261218-seat1";
+import {button,escape,home,library,inspector,mission,report,passengerBoard} from "./panels.js?v=20261218-seat1";
 
-import {proposal} from "./direct.js?v=20261218-trip1";
+import {proposal} from "./direct.js?v=20261218-seat1";
 
-import {depotMarkup,syncDepot} from "./depot.js?v=20261218-trip1";
+import {depotMarkup,syncDepot} from "./depot.js?v=20261218-seat1";
 
-import {legend} from "./icons.js?v=20261218-trip1";
+import {legend} from "./icons.js?v=20261218-seat1";
 
 const layers=["城市地图","简约线路","客流热力","客流方向","车站拥堵","交通覆盖","列车载客","平均等待","人口密度","换乘压力"];
 const titles={challenge:"关卡挑战",city:"城市挑战",sandbox:"自由沙盒",archive:"城市存档",medals:"规划师手册",board:"运营榜单"};
@@ -64,7 +64,7 @@ window.mountMetro=function(box,host){
     loading3d=true;
     const owner=ui;
     try{
-      const {scene}=await import("./scene.js?v=20261218-trip1");
+      const {scene}=await import("./scene.js?v=20261218-seat1");
       if(owner!==ui||!alive)return;
       const wrap=document.createElement("div");
       wrap.className="mc-scene";$(".mc-world").append(wrap);
@@ -423,8 +423,8 @@ window.mountMetro=function(box,host){
       (ui.s.mode==="sandbox"&&!d?button("river","绘制河流","",!!ui.s.lines.length)+'<select id="mc-event">'+libraryData.events.map(e=>'<option>'+e+'</option>').join("")+'</select>'+button("event","安排事件"):"")+
       button("music",music?"关闭音乐":"打开音乐")+button("guide","怎么玩")+button("full","全屏切换")+button("sound",muted?"打开音效":"关闭音效")+button("export","导出线路图")+button("share","分享网络")+button("finish","结束本局","danger"));return;}
     if(id==="passengers"){pause();show("全城乘客去向",passengerBoard(ui.s));return;}
-    if(id==="guide"){pause();show("调度手册",`<p>从站点拖过多个站，松手建线。拖线头的 ＋ 延长，拖回相邻站缩短，接到另一端闭环。拖彩色线段到站点可插站，点线可加车。空白处松手取消，空白起拖平移，双指缩放。</p><p>底部列车和车厢可拖到线路上。将车头、车厢或线路旁的图标拖回底部回收，也可把线段拖到对应库存。每条线至少一列，每列至少一节。全线统一编组，加挂一次每列用一节。回收返还车辆，不退施工费。满载缩编时超出座位的乘客返回上一站。</p><p>从已有端点另开线路，可先点「画线」，依次点站后点「通车」。点「方案」调整细节，拖动草案节点到另一站可替换。改线会让列车上的乘客回到上一站等车。</p>
-    <p>人形旁是候车总数，彩边标签内是车上人数。乘客图标代表最终目的站，点车站或列车可查看每站人数。红环持续 12 秒会损失满意度。两线经过同一站后还要点站开通换乘。高峰加密会缩短始发间隔，编组决定容量。</p>
+    if(id==="guide"){pause();show("调度手册",`<p>从站点拖过多个站，松手建线。拖线头的 ＋ 延长，拖回相邻站缩短，接到另一端闭环。拖彩色线段到站点可插站，点线可加车。空白处松手取消，空白起拖平移，双指缩放。</p><p>底部列车和车厢可拖到线路上。将车头或车厢拖回底部回收，也可把线段拖到对应库存。发车前或点选线路后，线旁还有回收图标。每条线至少一列，每列至少一节。全线统一编组，加挂一次每列用一节。回收返还车辆，不退施工费。满载缩编时超出座位的乘客返回上一站。</p><p>从已有端点另开线路，可先点「画线」，依次点站后点「通车」。点「方案」调整细节，拖动草案节点到另一站可替换。改线会让列车上的乘客回到上一站等车。</p>
+    <p>人形旁是候车总数。车厢内每个图标代表一名乘客的最终目的站，浅色空框表示空位。点车厢看每节人数和空位。「列车载客」图层会放大座位。红环持续 12 秒会损失满意度。两线经过同一站后还要点站开通换乘。高峰加密会缩短始发间隔，编组决定容量。</p>
     <p>每送达一人收入 6，每 60 秒发补贴和工程资源。双线交叉没有站台，不能换乘。建站 60，隧道 175，列车投运 115，库存用尽后加购 120。</p>`+library("medals",libraryData));return;}
     if(id==="report"){pause();showReport();return;}
     if(id==="tools"||id==="details"){

@@ -266,6 +266,12 @@ body:has(.mc-game){overflow:hidden}
  .mc-views{gap:1px;max-width:calc(100% - 8px)}
 }
 
+.mc-cabins{display:grid;gap:8px}
+.mc-cabin{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:7px;background:#eff5f6;border-left:4px solid var(--rail);border-radius:10px;padding:9px 11px;font-size:14px}
+.mc-cabin span{text-align:right;font-weight:700}
+.mc-seats{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.mc-seats svg,.mc-seats i{width:20px;height:20px}
+.mc-seats i{border:1.5px solid #94acbd;border-radius:4px;background:white;box-sizing:border-box;transform:scale(.78)}
 .mc-manifest{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .mc-manifest svg{vertical-align:middle}
 @media(max-width:560px){.mc-manifest{grid-template-columns:1fr}}

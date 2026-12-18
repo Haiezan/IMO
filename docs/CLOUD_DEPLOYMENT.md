@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 18 日 · 地铁大亨车内座位
+
+家庭站 `20261218-seat1` 由 `/#metro` 进入。更新二维车辆、目的地座位图、车辆详情及点击拖动。13 个静态文件保留正式站其他配置，入口和加载器仅修改地铁版本。无需重启或迁移数据。参见[操作说明](games/metro-city.md)与[验收记录](games/metro-city-tests.md)。
+
+在 `/opt/mathatlas/releases/metro-seats-20261218-01` 查看 `git-commit`、`manifest.json`、`site-change.diff`、`app.before` 和 `candidate`。用 `/opt/mathatlas/venv/bin/python -B release.py verify` 核验。已备份程序并演练回退。确认本版仍在线且核验通过后，将 `verify` 改为 `rollback` 可恢复上一版静态文件并移除新增的 `metro/coaches.js`，保留全部用户数据。
+
 ## 2026 年 12 月 18 日 · 地铁大亨乘客去向
 
 家庭站 `20261218-trip1` 由 `/#metro` 进入。服务端返回每个站台和每列车的最终目的站分组，平面地图用对应站点图形显示人数。更新 `metro_sim.py` 和 12 个前端文件，保留正式站专有入口和加载器设置。存档、积分和数据库结构沿用原版，无需迁移。参见[操作说明](games/metro-city.md)与[验收记录](games/metro-city-tests.md)。

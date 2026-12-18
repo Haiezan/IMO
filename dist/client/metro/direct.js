@@ -1,4 +1,4 @@
-import {distance,curve,onCurve,pairs,quote} from "./plan.js?v=20261218-trip1";
+import {distance,curve,onCurve,pairs,quote} from "./plan.js?v=20261218-seat1";
 
 export function proposal(s,old,first){
   if(old)return {...old,stops:[...old.stops],heights:[...old.heights],bridge:false};

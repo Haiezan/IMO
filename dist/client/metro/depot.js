@@ -1,5 +1,5 @@
-import {ink,quote} from "./plan.js?v=20261218-trip1";
-import {hitTrack,proposal} from "./direct.js?v=20261218-trip1";
+import {ink,quote} from "./plan.js?v=20261218-seat1";
+import {hitTrack,proposal} from "./direct.js?v=20261218-seat1";
 
 const labels={count:"列车",cars:"车厢"};
 const icon=field=>`<svg aria-hidden="true" viewBox="0 0 32 22" width="32" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
@@ -36,9 +36,11 @@ export function syncDepot(stage,ui){
     tile.querySelector("b").textContent=s.mode==="sandbox"?"∞":train?s.fleet:s.cars;
     tile.disabled=closed;
   }
-  // Stable handles allow recalls even before the first departure or while paused.
+  // Keep a return handle before dispatch. Once the train itself can be
+  // grabbed, only the selected line needs extra controls on the map.
+  const running=new Set(s.trains.map(t=>t.line));
   const box=stage.querySelector(".mc-allocated");
-  const html=closed?"":s.lines.filter(l=>l.cars>1||l.count>1).map(l=>
+  const html=closed?"":s.lines.filter(l=>(l.cars>1||l.count>1)&&(!running.has(l.id)||ui.selected===l.id)).map(l=>
     `<div hidden data-assigned="${l.id}" style="--route:${ink(l.color)}">${Object.keys(labels).filter(k=>l[k]>1).map(k=>
       `<button type="button" data-recall="${k}" aria-label="${l.id} 号线${labels[k]}，拖回车辆段">${icon(k)}${k==="count"?l.count:"+"+(l.cars-1)}</button>`).join("")}</div>`).join("");
   if(box._content!==html){box.innerHTML=html;box._content=html;}

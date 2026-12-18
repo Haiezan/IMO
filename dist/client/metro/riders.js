@@ -35,16 +35,19 @@ export function trainKey(t){
   return t.line+"-"+t.number;
 }
 
-export function trainSpot(px,py,w,h,width,height,occupied,preferred=0){
-  // Keep a label on the same side as it moves, until an obstacle forces a switch.
-  const offsets=[[0,-32],[0,32],[w+27,0],[-w-27,0],[0,-58],[0,58]];
-  const order=[preferred,...offsets.map((_,i)=>i).filter(i=>i!==preferred)];
-  for(const side of order){
-    const [dx,dy]=offsets[side];
-    const x=Math.max(w+2,Math.min(width-w-2,px+dx)),y=py+dy;
-    if(Math.abs(x-px-dx)>w||y-h<2||y+h>height-2)continue;
-    if(occupied.some(b=>Math.abs(x-b.x)<w+b.w+2&&Math.abs(y-b.y)<h+b.h+2))continue;
-    return {x,y,w,h,side};
+// The simulation sells tickets per train. Spread them across cars in order,
+// including any extra capacity for peak service. null is empty, 0 is a stop.
+export function seatPlan(train,count){
+  const seats=Array.from({length:count},(_,i)=>({
+    stops:Array(Math.floor(train.capacity/count)+Number(i<train.capacity%count)).fill(null),
+    load:0
+  }));
+  let cursor=0;
+  for(const [stop,n] of train.destinations){
+    for(let k=0;k<n;k++){
+      const car=seats[cursor++%count];
+      car.stops[car.load++]=stop;
+    }
   }
-  return null;
+  return seats;
 }

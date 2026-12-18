@@ -1,5 +1,5 @@
 import * as T from "../speed-chase/three.module.min.js";
-import {pairs,curve,onCurve,carPosition,ink,water} from "./plan.js?v=20261218-trip1";
+import {pairs,curve,onCurve,carPosition,ink,water} from "./plan.js?v=20261218-seat1";
 
 // Orthographic city model. World x/z are the exact planning coordinates.
 export function scene(host,ui,map){

@@ -1,9 +1,10 @@
-import {ticketRows,trainSpot,trainKey,waitingFor} from "./riders.js?v=20261218-trip1";
-import {ink,pairs,same,curve,onCurve,carPosition} from "./plan.js?v=20261218-trip1";
+import {coaches,drawCoach} from "./coaches.js?v=20261218-seat1";
+import {seatPlan,trainKey,waitingFor} from "./riders.js?v=20261218-seat1";
+import {ink,pairs,same,curve,onCurve} from "./plan.js?v=20261218-seat1";
 
-import {ends} from "./direct.js?v=20261218-trip1";
+import {ends} from "./direct.js?v=20261218-seat1";
 
-import {pictogram,passenger,layoutSigns} from "./icons.js?v=20261218-trip1";
+import {pictogram,passenger,layoutSigns} from "./icons.js?v=20261218-seat1";
 
 function dot(c,x,y,r,color){
   c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.fill();
@@ -120,8 +121,7 @@ export function createMap(canvas,ui){
     const k=ui.zoom/a,dx=(x??canvas.clientWidth/2)-canvas.clientWidth/2,dy=(y??canvas.clientHeight/2)-canvas.clientHeight/2;
     ui.x=dx+(ui.x-dx)*k;ui.y=dy+(ui.y-dy)*k;
   }
-  let lastCity,passengers=[],trains=new Map(),sides=new Map(),tags=[];
-  const screen=p=>({x:ox+(portrait?660-p.y:p.x)*scale,y:oy+(portrait?p.x:p.y)*scale});
+  let lastCity,passengers=[],trains=new Map(),tags=[];
   function animate(f,speed){
     const s=ui.s;
     passengers=[];
@@ -135,8 +135,8 @@ export function createMap(canvas,ui){
       if(kinds.length)passengers.push({i,kinds});
     });
     lastCity=s;
-    trains=new Map(s.trains.map(t=>[trainKey(t),{...t,rows:ticketRows(t.destinations,t.load,4)}]));
-    for(const id of sides.keys())if(!trains.has(id))sides.delete(id);
+    const counts=new Map(s.lines.map(l=>[l.id,l.cars]));
+    trains=new Map(s.trains.map(t=>[trainKey(t),{...t,seats:seatPlan(t,counts.get(t.line))}]));
     previous=frames.at(-1)||[];
     frames=speed?[previous,...f]:f.slice(-1);
     started=performance.now();span=Math.min(1300,1000*f.length/(speed||1));
@@ -237,44 +237,27 @@ export function createMap(canvas,ui){
         c.save();c.translate(pos.x,pos.y);c.rotate(pos.angle);line(c,[[-10,-8],[1,0],[-10,8]],night?"#ffe795":"#183853",5);c.restore();
       }
     }
-    const onBoard=[];
     if(!exporting){
       tags=[];
       layoutFleet(s);
       ui.vehicles=[];
-    }
-    for(const {id,i,a,b,u} of positions(now)){
-      const l=lines.find(l=>l.id===id);
-      if(!l||l===plan||exporting)continue;
-      const track=curve(s,l,a,b),pos=onCurve(track,u);
-      // Interpolate only geometry. Queue and train counts share one server snapshot.
-      const train=trains.get(id+"-"+(i+1));
-      if(!train)continue;
-      const {direction:dir,load:n,capacity:max}=train;
-      if(!simple&&(n||mode===6))onBoard.push({train,pos:screen(pos),angle:pos.angle+(portrait?Math.PI/2:0),color:ink(l.color||id)});
-      for(let j=l.cars-1;j>=1;j--){
-        const car=carPosition(s,l,a,b,dir,u,j);
-        if(!car)continue;
-        ui.vehicles.push({...car,id,index:i,field:"cars"});
-        c.save();c.translate(car.x,car.y);c.rotate(car.angle);
-        box(c,-16,-9,32,18,4,"#15364c");box(c,-14,-7,28,14,3,"white");
-        box(c,-13,-5,26,10,2,ink(l.color));
-        for(let w=-10;w<11;w+=8)box(c,w,-3,4,6,1,"white");
-        c.restore();
+      for(const frame of positions(now)){
+        const l=lines.find(l=>l.id===frame.id);
+        const train=trains.get(frame.id+"-"+(frame.i+1));
+        if(!train||!l||l===plan)continue;
+        // Interpolate only geometry. Queue and train counts share one snapshot.
+        const cars=coaches(s,l,frame,train,scale,ui.largeSigns||mode===6);
+        for(let j=1;j<cars.length;j++){
+          const a=cars[j-1],b=cars[j];
+          line(c,[[a.x,a.y],[b.x,b.y]],"#15364c",6/scale);
+        }
+        for(const car of cars.reverse()){
+          drawCoach(c,s,car,scale,portrait);
+          ui.vehicles.push(car);
+        }
       }
-      ui.vehicles.push({...pos,id,index:i,field:"count"});
-      const load=n===max?"#e34533":n/max>.7?"#efa52c":n?"#11986e":"#7795ac";
-      c.save();c.translate(pos.x,pos.y);c.rotate(pos.angle);
-      c.beginPath();c.moveTo(-19,-11);c.lineTo(7,-11);c.quadraticCurveTo(13,-11,22,-1);
-      c.lineTo(22,1);c.quadraticCurveTo(13,11,7,11);c.lineTo(-19,11);c.closePath();
-      c.fillStyle="white";c.fill();c.strokeStyle="#112f46";c.lineWidth=2.5;c.stroke();
-      box(c,-17,-8,20,16,2,ink(l.color||id));
-      box(c,-14,-5,5,10,1,"white");box(c,-6,-5,5,10,1,"white");
-      c.beginPath();c.moveTo(6,-8);c.lineTo(16,0);c.lineTo(6,8);c.fillStyle="#112f46";c.fill();
-      if(n)box(c,-17,9,30*n/max,3,1,load);
-      c.restore();
     }
-    const {rows:signs,reserved}=signPositions(s,mode,caps,w,h,exporting);
+    const {rows:signs}=signPositions(s,mode,caps,w,h,exporting);
     for(const [i,p] of s.places.entries()){
       const n=s.info.waiting[i],r=n/p.cap,active=plan&&plan.stops.includes(i),sel=!exporting&&ui.stop===i;
       const {radius,z,badge,label}=signs[i],k=z/scale;
@@ -340,38 +323,6 @@ export function createMap(canvas,ui){
         }
       }
     }
-    if(onBoard.length&&!ui.stroke&&!ui.haul){
-      c.save();c.setTransform(dpr,0,0,dpr,0,0);
-      const occupied=reserved.slice();
-      for(const v of ui.vehicles)occupied.push({...screen(v),w:13,h:13});
-      for(const {train,pos,color,angle} of onBoard){
-        if(pos.x<0||pos.y<0||pos.x>w||pos.y>h)continue;
-        const key=trainKey(train),label=mode===6?train.load+"/"+train.capacity:String(train.load);
-        const size=13+label.length*8,z=ui.largeSigns?1.15:1;
-        for(const row of [...train.rows,null]){
-          const width=size+(row?.width||0);
-          const vertical=Math.abs(Math.sin(angle))>.7;
-          const preferred=sides.get(key)??(vertical?2:0);
-          const spot=trainSpot(pos.x,pos.y,(width/2+3)*z,13*z,w,h,occupied,preferred);
-          if(!spot)continue;
-          sides.set(key,spot.side);occupied.push(spot);tags.push({...spot,train:key});
-          const dx=spot.x-pos.x,dy=spot.y-pos.y,dist=Math.hypot(dx,dy);
-          const angleToLabel=Math.atan2(dy,dx)-angle;
-          const gap=Math.min(.85,scale*(11+8*Math.cos(angleToLabel)**2)/dist);
-          const leader=[[pos.x+dx*gap,pos.y+dy*gap],[spot.x,spot.y]];
-          line(c,leader,"white",4);line(c,leader,color,2);
-          c.save();c.translate(spot.x,spot.y);c.scale(z,z);
-          box(c,-width/2-3,-13,width+6,26,8,"white");
-          box(c,-width/2-2,-12,width+4,24,7,color);
-          box(c,-width/2,-10,width,20,5,"white");
-          box(c,-width/2,-10,size,20,5,"#17354e");
-          text(c,label,(size-width)/2,0,13,"white");
-          drawTickets(c,s,row,size-width/2,0);c.restore();
-          break;
-        }
-      }
-      c.restore();
-    }
     if(exporting)text(c,"地铁大亨   /   "+s.title+"   ·   "+s.delivered+" 人次",500,634,19,"#153956");
   }
   let signCache;
@@ -389,11 +340,16 @@ export function createMap(canvas,ui){
       }
     }
     for(const l of s.lines)for(const [a,b] of pairs(l)){
-      blocked.push({...project(onCurve(curve(s,l,a,b),.5)),w:12,h:12});
+      const path=curve(s,l,a,b);
+      blocked.push({...project(onCurve(path,.5)),w:12,h:12});
+      // Leave the approach to each platform clear of names and queue tags.
+      const near=35/Math.max(1,path.length*scale);
+      if(!exporting&&near<.45)for(const t of [near,1-near]){
+        blocked.push({...project(onCurve(path,t)),w:15,h:15});
+      }
     }
-    const reserved=[];
-    const rows=layoutSigns(s,ui,{project,scale,caps,w,h,mode,exporting,blocked,reserved});
-    const result={s,key,rows,reserved};
+    const rows=layoutSigns(s,ui,{project,scale,caps,w,h,mode,exporting,blocked});
+    const result={s,key,rows};
     if(!exporting)signCache=result;
     return result;
   }

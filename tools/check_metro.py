@@ -224,6 +224,9 @@ def check(browser, base, token, args, width, height):
             page.mouse.click(*train)
         expect(page.locator(".mc-info")).to_contain_text("乘客最终目的站")
         expect(page.locator('.mc-info [data-destination="1"]')).to_contain_text("7 人")
+        expect(page.locator(".mc-cabin")).to_contain_text("7 人 · 空 1 位")
+        expect(page.locator(".mc-seats svg")).to_have_count(7)
+        expect(page.locator(".mc-seats i")).to_have_count(1)
         snap("onboard-detail")
         click("close")
         click("details")
@@ -232,6 +235,29 @@ def check(browser, base, token, args, width, height):
         snap("passenger-board")
         click("dismiss")
         click("details")
+        if direct:
+            longer=fleet_drag(tile("stock","cars"),mid(),"分配 1 节")
+            assert longer["trains"][0]["capacity"]==16
+            expect(page.locator("[data-recall]")).to_have_count(0)
+            snap("two-cars")
+            scale=math.dist(xy_for(a),xy_for(b))/math.dist(
+                [data["places"][a][k] for k in ("x","y")],
+                [data["places"][b][k] for k in ("x","y")])
+            rear=page.evaluate("""async ([s,a,b,u,scale])=>{
+                const {coaches}=await import('/metro/coaches.js?v=20261218-seat1');
+                const t={...s.trains[0],seats:[{},{}]};
+                return coaches(s,s.lines[0],{a,b,u,i:0},t,scale,false)[1];
+            }""",[longer,a,b,u,scale])
+            data["places"].append(rear)
+            station(-1)
+            expect(page.locator(".mc-cabin")).to_have_count(2)
+            expect(page.locator(".mc-cabin").first).to_contain_text("4 人 · 空 4 位")
+            expect(page.locator(".mc-cabin").last).to_contain_text("3 人 · 空 5 位")
+            snap("seat-plan")
+            click("close")
+            shorter=fleet_drag(xy_for(-1),tile("stock","cars"),"收回 1 节")
+            assert shorter["trains"][0]["load"]==7 and shorter["trains"][0]["capacity"]==8
+            data["places"].pop()
         click("speed:4")
         expect(page.locator(".mc-task")).to_contain_text("4/10",timeout=10000)
         snap("run")
@@ -256,7 +282,7 @@ def check(browser, base, token, args, width, height):
             expect(page.locator(".mc-task")).to_contain_text("5/10")
             # The bent first segment no longer passes through the chord midpoint.
             point=page.evaluate("""async city=>{
-                const {curve,onCurve}=await import('/metro/plan.js?v=20261218-trip1');
+                const {curve,onCurve}=await import('/metro/plan.js?v=20261218-seat1');
                 return onCurve(curve(city,city.lines[0],0,1),.5);
             }""",extended)
             data["places"].append(point)

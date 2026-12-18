@@ -1,7 +1,8 @@
-import {distance} from "./plan.js?v=20261218-trip1";
-import {aim,begin,ends,hitTrack} from "./direct.js?v=20261218-trip1";
+import {hitCoach} from "./coaches.js?v=20261218-seat1";
+import {distance} from "./plan.js?v=20261218-seat1";
+import {aim,begin,ends,hitTrack} from "./direct.js?v=20261218-seat1";
 
-import {depotControls} from "./depot.js?v=20261218-trip1";
+import {depotControls} from "./depot.js?v=20261218-seat1";
 
 export function gestures(canvas,ui,map,act){
   const points=new Map(),depot=depotControls(canvas,ui,map,act);
@@ -16,12 +17,10 @@ export function gestures(canvas,ui,map,act){
     if(i!==null||ui.draft||ui.placing||ui.river||ui.s.end)return [i,null];
     const cap=ends(ui.s,map.scale(),ui.selected).find(h=>distance(p,h)*map.scale()<19);
     if(cap)return [cap.node,cap];
-    const track=hitTrack(ui.s,p,map.scale(),ui.selected);
-    if(track){
-      const vehicle=ui.vehicles?.filter(v=>v.id===track.line.id).sort((a,b)=>distance(a,p)-distance(b,p))[0];
-      if(vehicle&&distance(vehicle,p)<Math.max(18,12/map.scale()))track.vehicle=vehicle;
-    }
-    return [null,track];
+    const vehicle=hitCoach(ui.vehicles,p,map.scale());
+    const line=vehicle&&ui.s.lines.find(l=>l.id===vehicle.id);
+    if(line)return [null,{line,index:vehicle.section,vehicle}];
+    return [null,hitTrack(ui.s,p,map.scale(),ui.selected)];
   }
   const add=i=>{
     if(i===null||!ui.draft)return;
@@ -122,7 +121,6 @@ export function gestures(canvas,ui,map,act){
       }else if(!drag||node===null)add(i);
     }else if(!drag){
       if(hit?.vehicle)act("train",hit.line.id+"-"+(hit.vehicle.index+1));
-      else if(tag?.train)act("train",tag.train);
       else if(tag)act("queue",tag.stop);
       else if(hit)act("track",hit.line.id);
       else act(ui.placing?"place":"select",ui.placing?p:i);

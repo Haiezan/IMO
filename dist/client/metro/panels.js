@@ -1,6 +1,6 @@
-import {ink,colors,quote,names} from "./plan.js?v=20261218-trip1";
-import {symbol,legend} from "./icons.js?v=20261218-trip1";
-import {trainKey,waitingFor} from "./riders.js?v=20261218-trip1";
+import {ink,colors,quote,names} from "./plan.js?v=20261218-seat1";
+import {symbol,legend} from "./icons.js?v=20261218-seat1";
+import {seatPlan,trainKey,waitingFor} from "./riders.js?v=20261218-seat1";
 export const button=(id,label,cls="",disabled=false)=>`<button type="button" data-m="${id}" class="${cls}" ${disabled?"disabled":""}>${label}</button>`;
 export const escape=value=>String(value).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
 export const star=n=>"★".repeat(n)+"☆".repeat(3-n);
@@ -54,6 +54,17 @@ function breakdown(s,groups){
   ).join("")+"</div>";
 }
 
+function cabins(s,t){
+  const l=s.lines.find(l=>l.id===t.line);
+  const rows=seatPlan(t,l.cars).map(({stops,load},j)=>{
+    const free=stops.length-load;
+    const places=stops.map(stop=>stop===null?'<i></i>':symbol(s.places[stop].kind)).join("");
+    return `<div class="mc-cabin"><strong>第 ${j+1} 节</strong><span>${load} 人 · ${free?"空 "+free+" 位":"满座"}</span>
+      <div class="mc-seats" aria-hidden="true">${places}</div></div>`;
+  });
+  return `<div class="mc-cabins" style="--rail:${ink(l.color||l.id)}">${rows.join("")}</div>`;
+}
+
 export function passengerBoard(s){
   const onboard=s.trains.reduce((sum,t)=>sum+t.load,0);
   const queues=s.info.waiting.map((n,i)=>({i,n})).filter(q=>q.n).sort((a,b)=>b.n-a.n);
@@ -94,6 +105,7 @@ export function inspector(ui){
     if(t)return `<h3>${t.line} 号线 · 第 ${t.number} 列车</h3>
       <p>${escape(s.places[t.at].name)} → ${escape(s.places[t.to].name)} · ${t.status}</p>
       <h2>车上 ${t.load} / ${t.capacity} 人</h2>
+      ${cabins(s,t)}
       <h3>乘客最终目的站</h3>${t.load?breakdown(s,t.destinations||[]):"<p>当前空车</p>"}
       ${button("close","返回地图","row")}`;
   }

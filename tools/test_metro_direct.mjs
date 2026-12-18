@@ -170,7 +170,7 @@ test("the overview prioritizes stops, shrinking only closely spaced signs",()=>{
   assert.equal(c.label.value,"居民区");
 });
 
-import {ticketRows,trainSpot,waitingFor} from "../dist/client/metro/riders.js";
+import {ticketRows,seatPlan,waitingFor} from "../dist/client/metro/riders.js";
 
 test("small queues show each rider and keep same-kind destinations distinct",()=>{
   const city=setup();
@@ -194,11 +194,63 @@ test("every compact label counts omitted riders, not the number of hidden destin
   assert.equal(rows.at(-1).items.at(-1).n,22);
 });
 
-test("train labels clear obstacles, stay on the preferred side and skip blocked areas",()=>{
-  const place=(occupied,side)=>trainSpot(100,100,32,10,220,220,occupied,side);
-  const first=place([]);
-  const next=place([first]);
-  assert.notEqual(first.side,next.side);
-  assert.deepEqual(place([],next.side),next);
-  assert.equal(place([{x:110,y:110,w:110,h:110}]),null);
+import {coaches,hitCoach} from "../dist/client/metro/coaches.js";
+
+test("seat maps preserve stop zero, all destinations, and individual empty seats",()=>{
+  const t={capacity:16,destinations:[[0,4],[2,3]]};
+  const [a,b]=seatPlan(t,2);
+  assert.deepEqual(a,{load:4,stops:[0,0,2,2,null,null,null,null]});
+  assert.deepEqual(b,{load:3,stops:[0,0,2,null,null,null,null,null]});
+  assert.equal(seatPlan({...t,capacity:8},1)[0].load,7);
+  assert.deepEqual(seatPlan({capacity:3,destinations:[]},1)[0].stops,[null,null,null]);
+});
+
+test("reserve and research seats balance across every train length",()=>{
+  for(let count=1;count<=5;count++){
+    for(const size of [1,3,4,6,8,11,16,19]){
+      const capacity=size*count+2;
+      for(let n=0;n<=capacity;n++){
+        const cars=seatPlan({capacity,destinations:[[2,n]]},count);
+        assert.equal(cars.flatMap(c=>c.stops).length,capacity);
+        assert.equal(cars.reduce((sum,c)=>sum+c.load,0),n);
+        assert.ok(cars.every(c=>c.stops.filter(v=>v===null).length===c.stops.length-c.load));
+      }
+    }
+  }
+});
+
+test("coaches fit a short rail in both directions and wrap around a loop",()=>{
+  const s=setup([0,1]),l=s.lines[0];
+  l.cars=5;
+  const t={capacity:40,seats:seatPlan({capacity:40,destinations:[]},5)};
+  for(const scale of [.55,1,3]){
+    for(const u of [0,.25,.5,.9,1]){
+      const poses=coaches(s,l,{a:0,b:1,u,i:0},t,scale,false);
+      const back=coaches(s,l,{a:1,b:0,u,i:0},t,scale,false);
+      for(const [j,p] of poses.entries()){
+        assert.ok(p.x-p.hw/scale>0&&p.x+p.hw/scale<100);
+        assert.ok(Math.abs(p.x+back[j].x-100)<.01);
+        if(j)assert.ok((poses[j-1].x-p.x)*scale>=p.hw+poses[j-1].hw);
+      }
+    }
+  }
+  const ring=setup([0,1,2,3]),loop=ring.lines[0];
+  Object.assign(loop,{loop:true,cars:5});
+  Object.assign(ring.places[2],{x:100,y:100});
+  Object.assign(ring.places[3],{x:0,y:100});
+  const at=(a,b,u)=>coaches(ring,loop,{a,b,u,i:0},t,1,false);
+  const before=at(3,0,1),after=at(0,1,0);
+  assert.ok(after.every((p,j)=>distance(p,before[j])<.001));
+});
+
+test("taps on rotated seat rows distinguish the engine from a trailer",()=>{
+  const s=setup([0,5]),l=s.lines[0];
+  s.places[5].y=500;l.cars=2;
+  const t={capacity:16,seats:seatPlan({capacity:16,destinations:[]},2)};
+  const cars=coaches(s,l,{a:0,b:5,u:.5,i:1},t,1,true);
+  for(const [i,p] of cars.entries()){
+    const at={x:p.x+Math.cos(p.angle)*(p.hw-3),y:p.y+Math.sin(p.angle)*(p.hw-3)};
+    assert.equal(hitCoach(cars,at,1).field,i?"cars":"count");
+  }
+  assert.equal(hitCoach(cars,s.places[0],1),undefined);
 });
