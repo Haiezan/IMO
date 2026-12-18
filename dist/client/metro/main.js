@@ -1,11 +1,13 @@
-import {ink,quote,names} from "./plan.js?v=20261218-rail1";
-import {createMap} from "./map.js?v=20261218-rail1";
-import {gestures} from "./touch.js?v=20261218-rail1";
-import {button,escape,home,library,inspector,mission,report} from "./panels.js?v=20261218-rail1";
+import {ink,quote,names} from "./plan.js?v=20261218-sign1";
+import {createMap} from "./map.js?v=20261218-sign1";
+import {gestures} from "./touch.js?v=20261218-sign1";
+import {button,escape,home,library,inspector,mission,report} from "./panels.js?v=20261218-sign1";
 
-import {proposal} from "./direct.js?v=20261218-rail1";
+import {proposal} from "./direct.js?v=20261218-sign1";
 
-import {depotMarkup,syncDepot} from "./depot.js?v=20261218-rail1";
+import {depotMarkup,syncDepot} from "./depot.js?v=20261218-sign1";
+
+import {legend} from "./icons.js?v=20261218-sign1";
 
 const layers=["城市地图","简约线路","客流热力","客流方向","车站拥堵","交通覆盖","列车载客","平均等待","人口密度","换乘压力"];
 const titles={challenge:"关卡挑战",city:"城市挑战",sandbox:"自由沙盒",archive:"城市存档",medals:"规划师手册",board:"运营榜单"};
@@ -17,7 +19,7 @@ window.mountMetro=function(box,host){
   let libraryData,ui={},map,release,rev,slot,busy=false,alive=true,toastTimer,pending,queued,muted=false,audio;
   let undo=[],redo=[],city3d,music=false,loading3d=false;
   const preferences=host.storageKey+":options";
-  let settings={reduce:matchMedia("(prefers-reduced-motion:reduce)").matches,low:false,pattern:false,theme:0};
+  let settings={reduce:matchMedia("(prefers-reduced-motion:reduce)").matches,low:false,pattern:false,theme:0,labels:0,largeSigns:false};
   try{Object.assign(settings,JSON.parse(localStorage.getItem(preferences)||"{}"));}catch{}
   const cache=host.storageKey+":draft:";
   function cachePlan(){
@@ -62,7 +64,7 @@ window.mountMetro=function(box,host){
     loading3d=true;
     const owner=ui;
     try{
-      const {scene}=await import("./scene.js?v=20261218-rail1");
+      const {scene}=await import("./scene.js?v=20261218-sign1");
       if(owner!==ui||!alive)return;
       const wrap=document.createElement("div");
       wrap.className="mc-scene";$(".mc-world").append(wrap);
@@ -212,7 +214,7 @@ window.mountMetro=function(box,host){
         <div class="mc-world"><canvas aria-label="地铁规划地图"></canvas>
           <div class="mc-allocated"></div><div class="mc-task"></div><div class="mc-hint" hidden></div>
           <div class="mc-views"><select aria-label="地图图层">${layers.map((l,i)=>`<option value="${i}">${l}</option>`).join("")}</select>
-          ${button("theme","◐")}${button("out","−")}${button("reset","定位")}${button("in","＋")}${button("focus","沉浸")}</div>
+          ${button("legend","图例")}${button("theme","◐")}${button("out","−")}${button("reset","定位")}${button("in","＋")}${button("focus","沉浸")}</div>
           <div class="mc-build"></div>
         </div>
         <aside class="mc-info"></aside></div>
@@ -323,6 +325,11 @@ window.mountMetro=function(box,host){
   }
   root.onchange=e=>{
     const t=e.target;
+    if(t.dataset.signs){
+      const key=t.dataset.signs;
+      settings[key]=ui[key]=key==="labels"?Number(t.value):t.checked;
+      remember();return;
+    }
     if(t.closest(".mc-views"))ui.layer=+t.value;
     if(t.dataset.height!==undefined){change(d=>d.heights[+t.dataset.height]=+t.value);$(".mc-info details").open=true;}
     if(t.dataset.field){
@@ -368,6 +375,13 @@ window.mountMetro=function(box,host){
     if(id==="focus"){$(".mc-stage").classList.toggle("focus");target.textContent=$(".mc-stage").classList.contains("focus")?"退出":"沉浸";return;}
     if(id==="in"||id==="out"){map.zoom(id==="in"?1.25:.8);return;}
     if(id==="reset"){ui.zoom=1;ui.x=ui.y=0;return;}
+    if(id==="legend"){
+      pause();
+      show("地图图例",legend()+`<div class="mc-sign-settings">
+        <label>站点文字<select data-signs="labels">${["站名","站点用途","只看图标"].map((name,i)=>`<option value="${i}" ${ui.labels===i?"selected":""}>${name}</option>`).join("")}</select></label>
+        <label><input type="checkbox" data-signs="largeSigns" ${ui.largeSigns?"checked":""}>放大标识</label>
+      </div>`);return;
+    }
     if(id==="theme"){settings.theme=ui.theme=(ui.theme+1)%6;remember();toast(["自动昼夜","晴日城市","午夜地铁","蓝图规划","森林城市","未来都市"][ui.theme]);return;}
     if(id==="sound"){muted=!muted;target.textContent=muted?"打开音效":"关闭音效";chime();return;}
     if(id==="full"){
@@ -399,7 +413,7 @@ window.mountMetro=function(box,host){
       (ui.s.mode==="sandbox"&&!d?button("river","绘制河流","",!!ui.s.lines.length)+'<select id="mc-event">'+libraryData.events.map(e=>'<option>'+e+'</option>').join("")+'</select>'+button("event","安排事件"):"")+
       button("music",music?"关闭音乐":"打开音乐")+button("guide","怎么玩")+button("full","全屏切换")+button("sound",muted?"打开音效":"关闭音效")+button("export","导出线路图")+button("share","分享网络")+button("finish","结束本局","danger"));return;}
     if(id==="guide"){pause();show("调度手册",`<p>从站点拖过多个站，松手建线。拖线头的 ＋ 延长，拖回相邻站缩短，接到另一端闭环。拖彩色线段到站点可插站，点线可加车。空白处松手取消，空白起拖平移，双指缩放。</p><p>底部列车和车厢可拖到线路上。将车头、车厢或线路旁的图标拖回底部回收，也可把线段拖到对应库存。每条线至少一列，每列至少一节。全线统一编组，加挂一次每列用一节。回收返还车辆，不退施工费。满载缩编时超出座位的乘客返回上一站。</p><p>从已有端点另开线路，可先点「画线」，依次点站后点「通车」。点「方案」调整细节，拖动草案节点到另一站可替换。改线会让列车上的乘客回到上一站等车。</p>
-    <p>站旁数字是排队人数，小图形代表主要目的地。红环持续 12 秒会损失满意度。两线经过同一站后还要点站开通换乘。高峰加密会缩短始发间隔，编组决定容量。</p>
+    <p>人形旁的数字是候车总人数，箭头指向主要目的地类型。红环持续 12 秒会损失满意度。两线经过同一站后还要点站开通换乘。高峰加密会缩短始发间隔，编组决定容量。</p>
     <p>每送达一人收入 6，每 60 秒发补贴和工程资源。双线交叉没有站台，不能换乘。建站 60，隧道 175，列车投运 115，库存用尽后加购 120。</p>`+library("medals",libraryData));return;}
     if(id==="report"){pause();showReport();return;}
     if(id==="tools"||id==="details"){

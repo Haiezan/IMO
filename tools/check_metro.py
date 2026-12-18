@@ -66,6 +66,29 @@ def check(browser, base, token, args, width, height):
         expect(page.locator(".mc-stage")).to_be_visible()
         page.wait_for_timeout(550)
         snap("start")
+        click("legend")
+        key=page.locator(".mc-dialog[open] .mc-signs")
+        expect(key.locator("svg")).to_have_count(12)
+        expect(key).to_contain_text("自建站")
+        expect(page.locator(".mc-key")).to_contain_text("换乘站")
+        assert page.locator(".mc-dialog").evaluate("el=>el.scrollWidth<=el.clientWidth")
+        page.select_option('[data-signs="labels"]',"1")
+        page.check('[data-signs="largeSigns"]')
+        snap("legend")
+        click("dismiss")
+        page.wait_for_timeout(170)
+        snap("uses")
+        click("legend")
+        expect(page.locator('[data-signs="labels"]')).to_have_value("1")
+        expect(page.locator('[data-signs="largeSigns"]')).to_be_checked()
+        page.select_option('[data-signs="labels"]',"2")
+        page.uncheck('[data-signs="largeSigns"]')
+        click("dismiss")
+        page.wait_for_timeout(150)
+        snap("symbols")
+        click("legend")
+        page.select_option('[data-signs="labels"]',"0")
+        click("dismiss")
         assert page.evaluate("document.querySelector('.mc-game').scrollWidth<=innerWidth")
         click("theme")
         click("theme")
@@ -200,7 +223,7 @@ def check(browser, base, token, args, width, height):
             expect(page.locator(".mc-task")).to_contain_text("5/10")
             # The bent first segment no longer passes through the chord midpoint.
             point=page.evaluate("""async city=>{
-                const {curve,onCurve}=await import('/metro/plan.js?v=20261218-rail1');
+                const {curve,onCurve}=await import('/metro/plan.js?v=20261218-sign1');
                 return onCurve(curve(city,city.lines[0],0,1),.5);
             }""",extended)
             data["places"].append(point)

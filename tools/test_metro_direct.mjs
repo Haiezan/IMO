@@ -130,3 +130,42 @@ test("depot quotes whole-line costs and guards scarce stock and minimums",()=>{
   s.mode="extreme";
   assert.ok(fleetEdit(s,l,"count",1,modes).q.error);
 });
+
+import {layoutSigns,legend,symbol} from "../dist/client/metro/icons.js";
+
+test("legend and station details share 12 unique signs including custom stops",()=>{
+  const signs=Array.from({length:12},(_,i)=>symbol(i-1));
+  assert.equal(new Set(signs).size,12);
+  for(const sign of signs)assert.ok(legend().includes(sign));
+  assert.equal(symbol(-1),symbol(undefined));
+});
+
+test("crowded labels respect boundaries and keep the busiest destination",()=>{
+  const s=setup();
+  s.places=[{x:270,y:120,kind:0,name:"家园",cap:12},{x:140,y:118,kind:1,name:"中心",cap:20}];
+  s.info={waiting:[7,0],flows:[[0,1,7]]};
+  const view={project:p=>p,scale:1,caps:[],w:300,h:240,mode:0,blocked:[]};
+  const ui={labels:1,largeSigns:true};
+  const [a,b]=layoutSigns(s,ui,view);
+  assert.equal(a.badge.dest,1);
+  assert.equal(a.badge.value,"7");
+  assert.ok(a.x+(a.badge.x+a.badge.width)*a.z<=view.w);
+  assert.equal(b.label.value,"办公区");
+  assert.equal(layoutSigns(s,{labels:2},view)[0].label,undefined);
+  const simple=layoutSigns(s,ui,{...view,mode:1});
+  assert.equal(simple[0].badge,undefined);
+  const exported=layoutSigns(s,ui,{...view,exporting:true});
+  assert.equal(exported[0].label.value,"家园");
+});
+
+test("the overview prioritizes stops, shrinking only closely spaced signs",()=>{
+  const s=setup();
+  s.places=[{x:50,y:70},{x:74,y:70},{x:220,y:160}].map(p=>({...p,kind:0,name:"居民区",cap:16}));
+  s.info={waiting:[0,0,0],flows:[]};
+  const view={project:p=>p,scale:1,caps:[],w:300,h:240,mode:0,blocked:[]};
+  const [a,b,c]=layoutSigns(s,{labels:0},view);
+  assert.ok(a.z*a.radius+b.z*b.radius<24);
+  assert.equal(a.label,undefined);
+  assert.equal(c.z,1);
+  assert.equal(c.label.value,"居民区");
+});

@@ -1,7 +1,7 @@
-import {distance} from "./plan.js?v=20261218-rail1";
-import {aim,begin,ends,hitTrack} from "./direct.js?v=20261218-rail1";
+import {distance} from "./plan.js?v=20261218-sign1";
+import {aim,begin,ends,hitTrack} from "./direct.js?v=20261218-sign1";
 
-import {depotControls} from "./depot.js?v=20261218-rail1";
+import {depotControls} from "./depot.js?v=20261218-sign1";
 
 export function gestures(canvas,ui,map,act){
   const points=new Map(),depot=depotControls(canvas,ui,map,act);

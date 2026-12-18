@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 18 日 · 地铁大亨站点标识
+
+家庭站 `20261218-sign1` 由 `/#metro` 进入。更新 12 个前端文件，入口和加载器沿用正式站其他配置，仅修改地铁版本。已按正式站依赖在独立库通过 Chrome 四种尺寸验收、备份旧文件并演练回退。发布后确认登录、接口权限及 11 个公开资源摘要。无需重启服务或迁移数据库。[操作说明](games/metro-city.md)与[验收记录](games/metro-city-tests.md)。
+
+在 `/opt/mathatlas/releases/metro-signs-20261218-01` 查看 `git-commit`、`manifest.json`、`site-change.diff`、`app.before` 和 `candidate`。执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核验。确认本版仍在线且核验通过后，可将 `verify` 换成 `rollback` 恢复上一版静态资源并撤下新增的 `metro/icons.js`，保留全部用户数据。
+
 ## 2026 年 12 月 18 日 · 地铁大亨车辆调度
 
 家庭站 `20261218-rail1` 从 `/#metro` 进入。[拖动分配、回收和曲线说明](games/metro-city.md)及[验收记录](games/metro-city-tests.md)。本次更新 11 个前端文件和 `metro_network.py`，入口和加载器在原站版本上合并，未修改积分、权限、存档格式或表结构。

@@ -1,6 +1,5 @@
 export const colors=["#e95239","#087ccd","#189568","#9351ca","#ec9418","#0d929f","#cc427f","#565acf","#83503b"];
 export const ink=id=>colors[(id-1)%colors.length];
-export const symbols=["●","▲","◆","■","♣","▣","✚","⬟","◎","★","✈"];
 export const names=["居民区","办公区","学校","商业区","公园","火车站","医院","工业区","体育场","景区","机场"];
 export const distance=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y);
 export const pairs=l=>l.stops.slice(l.loop?0:1).map((_,i)=>[l.stops[i],l.stops[(i+1)%l.stops.length]]);
