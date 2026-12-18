@@ -1,6 +1,6 @@
-import {ink,symbols,pairs,same,curve,onCurve} from "./plan.js?v=20261217-city2";
+import {ink,symbols,pairs,same,curve,onCurve,carPosition} from "./plan.js?v=20261218-rail1";
 
-import {ends} from "./direct.js?v=20261218-direct1";
+import {ends} from "./direct.js?v=20261218-rail1";
 
 function dot(c,x,y,r,color){
   c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.fill();
@@ -174,15 +174,19 @@ export function createMap(canvas,ui){
       const color=ink(l.color||l.id||s.nextId);
       for(const [a,b] of pairs(l)){
         if(l===plan&&stroke&&!stroke.q&&stroke.anchors[0]===a&&stroke.anchors[1]===b)continue;
-        const {p,q,x,y}=curve(s,l,a,b);
-        c.beginPath();c.moveTo(p.x,p.y);c.quadraticCurveTo(x,y,q.x,q.y);
+        const track=curve(s,l,a,b);
+        c.beginPath();c.moveTo(track.p.x,track.p.y);
+        for(const v of track.samples)c.lineTo(v.x,v.y);
+        if(!exporting&&ui.haul&&ui.haul.id===l.id){
+          c.lineWidth=18/scale+9;c.strokeStyle=ui.haul.error?"#d6434966":color+"65";c.stroke();
+        }
         c.lineWidth=15;c.strokeStyle="#fffdf6";c.stroke();
         if(ui.pattern)c.setLineDash([[12,5],[3,9],[18,5,3,5]][(l.id||s.nextId)%3]);
         if(l===plan){c.setLineDash([15,7]);c.lineDashOffset=reduce?0:-now/45;}
         c.lineWidth=10;c.strokeStyle=color;c.stroke();c.setLineDash([]);
         if(l.bridges?.some(k=>same(k,[a,b]))){c.lineWidth=3;c.strokeStyle="#fff8";c.stroke();}
         if(l.express){c.lineWidth=2;c.strokeStyle="#fff";c.setLineDash([6,6]);c.stroke();c.setLineDash([]);}
-        const mid=onCurve({p,q,x,y},.5);
+        const mid=onCurve(track,.5);
         c.save();c.translate(mid.x,mid.y);if(portrait)c.rotate(-Math.PI/2);
         dot(c,0,0,11,color);text(c,l.id||s.nextId,0,0,14,"white");c.restore();
       }
@@ -203,10 +207,26 @@ export function createMap(canvas,ui){
         c.save();c.translate(pos.x,pos.y);c.rotate(pos.angle);line(c,[[-10,-8],[1,0],[-10,8]],night?"#ffe795":"#183853",5);c.restore();
       }
     }
+    if(!exporting){
+      layoutFleet(s);
+      ui.vehicles=[];
+    }
     for(const {id,i,a,b,n,max,u} of positions(now)){
       const l=lines.find(l=>l.id===id);
       if(!l||l===plan||exporting)continue;
-      const pos=onCurve(curve(s,l,a,b),u);
+      const track=curve(s,l,a,b),pos=onCurve(track,u);
+      const dir=s.trains.find(t=>t.line===id&&t.number===i+1)?.direction||1;
+      for(let j=l.cars-1;j>=1;j--){
+        const car=carPosition(s,l,a,b,dir,u,j);
+        if(!car)continue;
+        ui.vehicles.push({...car,id,index:i,field:"cars"});
+        c.save();c.translate(car.x,car.y);c.rotate(car.angle);
+        box(c,-16,-9,32,18,4,"#15364c");box(c,-14,-7,28,14,3,"white");
+        box(c,-13,-5,26,10,2,ink(l.color));
+        for(let w=-10;w<11;w+=8)box(c,w,-3,4,6,1,"white");
+        c.restore();
+      }
+      ui.vehicles.push({...pos,id,index:i,field:"count"});
       const load=n===max?"#e34533":n/max>.7?"#efa52c":n?"#11986e":"#7795ac";
       c.save();c.translate(pos.x,pos.y);c.rotate(pos.angle);
       box(c,-21,-10,42,20,7,"#15364c");box(c,-19,-8,38,16,6,"white");
@@ -279,8 +299,46 @@ export function createMap(canvas,ui){
     }
     if(exporting)text(c,"地铁大亨   /   "+s.title+"   ·   "+s.delivered+" 人次",500,634,19,"#153956");
   }
+  let layoutStamp="",lastTag;
+  function layoutFleet(s){
+    const overlay=canvas.parentElement.querySelector(".mc-allocated");
+    const stamp=[s.version,scale,ox,oy,portrait,canvas.width,canvas.height,overlay._content].join(":");
+    if(stamp===layoutStamp&&overlay.firstElementChild===lastTag)return;
+    lastTag=overlay.firstElementChild;
+    layoutStamp=stamp;
+    const taken=[];
+    const screen=p=>({x:ox+(portrait?660-p.y:p.x)*scale,y:oy+(portrait?p.x:p.y)*scale});
+    const stations=s.places.map(screen);
+    const rails=s.lines.flatMap(l=>pairs(l).flatMap(([a,b])=>curve(s,l,a,b).samples.filter((_,i)=>i%2===1).map(screen)));
+    for(const el of overlay.querySelectorAll("[data-assigned]")){
+      const l=s.lines.find(r=>r.id===Number(el.dataset.assigned));
+      if(!l)continue;
+      const half=el.childElementCount*24;
+      let tag;
+      const paths=pairs(l).map(([a,b])=>curve(s,l,a,b)).sort((a,b)=>b.length-a.length);
+      search:for(const path of paths){
+        for(const t of [.5,.35,.65]){
+          const p=onCurve(path,t),at=screen(p),angle=p.angle+(portrait?Math.PI/2:0);
+          const gap=Math.abs(Math.sin(angle))*half+Math.abs(Math.cos(angle))*22+14;
+          for(const sign of [-1,1]){
+            const x=at.x-sign*Math.sin(angle)*gap,y=at.y+sign*Math.cos(angle)*gap;
+            if(x<half||y<48||x>canvas.clientWidth-half||y>canvas.clientHeight-72)continue;
+            if(stations.some(q=>Math.abs(x-q.x)<half+32&&Math.abs(y-q.y)<69))continue;
+            if(rails.some(q=>Math.abs(x-q.x)<half+5&&Math.abs(y-q.y)<27))continue;
+            if(taken.some(q=>Math.abs(x-q.x)<half+q.half&&Math.abs(y-q.y)<40))continue;
+            tag={x,y,half};break search;
+          }
+        }
+      }
+      el.hidden=!tag;
+      if(tag){
+        taken.push(tag);
+        el.style.transform="translate("+Math.round(tag.x)+"px,"+Math.round(tag.y)+"px) translate(-50%,-50%)";
+      }
+    }
+  }
   function loop(time){
-    if(!canvas.closest(".view3d")&&time-last>=(ui.reduce?80:ui.low?33:ui.speed||ui.pointer||ui.pendingLine||ui.draft?14:48)&&!document.hidden){render(time);last=time;}
+    if(!canvas.closest(".view3d")&&time-last>=(ui.reduce?80:ui.low?33:ui.speed||ui.pointer||ui.haul||ui.pendingLine||ui.draft?14:48)&&!document.hidden){render(time);last=time;}
     raf=requestAnimationFrame(loop);
   }
   raf=requestAnimationFrame(loop);

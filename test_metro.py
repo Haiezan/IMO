@@ -87,6 +87,45 @@ class Simulation(unittest.TestCase):
         self.assertIsNone(net.Routes(s).plan(0,1))
         self.assertIsNotNone(net.Routes(s).plan(0,2))
 
+    def test_fleet_drag_preserves_passengers_and_active_dispatch(self):
+        s = city.new_city(dict(mode="tutorial"), 47)
+        s["wait"] = [[0,1,15,0,0,0,0,0,0]]
+        s.update(fleet=4, cars=8)
+        net.edit(s, dict(action="line", stops=[0,1], cars=2))
+        net.move(s, net.Routes(s))
+        first = s["lines"][0]["trains"][0]
+        self.assertEqual(sum(g[2] for g in first["riders"]), 15)
+        prior = json.loads(json.dumps(first))
+        net.edit(s, dict(action="line", id=1, stops=[0,1], count=2, cars=2))
+        self.assertEqual(s["lines"][0]["trains"], [prior])
+        self.assertEqual((s["fleet"], s["cars"]), (2,6))
+        net.edit(s, dict(action="line", id=1, stops=[0,1], count=2, cars=1))
+        self.assertEqual((s["fleet"], s["cars"]), (2,8))
+        self.assertEqual(sum(g[2] for g in first["riders"]), 8)
+        self.assertEqual(sum(g[2] for g in s["wait"]), 7)
+        self.assertEqual(first["left"], prior["left"])
+        self.assertIsNot(first["riders"][0][9], s["wait"][0][9])
+        net.edit(s, dict(action="line", id=1, stops=[0,1], count=1, recall=0))
+        self.assertFalse(s["lines"][0]["trains"])
+        self.assertEqual((s["fleet"], s["cars"]), (3,8))
+        self.assertEqual(sum(g[2] for g in s["wait"]), 15)
+        sim.tick(s)
+        self.assertEqual(len(s["lines"][0]["trains"]), 1)
+
+    def test_recall_keeps_other_train_and_rejects_stale_indices(self):
+        s = city.new_city(dict(mode="tutorial"), 49)
+        net.edit(s, dict(action="line", stops=[0,1], count=2, gap=2))
+        for _ in range(4):
+            sim.tick(s)
+        second = s["lines"][0]["trains"][1]
+        before = json.dumps(s)
+        for invalid in (False, -1, 2, "0"):
+            with self.assertRaises(Rule):
+                net.build_line(s, dict(id=1, stops=[0,1], gap=2, count=1, recall=invalid))
+            self.assertEqual(json.dumps(s), before)
+        net.edit(s, dict(action="line", id=1, stops=[0,1], gap=2, count=1, recall=0))
+        self.assertEqual(s["lines"][0]["trains"], [second])
+
     def test_crossing_and_budget(self):
         s = city.new_city(dict(mode="challenge",level=4),31)
         t = json.loads(json.dumps(s))

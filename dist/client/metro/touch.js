@@ -1,8 +1,10 @@
-import {distance} from "./plan.js?v=20261217-city2";
-import {aim,begin,ends,hitTrack} from "./direct.js?v=20261218-direct1";
+import {distance} from "./plan.js?v=20261218-rail1";
+import {aim,begin,ends,hitTrack} from "./direct.js?v=20261218-rail1";
+
+import {depotControls} from "./depot.js?v=20261218-rail1";
 
 export function gestures(canvas,ui,map,act){
-  const points=new Map();
+  const points=new Map(),depot=depotControls(canvas,ui,map,act);
   let start,node,hit,drag,pinch,timer,held,center,stroke;
   const nearest=(p,r=23)=>{
     let best=Math.max(21,r/map.scale()),id=null;
@@ -13,7 +15,13 @@ export function gestures(canvas,ui,map,act){
     const i=nearest(p);
     if(i!==null||ui.draft||ui.placing||ui.river||ui.s.end)return [i,null];
     const cap=ends(ui.s,map.scale(),ui.selected).find(h=>distance(p,h)*map.scale()<19);
-    return cap?[cap.node,cap]:[null,hitTrack(ui.s,p,map.scale(),ui.selected)];
+    if(cap)return [cap.node,cap];
+    const track=hitTrack(ui.s,p,map.scale(),ui.selected);
+    if(track){
+      const vehicle=ui.vehicles?.filter(v=>v.id===track.line.id).sort((a,b)=>distance(a,p)-distance(b,p))[0];
+      if(vehicle&&distance(vehicle,p)<Math.max(18,12/map.scale()))track.vehicle=vehicle;
+    }
+    return [null,track];
   }
   const add=i=>{
     if(i===null||!ui.draft)return;
@@ -28,7 +36,7 @@ export function gestures(canvas,ui,map,act){
     return [(a.x+b.x)/2-r.left,(a.y+b.y)/2-r.top];
   };
   function reset(){
-    clearTimeout(timer);start=null;ui.pointer=null;stroke=null;
+    depot.clear();clearTimeout(timer);start=null;ui.pointer=null;stroke=null;
     if(ui.stroke){ui.stroke=null;act("hint");}
     if(ui.river)ui.path=[];
     canvas.style.cursor="";
@@ -80,7 +88,12 @@ export function gestures(canvas,ui,map,act){
       if(node===null)add(nearest(at));
     }else if(!ui.placing&&!ui.s.end&&(node!==null||hit)){
       if(!stroke)stroke=begin(ui.s,node,hit,ui.selected);
-      preview(at);
+      if(ui.haul){depot.clear();ui.stroke=null;}
+      if(hit?.vehicle&&nearest(at,29)!==null)preview(at);
+      else{
+        depot.back(e,hit);
+        if(ui.haul)ui.stroke=null;else preview(at);
+      }
     }else{ui.x+=p.x-old.x;ui.y+=p.y-old.y;canvas.style.cursor="grabbing";}
     drag=true;
   };
@@ -89,6 +102,9 @@ export function gestures(canvas,ui,map,act){
     if(!start||held||points.size)return;
     const p=map.world(e.clientX,e.clientY),i=nearest(p);
     if(stroke){
+      const back=depot.back(e,hit);
+      if(back){reset();act("direct",back);return;}
+      if(ui.haul&&hit?.vehicle&&nearest(p,29)===null){reset();return;}
       preview(p);
       const proposed=ui.stroke;reset();
       if(proposed.q)act("direct",proposed);
@@ -111,5 +127,5 @@ export function gestures(canvas,ui,map,act){
     e.preventDefault();if(!stroke)map.zoom(e.deltaY>0?.88:1.13,e.offsetX,e.offsetY);
   };
   ui.cancelStroke=reset;
-  return ()=>{clearTimeout(timer);canvas.removeEventListener("touchmove",blockScroll);};
+  return ()=>{depot.destroy();clearTimeout(timer);canvas.removeEventListener("touchmove",blockScroll);};
 }

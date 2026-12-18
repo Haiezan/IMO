@@ -1,4 +1,4 @@
-import {ink,colors,quote,names,symbols} from "./plan.js?v=20261217-city2";
+import {ink,colors,quote,names,symbols} from "./plan.js?v=20261218-rail1";
 export const button=(id,label,cls="",disabled=false)=>`<button type="button" data-m="${id}" class="${cls}" ${disabled?"disabled":""}>${label}</button>`;
 export const escape=value=>String(value).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
 export const star=n=>"★".repeat(n)+"☆".repeat(3-n);
@@ -38,7 +38,7 @@ export function mission(ui){
   const s=ui.s,i=s.info;
   if(s.mode==="tutorial"){
     const step=ui.draft&&!s.lesson?1:s.lesson;
-    return `<b>实习 ${Math.min(step+1,10)}/10</b>　${["点青松家园，看有多少人要去星湖中心","从 ● 家园拖到 ▲ 中心，松手通车","按 ▶ 发车，等第一批乘客到站","从中心的 ＋ 拖到南湾学校","点彩色线路，再点「＋ 列车」","从中心拖过商场、公园，在火车站松手","点两线共用的站，开通换乘","点家园扩容，让队伍不再拥挤","按 ▶ 运营，早高峰送达 6 人","连接六站，送达 12 人，完成评价","实习完成"][step]}`;
+    return `<b>实习 ${Math.min(step+1,10)}/10</b>　${["点青松家园，看有多少人要去星湖中心","从 ● 家园拖到 ▲ 中心，松手通车","按 ▶ 发车，等第一批乘客到站","从中心的 ＋ 拖到南湾学校","把底部「列车」拖到彩色线路上","从中心拖过商场、公园，在火车站松手","点两线共用的站，开通换乘","点家园扩容，让队伍不再拥挤","按 ▶ 运营，早高峰送达 6 人","连接六站，送达 12 人，完成评价","实习完成"][step]}`;
   }
   if(s.mode==="daily")return `今日快线 · 还剩 ${180-s.t} 秒 · ${i.score} 分`;
   if(s.mode==="extreme")return "极限挑战 · 不能拆线或删站，列车限购，留意临时停运";

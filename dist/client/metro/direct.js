@@ -1,4 +1,4 @@
-import {distance,curve,onCurve,pairs,quote} from "./plan.js?v=20261217-city2";
+import {distance,curve,onCurve,pairs,quote} from "./plan.js?v=20261218-rail1";
 
 export function proposal(s,old,first){
   if(old)return {...old,stops:[...old.stops],heights:[...old.heights],bridge:false};
@@ -14,7 +14,7 @@ export function ends(s,scale,selected){
     if(l.loop||selected&&selected!==l.id)continue;
     for(const front of [false,true]){
       const a=front?l.stops[0]:l.stops.at(-1),b=front?l.stops[1]:l.stops.at(-2);
-      const {p,x,y}=curve(s,l,a,b),angle=Math.atan2(p.y-y,p.x-x);
+      const p=onCurve(curve(s,l,a,b),0),angle=p.angle+Math.PI;
       const r=Math.max(37/scale,32);
       const h={x:p.x+r*Math.cos(angle),y:p.y+r*Math.sin(angle),line:l,node:a};
       if(s.places.some((q,i)=>i!==a&&distance(q,h)*scale<32)||result.some(q=>distance(q,h)*scale<26))continue;
@@ -29,13 +29,13 @@ function chord(p,a,b){
   const t=Math.min(1,Math.max(0,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1)));
   return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy);
 }
-export function hitTrack(s,p,scale,selected){
-  let best=Math.max(6,13/scale),hit=null;
+export function hitTrack(s,p,scale,selected,radius=13){
+  let best=Math.max(6,radius/scale),hit=null;
   for(const line of s.lines)for(const [index,[a,b]] of pairs(line).entries()){
     const c=curve(s,line,a,b);
     let prev=c.p;
-    for(let k=1;k<=10;k++){
-      const next=onCurve(c,k/10),d=chord(p,prev,next);
+    for(let k=1;k<c.samples.length;k++){
+      const next=c.samples[k],d=chord(p,prev,next);
       if(d<best||hit&&line.id===selected&&d<=best+.001){
         best=d;hit={line,index};
       }

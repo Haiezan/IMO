@@ -1,5 +1,5 @@
 import * as T from "../speed-chase/three.module.min.js";
-import {pairs,curve,onCurve,ink,water} from "./plan.js?v=20261217-city2";
+import {pairs,curve,onCurve,carPosition,ink,water} from "./plan.js?v=20261218-rail1";
 
 // Orthographic city model. World x/z are the exact planning coordinates.
 export function scene(host,ui,map){
@@ -109,20 +109,24 @@ export function scene(host,ui,map){
     let tracked=false;
     for(const {a,b,id,i,u} of map.positions(now)){
       const l=s.lines.find(r=>r.id===id);if(!l)continue;
-      const tag=id+":"+i,ha=floor(l,a),hb=floor(l,b);
-      if(layer!==2&&ha!==layer&&hb!==layer)continue;
-      let train=trains.get(tag);
-      if(!train){
-        train=new T.Group();moving.add(train);trains.set(tag,train);
-        block(train,0,0,0,30,10,11,0xffffff,true);
-        block(train,0,1,0,24,5,12,0x234661);
-        block(train,12,6,0,6,3,8,0xffbc47,true);
+      const dir=s.trains.find(t=>t.line===id&&t.number===i+1)?.direction||1;
+      for(let j=0;j<l.cars;j++){
+        const p=carPosition(s,l,a,b,dir,u,j);
+        if(!p)continue;
+        const tag=id+":"+i+":"+j,ha=floor(l,p.a),hb=floor(l,p.b);
+        if(layer!==2&&ha!==layer&&hb!==layer)continue;
+        let train=trains.get(tag);
+        if(!train){
+          train=new T.Group();moving.add(train);trains.set(tag,train);
+          block(train,0,0,0,30,10,11,0xffffff,true);
+          block(train,0,1,0,24,5,12,0x234661);
+          if(!j)block(train,12,6,0,6,3,8,0xffbc47,true);
+        }
+        train.visible=true;
+        train.position.set(p.x,18+32*(ha+(hb-ha)*p.fraction),p.y);
+        train.rotation.y=-p.angle;
+        if(follow&&!tracked){center.copy(train.position);tracked=true;}
       }
-      train.visible=true;
-      const p=onCurve(curve(s,l,a,b),u);
-      train.position.set(p.x,18+32*(ha+(hb-ha)*u),p.y);
-      train.rotation.y=-p.angle;
-      if(follow&&!tracked){center.copy(train.position);tracked=true;}
     }
     const half=Math.max(450,600*h/w)/zoom;
     camera.top=half;camera.bottom=-half;camera.right=half*w/h;camera.left=-camera.right;camera.updateProjectionMatrix();

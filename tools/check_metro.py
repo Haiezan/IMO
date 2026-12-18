@@ -107,6 +107,25 @@ def check(browser, base, token, args, width, height):
         def mid():
             return tuple((a+b)/2 for a,b in zip(xy_for(0),xy_for(1)))
 
+        def tile(attr, field):
+            locator=page.locator(f'[data-{attr}="{field}"]')
+            expect(locator).to_be_visible()
+            r=locator.bounding_box()
+            return (r["x"]+r["width"]/2, r["y"]+r["height"]/2)
+
+        def fleet_drag(start,end,label,preview=None):
+            pointer("Start",start)
+            for j in range(1,9):
+                pointer("Move",tuple(a+(b-a)*j/8 for a,b in zip(start,end)))
+            expect(page.locator(".mc-hint")).to_contain_text(label)
+            if preview:
+                snap(preview)
+            with page.expect_response(command("line")) as result:
+                pointer("End",end)
+            city=result.value.json()["city"]
+            page.wait_for_timeout(160)
+            return city
+
         if direct:
             station(0)
             expect(page.locator(".mc-task")).to_contain_text("2/10")
@@ -133,6 +152,23 @@ def check(browser, base, token, args, width, height):
             assert line["t"] == 0
             page.wait_for_timeout(150)
             snap("direct")
+            trains=tile("stock","count")
+            cars=tile("stock","cars")
+            two=fleet_drag(trains,mid(),"分配 1 列","dispatch")
+            assert two["lines"][0]["count"]==2 and two["fleet"]==line["fleet"]-1
+            long=fleet_drag(cars,mid(),"分配 2 节")
+            assert long["lines"][0]["cars"]==2 and long["cars"]==line["cars"]-2
+            snap("fleet")
+            short=fleet_drag(tile("recall","cars"),cars,"收回 2 节","recall")
+            assert short["lines"][0]["cars"]==1 and short["cars"]==line["cars"]
+            single=fleet_drag(tile("recall","count"),trains,"收回 1 列")
+            assert single["fleet"]==line["fleet"] and single["t"]==line["t"]
+            assert single["cash"]==long["cash"] and single["lines"][0]["count"]==1
+            pointer("Start",mid())
+            pointer("Move",trains)
+            expect(page.locator(".mc-hint")).to_contain_text("至少保留")
+            pointer("End",trains)
+            expect(page.locator(".mc-toast")).to_contain_text("至少保留")
         else:
             click("newLine")
             station(0)
@@ -162,10 +198,13 @@ def check(browser, base, token, args, width, height):
             extended=stroke(handle,xy_for(2),"延长")
             assert extended["lines"][0]["stops"]==[0,1,2]
             expect(page.locator(".mc-task")).to_contain_text("5/10")
-            if touch:
-                page.touchscreen.tap(*mid())
-            else:
-                page.mouse.click(*mid())
+            # The bent first segment no longer passes through the chord midpoint.
+            point=page.evaluate("""async city=>{
+                const {curve,onCurve}=await import('/metro/plan.js?v=20261218-rail1');
+                return onCurve(curve(city,city.lines[0],0,1),.5);
+            }""",extended)
+            data["places"].append(point)
+            station(-1)
             expect(page.locator(".mc-build")).to_contain_text("列车")
             page.wait_for_timeout(150)
             snap("quick")
@@ -310,6 +349,39 @@ def check(browser, base, token, args, width, height):
             page.fill("#mc-q0","3")
             click("answer:0")
             expect(page.locator(".mc-toast")).to_contain_text("回答正确")
+            click("tools")
+            click("edit:1")
+            page.locator('[data-field="loop"]').uncheck()
+            click("drop:1")
+            page.locator('[data-field="count"]').select_option("2")
+            page.locator('[data-field="cars"]').select_option("2")
+            click("commit")
+            expect(page.locator(".mc-build")).to_be_hidden()
+            with page.expect_response(command("clock")):
+                click("speed:1")
+            page.wait_for_timeout(3250)
+            with page.expect_response(lambda r:command("clock")(r) and not r.request.post_data_json["speed"]) as pause:
+                click("speed:0")
+            paused=pause.value.json()
+            page.wait_for_timeout(200)
+            snap("bodies")
+            _,idx,a,b,t,*_=paused["frames"][-1][0]
+            assert (idx,a,b)==(0,0,1)
+            u=3.125*t*t if t<.2 else 1-3.125*(1-t)**2 if t>.8 else (t-.1)*1.25
+            def body(j):
+                p,q=data["places"][:2]
+                along=u-j*37/math.hypot(p["x"]-q["x"],p["y"]-q["y"])
+                return tuple(x+(y-x)*along for x,y in zip(xy_for(0),xy_for(1)))
+            short=fleet_drag(body(1),tile("stock","cars"),"收回 2 节")
+            assert short["lines"][0]["cars"]==1 and len(short["trains"])==1
+            with page.expect_response(command("clock")):
+                click("speed:1")
+            with page.expect_request(lambda r:r.url.endswith("/api/game") and r.post_data_json.get("action")=="line") as sent:
+                one=fleet_drag(body(0),tile("stock","count"),"收回 1 列")
+            assert sent.value.post_data_json["recall"]==0 and one["lines"][0]["count"]==1
+            with page.expect_response(lambda r:command("clock")(r) and not r.request.post_data_json["speed"]):
+                click("speed:0")
+            page.wait_for_timeout(180)
             click("menu")
             click("archive")
             i=saved_slot

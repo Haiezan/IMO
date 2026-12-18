@@ -1,9 +1,11 @@
-import {ink,quote,names} from "./plan.js?v=20261217-city2";
-import {createMap} from "./map.js?v=20261218-direct1";
-import {gestures} from "./touch.js?v=20261218-direct1";
-import {button,escape,home,library,inspector,mission,report} from "./panels.js?v=20261218-direct1";
+import {ink,quote,names} from "./plan.js?v=20261218-rail1";
+import {createMap} from "./map.js?v=20261218-rail1";
+import {gestures} from "./touch.js?v=20261218-rail1";
+import {button,escape,home,library,inspector,mission,report} from "./panels.js?v=20261218-rail1";
 
-import {proposal} from "./direct.js?v=20261218-direct1";
+import {proposal} from "./direct.js?v=20261218-rail1";
+
+import {depotMarkup,syncDepot} from "./depot.js?v=20261218-rail1";
 
 const layers=["城市地图","简约线路","客流热力","客流方向","车站拥堵","交通覆盖","列车载客","平均等待","人口密度","换乘压力"];
 const titles={challenge:"关卡挑战",city:"城市挑战",sandbox:"自由沙盒",archive:"城市存档",medals:"规划师手册",board:"运营榜单"};
@@ -60,7 +62,7 @@ window.mountMetro=function(box,host){
     loading3d=true;
     const owner=ui;
     try{
-      const {scene}=await import("./scene.js?v=20261217-city2");
+      const {scene}=await import("./scene.js?v=20261218-rail1");
       if(owner!==ui||!alive)return;
       const wrap=document.createElement("div");
       wrap.className="mc-scene";$(".mc-world").append(wrap);
@@ -208,14 +210,14 @@ window.mountMetro=function(box,host){
       <div class="mc-space" data-view="map">
         <aside class="mc-tools"></aside>
         <div class="mc-world"><canvas aria-label="地铁规划地图"></canvas>
-          <div class="mc-task"></div><div class="mc-hint" hidden></div>
+          <div class="mc-allocated"></div><div class="mc-task"></div><div class="mc-hint" hidden></div>
           <div class="mc-views"><select aria-label="地图图层">${layers.map((l,i)=>`<option value="${i}">${l}</option>`).join("")}</select>
           ${button("theme","◐")}${button("out","−")}${button("reset","定位")}${button("in","＋")}${button("focus","沉浸")}</div>
           <div class="mc-build"></div>
         </div>
         <aside class="mc-info"></aside></div>
       <div class="mc-foot"><div class="mc-res"></div><div class="mc-event"></div>
-        <div class="mc-mobile">${button("tools","线路")}${button("newLine","画线","primary")}${button("details","详情")}${button("research","研发")}</div>
+        ${depotMarkup()}<div class="mc-mobile">${button("tools","线路")}${button("newLine","画线","primary")}${button("details","详情")}${button("research","研发")}</div>
         ${button("report","运营报告","mc-wide")}</div>
     </div>`;
     map=createMap($("canvas"),ui);release=gestures($("canvas"),ui,map,gesture);
@@ -232,7 +234,8 @@ window.mountMetro=function(box,host){
     const selected=s.lines.find(l=>l.id===ui.selected);
     $(".mc-task").innerHTML=d?(d.stops.length<2?"依次点选车站，或拖过多个站点":(quote(s,d,libraryData.modes).error||d.stops.length+" 站 · 点首站闭环，拖动站点可替换")):
       selected?"拖动 ＋ 延长，拖起线段插站 · 点空白退出":mission(ui);
-    $(".mc-res").innerHTML=(s.mode==="sandbox"?"资源 ∞":`线 ${s.lines.length}/${s.maxLines} · 列车 ${s.fleet} · 车厢 ${s.cars} · 桥 ${s.bridges} · 技术 ${s.tech}`)+
+    syncDepot($(".mc-stage"),ui);
+    $(".mc-res").innerHTML=(s.mode==="sandbox"?"资源 ∞":`线 ${s.lines.length}/${s.maxLines} · 桥 ${s.bridges} · 技术 ${s.tech}`)+
       (!d&&!s.end?(s.canUndo?button("undoBuild","撤回施工"):s.canRedo?button("redoBuild","恢复施工"):""):"");
     const highlight=s.mode==="tutorial"&&s.lesson<6;
     update(".mc-tools",`<h3>线路调度</h3>${button("newLine","＋ 新建线路","row primary"+(highlight&&s.lesson!==2?" glow":""),!!d)}
@@ -245,7 +248,7 @@ window.mountMetro=function(box,host){
     const e=s.notice||s.event;
     const target=e?(["暴雨限速","线路维修","列车故障","临时停运"].includes(e.name)?e.line+" 号线 · ":e.name==="车站关闭"?s.places[e.stop].name+" · ":""):"";
     $(".mc-event").textContent=s.end?"本局已结束":e?(s.notice?(s.nextEvent-s.t)+" 秒后 · ":"进行中 · ")+target+e.name:
-      s.places.some(p=>p.jam>0)?"拥堵警报 · 查看站点负荷":ui.speed?"运营中 · "+(60-s.t%60)+" 秒后补贴":!s.lines.length?"拖过车站，松手建线":"拖 ＋ 延长 · 拖线插站 · ▶ 运营";
+      s.places.some(p=>p.jam>0)?"拥堵警报 · 查看站点负荷":ui.speed?"运营中 · "+(60-s.t%60)+" 秒后补贴":!s.lines.length?"拖过车站，松手建线":"拖车上线路 · 拖回底部回收";
     const build=$(".mc-build");
     build.hidden=!d&&!ui.placing&&!ui.river&&!selected;
     if(selected){
@@ -272,6 +275,8 @@ window.mountMetro=function(box,host){
     if(undo.length>=80)undo.shift();undo.push(structuredClone(ui.draft));redo=[];fn(ui.draft);refresh();
   }
   function gesture(action,value){
+    if(action==="undock"){drawer("");return;}
+    if(action==="tip"){toast(value);return;}
     if(action==="touch"){$(".mc-toast").hidden=true;return;}
     if(action==="hint"){
       const el=$(".mc-hint");el.hidden=!value;
@@ -393,7 +398,7 @@ window.mountMetro=function(box,host){
       ["reduce","low","pattern"].map((k,j)=>button(k,(ui[k]?"✓ ":"")+["减少动效","低画质","色弱线型"][j])).join("")+
       (ui.s.mode==="sandbox"&&!d?button("river","绘制河流","",!!ui.s.lines.length)+'<select id="mc-event">'+libraryData.events.map(e=>'<option>'+e+'</option>').join("")+'</select>'+button("event","安排事件"):"")+
       button("music",music?"关闭音乐":"打开音乐")+button("guide","怎么玩")+button("full","全屏切换")+button("sound",muted?"打开音效":"关闭音效")+button("export","导出线路图")+button("share","分享网络")+button("finish","结束本局","danger"));return;}
-    if(id==="guide"){pause();show("调度手册",`<p>从站点拖过多个站，松手建线。拖线头的 ＋ 延长，拖回相邻站缩短，接到另一端闭环。拖彩色线段到站点可插站，点线可加车。空白处松手取消，空白起拖平移，双指缩放。</p><p>从已有端点另开线路，可先点「画线」，依次点站后点「通车」。点「方案」调整细节，拖动草案节点到另一站可替换。改线会让列车上的乘客回到上一站等车。</p>
+    if(id==="guide"){pause();show("调度手册",`<p>从站点拖过多个站，松手建线。拖线头的 ＋ 延长，拖回相邻站缩短，接到另一端闭环。拖彩色线段到站点可插站，点线可加车。空白处松手取消，空白起拖平移，双指缩放。</p><p>底部列车和车厢可拖到线路上。将车头、车厢或线路旁的图标拖回底部回收，也可把线段拖到对应库存。每条线至少一列，每列至少一节。全线统一编组，加挂一次每列用一节。回收返还车辆，不退施工费。满载缩编时超出座位的乘客返回上一站。</p><p>从已有端点另开线路，可先点「画线」，依次点站后点「通车」。点「方案」调整细节，拖动草案节点到另一站可替换。改线会让列车上的乘客回到上一站等车。</p>
     <p>站旁数字是排队人数，小图形代表主要目的地。红环持续 12 秒会损失满意度。两线经过同一站后还要点站开通换乘。高峰加密会缩短始发间隔，编组决定容量。</p>
     <p>每送达一人收入 6，每 60 秒发补贴和工程资源。双线交叉没有站台，不能换乘。建站 60，隧道 175，列车投运 115，库存用尽后加购 120。</p>`+library("medals",libraryData));return;}
     if(id==="report"){pause();showReport();return;}
@@ -424,7 +429,7 @@ window.mountMetro=function(box,host){
   root.addEventListener("park-limit",()=>{ui.speed=0;root.dataset.playing="false";show("今日游戏时间已用完",button("menu","返回选城"));});
   function keys(e){
     if(!ui.s||dialog.open||e.target.matches("input,select,textarea")||e.repeat)return;
-    if(ui.stroke){if(e.key==="Escape")ui.cancelStroke();return;}
+    if(ui.haul||ui.stroke){if(e.key==="Escape")ui.cancelStroke();return;}
     if(e.code==="Space"){e.preventDefault();speed(ui.speed?0:1);}
     if(e.key==="Escape")gesture("cancel");
     if(!ui.draft&&(e.ctrlKey||e.metaKey)&&["KeyZ","KeyY"].includes(e.code)){e.preventDefault();$("[data-m="+(e.code==="KeyZ"?"undoBuild":"redoBuild")+"]")?.click();}

@@ -80,3 +80,53 @@ test("same quote and rejection on a direct stroke with insufficient funds",()=>{
   assert.equal(q.cost,180);
   assert.equal(q.error,"预算不足");
 });
+
+import {curve,onCurve,carPosition,distance} from "../dist/client/metro/plan.js";
+import {fleetEdit} from "../dist/client/metro/depot.js";
+
+test("curves pass through stations with continuous headings, including the loop seam",()=>{
+  const s=setup([0,1,2,3]),l=s.lines[0];
+  l.loop=true;
+  Object.assign(s.places[2],{x:100,y:180});
+  Object.assign(s.places[3],{x:-40,y:140});
+  for(let i=0;i<4;i++){
+    const a=i,b=(i+1)%4,c=(i+2)%4;
+    const path=curve(s,l,a,b),next=curve(s,l,b,c);
+    const end=onCurve(path,1),start=onCurve(next,0);
+    assert.ok(distance(s.places[b],end)<1e-8);
+    assert.ok(Math.cos(end.angle-start.angle)>.99999);
+    for(const t of [.1,.3,.55,.9]){
+      const p=onCurve(path,t);
+      assert.ok(distance(p,onCurve(curve(s,l,b,a),1-t))<1e-7);
+      assert.equal(hitTrack(s,p,3).index,i);
+    }
+  }
+  const car=carPosition(s,l,0,1,1,0,1);
+  assert.deepEqual([car.a,car.b],[3,0]);
+  assert.ok(distance(car,onCurve(curve(s,l,3,0),1-37/curve(s,l,3,0).length))<1e-7);
+});
+
+test("carriages trail the locomotive in either direction",()=>{
+  const s=setup([0,1]),l=s.lines[0];
+  assert.equal(carPosition(s,l,1,0,-1,.1,1),null);
+  assert.ok(Math.abs(carPosition(s,l,1,0,-1,.8,1).x-57)<1e-6);
+  assert.ok(Math.abs(carPosition(s,l,0,1,1,.8,1).x-43)<1e-6);
+});
+
+test("depot quotes whole-line costs and guards scarce stock and minimums",()=>{
+  const s=setup([0,1]),l=s.lines[0];
+  Object.assign(s,{mode:"tutorial",fleet:0,cash:600,cars:1});
+  assert.equal(fleetEdit(s,l,"count",1,modes).q.cost,235);
+  assert.ok(fleetEdit(s,l,"count",-1,modes).q.error);
+  assert.ok(fleetEdit(s,l,"cars",-1,modes).q.error);
+  l.count=2;
+  assert.match(fleetEdit(s,l,"cars",1,modes).q.error,/需要 2 节/);
+  s.cars=3;
+  assert.equal(fleetEdit(s,l,"cars",1,modes).q.cost,70);
+  l.cars=2;
+  const {d,q}=fleetEdit(s,l,"count",-1,modes,0);
+  assert.deepEqual([d.count,d.recall,q.cost,q.cars],[1,0,0,-1]);
+  assert.equal(l.count,2);
+  s.mode="extreme";
+  assert.ok(fleetEdit(s,l,"count",1,modes).q.error);
+});

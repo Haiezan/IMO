@@ -195,3 +195,39 @@ body:has(.mc-game){overflow:hidden}
  #park .mc-game .mc-build button{flex-direction:column;gap:0;padding:3px 5px}
  .mc-hint{font-size:12px;padding:7px 9px}
 }
+
+.mc-depot,.mc-allocated>div:not([hidden]){display:flex;gap:4px;align-items:center;border-radius:15px}
+.mc-depot{padding:3px;background:#e5f1ef;flex:none}
+#park .mc-game :is([data-stock],[data-recall]){touch-action:none;user-select:none;-webkit-touch-callout:none;cursor:grab;border:0;transition:none;transform:none}
+#park .mc-game [data-stock]{min-width:86px;padding:3px 9px;color:#086659;display:grid;grid-template-columns:32px auto;gap:0 7px;font-size:12px}
+#park .mc-game [data-stock] svg{grid-row:span 2}
+#park .mc-game [data-stock] b{font-size:16px;line-height:1}
+.mc-depot svg,.mc-allocated svg{pointer-events:none}
+.mc-allocated{position:absolute;inset:0;pointer-events:none}
+.mc-allocated>div{position:absolute;left:0;top:0;background:#fff;box-shadow:0 2px 7px #112b4940;pointer-events:auto;border:2px solid var(--route)}
+#park .mc-game [data-recall]{min-width:44px;min-height:44px;font-size:12px;padding:3px;gap:2px;color:#19394d}
+#park .mc-game [data-recall] svg{width:22px;color:var(--route)}
+.mc-vehicle{z-index:80;position:fixed;pointer-events:none;transform:translate(-50%,-125%);background:white;border:2px solid;border-radius:12px;padding:5px 9px;box-shadow:0 6px 16px #142f4340}
+.mc-vehicle svg{display:block}
+.mc-stage[data-haul] :is(.mc-allocated,.mc-build,.mc-views),.mc-stage.view3d :is(.mc-depot,.mc-allocated){visibility:hidden}
+.mc-stage[data-haul=return] .mc-depot{outline:2px dashed var(--teal);outline-offset:2px}
+#park .mc-game [data-drop=count] [data-stock=count],#park .mc-game [data-drop=cars] [data-stock=cars]{background:var(--teal);color:white}
+@media(max-width:1100px){
+ .mc-foot .mc-event{font-size:12px;max-width:180px}
+}
+@media(max-width:960px){
+ .mc-foot .mc-event{max-width:none}
+ .mc-foot .mc-res{min-width:180px}
+}
+@media(max-width:720px){
+ .mc-foot .mc-res{order:-1;flex-basis:100%;justify-content:center}
+ .mc-foot .mc-event{order:-2}
+ #park .mc-game [data-stock]{min-width:54px;grid-template-columns:auto auto;padding:3px;gap:1px 3px}
+ #park .mc-game [data-stock] svg{width:23px;grid-row:1;grid-column:span 2;justify-self:center}
+ #park .mc-game [data-stock] b{font-size:13px}
+ #park .mc-game .mc-foot .mc-mobile button{min-width:42px;padding:4px}
+}
+@media(max-width:360px){
+ #park .mc-game [data-stock]{min-width:44px}
+ #park .mc-game .mc-foot .mc-mobile button{min-width:38px}
+}

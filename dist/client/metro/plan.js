@@ -82,15 +82,89 @@ function lanes(s,a,b){
   }
   return layout.get(Math.min(a,b)*1000+Math.max(a,b))||[];
 }
-export function curve(s,l,a,b){
-  const p=s.places[a],q=s.places[b],dx=q.x-p.x,dy=q.y-p.y,d=Math.hypot(dx,dy)||1;
-  const shared=lanes(s,a,b);
-  const rank=shared.findIndex(r=>r.id===l.id);
-  const bend=rank<0?0:(rank-(shared.length-1)/2)*24*(a<b?1:-1);
-  return {p,q,x:(p.x+q.x)/2-dy*bend/d,y:(p.y+q.y)/2+dx*bend/d};
+
+// A bounded tangent bisects incoming and outgoing headings. Both adjoining
+// spans use it, including the closing seam on circular lines.
+function handle(s,l,a,b){
+  const p=s.places[a],q=s.places[b],d=distance(p,q)||1;
+  const j=l.stops.indexOf(a),n=l.stops.length;
+  const other=j+(l.stops[(j+1)%n]===b?-1:1);
+  const r=l.loop||other>=0&&other<n?s.places[l.stops[(other+n)%n]]:null;
+  if(!r||r===q)return {x:p.x+(q.x-p.x)/3,y:p.y+(q.y-p.y)/3};
+  const len=distance(r,p)||1;
+  let x=(q.x-p.x)/d+(p.x-r.x)/len,y=(q.y-p.y)/d+(p.y-r.y)/len;
+  if(Math.hypot(x,y)<1e-6){
+    const sign=l.stops[(j+1)%n]===b?1:-1;
+    x=(q.y-p.y)*sign;y=(p.x-q.x)*sign;
+  }
+  const k=Math.min(80,.31*Math.min(len,d))/Math.hypot(x,y);
+  return {x:p.x+x*k,y:p.y+y*k};
 }
-export function onCurve({p,q,x,y},t){
-  const k=1-t;
-  return {x:k*k*p.x+2*k*t*x+t*t*q.x,y:k*k*p.y+2*k*t*y+t*t*q.y,
-    angle:Math.atan2(k*(y-p.y)+t*(q.y-y),k*(x-p.x)+t*(q.x-x))};
+
+const geometry=new WeakMap();
+export function curve(s,l,a,b){
+  let cache=geometry.get(l);
+  const key=(l.loop?"r":"s")+l.stops.join(",");
+  if(!cache||cache.s!==s||cache.key!==key){
+    cache={s,key,paths:new Map()};geometry.set(l,cache);
+  }
+  const id=a*1000+b;
+  if(cache.paths.has(id))return cache.paths.get(id);
+  const p=s.places[a],q=s.places[b],dx=q.x-p.x,dy=q.y-p.y,d=distance(p,q)||1;
+  const first=a===b?p:handle(s,l,a,b),last=a===b?q:handle(s,l,b,a);
+  const shared=lanes(s,a,b),rank=shared.findIndex(r=>r.id===l.id);
+  const bend=rank<0?0:(rank-(shared.length-1)/2)*12*(a<b?1:-1);
+  const samples=[];
+  let length=0;
+  // The lane offset and its derivative vanish at both stations.
+  for(let i=0;i<=40;i++){
+    const t=i/40,k=1-t,shift=bend*16*k*k*t*t/d;
+    const x=k**3*p.x+3*k*k*t*first.x+3*k*t*t*last.x+t**3*q.x-dy*shift;
+    const y=k**3*p.y+3*k*k*t*first.y+3*k*t*t*last.y+t**3*q.y+dx*shift;
+    if(i)length+=distance(samples[i-1],{x,y});
+    const ds=bend*32*t*k*(1-2*t)/d;
+    const vx=3*(k*k*(first.x-p.x)+2*k*t*(last.x-first.x)+t*t*(q.x-last.x))-dy*ds;
+    const vy=3*(k*k*(first.y-p.y)+2*k*t*(last.y-first.y)+t*t*(q.y-last.y))+dx*ds;
+    samples.push({x,y,length,vx,vy});
+  }
+  const path={p,q,samples,length};
+  cache.paths.set(id,path);
+  return path;
+}
+
+// Interpolate by travelled distance, not the Bézier parameter.
+export function onCurve(path,t){
+  const {p,q,samples,length}=path;
+  if(!samples){
+    const {x,y}=path,k=1-t;
+    return {x:k*k*p.x+2*k*t*x+t*t*q.x,y:k*k*p.y+2*k*t*y+t*t*q.y,
+      angle:Math.atan2(k*(y-p.y)+t*(q.y-y),k*(x-p.x)+t*(q.x-x))};
+  }
+  const at=Math.max(0,Math.min(1,t))*length;
+  let lo=0,hi=samples.length-1;
+  while(hi-lo>1){
+    const mid=(hi+lo)>>1;
+    if(samples[mid].length<at)lo=mid;else hi=mid;
+  }
+  const a=samples[lo],b=samples[hi],u=(at-a.length)/(b.length-a.length||1);
+  return {x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,angle:Math.atan2(a.vy+(b.vy-a.vy)*u,a.vx+(b.vx-a.vx)*u)};
+}
+
+// Each car follows the rail, including through previous stations and a loop seam.
+// Cars beyond a terminus emerge progressively from the departure platform.
+export function carPosition(s,l,a,b,direction,u,j){
+  const stops=l.stops,n=stops.length;
+  let along=curve(s,l,a,b).length*u-j*37;
+  const diff=stops.indexOf(b)-stops.indexOf(a);
+  const dir=a===b?direction:diff===1||l.loop&&diff===1-n?1:-1;
+  for(let i=0;i<n;i++){
+    if(along>=0){
+      const path=curve(s,l,a,b),fraction=along/(path.length||1);
+      return {...onCurve(path,fraction),a,b,fraction};
+    }
+    const prev=stops.indexOf(a)-dir;
+    if(!l.loop&&(prev<0||prev>=n))break;
+    b=a;a=stops[(prev+n)%n];along+=curve(s,l,a,b).length;
+  }
+  return null;
 }

@@ -51,13 +51,44 @@ def ticket(g):
     return g[9]
 
 
+def unload(s, train, seats=0):
+    """Keep seated groups aboard. Return only displaced passengers to the platform."""
+    kept = []
+    for g in train["riders"]:
+        ticket(g)
+        n = min(g[2], seats)
+        if n < g[2]:
+            waiting = g[:10]
+            waiting[0], waiting[2], waiting[4] = train["at"], g[2]-n, s["t"]
+            waiting[7], waiting[8], waiting[9] = 0, s["t"]+1, dict(g[9])
+            s["wait"].append(waiting)
+        if n:
+            g[2] = n
+            seats -= n
+            kept.append(g)
+    train["riders"] = kept
+
+
 def evacuate(s, line):
     for train in line["trains"]:
-        for g in train["riders"]:
-            ticket(g)
-            g[0], g[4], g[7], g[8] = train["at"], s["t"], 0, s["t"]+1
-            s["wait"].append(g[:10])
+        unload(s, train)
     line["trains"] = []
+
+
+def resize_fleet(s, old, line, recall):
+    # Dispatches still awaiting their first departure are recalled first unless
+    # the player explicitly picked a moving train. The schedule stays in force.
+    for key in ("launch", "last", "reserve", "busyStart", "crowd"):
+        if key in old:
+            line[key] = old[key]
+    trains = line["trains"] = old["trains"][:]
+    if recall is not None:
+        unload(s, trains.pop(recall))
+    while len(trains) > line["count"]:
+        unload(s, trains.pop())
+    if line["cars"] < old["cars"]:
+        for train in trains:
+            unload(s, train, capacity(line))
 
 
 def station(s, d):
@@ -163,13 +194,22 @@ def build_line(s, d):
     cost += 100 if line["express"] and not (old and old["express"]) else 0
     # Fleet is a pool of prepaid vehicles. Extra trains are purchased when the pool is empty.
     cost += max(0, extra-s["fleet"])*120
+    resize = old and (extra or cars) and all(old[key] == line[key] for key in
+        ("mode", "stops", "heights", "loop", "express", "gap", "speed", "peak"))
+    recall = d.get("recall")
+    if recall is not None:
+        require(resize and extra == -1 and type(recall) is int and 0 <= recall < len(old["trains"]),
+                "车辆已变更，请重新选择。")
     pay(s, cost, bridges=bridges, cars=cars, tech=tech, fleet=min(extra, s["fleet"]))
     if old:
         if s["mode"]!="sandbox":
             # A retained bridge requires the same pair, mode and elevation.
             retained=sum(k in old["bridges"] and tuple(k) in original and all(depth[j]==prev[j] for j in k) for k in line["bridges"])
             s["bridges"] += len(old["bridges"])-retained
-        evacuate(s, old)
+        if resize:
+            resize_fleet(s, old, line, recall)
+        else:
+            evacuate(s, old)
         s["lines"][s["lines"].index(old)] = line
     else:
         s["nextId"] += 1

@@ -1,5 +1,13 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 18 日 · 地铁大亨车辆调度
+
+家庭站 `20261218-rail1` 从 `/#metro` 进入。[拖动分配、回收和曲线说明](games/metro-city.md)及[验收记录](games/metro-city-tests.md)。本次更新 11 个前端文件和 `metro_network.py`，入口和加载器在原站版本上合并，未修改积分、权限、存档格式或表结构。
+
+发布目录为 `/opt/mathatlas/releases/metro-rail-20261218-01`，含 `git-commit`、`manifest.json`、`site-change.diff`、`app.before`、`candidate` 和私有快照。完成切换与回退演练，停服后备份并校验 SQLite 和画室。部署后 165 张表行数无变化，完整性、外键、服务、登录、接口权限和 10 个公开资源摘要通过核验。线上程序用临时测试库通过 22 项测试。
+
+进入该目录运行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核验。确认仍为本版且没有活跃对局、画室任务或待识别中的答卷时，将 `verify` 换成 `rollback`。脚本会先备份当前数据，再恢复程序，保留最新学习记录和存档。
+
 ## 2026 年 12 月 18 日 · 地铁大亨地图操作
 
 家庭站 `20261218-direct1` 可从 `/#metro` 进入。支持直接拖动建线、延长、插站、缩短、闭环和点线加车。[使用说明](games/metro-city.md)和[测试记录](games/metro-city-tests.md)已更新。只更新 8 个前端文件，入口模板与加载器按正式站原文件合并版本号。无服务重启、数据库迁移和奖励变更。
