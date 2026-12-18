@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 18 日 · 地铁大亨列车方向和完整乘车提醒
+
+家庭站 `/#metro` 的 `20261218-turn1` 更新 `metro_network.py`、`metro_sim.py` 和地铁模块的 `audio.js`、`main.js`、`panels.js`。沿用原有存档表和积分规则。旧档按站序发车，无需迁移。见[操作说明](games/metro-city.md)与[验收记录](games/metro-city-tests.md)。
+
+发布目录为 `/opt/mathatlas/releases/metro-turn-20261218-02`，含 `git-commit`、`manifest.json`、`site-change.diff`、`app.before`、`candidate` 和私有备份。演练切换和回退后，空闲时停服联合备份 SQLite 与画室，核验原对局快照及 167 张表行数未变。执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核对当前程序。仍为本版且核验通过时，可在空闲时将 `verify` 换成 `rollback`，重新备份并恢复程序，保留新数据。回退后的旧程序仅支持原有单向环线。
+
 ## 2026 年 12 月 18 日 · 极限滑雪
 
 家庭站 `20261218-ski1` 由 `/#extreme-skiing` 进入。按正式站原文件合入入口和服务逻辑，保留站点脚本、语文练习保护与画室版本。新增 `ski_profiles`、`ski_runs` 和 `ski_history` 索引。沿用既有入园与限时规则，滑雪奖励只计入游戏内档案。[玩法、配置与验收记录](games/extreme-skiing.md)。

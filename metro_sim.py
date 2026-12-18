@@ -167,7 +167,7 @@ def destinations(riders):
 def view(s):
     result = {k:v for k,v in s.items() if k not in ("wait","lines","undo","redo")}
     result["lines"] = [{k:v for k,v in line.items() if k != "trains"} for line in s["lines"]]
-    result["trains"]=[dict(line=l["id"],number=j+1,at=tr["at"],to=tr["to"],direction=tr["direction"],
+    result["trains"]=[dict(line=l["id"],number=j+1,at=tr["at"],to=tr["to"],direction=tr["direction"],turn=tr.get("turn",False),
                            load=sum(g[2] for g in tr["riders"]),capacity=capacity(l),
                            destinations=destinations(tr["riders"]),
                            status="停站" if not tr["left"] else "进站" if tr["left"]==1 else "出发" if tr["left"]==tr["total"] else "运行")

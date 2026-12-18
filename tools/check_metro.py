@@ -185,7 +185,10 @@ def check(browser, base, token, args, width, height):
             long=fleet_drag(cars,mid(),"分配 2 节")
             assert long["lines"][0]["cars"]==2 and long["cars"]==line["cars"]-2
             snap("fleet")
-            short=fleet_drag(tile("recall","cars"),cars,"收回 2 节","recall")
+            # On narrow screens the map hides the two-icon handle when it
+            # would cover a station. Exercise direct track return there.
+            source=mid() if width==390 else tile("recall","cars")
+            short=fleet_drag(source,cars,"收回 2 节","recall")
             assert short["lines"][0]["cars"]==1 and short["cars"]==line["cars"]
             single=fleet_drag(tile("recall","count"),trains,"收回 1 列")
             assert single["fleet"]==line["fleet"] and single["t"]==line["t"]
@@ -511,6 +514,81 @@ def check(browser, base, token, args, width, height):
         context.close()
 
 
+def check_dispatch(browser,base,token,args):
+    """Exercise a real loop with both directions and a single-train change."""
+    context=browser.new_context(viewport={"width":768,"height":1024},has_touch=True)
+    context.add_cookies([dict(url=base,name=lan.COOKIE+"_student",value=token)])
+    page=context.new_page()
+    page.set_default_timeout(10000)
+    errors=[]
+    page.on("pageerror",lambda e:errors.append(str(e)))
+
+    def tap(name):
+        page.locator(f'[data-m="{name}"]:visible').first.tap()
+
+    def command(action):
+        return page.expect_response(lambda r:r.url.endswith("/api/game") and r.request.post_data_json.get("action")==action)
+
+    try:
+        page.goto(base+"/#metro")
+        tap("sandbox")
+        page.select_option("[name=terrain]","plain")
+        with command("new") as start:
+            tap("free")
+        data=start.value.json()["city"]
+        expect(page.locator(".mc-stage")).to_be_visible()
+        tap("newLine")
+        box=page.locator(".mc-world canvas").bounding_box()
+        w,h=box["width"],box["height"]
+        portrait=h>w*1.23
+        scale=min(w/660,h/1000) if portrait else min(w/1000,h/660)
+        for p in data["places"][:3]:
+            x,y=p["x"]-500,p["y"]-330
+            if portrait:
+                x,y=-y,x
+            page.touchscreen.tap(box["x"]+w/2+x*scale,box["y"]+h/2+y*scale)
+        tap("details")
+        page.check('[data-field="loop"]')
+        pick=page.locator("[data-dispatch]")
+        expect(pick).to_contain_text("逆时针")
+        pick.select_option("0")
+        expect(page.locator('[data-field="count"]')).to_have_value("2")
+        tap("flip:1")
+        expect(pick).to_have_value("1")
+        tap("flip:1")
+        expect(pick).to_have_value("0")
+        pick.scroll_into_view_if_needed()
+        if args.output:
+            args.output.mkdir(exist_ok=True,parents=True)
+            page.screenshot(path=str(args.output/"loop-directions.png"))
+        with command("line") as built:
+            tap("commit")
+        line=built.value.json()["city"]["lines"][0]
+        assert line["directions"]==[1,-1],line
+        expect(page.locator(".mc-build")).to_be_hidden()
+        tap("speed:1")
+        tap("details")
+        expect(page.locator('[data-m="train:1-2"]')).to_be_visible(timeout=15000)
+        tap("speed:0")
+        tap("train:1-2")
+        expect(page.locator('[data-m="turn"]')).to_contain_text("改为")
+        with command("turn") as changed:
+            tap("turn")
+        result=changed.value.json()["city"]
+        assert result["lines"][0]["directions"]==[1,1]
+        assert result["trains"][1]["direction"]==-1
+        expect(page.locator('[data-m="turn"]')).to_contain_text("取消换向")
+        if args.output:
+            page.screenshot(path=str(args.output/"train-direction.png"))
+        with command("turn") as undo:
+            tap("turn")
+        assert undo.value.json()["city"]["lines"][0]["directions"]==[1,-1]
+        assert not errors,errors
+        print("OK loop counter-running, individual reversal and cancellation",flush=True)
+    finally:
+        context.close()
+
+
 def check_ipad(browser, device, base, token, args):
     # Reproduce a missing Canvas API, then repeat with no memory for a backdrop.
     for no_background in (False, True):
@@ -591,12 +669,19 @@ if __name__=="__main__":
             with sync_playwright() as p:
                 browser=p.webkit.launch() if args.ipad or args.channel=="webkit" else p.chromium.launch(channel=args.channel)
                 if not args.ipad:
+                    check_dispatch(browser,"http://"+host,token,args)
+                    # The previous tab can still send a final park heartbeat.
+                    # Finish seeding each DB before exposing it to the handler.
+                    layouts=Path(folder)/"layouts.sqlite3"
+                    token=seed(lan,layouts)
+                    server.database=layouts
                     for width,height in [(1366,820),(1024,768),(768,1024),(390,844)]:
                         check(browser,"http://"+host,token,args,width,height)
                 if args.ipad or args.channel=="webkit":
                     # The full UI run already occupies five of the six save slots.
-                    server.database=Path(folder)/"ipad.sqlite3"
-                    token=seed(lan,server.database)
+                    ipad=Path(folder)/"ipad.sqlite3"
+                    token=seed(lan,ipad)
+                    server.database=ipad
                     check_ipad(browser,p.devices["iPad (gen 7)"],"http://"+host,token,args)
                 browser.close()
         finally:

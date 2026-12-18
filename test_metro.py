@@ -46,6 +46,69 @@ def plan(s):
 
 
 class Simulation(unittest.TestCase):
+    def test_loop_directions_route_and_board_both_ways(self):
+        s = city.new_city(dict(mode="tutorial"), 42)
+        s["wait"] = [[0,1,3,0,0,0,0,0,0],[0,2,4,0,0,0,0,0,0]]
+        spec = dict(action="line", stops=[0,1,2], loop=True, count=2, gap=2)
+        net.edit(s, dict(spec, directions=[1,-1]))
+        routes = net.Routes(s)
+        self.assertEqual(routes.plan(0,2)[:3],(0,1,2))
+        self.assertEqual(routes.plan(0,1)[:3],(0,1,1))
+        for t in range(1,4):
+            s["t"]=t
+            net.move(s,routes)
+        self.assertEqual([(tr["to"],tr["load"]) for tr in sim.view(s)["trains"]],[(1,3),(2,4)])
+        for t in range(4,30):
+            s["t"]=t
+            net.move(s,routes)
+        self.assertEqual(s["delivered"],7)
+        net.edit(s,dict(spec,id=1,directions=[-1,-1]))
+        self.assertEqual(net.Routes(s).plan(0,1)[:3],(0,1,2))
+        self.assertEqual(s["lines"][0]["stops"],[0,1,2])
+        del s["lines"][0]["directions"]
+        self.assertEqual(net.Routes(s).plan(0,2)[:3],(0,1,1))
+
+    def test_turn_at_station_keeps_train_and_passengers(self):
+        for loop in (True,False):
+            s = city.new_city(dict(mode="tutorial"), 55)
+            s["wait"] = [[0,2,6,0,0,0,0,0,0]]
+            net.edit(s,dict(action="line",stops=[0,1,2],loop=loop))
+            net.move(s,net.Routes(s))
+            tr=s["lines"][0]["trains"][0]
+            self.assertEqual(tr["riders"][0][2],6)
+            before=[s[k] for k in ("cash","fleet","cars")]
+            net.edit(s,dict(action="turn",id=1,number=1))
+            self.assertEqual([s[k] for k in ("cash","fleet","cars")],before)
+            self.assertEqual((tr["direction"],tr["to"]),(1,1))
+            s=json.loads(json.dumps(s))
+            routes=net.Routes(s)
+            tr=s["lines"][0]["trains"][0]
+            for _ in range(tr["left"]+1):
+                s["t"]+=1
+                net.move(s,routes)
+            self.assertEqual((tr["direction"],tr["at"],tr["to"]),(-1,1,0))
+            self.assertEqual(tr["riders"][0][2],6)
+            for _ in range(50):
+                s["t"]+=1
+                net.move(s,routes)
+            self.assertEqual(s["delivered"],6)
+
+    def test_dispatch_validation_recall_and_opposite_terminal(self):
+        s=city.new_city(dict(mode="tutorial"),49)
+        spec=dict(action="line",stops=[0,1],count=2,gap=2)
+        for bad in ([-1],[False,1],[1,0],None,["1",1]):
+            with self.assertRaises(Rule):
+                net.build_line(s,dict(spec,directions=bad))
+        net.edit(s,dict(spec,directions=[1,-1]))
+        for _ in range(4):
+            sim.tick(s)
+        self.assertEqual([tr["at"] for tr in s["lines"][0]["trains"]],[0,1])
+        for n in (0,1,3):
+            with self.assertRaises(Rule):
+                net.turn_train(s,dict(id=1,number=n))
+        net.edit(s,dict(spec,id=1,count=1,recall=0,directions=[1,-1]))
+        self.assertEqual(s["lines"][0]["directions"],[-1])
+
     def test_twelve_solvable_challenges_and_population_conservation(self):
         for lv in range(1,13):
             with self.subTest(level=lv):

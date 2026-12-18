@@ -78,6 +78,55 @@ export function passengerBoard(s){
     <div><h2>车上 ${onboard} 人</h2>${trainRows||"<p>暂无乘客</p>"}</div></div>`;
 }
 
+// Map coordinates grow downwards. The signed area determines the direction
+// of the drawn stop order, independent of where the loop starts.
+export function clockwise(s,l){
+  let area=0;
+  for(const [j,a] of l.stops.entries()){
+    const p=s.places[a],q=s.places[l.stops[(j+1)%l.stops.length]];
+    area+=p.x*q.y-q.x*p.y;
+  }
+  return Math.sign(area);
+}
+export function dispatchPlan(l){
+  return Array.from({length:l.count},(_,i)=>l.directions?.[i]??l.directions?.[0]??1);
+}
+function directionLabel(s,l,sign){
+  const cw=clockwise(s,l);
+  if(!cw)return sign===1?"按站序":"逆站序";
+  return sign===cw?"↻ 顺时针":"↺ 逆时针";
+}
+function dispatchControls(s,d){
+  if(d.stops.length<(d.loop?3:2))return "";
+  const plan=dispatchPlan(d),first=d.stops[0],last=d.stops.at(-1);
+  const name=a=>escape(s.places[a].name);
+  const label=sign=>d.loop?directionLabel(s,d,sign):name(sign>0?first:last)+"始发";
+  const option=(sign,text,chosen)=>`<option value="${sign}" ${chosen?"selected":""}>${text}</option>`;
+  const mixed=plan.some(n=>n!==plan[0]);
+  const alternate=mixed&&plan.every((n,i)=>n===(i%2?-1:1));
+  return `<h3>${d.loop?"环线方向":"始发方向"}</h3>
+    <select class="row" data-dispatch aria-label="发车方向">
+      ${[1,-1].map(sign=>option(sign,label(sign),!mixed&&sign===plan[0])).join("")}
+      ${option(0,d.loop?"双向交替 · 至少 2 列":"两端交替 · 至少 2 列",alternate)}
+      ${mixed&&!alternate?option("custom","逐列设置",true):""}
+    </select>
+    ${d.loop?`<p>${[1,-1].map(sign=>label(sign)+" · "+name(first)+" → "+name(sign===1?d.stops[1]:last)).join("<br>")}</p>`:"<p>到终点自动折返，始发端用于新发列车。</p>"}
+    ${d.count>1?`<small>点下方列车可单独切换方向</small>
+      ${plan.map((n,i)=>button("flip:"+i,`第 ${i+1} 列　${label(n)}`,"row")).join("")}`:""}`;
+}
+function trainControls(s,t){
+  const l=s.lines.find(l=>l.id===t.line);
+  if(!l.loop){
+    const stop=announcement(s,t)?.stop;
+    if(stop===l.stops[0]||stop===l.stops.at(-1))return "<small>终点站自动折返</small>";
+    return button("turn",t.turn?"取消折返":t.at===t.to?"本站折返":"下一停靠站折返","row");
+  }
+  const target=dispatchPlan(l)[t.number-1];
+  const pending=target!==t.direction;
+  return `<p>当前 ${directionLabel(s,l,t.direction)}${pending?" · 到站换向":""}</p>`+
+    button("turn",pending?"取消换向":"改为 "+directionLabel(s,l,-target),"row");
+}
+
 export function inspector(ui){
   const s=ui.s,i=s.info;
   if(ui.draft){
@@ -85,7 +134,8 @@ export function inspector(ui){
     const range=(k,label,max,min=1)=>`<label>${label}<select data-field="${k}">${Array.from({length:max-min+1},(_,j)=>`<option ${j+min===d[k]?"selected":""}>${j+min}</option>`).join("")}</select></label>`;
     const check=(k,label)=>`<label><input type="checkbox" data-field="${k}" ${d[k]?"checked":""}>${label}</label>`;
     return `<h3 style="color:${ink(d.color)}">${id} 号线 · ${d.stops.length} 站</h3><p>${button("details","‹ 回地图加站")}　点击站名移除。</p>
-    <div class="mc-stops">${d.stops.length>1?button("reverse","⇄ 反向"):""}${d.stops.map((a,j)=>button("drop:"+j,s.places[a].name+" ×")).join("")}</div>
+    <div class="mc-stops">${d.stops.length>1?button("reverse","倒排站序"):""}${d.stops.map((a,j)=>button("drop:"+j,s.places[a].name+" ×")).join("")}</div>
+    ${d.loop?dispatchControls(s,d):""}
     <div class="mc-form">
     <label>名称<input data-field="name" maxlength="12" placeholder="${id} 号线" value="${escape(d.name||"").replaceAll('"',"&quot;")}"></label>
     <label>颜色<select data-field="color" style="color:${ink(d.color)}">${colors.map((c,j)=>`<option value="${j+1}" style="color:${c}" ${d.color===j+1?"selected":""}>● ${["朱红","海蓝","松绿","紫藤","金橙","青碧","玫红","靛蓝","栗棕"][j]}</option>`).join("")}</select></label>
@@ -93,6 +143,7 @@ export function inspector(ui){
     <label>插站位置<select data-field="insert"><option value="-1">末尾</option>${d.stops.map((a,j)=>`<option value="${j}" ${d.insert===j?"selected":""}>${s.places[a].name}前</option>`).join("")}</select></label>
     ${range("count","列车",10)}${range("cars","编组",5)}${range("gap","间隔 / 秒",16,2)}${range("speed","速度",3)}
     ${check("loop","环线") }${check("express","大站快车")}${check("bridge","优先桥梁")}${check("peak","高峰加密")}</div>
+    ${d.loop?"":dispatchControls(s,d)}
     <details><summary>纵断面 · 逐站高度</summary>${d.stops.map((a,j)=>`<label>${s.places[a].name}<select data-height="${j}">${["地下二层","地下一层","地面","高架"].map((v,k)=>`<option value="${k-2}" ${d.heights[j]===k-2?"selected":""}>${v}</option>`).join("")}</select></label>`).join("")}</details>
     <small>快车隔站停，必停首末站、枢纽、机场和火车站。跨水不用桥时修隧道。</small>
     <p>每列 ${q.capacity} 人 · 约 ${q.time} 秒/圈<br>跨水 ${q.waterworks} · 穿山 ${q.hills} · 交叉 ${q.intersections}</p>
@@ -107,6 +158,7 @@ export function inspector(ui){
     if(t)return `<h3>${t.line} 号线 · 第 ${t.number} 列车</h3>
       <p>${call?escape(call.text)+" · "+t.status:"暂停服务"}</p>
       ${call&&ui.broadcast?button("reannounce","重听报站","row"):""}
+      ${call?trainControls(s,t):""}
       <h2>车上 ${t.load} / ${t.capacity} 人</h2>
       ${cabins(s,t)}
       <h3>乘客最终目的站</h3>${t.load?breakdown(s,t.destinations||[]):"<p>当前空车</p>"}

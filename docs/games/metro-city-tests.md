@@ -1,5 +1,13 @@
 # 地铁大亨 · 验收与性能记录
 
+## 2026-12-18 · 乘车提醒完整播放和列车方向
+
+`20261218-turn1` 的地铁脚本通过 `node --check`。运行 `node --test tools/test_metro_direct.mjs tools/test_metro_sound.mjs` 通过 26 项，`python -B -m unittest test_metro` 通过 27 项。覆盖双向环线分流、逆向单环、旧档默认方向、往返线两端发车、单列换向与存档恢复、乘客和车辆守恒、回收后的方向及无效指令。服务器候选程序与正式程序也分别用独立库跑过 27 项。
+
+`python -B tools/check_metro_sound.py --channel chrome` 在实际 Web Audio 音源上测试提醒期间暂停、连续两次选车。核对音源结束时间与录音时长，句末仅播放最后所选车次。另逐条试听五段提醒。Windows Playwright WebKit 不提供 Web Audio，已验证文字和开关，实体 iPad 未实测。
+
+`python -B tools/check_metro.py` 及 `--channel webkit` 使用隔离库和正式站资源组合，在 768×1024 下验证双向交替、逐列切换、第二列实际逆行以及换向申请与取消。1366×820、1024×768、768×1024、390×844 游戏流程及 WebKit 的 iPad 地图兼容检查通过。修复测试切库时旧页面心跳可能读到未建完的表的问题。部分手机地图为避让站点会隐藏双图标回收按钮，另在 390×844 下实测拖线段回车厢栏。乐园 `tools/check_park_ui.py` 回归通过。
+
 ## 2026-12-18 · 列车报站与乘车提醒
 
 `20261218-pa1` 只更新地铁静态文件。所有地铁脚本通过 `node --check`。`node --test tools/test_metro_direct.mjs tools/test_metro_sound.mjs` 通过 26 项，`python -B -m unittest test_metro` 在隔离副本中通过 24 项。覆盖快线、环线、终点折返、闭站、共站未开换乘、停运、故障、连续时钟更新、教学与报站互斥。另对两份新 MP3 解码，检查 66 段常用语音及 104 个名城站名的时长和信号峰值，站名与 18 张地图配置一致。

@@ -78,7 +78,7 @@ def evacuate(s, line):
 def resize_fleet(s, old, line, recall):
     # Dispatches still awaiting their first departure are recalled first unless
     # the player explicitly picked a moving train. The schedule stays in force.
-    for key in ("launch", "last", "reserve", "busyStart", "crowd"):
+    for key in ("launch", "last", "lastReverse", "reserve", "busyStart", "crowd"):
         if key in old:
             line[key] = old[key]
     trains = line["trains"] = old["trains"][:]
@@ -125,6 +125,24 @@ def station(s, d):
     else:
         require(not any(a in l["stops"] for l in s["lines"]), "请先在各线路中移除此站。")
         p.update(built=False, hub=False, jam=0, cap=24)
+
+
+def directions(line):
+    # Saves predating per-train dispatch ran all trains in stop order.
+    return line.get("directions") or [1]*line["count"]
+
+
+def turn_train(s, d):
+    line = find_line(s, d.get("id"))
+    index = integer(d.get("number"), 1, len(line["trains"])) - 1
+    train = line["trains"][index]
+    if line["loop"]:
+        plan = directions(line).copy()
+        plan[index] *= -1
+        line["directions"] = plan
+    else:
+        require(train["to"] not in (line["stops"][0], line["stops"][-1]), "终点站会自动折返。")
+        train["turn"] = not train.get("turn", False)
 
 
 def build_line(s, d):
@@ -194,12 +212,27 @@ def build_line(s, d):
     cost += 100 if line["express"] and not (old and old["express"]) else 0
     # Fleet is a pool of prepaid vehicles. Extra trains are purchased when the pool is empty.
     cost += max(0, extra-s["fleet"])*120
-    resize = old and (extra or cars) and all(old[key] == line[key] for key in
-        ("mode", "stops", "heights", "loop", "express", "gap", "speed", "peak"))
+    # Timetable and dispatch changes leave trains on the same track.
+    resize = old and all(old[key] == line[key] for key in
+        ("mode", "stops", "heights", "loop", "express", "speed"))
     recall = d.get("recall")
     if recall is not None:
         require(resize and extra == -1 and type(recall) is int and 0 <= recall < len(old["trains"]),
                 "车辆已变更，请重新选择。")
+    prior = directions(old) if old else []
+    plan = d.get("directions", prior)
+    require(isinstance(plan, list) and len(plan)<=10 and
+            all(type(sign) is int and sign in (-1,1) for sign in plan), "请选择列车方向。")
+    # A drag operation sends the previous plan with a new fleet size.
+    if plan == prior:
+        plan = prior.copy()
+        if recall is not None:
+            plan.pop(recall)
+        while len(plan) < line["count"]:
+            plan.append(plan[0] if plan else 1)
+        plan = plan[:line["count"]]
+    require(len(plan)==line["count"], "方向设置与列车数不符。")
+    line["directions"] = plan.copy()
     pay(s, cost, bridges=bridges, cars=cars, tech=tech, fleet=min(extra, s["fleet"]))
     if old:
         if s["mode"]!="sandbox":
@@ -223,6 +256,8 @@ def edit(s, d):
     action = d.get("action")
     if action == "line":
         build_line(s, d)
+    elif action == "turn":
+        turn_train(s,d)
     elif action == "remove":
         line = find_line(s, d.get("id"))
         evacuate(s, line)
@@ -280,16 +315,21 @@ class Routes:
             if suspended(s,line):
                 continue
             stops = service(s, line)
-            elapsed = 0
-            crowd = line.get("crowd", 0)
-            for a, b in pairs(line):
-                elapsed += duration(s, line, a, b)
-                if a in stops:
-                    elapsed += 1
-                self.graph.setdefault(a, []).append((b, lid, duration(s, line, a, b)))
-                if not line["loop"]:
-                    self.graph.setdefault(b, []).append((a, lid, duration(s, line, a, b)))
-            self.headway[lid] = max(interval(s, line), elapsed*(1 if line["loop"] else 2)/line["count"])/2+crowd*7
+            plan = directions(line)
+            sections = [(a,b,duration(s,line,a,b)) for a,b in pairs(line)]
+            cycle = sum(travel + int(a in stops) for a,b,travel in sections)
+            if not line["loop"]:
+                cycle *= 2
+            # An anticlockwise train does not reduce the clockwise wait.
+            for sign in (1,-1):
+                count = plan.count(sign) if line["loop"] else line["count"]
+                if not count:
+                    continue
+                wait = max(interval(s,line), cycle/count)/2 + line.get("crowd",0)*7
+                for a,b,travel in sections:
+                    start,end = (a,b) if sign==1 else (b,a)
+                    self.graph.setdefault(start, []).append((end,lid,travel))
+                    self.headway[start,lid,end] = wait
         self.served = {l["id"]: set(service(s, l)) for l in s["lines"] if not suspended(s,l)}
         self.boardable = set().union(*self.served.values())
 
@@ -322,7 +362,7 @@ class Routes:
                     continue
                 if (change or not path) and (i not in self.served[nxt] or closed(self.s, i)):
                     continue
-                wait = (self.headway[nxt]+((1 if 2 in self.s["research"] else 3) if lid else 0)) if change or not path else 0
+                wait = (self.headway[i,nxt,j]+((1 if 2 in self.s["research"] else 3) if lid else 0)) if change or not path else 0
                 heappush(queue, (cost+travel+wait+int(can_stop), j, nxt, path+((i, nxt, j),)))
         self.cache[key] = paths
         return paths
@@ -430,7 +470,9 @@ def move(s, routes):
                 line["reserve"]=0
         gap = interval(s, line)
         if len(trains) < line["count"] and (not trains or s["t"]-line["launch"] >= gap):
-            trains.append(dict(at=stops[0], to=stops[0], direction=1, left=0, total=1, riders=[]))
+            sign = directions(line)[len(trains)]
+            start = stops[0] if line["loop"] or sign==1 else stops[-1]
+            trains.append(dict(at=start, to=start, direction=sign, left=0, total=1, riders=[]))
             line["launch"] = s["t"]
         e = s["event"] or {}
         for i, tr in enumerate(trains):
@@ -448,17 +490,26 @@ def move(s, routes):
                     if line["loop"] or 15 not in s["research"] or tr["at"] not in (stops[0],stops[-1]):
                         continue
             idx = stops.index(tr["at"])
+            # Never reverse mid-section. The train completes its current leg
+            # and exchanges passengers before changing tracks.
             if not line["loop"] and idx in (0, len(stops)-1):
                 tr["direction"] = 1 if idx == 0 else -1
+                tr.pop("turn", None)
+            elif tr["at"] in routes.served[line["id"]] and not closed(s,tr["at"]):
+                if line["loop"]:
+                    tr["direction"] = directions(line)[i]
+                elif tr.pop("turn", False):
+                    tr["direction"] *= -1
             dest = stops[(idx+tr["direction"])%len(stops)]
             # Separate tracks for opposite directions. Reserve each directed section
             # until the leading train clears it, even during a breakdown.
             if any(other["left"] and other["at"] == tr["at"] and other["to"] == dest for other in trains):
                 continue
-            if idx == 0 and len(trains)>1 and s["t"]-line.get("last",-100)<gap:
-                continue
             if idx == 0:
-                line["last"] = s["t"]
+                stamp = "lastReverse" if tr["direction"]<0 else "last"
+                if len(trains)>1 and s["t"]-line.get(stamp,-100)<gap:
+                    continue
+                line[stamp] = s["t"]
             tr["to"] = dest
             if tr["at"] in routes.served[line["id"]] and not closed(s, tr["at"]):
                 board(s, line, tr, routes, queues)

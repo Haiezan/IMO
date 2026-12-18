@@ -28,7 +28,7 @@ OBSERVE = """()=>{
 
 RENDER = """async exportSample=>{
   const {instruments}=await import('/metro/score.js?v=20261218-sound1');
-  const {lessons}=await import('/metro/audio.js?v=20261218-pa1');
+  const {lessons}=await import('/metro/audio.js?v=20261218-turn1');
   const sr=24000;
   const ctx=new OfflineAudioContext(1,18*sr,sr);
   const band=instruments(ctx,{music:ctx.destination,ambience:ctx.destination,effects:ctx.destination});
@@ -70,7 +70,7 @@ RENDER = """async exportSample=>{
 
 # Keep the browser's real decoder and sources. Advance only the game's audio clock.
 DISPATCH = """async ()=>{
-  const {soundscape}=await import('/metro/audio.js?v=20261218-pa1');
+  const {soundscape}=await import('/metro/audio.js?v=20261218-turn1');
   const Real=window.AudioContext,interval=window.setInterval;
   const prefs={level:80,voice:true,broadcast:true,reminders:true};
   const s={places:[{name:'青松家园'},{name:'星湖中心',hub:true},{name:'珠江新城'}],
@@ -81,7 +81,15 @@ DISPATCH = """async ()=>{
   const advance=seconds=>{for(let i=0;i<seconds*4;i++){now+=.25;tick();}};
   const check=(ok,msg)=>{if(!ok)throw Error(msg);};
   try{
-    window.AudioContext=class extends Real{get currentTime(){return now;}};
+    window.AudioContext=class extends Real{
+      get currentTime(){return now;}
+      createBufferSource(){
+        // The synthetic service clock must not schedule playback minutes into the future.
+        const src=super.createBufferSource(),start=src.start.bind(src);
+        src.start=(_,offset,duration)=>start(0,offset,duration);
+        return src;
+      }
+    };
     window.setInterval=(fn,ms)=>{if(ms===90)tick=fn;else return interval(fn,ms);};
     calls.length=0;
     sound.unlock();
@@ -101,15 +109,24 @@ DISPATCH = """async ()=>{
     advance(2);
     await new Promise(resolve=>setTimeout(resolve,50));
     check(calls.length===3,"missing reminder");
+    const tip=calls[2],began=performance.now();
+    const complete=new Promise(resolve=>tip.addEventListener("ended",resolve));
     sound.run(s,0);
+    await sound.follow(s,"1-1",true);
+    await sound.follow(s,"2-1",true);
+    await complete;
+    check(performance.now()-began>tip.buffer.duration*1000-250,"safety sentence cut short");
+    await new Promise(resolve=>setTimeout(resolve,60));
+    check(calls.length===4 && calls[3].buffer.duration<2,"only the latest train should follow a reminder");
+    sound.unfollow();
     advance(200);
     sound.run(s,1);
     advance(95);
     await new Promise(resolve=>setTimeout(resolve,20));
-    check(calls.length===3,"pause counted as service");
+    check(calls.length===4,"pause counted as service");
     advance(6);
     await new Promise(resolve=>setTimeout(resolve,50));
-    check(calls.length===4 && calls[2].buffer.duration!==calls[3].buffer.duration,"reminders did not rotate");
+    check(calls.length===5 && calls[2].buffer.duration!==calls[4].buffer.duration,"reminders did not rotate");
   }finally{
     sound.dispose();window.AudioContext=Real;window.setInterval=interval;
   }

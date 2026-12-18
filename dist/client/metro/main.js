@@ -1,8 +1,8 @@
-import {soundscape} from "./audio.js?v=20261218-pa1";
+import {soundscape} from "./audio.js?v=20261218-turn1";
 import {ink,quote,names} from "./plan.js?v=20261218-seat1";
 import {createMap} from "./map.js?v=20261218-ipad1";
 import {gestures} from "./touch.js?v=20261218-ipad1";
-import {button,escape,home,library,inspector,mission,report,passengerBoard} from "./panels.js?v=20261218-pa1";
+import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan} from "./panels.js?v=20261218-turn1";
 
 import {proposal} from "./direct.js?v=20261218-seat1";
 
@@ -47,6 +47,7 @@ window.mountMetro=function(box,host){
         base[k]=p[k];
       }
       for(const k of ["peak","loop","express","bridge"])base[k]=!!p[k];
+      if(Array.isArray(p.directions)&&p.directions.length===p.count&&p.directions.every(v=>v===1||v===-1))base.directions=p.directions;
       ui.draft={...base,mode:p.mode,name:String(p.name||""),stops:p.stops,heights:p.heights};
       undo=[];redo=[];toast("已恢复这台设备上的未提交草案");
     }catch{}
@@ -139,12 +140,16 @@ window.mountMetro=function(box,host){
       ui.s=result.city;
       if(dialog.open&&dialog.querySelector(".mc-manifest"))show("全城乘客去向",passengerBoard(ui.s));
       if(instant)ui.pendingLine=null;
-      if(ui.s.end){ui.cancelStroke?.();ui.pendingLine=null;}
+      if(ui.s.end){ui.cancelStroke?.();ui.pendingLine=null;ui.pendingTurn=null;}
       if(action==="clock"&&!ui.s.speed&&!queued){
         if(ui.speed&&!ui.s.end)toast(ui.s.notice?"预告 · "+ui.s.notice.name+"，调整后按 ▶ 继续":ui.s.t===60?"补给送达，按 ▶ 继续":"首批乘客已到达，试试延长线路");
         ui.speed=0;
       }
-      if(action!=="clock"&&action!=="inspect"){
+      if(action==="turn"){
+        ui.pendingTurn=null;
+        if(ui.speed&&!document.hidden&&!dialog.open)queued={speed:ui.speed};
+        toast("已更新列车调度");
+      }else if(action!=="clock"&&action!=="inspect"){
         ui.river=false;ui.path=null;
         if(dialog.open)dialog.close();
         if(instant&&ui.speed&&!document.hidden&&!dialog.open)queued={speed:ui.speed};
@@ -168,7 +173,7 @@ window.mountMetro=function(box,host){
       }
       refresh();
     }catch(e){
-      ui.speed=0;sound.reset();queued=null;ui.pendingLine=null;
+      ui.speed=0;sound.reset();queued=null;ui.pendingLine=null;ui.pendingTurn=null;
       if(!alive)return;
       if(ui.s)refresh();
       if(e.message.includes("别处")||e.message.includes("设备")||e.message.includes("家长")||e.message.includes("时间已用完")){
@@ -176,7 +181,8 @@ window.mountMetro=function(box,host){
       }else{dialog.close();toast(e.message);}
     }finally{
       busy=false;
-      if(ui.pendingLine&&alive)send("line",ui.pendingLine);
+      if(ui.pendingTurn&&alive)send("turn",ui.pendingTurn);
+      else if(ui.pendingLine&&alive)send("line",ui.pendingLine);
       else if(queued&&ui.s&&!ui.s.end&&alive){const q=queued;queued=null;send("clock",q);}
     }
   }
@@ -252,7 +258,7 @@ window.mountMetro=function(box,host){
         return button("boost:"+field,label+"<small>"+(selected[field]>=limit?"已满":s.mode==="sandbox"?"免费":"−"+q.cost)+"</small>","",selected[field]>=limit);
       };
       update(".mc-build",'<i style="background:'+ink(selected.color)+'">'+selected.id+'</i>'+
-        plus("count","＋ 列车",10)+plus("cars","＋ 车厢",5)+button("edit:"+selected.id,"调整")+button("close","关闭"));
+        plus("count","＋ 列车",10)+plus("cars","＋ 车厢",5)+button("edit:"+selected.id,selected.loop?"方向":"调整")+button("close","关闭"));
       return;
     }
     const q=d&&quote(s,d,libraryData.modes);
@@ -263,7 +269,7 @@ window.mountMetro=function(box,host){
     if(ui.draft||ui.s.end)return;
     hide3d();pause();ui.placing=false;ui.river=false;undo=[];redo=[];
     ui.train=null;ui.selected=null;ui.draft=proposal(ui.s,old,first);
-    ui.stop=null;drawer(old?"info":"");refresh();
+    ui.stop=null;drawer(old?"info":"");refresh();$(".mc-info").scrollTop=0;
   }
   function change(fn){
     if(undo.length>=80)undo.shift();undo.push(structuredClone(ui.draft));redo=[];fn(ui.draft);refresh();
@@ -355,10 +361,22 @@ window.mountMetro=function(box,host){
     }
     if(t.closest(".mc-views"))ui.layer=+t.value;
     if(t.dataset.height!==undefined){change(d=>d.heights[+t.dataset.height]=+t.value);$(".mc-info details").open=true;}
+    if(t.hasAttribute("data-dispatch")){
+      if(t.value==="custom")return;
+      change(d=>{
+        if(!+t.value)d.count=Math.max(2,d.count);
+        d.directions=Array.from({length:d.count},(_,i)=>+t.value||(i%2?-1:1));
+      });
+      return;
+    }
     if(t.dataset.field){
       const k=t.dataset.field;
       if(k==="name"){ui.draft.name=t.value;cachePlan();return;}
-      change(d=>d[k]=t.type==="checkbox"?t.checked:k==="mode"?t.value:+t.value);
+      change(d=>{
+        d[k]=t.type==="checkbox"?t.checked:k==="mode"?t.value:+t.value;
+        if(k==="count")d.directions=dispatchPlan(d);
+      });
+      if(k==="loop"&&ui.draft.loop)$("[data-dispatch]")?.scrollIntoView({block:"nearest"});
       if(k==="insert")drawer("");
     }
   };
@@ -368,8 +386,16 @@ window.mountMetro=function(box,host){
   root.onclick=e=>{
     const target=e.target.closest("[data-m]");if(!target)return;
     const [id,arg]=target.dataset.m.split(":"),n=Number(arg),d=ui.draft;
-    if(ui.pendingLine&&id!=="speed"){toast("正在施工，请稍候");return;}
+    if((ui.pendingLine||ui.pendingTurn)&&id!=="speed"){toast("正在施工，请稍候");return;}
     if(id==="dismiss"){dialog.close();return;}
+    if(id==="turn"&&ui.train){
+      const [line,number]=ui.train.split("-").map(Number);
+      if(busy&&busy!=="clock")return toast("正在同步，请稍候");
+      ui.pendingTurn={id:line,number};
+      if(!busy)send("turn",ui.pendingTurn);
+      return;
+    }
+    if(id==="flip"){change(l=>{l.directions=dispatchPlan(l);l.directions[n]*=-1;});return;}
     if(id==="reannounce"){sound.follow(ui.s,ui.train,true);return;}
     if(id==="listen"){sound.speak(ui.s.lesson);return;}
     if(id==="mixer"){sound.reset();sound.run(ui.s,0);audioPanel();return;}
@@ -446,7 +472,7 @@ window.mountMetro=function(box,host){
       button("guide","怎么玩")+button("full","全屏切换")+button("export","导出线路图")+button("share","分享网络")+button("finish","结束本局","danger"));return;}
     if(id==="passengers"){pause();show("全城乘客去向",passengerBoard(ui.s));return;}
     if(id==="guide"){pause();show("调度手册",`<p>从站点拖过多个站，松手建线。拖线头的 ＋ 延长，拖回相邻站缩短，接到另一端闭环。拖彩色线段到站点可插站，点线可加车。空白处松手取消，空白起拖平移，双指缩放。</p><p>底部列车和车厢可拖到线路上。将车头或车厢拖回底部回收，也可把线段拖到对应库存。发车前或点选线路后，线旁还有回收图标。每条线至少一列，每列至少一节。全线统一编组，加挂一次每列用一节。回收返还车辆，不退施工费。满载缩编时超出座位的乘客返回上一站。</p><p>从已有端点另开线路，可先点「画线」，依次点站后点「通车」。点「方案」调整细节，拖动草案节点到另一站可替换。改线会让列车上的乘客回到上一站等车。</p>
-    <p>人形旁是候车总数。车厢内每个图标代表一名乘客的最终目的站，浅色空框表示空位。点车厢看人数和空位，也能听这列车报站。点「重听报站」再听一遍，返回地图停止跟听。可在「更多 → 声音设置」分别开关报站和乘车提醒。「列车载客」图层会放大座位。红环持续 12 秒会损失满意度。两线经过同一站后还要点站开通换乘。高峰加密会缩短始发间隔，编组决定容量。</p>
+    <p>人形旁是候车总数。车厢内每个图标代表一名乘客的最终目的站，浅色空框表示空位。点环线选「方向」，可设顺时针、逆时针或双向交替。点单列车可在停靠站换向。点车厢看人数和空位，也能听这列车报站。点「重听报站」再听一遍，返回地图停止跟听。可在「更多 → 声音设置」分别开关报站和乘车提醒。「列车载客」图层会放大座位。红环持续 12 秒会损失满意度。两线经过同一站后还要点站开通换乘。高峰加密会缩短始发间隔，编组决定容量。</p>
     <p>每送达一人收入 6，每 60 秒发补贴和工程资源。双线交叉没有站台，不能换乘。建站 60，隧道 175，列车投运 115，库存用尽后加购 120。</p>`+library("medals",libraryData));return;}
     if(id==="report"){pause();showReport();return;}
     if(id==="tools"||id==="details"){

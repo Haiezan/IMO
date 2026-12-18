@@ -36,6 +36,7 @@ export function soundscape(host,prefs,notify){
   const channels=["music","ambience","effects","voice"];
   let ctx,master,band,timer,city,playing=false,step=0,next=0,platform=0;
   let recording,voice,serial=0,speaking=false,closed=false;
+  let afterTip=null;
   let build,kind="",focus=null,said="",tipIndex=0,tipIn=55,previousTick=0;
   const bus={},last=new Map();
   const volume=()=>Math.min(1,Math.max(0,host.volume()/100))*prefs.level/100;
@@ -70,7 +71,7 @@ export function soundscape(host,prefs,notify){
     }catch{}
   }
   function quiet(){
-    serial++;
+    serial++;afterTip=null;
     if(voice){voice.onended=null;voice.stop();voice.disconnect();voice=null;}
     if(speaking&&typeof narration!=="undefined")narration.stop("metro");
     speaking=false;kind="";mix();
@@ -82,7 +83,13 @@ export function soundscape(host,prefs,notify){
     kind=key;
     const id=serial,text=key==="voice"?lessons[item][2]:key==="broadcast"?item.text:item;
     const current=()=>id===serial&&!closed&&!document.hidden&&prefs[key]&&volume()>0;
-    const done=()=>{if(serial===id){speaking=false;kind="";voice=null;mix();}};
+    const done=()=>{
+      if(serial!==id)return;
+      speaking=false;kind="";voice=null;mix();
+      const pending=afterTip;
+      afterTip=null;
+      if(current())pending?.();
+    };
     const failed=()=>{done();if(current()&&key==="voice")notify("语音暂不可用，按任务提示操作即可。");};
     try{
       if(!ctx)throw Error("audio");
@@ -111,7 +118,9 @@ export function soundscape(host,prefs,notify){
     }
   }
   function speak(index){
-    if(lessons[index]&&prefs.voice)return say("voice",index);
+    if(!lessons[index]||!prefs.voice)return;
+    if(kind==="reminders"){afterTip=()=>speak(index);return;}
+    return say("voice",index);
   }
   function unfollow(){
     if(focus&&kind==="broadcast")quiet();
@@ -120,6 +129,11 @@ export function soundscape(host,prefs,notify){
   function follow(s,key,manual=false){
     if(key!==focus){unfollow();focus=key;}
     if(!key||!prefs.broadcast)return;
+    // Finish the safety sentence, then use the latest snapshot and selection.
+    if(kind==="reminders"&&manual){
+      afterTip=()=>{if(focus&&city)follow(city,focus,true);};
+      return;
+    }
     const call=announcement(s,s.trains.find(t=>trainKey(t)===key));
     if(!call){unfollow();return;}
     // Never queue stale stations at high simulation speeds.
@@ -168,7 +182,7 @@ export function soundscape(host,prefs,notify){
     if(on){
       previousTick=ctx?.currentTime||0;next=platform=0;tick();timer=setInterval(tick,90);
     }else{
-      if(kind==="broadcast"||kind==="reminders")quiet();
+      if(kind==="broadcast")quiet();
       band?.stop("music");band?.stop("ambience");
     }
   }
@@ -182,7 +196,7 @@ export function soundscape(host,prefs,notify){
     if(document.hidden)return;
     if(!entry)cue(reaction(old,s,action,result),!!s.end);
     if(s.mode==="tutorial"&&(entry&&!s.end||old.lesson!==s.lesson))speak(s.lesson);
-    else if(s.end)quiet();
+    else if(s.end){if(kind!=="reminders")quiet();else afterTip=null;}
     else if(action==="clock"&&speed)follow(s,selection);
   }
   function changed(key){
