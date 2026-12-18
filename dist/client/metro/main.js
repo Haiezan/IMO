@@ -1,8 +1,8 @@
 import {soundscape} from "./audio.js?v=20261218-turn1";
-import {ink,quote,names} from "./plan.js?v=20261218-seat1";
-import {createMap} from "./map.js?v=20261218-spacing1";
+import {ink,quote,names} from "./plan.js?v=20261218-town1";
+import {createMap} from "./map.js?v=20261218-town1";
 import {gestures} from "./touch.js?v=20261218-spacing1";
-import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan} from "./panels.js?v=20261218-turn1";
+import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan,cityLedger} from "./panels.js?v=20261218-town1";
 
 import {proposal} from "./direct.js?v=20261218-seat1";
 
@@ -11,7 +11,7 @@ import {depotMarkup,syncDepot} from "./depot.js?v=20261218-seat1";
 import {legend} from "./icons.js?v=20261218-seat1";
 
 const layers=["城市地图","简约线路","客流热力","客流方向","车站拥堵","交通覆盖","列车载客","平均等待","人口密度","换乘压力"];
-const titles={challenge:"关卡挑战",city:"城市挑战",sandbox:"自由沙盒",archive:"城市存档",medals:"规划师手册",board:"运营榜单"};
+const titles={business:"无尽经营 · 选择起点",challenge:"关卡挑战",city:"城市挑战",sandbox:"自由沙盒",archive:"城市存档",medals:"规划师手册",board:"运营榜单"};
 window.mountMetro=function(box,host){
   const root=document.createElement("section");
   root.className="mc-game";box.replaceChildren(root);
@@ -67,7 +67,7 @@ window.mountMetro=function(box,host){
     loading3d=true;
     const owner=ui;
     try{
-      const {scene}=await import("./scene.js?v=20261218-lanes1");
+      const {scene}=await import("./scene.js?v=20261218-town1");
       if(owner!==ui||!alive)return;
       const wrap=document.createElement("div");
       wrap.className="mc-scene";$(".mc-world").append(wrap);
@@ -144,6 +144,7 @@ window.mountMetro=function(box,host){
         return;
       }
       ui.s=result.city;
+      if(ui.s.development&&dialog.open&&dialog.querySelector(".mc-growth")&&prior.t!==ui.s.t)show(ui.s.title+" · 城市经营",cityLedger(ui.s));
       if(dialog.open&&dialog.querySelector(".mc-manifest"))show("全城乘客去向",passengerBoard(ui.s));
       if(instant)ui.pendingLine=null;
       if(ui.s.end){ui.cancelStroke?.();ui.pendingLine=null;ui.pendingTurn=null;}
@@ -171,6 +172,10 @@ window.mountMetro=function(box,host){
       sound.update(prior,ui.s,action,result,entry,ui.speed,ui.train);
       if(action==="save")toast("城市已保存到 "+slot+" 号存档");
       if(result.unlocked.length)toast("获得 · "+result.unlocked.join("、"));
+      const r=ui.s.growth?.receipt;
+      if(ui.s.development&&action==="clock"&&r&&r.t>prior.t){
+        toast((r.promoted?"晋升"+ui.s.development.name+" · ":"")+(r.name?r.name+" 开放 · ":"")+"补给 +"+r.grant+" 资金，+"+r.stock.fleet+" 列车");
+      }
       if(ui.s.end){
         hide3d();
         ui.speed=0;queued=null;root.dataset.playing="false";host.stopClock();
@@ -419,7 +424,13 @@ window.mountMetro=function(box,host){
       confirm(id==="delete"?"删除 "+n+" 号城市？历史成绩和奖励会保留。":'<label>存档名称 <input id="mc-name" maxlength="16"></label>',
         ()=>send(id,{slot:n,rev,name:$("#mc-name")?.value}));return;
     }
-    if(["tutorial","endless","business","extreme","daily"].includes(id)){launch({mode:id});return;}
+    if(id==="town"){launch({mode:"business",city:libraryData.businessMaps[n].name});return;}
+    if(id==="ledger"){pause();show(ui.s.title+" · 城市经营",cityLedger(ui.s));return;}
+    if(id==="district"){
+      dialog.close();hide3d();drawer("");ui.stop=ui.s.growth.latest;
+      ui.train=ui.selected=null;map.focus(ui.s.places[ui.stop]);refresh();return;
+    }
+    if(["tutorial","endless","extreme","daily"].includes(id)){launch({mode:id});return;}
     if(id==="level"){launch({mode:"challenge",level:n});return;}
     if(id==="geo"){launch({mode:"city",city:libraryData.cities[n]});return;}
     if(id==="free"){
@@ -472,7 +483,7 @@ window.mountMetro=function(box,host){
         host.grade<=2&&j>1?"":'<p>'+text+'</p>'+(s.quizzes.includes(j)?"✓ 已完成":'<input type="number" inputmode="numeric" id="mc-q'+j+'">'+button("answer:"+j,"验证"))).join(""):"先建一条线路，再来看看。");return;
     }
     if(id==="answer"){const a=$("#mc-q"+n).value;if(a!==""){dialog.close();send("study",{question:n,answer:+a});}return;}
-    if(id==="more"){pause();show("城市管理",button("mixer","声音设置","primary")+button("report","运营报告")+button("study","规划小课堂","",!!d)+button("research","研究技术","",!!d)+
+    if(id==="more"){pause();show("城市管理",(ui.s.development?button("ledger","经营账本"):"")+button("mixer","声音设置","primary")+button("report","运营报告")+button("study","规划小课堂","",!!d)+button("research","研究技术","",!!d)+
       ["reduce","low","pattern"].map((k,j)=>button(k,(ui[k]?"✓ ":"")+["减少动效","低画质","色弱线型"][j])).join("")+
       (ui.s.mode==="sandbox"&&!d?button("river","绘制河流","",!!ui.s.lines.length)+'<select id="mc-event">'+libraryData.events.map(e=>'<option>'+e+'</option>').join("")+'</select>'+button("event","安排事件"):"")+
       button("guide","怎么玩")+button("full","全屏切换")+button("export","导出线路图")+button("share","分享网络")+button("finish","结束本局","danger"));return;}

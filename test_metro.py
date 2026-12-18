@@ -256,6 +256,69 @@ class Simulation(unittest.TestCase):
         self.assertEqual(s["end"],"停运")
         self.assertEqual(s["delivered"],0)
 
+    def test_business_map_selection_and_first_outlying_district(self):
+        maps=city.business_maps()
+        self.assertEqual(len(maps),18)
+        for option in maps:
+            s=city.new_city(dict(mode="business",city=option["name"]),11)
+            self.assertEqual((s["water"],s["population"]),(option["water"],12000))
+            original=[(p["x"],p["y"]) for p in s["places"]]
+            net.edit(s,dict(action="line",stops=[0,2,1,3],loop=True,count=3,gap=3))
+            paths=None
+            for _ in range(60):
+                paths=sim.tick(s,paths)
+            self.assertEqual(len(s["places"]),5)
+            self.assertEqual(original,[(p["x"],p["y"]) for p in s["places"][:4]])
+            p=s["places"][-1]
+            self.assertFalse(0<=p["x"]<=1000 and 0<=p["y"]<=660)
+            self.assertFalse(city.wet(s,p["x"],p["y"]))
+            self.assertGreater(s["extent"],1)
+            self.assertEqual((s["fleet"],s["cars"],s["tech"],s["bridges"]),(1,7,2,2))
+            self.assertEqual(s["cash"],3200+s["income"]+s["subsidy"]-s["expenses"]-s["spent"])
+        with self.assertRaises(Rule):
+            city.new_city(dict(mode="business",city="不存在"),1)
+        with self.assertRaises(Rule):
+            net.edit(s,dict(action="station",x=-600,y=330))
+        net.edit(s,dict(action="station",x=-75,y=160))
+
+    def test_business_expansion_conditions_and_legacy_operations(self):
+        s=city.new_city(dict(mode="business"),23)
+        s.pop("growth")
+        s.pop("extent")
+        for _ in range(60):
+            sim.tick(s)
+        self.assertEqual(len(s["places"]),4)
+        self.assertEqual(s["title"],"金穗港")
+        self.assertTrue(sim.view(s)["development"]["needs"])
+        net.edit(s,dict(action="line",stops=[0,2,1,3],count=2))
+        s.update(delivered=100,happy=54)
+        self.assertEqual(city.growth_status(s,sim.network(s))["needs"],["服务达到 55"])
+        s.update(happy=80,cash=-12)
+        self.assertEqual(city.growth_status(s,sim.network(s))["needs"],["还清负债"])
+
+    def test_business_promotions_and_continued_operation(self):
+        s=city.new_city(dict(mode="business",city="广州"),11)
+        net.edit(s,dict(action="line",stops=[0,2,1,3],loop=True,count=3,gap=3))
+        paths=None
+        for t in range(1380):
+            if t and t%60==0:
+                for a,p in enumerate(s["places"]):
+                    if p["built"]:
+                        continue
+                    b=min((i for i,q in enumerate(s["places"]) if q["built"]),
+                          key=lambda i:city.dist(s["places"][i],p)-160*s["places"][i]["hub"])
+                    net.edit(s,dict(action="line",stops=[b,a],bridge=bool(s["bridges"])))
+                    if not s["places"][b]["hub"]:
+                        net.edit(s,dict(action="hub",stop=b))
+            paths=sim.tick(s,paths)
+            self.assertFalse(s["end"])
+        self.assertEqual(s["growth"]["stage"],4)
+        self.assertEqual(len(s["growth"]["promotions"]),4)
+        self.assertGreater(s["timeline"][-1][0],s["growth"]["promotions"][-1][0])
+        self.assertEqual(s["population"],sum(p["residents"] for p in s["places"]))
+        self.assertEqual(s["generated"],s["delivered"]+s["lost"]+sum(g[2] for g in s["wait"])+
+                         sum(f[5] for f in sim.frame(s)))
+
     def test_sandbox_and_geography(self):
         for title in city.CITIES:
             s = city.new_city(dict(mode="city",city=title),123)
@@ -355,6 +418,32 @@ class Account(unittest.TestCase):
         self.assertFalse(self.command("delete")["saves"])
         with self.assertRaises(Rule):
             self.command("load")
+
+    def test_business_autosave_across_days_and_resume(self):
+        now=1800000000
+        with patch("time.time",return_value=now):
+            self.command("new",mode="business",city="上海")
+            self.command("line",stops=[0,2,1,3],loop=True,count=3,gap=3)
+            self.command("clock",speed=8)
+        for i in range(1,15):
+            with patch("time.time",return_value=now+i):
+                last=self.command("clock",speed=8)
+                if last["city"]["t"]==60:
+                    break
+        saved=last["city"]
+        self.assertEqual(saved["t"],60)
+        self.assertEqual(saved["growth"]["districts"],1)
+        with patch("time.time",return_value=now+86400):
+            restored=self.command("load")["city"]
+            for key in ("t","seed","places","lines","trains","water","extent","cash","growth","timeline","info"):
+                self.assertEqual(restored[key],saved[key],key)
+            self.assertEqual(self.command("status")["saves"][0]["stage"],"小镇")
+            self.command("clock",speed=1)
+        with patch("time.time",return_value=now+86401):
+            after=self.command("clock",speed=0)
+            self.assertEqual(after["city"]["t"],61)
+            self.assertEqual(after["city"]["growth"],saved["growth"])
+            self.assertEqual(after["paid"],0)
 
     def test_daily_clock_pause_and_network_authority(self):
         def operate(speed):

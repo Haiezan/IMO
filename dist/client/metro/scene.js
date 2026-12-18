@@ -1,6 +1,6 @@
 import {serviceSigns} from "./coaches.js?v=20261218-lanes1";
 import * as T from "../speed-chase/three.module.min.js";
-import {pairs,curve,onCurve,carPosition,ink,water} from "./plan.js?v=20261218-seat1";
+import {pairs,curve,onCurve,carPosition,ink,water} from "./plan.js?v=20261218-town1";
 
 // Orthographic city model. World x/z are the exact planning coordinates.
 export function scene(host,ui,map){
@@ -39,7 +39,8 @@ export function scene(host,ui,map){
     lanes.clear();
     dispose(base);
     base=new T.Group();land=new T.Group();rails=new T.Group();world.add(base);base.add(land,rails);
-    block(land,500,-6,330,1030,12,690,0xd4e6c7);
+    const size=s.extent||1,dx=500*size,dy=330*size;
+    block(land,500,-6,330,2*dx+30,12,2*dy+30,0xd4e6c7);
     for(const poly of s.water){
       const shape=new T.Shape(poly.map(([x,z])=>new T.Vector2(x,-z)));
       const lake=new T.Mesh(new T.ShapeGeometry(shape),paint(0x57c4dc));
@@ -48,8 +49,9 @@ export function scene(host,ui,map){
     for(const [x,z,r] of s.hills){
       const hill=new T.Mesh(new T.ConeGeometry(r,90,7),paint(0x6c9c78));hill.position.set(x,45,z);land.add(hill);
     }
-    for(let x=20;x<1000;x+=100)block(land,x,.4,330,9,1,660,0xfaf5df);
-    for(let z=30;z<660;z+=100)block(land,500,.4,z,1000,1,10,0xfaf5df);
+    const step=100*Math.ceil(size/4);
+    for(let x=520-step*Math.floor(dx/step);x<500+dx;x+=step)block(land,x,.4,330,9,1,dy*2,0xfaf5df);
+    for(let z=330-step*Math.floor(dy/step);z<330+dy;z+=step)block(land,500,.4,z,dx*2,1,10,0xfaf5df);
     let seed=s.seed;
     const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
     const trackPoints=s.lines.flatMap(l=>pairs(l).flatMap(([a,b])=>{
@@ -161,12 +163,14 @@ export function scene(host,ui,map){
         if(follow&&!tracked){center.copy(train.position);tracked=true;}
       }
     }
-    const half=Math.max(450,600*h/w)/zoom;
+    const span=follow?1:s.extent||1;
+    const half=Math.max(450,600*h/w)*span/zoom;
+    camera.far=5000*span;
     camera.top=half;camera.bottom=-half;camera.right=half*w/h;camera.left=-camera.right;camera.updateProjectionMatrix();
-    camera.position.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(1650).add(center);
+    camera.position.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(1650*span).add(center);
     camera.lookAt(center);renderer.render(world,camera);
   }
-  const pointers=new Map(),clamp=z=>Math.max(.55,Math.min(6,z));
+  const pointers=new Map(),clamp=z=>Math.max(.55,Math.min(6*(ui.s.extent||1),z));
   canvas.onwheel=e=>{e.preventDefault();zoom=clamp(zoom*(e.deltaY>0?.9:1.1));};
   canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e);};
   canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>pointers.delete(e.pointerId);

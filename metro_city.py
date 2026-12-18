@@ -124,6 +124,145 @@ def add_place(s, rng, kind, anchor=None, name=None):
     return False
 
 
+# Name, served districts, cumulative deliveries, settlement size of new districts.
+STAGES = (("小镇", 0, 0, 3500), ("县城", 6, 25, 9000), ("城市", 10, 100, 24000),
+          ("省会", 16, 250, 65000), ("国际大都市", 24, 500, 150000))
+
+
+def business_maps():
+    return [dict(name=name, water=terrain(kind, random.Random(17)), kind=kind)
+            for name, (kind, _) in CITIES.items()]
+
+
+def extend_rivers(core, extent):
+    """Continue open banks beyond the old tile without moving existing shoreline."""
+    dx, dy = math.ceil(500*(extent-1)), math.ceil(330*(extent-1))
+    result = []
+    for poly in core:
+        expanded = []
+        for i,(x,y) in enumerate(poly):
+            a,b = poly[i-1]
+            if x<0 and a<0 or x>1000 and a>1000:
+                shift = -dx if x<0 else dx
+                expanded.extend([[a+shift,b],[x+shift,y]])
+            elif y<0 and b<0 or y>660 and b>660:
+                shift = -dy if y<0 else dy
+                expanded.extend([[a,b+shift],[x,y+shift]])
+            expanded.append([x,y])
+        result.append(expanded)
+    return result
+
+
+def growth_status(s, info):
+    served = info["served"]
+    state = s.get("growth", {})
+    stage = state.get("stage", 0)
+    target = 8 + stage*4
+    progress = s["delivered"]-state.get("last", 0)
+    needs = []
+    if progress < target:
+        needs.append("再送达 "+str(target-progress)+" 人")
+    if info["cover"] < 60:
+        needs.append("覆盖率达到 60%")
+    if s["happy"] < 55:
+        needs.append("服务达到 55")
+    if s["cash"] < 0:
+        needs.append("还清负债")
+    return dict(name=STAGES[stage][0], served=served, target=target, progress=progress,
+                needs=needs, stages=[v[:3] for v in STAGES], supply=60-s["t"]%60)
+
+
+def district(s, rng, served, index, population):
+    # Unbounded concentric belts. Start near a served edge, then fill gaps on
+    # the belt before opening another one. Existing geometry never moves.
+    places = s["places"]
+    belt, remaining = 0, index
+    while remaining >= 8+4*belt:
+        remaining -= 8+4*belt
+        belt += 1
+    stations = [places[i] for i in sorted(served)]
+    best = None
+    core = s.setdefault("coreWater",s["water"])
+    for attempt in range(3):
+        radius = 1.15+.34*(belt+attempt)
+        terrain_check = dict(water=extend_rivers(core,radius+.3))
+        for j in range(48):
+            angle = math.tau*(j+rng.random())/48
+            ux,uy = math.cos(angle),math.sin(angle)
+            k = radius/max(abs(ux),abs(uy))
+            x = round(500+500*k*ux)
+            y = round(330+330*k*uy)
+            p = dict(x=x,y=y)
+            distance = min(dist(p,q) for q in places)
+            if distance < 115 or any(wet(terrain_check,x+u,y+v) for u,v in ((0,0),(20,0),(-20,0),(0,20),(0,-20))):
+                continue
+            neighbor = min(stations,key=lambda q:dist(p,q)-60*q["hub"])
+            score = dist(p,neighbor)-65*neighbor["hub"]-min(distance,205)*.45
+            if best is None or score < best[0]:
+                best = score, p, neighbor
+        if best:
+            break
+    if not best:
+        return None
+    _, p, anchor = best
+    kind = (4,5,0,7,6,3,0,8,2,10,0,9)[index%12]
+    if index>=6 and anchor["hub"] and rng.random()<.4:
+        kind = 3
+    names = CITIES.get(s["title"], ("", []))[1]
+    name = names[kind] if index<2 and names else PREFIX[index%11*2:index%11*2+2]+TYPES[kind]
+    if any(q["name"]==name for q in places):
+        name += str(index+1)
+    p.update(name=name, residents=population, kind=kind, cap=24, built=False, hub=False,
+             jam=0, born=s["t"])
+    places.append(p)
+    s["population"] += population
+    s["extent"] = max(s.get("extent",1), round(radius+.24,2))
+    s["water"] = extend_rivers(core,s["extent"])
+    return name
+
+
+def settle_business(s, info, served):
+    # The same additive save fields work for existing operations. No retroactive
+    # subsidy or district generation when an old save is first opened.
+    state = s.setdefault("growth", dict(stage=0, districts=0, last=0, promotions=[]))
+    stage = state["stage"]
+    promoted = False
+    if stage+1 < len(STAGES):
+        _, stops, delivered, _ = STAGES[stage+1]
+        if len(served)>=stops and s["delivered"]>=delivered and s["happy"]>=55 and s["cash"]>=0:
+            stage += 1
+            state["stage"] = stage
+            state["promotions"].append([s["t"], STAGES[stage][0]])
+            promoted = True
+    # Capital grants taper off as the town becomes self-supporting.
+    grant = max(0, 300-65*stage) + min(160, (s["delivered"]-state.get("previous",0))*4)
+    grant += 400*promoted
+    state["previous"] = s["delivered"]
+    s["cash"] += grant
+    s["subsidy"] += grant
+    stock = dict(fleet=1+int(promoted), cars=2+int(promoted), bridges=1, tech=1)
+    for key,n in stock.items():
+        s[key] += n
+    state["receipt"] = dict(t=s["t"], grant=grant, stock=stock, promoted=promoted)
+    s["maxLines"] += 1
+    for i,p in enumerate(s["places"]):
+        if p["kind"]<0:
+            continue
+        extra = (30 if i not in served else 480 if p["hub"] else 190)*(stage+1)
+        p["residents"] = p.get("residents",0)+extra
+        s["population"] += extra
+    if served and not growth_status(s,info)["needs"]:
+        name = district(s,random.Random(s["seed"]+s["t"]),served,state["districts"],STAGES[stage][3])
+        if name:
+            state["last"] = s["delivered"]
+            state["districts"] += 1
+            state["latest"] = len(s["places"])-1
+            s["timeline"] = (s["timeline"]+[[s["t"],name]])[-20:]
+            state["receipt"]["name"] = name
+            s["version"] += 1
+    s["rate"] = min(240, 22+2*info["size"]+3*stage)
+
+
 def new_city(options, seed):
     mode = options.get("mode")
     require(mode in ("tutorial", "challenge", "endless", "sandbox", "city", "daily", "extreme", "business"), "请选择游戏模式。")
@@ -137,7 +276,10 @@ def new_city(options, seed):
     if mode=="extreme":
         title, n, land, rate, cash, fleet = "断崖湾", 10, "gorge", 78, 3450, 4
     if mode=="business":
-        title, n, land, rate, cash = "金穗港", 9, "pearl", 53, 3200
+        title = options.get("city","金穗港")
+        require(isinstance(title,str) and (title=="金穗港" or title in CITIES), "请选择经营城市。")
+        land, names = CITIES.get(title, ("pearl", []))
+        n, rate, cash, task = 4, 30, 3200, "从小镇发展为国际大都市"
     if mode == "tutorial":
         title, n, cash, rate, events = "海棠学园", 6, 3600, 30, False
         task, goal, coverage = "完成十步实习", 12, 100
@@ -172,6 +314,9 @@ def new_city(options, seed):
              peaks=0, fans=0, pupils=0, dailyBest=0, startDay=0, accounts=[], timeline=[],
              hills=[[335,295,76],[692,420,58]] if land=="gorge" else [], maxLines=min(40,3+level//2),
              advice=False, quizzes=[], baseRate=rate, startPopulation=population if mode=="sandbox" else n*9000)
+    if mode=="business":
+        s.update(water=terrain(land,random.Random(17)),population=12000,startPopulation=12000,
+                 extent=1, growth=dict(stage=0,districts=0,last=0,promotions=[]))
     if mode=="tutorial":
         s["maxLines"]=5
     if mode=="challenge" and level==8:
@@ -230,6 +375,12 @@ def demand(s, rng):
             b=pick(dst,a)
             if s["places"][a]["kind"]==10:
                 b=max(pools,key=lambda i:dist(s["places"][a],s["places"][i]))
+    if s["mode"]=="business" and len(pools)>10 and rng.random()<.82:
+        # As the network grows most journeys stay within a local catchment.
+        local = [i for i in pools if i!=a and dist(s["places"][a],s["places"][i])<540]
+        if local:
+            preferred = [i for i in local if s["places"][i]["kind"] in dst]
+            b = rng.choice(preferred or local)
     if s["mode"] == "tutorial" and s["t"] == 0:
         a, b = 0, 1
     if not s.get("legacy") and s["level"] == 9 and rng.random() < .28:
@@ -250,11 +401,11 @@ def develop(s):
     if s["events"] and t == s["nextEvent"]-15:
         count = len(s["places"])
         kinds = {p["kind"] for p in s["places"]}
-        growth = s["mode"] in ("endless","business","extreme") and count < 110 and t//60%2 == 0
+        growth = s["mode"] in ("endless","extreme") and count < 110 and t//60%2 == 0
         options = [e for e in EVENTS if (e not in EVENTS[:2] or 8 in kinds) and (e != EVENTS[-1] or 5 in kinds)]
         if s["mode"] == "challenge" and s["level"] <= 3:
             options = ["节假日", "人口增长"]
-        k = rng.choice([0, 2, 3, 10, 1]) if growth or (count < 100 and rng.random() < .35 and s["mode"] != "challenge") else None
+        k = rng.choice([0, 2, 3, 10, 1]) if growth or (count < 100 and rng.random() < .35 and s["mode"] not in ("challenge","business")) else None
         name = GROW.get(k, "新区开发") if k is not None else rng.choice(options)
         if s["mode"]=="challenge" and s["level"]==10 and t==45:
             name,k="体育赛事",None
@@ -282,7 +433,7 @@ def develop(s):
         if e["name"] == "人口增长":
             s["rate"] = min(320, s["rate"]+8)
         s["nextEvent"] += 135 if s["mode"] == "challenge" and s["level"] <= 3 else 60
-    if t%60 == 0 and s["mode"] != "sandbox":
+    if t%60 == 0 and s["mode"] not in ("sandbox","business"):
         grant = 140 if s["mode"]=="extreme" else 330+min(650, s["delivered"])
         s["maxLines"] = min(40,s["maxLines"]+1)
         for p in s["places"]:
@@ -293,7 +444,7 @@ def develop(s):
         s["subsidy"] += grant
         for key in ("bridges", "cars", "tech", "fleet"):
             s[key] += 1
-        if s["mode"] in ("endless","extreme","business"):
+        if s["mode"] in ("endless","extreme"):
             s["rate"] += 14 if s["mode"]=="extreme" else 6
     period = calendar(s)[2]
     factor = {"早高峰": 1.6, "晚高峰": 1.4, "夜间": .42}.get(period, 1)
@@ -301,6 +452,9 @@ def develop(s):
         factor *= 2.4
     if s["level"] == 5 and period == "早高峰":
         factor *= 1.6
-    factor *= min(2,s["population"]/(100000 if s["mode"]=="sandbox" else s["startPopulation"]))
+    if s["mode"]=="business":
+        factor *= min(1.3, 1+s["population"]/1000000)
+    else:
+        factor *= min(2,s["population"]/(100000 if s["mode"]=="sandbox" else s["startPopulation"]))
     for _ in range(int(min(15, s["rate"]*factor/60)+rng.random())):
         demand(s, rng)

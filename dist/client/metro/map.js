@@ -1,7 +1,7 @@
 import {roundedRect} from "./canvas.js?v=20261218-ipad1";
-import {coaches,drawCoach,serviceSigns,arrowFractions,separateTrains,separateShared,spanKey} from "./coaches.js?v=20261218-spacing1";
+import {coaches,drawCoach,serviceSigns,arrowFractions,separateTrains,separateShared,spanKey} from "./coaches.js?v=20261218-town1";
 import {seatPlan,trainKey,waitingFor} from "./riders.js?v=20261218-seat1";
-import {ink,pairs,same,curve,onCurve} from "./plan.js?v=20261218-seat1";
+import {ink,pairs,same,curve,onCurve} from "./plan.js?v=20261218-town1";
 
 import {ends} from "./direct.js?v=20261218-seat1";
 
@@ -64,13 +64,16 @@ function backdrop(s,simple,quality){
   bg.width=1100*quality;bg.height=760*quality;
   const c=bg.getContext("2d");
   if(!c){bg.width=0;return null;}
-  c.scale(quality,quality);c.translate(50,50);
+  const span=s.extent||1;
+  c.scale(quality/span,quality/span);c.translate(550*span-500,380*span-330);
   let seed=s.seed;
   const random=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
-  c.fillStyle=simple?"#f7f8f3":"#ebeddd";c.fillRect(-50,-50,1100,760);
+  c.fillStyle=simple?"#f7f8f3":"#ebeddd";c.fillRect(500-550*span,330-380*span,1100*span,760*span);
   if(!simple){
     c.save();c.translate(490,300);c.rotate(-.18);
-    for(let i=-9;i<10;i++)for(let j=-8;j<=8;j++){
+    const step=Math.max(1,Math.floor(span/2));
+    for(let i=-Math.ceil(9*span);i<=9*span;i+=step)for(let j=-Math.ceil(8*span);j<=8*span;j+=step){
+      if(s.mode==="business")seed=s.seed^Math.imul(i,51803)^Math.imul(j,10937);
       const x=i*83,y=j*64,park=random()<.14;
       box(c,x,y,77,58,6,park?"#c2dfb1":random()>.6?"#f6f2e4":"#f4f4e8");
       if(park){
@@ -190,7 +193,7 @@ export function createMap(canvas,ui){
     return portrait?{x:v,y:660-u}:{x:u,y:v};
   }
   function zoom(f,x,y){
-    const a=ui.zoom;ui.zoom=Math.max(.8,Math.min(4,a*f));
+    const a=ui.zoom;ui.zoom=Math.max(.8,Math.min(4*(ui.s.extent||1),a*f));
     const k=ui.zoom/a,dx=(x??canvas.clientWidth/2)-canvas.clientWidth/2,dy=(y??canvas.clientHeight/2)-canvas.clientHeight/2;
     ui.x=dx+(ui.x-dx)*k;ui.y=dy+(ui.y-dy)*k;
   }
@@ -233,15 +236,16 @@ export function createMap(canvas,ui){
     }
     portrait=h>w*1.23;
     const [mw,mh]=portrait?[660,1000]:[1000,660];
-    scale=Math.min(w/mw,h/mh)*(exporting?1:ui.zoom);
-    const dx=w/2+scale*370,dy=h/2+scale*220;
+    const extent=s.extent||1;
+    scale=Math.min(w/mw,h/mh)*(exporting?1:ui.zoom)/extent;
+    const dx=w/2+scale*(mw*extent/2-130),dy=h/2+scale*(mh*extent/2-110);
     ui.x=Math.max(-dx,Math.min(dx,ui.x));ui.y=Math.max(-dy,Math.min(dy,ui.y));
     ox=(w-mw*scale)/2+(exporting?0:ui.x);oy=(h-mh*scale)/2+(exporting?0:ui.y);
     c.setTransform(dpr,0,0,dpr,0,0);c.fillStyle="#e8edde";c.fillRect(0,0,w,h);
     c.translate(ox,oy);c.scale(scale,scale);
     if(portrait){c.translate(660,0);c.rotate(Math.PI/2);}
     c.lineCap=c.lineJoin="round";
-    const mode=exporting?layer:ui.layer, simple=mode===1, next=s.seed+":"+simple+":"+s.water.length+":"+ui.low;
+    const mode=exporting?layer:ui.layer, simple=mode===1, next=s.seed+":"+simple+":"+s.water.length+":"+ui.low+":"+extent;
     if(key!==next){
       // Free the old surface before allocating another on memory-limited tablets.
       if(bg)bg.width=0;
@@ -249,13 +253,18 @@ export function createMap(canvas,ui){
       if(!bg&&!ui.low)bg=backdrop(s,simple,1);
       key=next;fresh.clear();
     }
-    if(bg)c.drawImage(bg,-50,-50,1100,760);
+    if(bg)c.drawImage(bg,500-550*extent,330-380*extent,1100*extent,760*extent);
     else{
       // A decorative background must never prevent drawing the network.
       for(const poly of s.water){
         c.beginPath();for(const [x,y] of poly)c.lineTo(x,y);
         c.closePath();c.fillStyle="#83cfe0";c.fill();
       }
+    }
+    if(s.mode==="business"){
+      c.save();c.strokeStyle="#47836993";c.lineWidth=1.5/scale;c.setLineDash([6/scale,5/scale]);
+      c.strokeRect(500-500*extent,330-330*extent,1000*extent,660*extent);
+      c.restore();
     }
     if(ui.theme>=3){
       c.fillStyle=["#06408673","#2e983537","#8228ca44"][ui.theme-3];
@@ -370,6 +379,10 @@ export function createMap(canvas,ui){
       const alert=r>=1||p.jam>12?"#b92434":r>=.75?"#a4420d":r>=.5?"#805508":"#09695f";
       c.save();c.translate(p.x,p.y);if(portrait)c.rotate(-Math.PI/2);c.scale(k,k);
       if(sel||active||s.mode==="tutorial"&&!s.lines.length&&i<2&&!exporting)dot(c,0,0,31+wave*3,"#02c2c34d");
+      if(s.mode==="business"&&s.growth?.latest===i&&!p.built){
+        c.beginPath();c.arc(0,0,radius+7+wave*2,0,2*Math.PI);
+        c.strokeStyle="#db7924";c.lineWidth=3;c.stroke();
+      }
       if(r>=1)dot(c,0,0,30+wave*5,"#f647364d");
       dot(c,0,2,radius+1,"#20384838");dot(c,0,0,radius+1,"white");
       if(p.hub){
@@ -431,7 +444,7 @@ export function createMap(canvas,ui){
         }
       }
     }
-    if(exporting)text(c,"地铁大亨   /   "+s.title+"   ·   "+s.delivered+" 人次",500,634,19,"#153956");
+    if(exporting)text(c,"地铁大亨   /   "+s.title+"   ·   "+s.delivered+" 人次",500,330+304*extent,19*extent,"#153956");
   }
   let signCache;
   function signPositions(s,mode,caps,w,h,exporting){
@@ -509,7 +522,14 @@ export function createMap(canvas,ui){
     const r=canvas.getBoundingClientRect();
     return tags.find(t=>Math.abs(t.x+r.left-x)<=t.w+2&&Math.abs(t.y+r.top-y)<=t.h+2);
   }
-  return {ticket,positions,world,zoom,animate,scale:()=>scale,stop(){
+  function focus(p){
+    const extent=ui.s.extent||1;
+    const k=scale/ui.zoom;
+    ui.zoom=Math.max(ui.zoom,extent*1.35);
+    ui.x=(portrait?p.y-330:500-p.x)*k*ui.zoom;
+    ui.y=(portrait?500-p.x:330-p.y)*k*ui.zoom;
+  }
+  return {ticket,positions,world,zoom,animate,focus,scale:()=>scale,stop(){
       cancelAnimationFrame(raf);
       if(bg)bg.width=0;
       canvas.width=0;

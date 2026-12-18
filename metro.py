@@ -44,9 +44,12 @@ def status(db, owner):
         WHERE r.mode='daily' AND day=? AND result IN ('到时','停运') AND score>0
         GROUP BY r.owner ORDER BY max(r.score) DESC LIMIT 10""",(today,))]
     total=db.execute("SELECT coalesce(sum(delivered),0) FROM metro_runs WHERE owner=? AND mode!='sandbox'",(owner,)).fetchone()[0]
-    saves = [dict(slot=i, rev=r, title=t, delivered=n, end=e, mode=m) for i,r,t,n,e,m in db.execute(
+    saves = [dict(slot=i, rev=r, title=t, delivered=n, end=e, mode=m,
+                  stage=city.STAGES[stage or 0][0] if m=="business" else "", elapsed=elapsed)
+             for i,r,t,n,e,m,stage,elapsed in db.execute(
         """SELECT slot,rev,coalesce(json_extract(state,'$.alias'),json_extract(state,'$.title')),json_extract(state,'$.delivered'),
-        json_extract(state,'$.end'),json_extract(state,'$.mode') FROM metro_cities WHERE owner=? ORDER BY updated DESC""", (owner,))]
+        json_extract(state,'$.end'),json_extract(state,'$.mode'),json_extract(state,'$.growth.stage'),
+        json_extract(state,'$.t') FROM metro_cities WHERE owner=? ORDER BY updated DESC""", (owner,))]
     history = [dict(title=t, score=sc, stars=stars, day=d, result=e, count=n, mode=m) for t,sc,stars,d,e,n,m in db.execute(
         """SELECT title,score,stars,day,result,delivered,mode FROM metro_runs
         WHERE owner=? AND result!='' ORDER BY updated DESC LIMIT 20""", (owner,))]
@@ -58,7 +61,7 @@ def status(db, owner):
              JOIN users u ON u.id=r.owner WHERE pos=1 ORDER BY r.score DESC LIMIT 10""")]
     best = dict(db.execute("SELECT mode,max(score) FROM metro_runs WHERE owner=? AND result!='' GROUP BY mode", (owner,)))
     return dict(saves=saves, daily=daily, today=today, total=total, modes=ops.MODES, research=ops.RESEARCH, events=city.EVENTS, stars=stars, history=history, board=board, best=best,
-                levels=city.LEVELS, cities=list(city.CITIES), badges=medals(db, owner), catalog=BADGES, titles=TITLES)
+                levels=city.LEVELS, cities=list(city.CITIES), businessMaps=city.business_maps(), badges=medals(db, owner), catalog=BADGES, titles=TITLES)
 
 
 def record(db, uid, grade, s, result, day, now):
@@ -177,7 +180,11 @@ def command(db, uid, grade, d, allowed):
             for _ in range(int(steps)):
                 routes = tick(s, routes)
                 frames.append(frame(s))
-                if s["end"] or (s["mode"]!="daily" and (s["notice"] and s["nextEvent"]-s["t"]==15 or s["t"]==60)) or (s["mode"]=="tutorial" and s["lesson"]==3 and not s.get("seenTrain")):
+                warning = s["notice"] and s["nextEvent"]-s["t"]==15
+                if s["mode"]=="business" and warning:
+                    warning = s["notice"]["name"] in ("列车故障","车站关闭","线路维修")
+                briefing = s["mode"]!="daily" and (warning or s["t"]==60)
+                if s["end"] or briefing or (s["mode"]=="tutorial" and s["lesson"]==3 and not s.get("seenTrain")):
                     s["seenTrain"]=True
                     speed = 0
                     break

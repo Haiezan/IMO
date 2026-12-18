@@ -1,12 +1,12 @@
 import {announcement} from "./announcements.js?v=20261218-pa1";
-import {ink,colors,quote,names} from "./plan.js?v=20261218-seat1";
+import {ink,colors,quote,names} from "./plan.js?v=20261218-town1";
 import {symbol,legend} from "./icons.js?v=20261218-seat1";
 import {seatPlan,trainKey,waitingFor} from "./riders.js?v=20261218-seat1";
 export const button=(id,label,cls="",disabled=false)=>`<button type="button" data-m="${id}" class="${cls}" ${disabled?"disabled":""}>${label}</button>`;
 export const escape=value=>String(value).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
 export const star=n=>"★".repeat(n)+"☆".repeat(3-n);
 export const modes={tutorial:"新手教学",challenge:"关卡挑战",endless:"经典挑战",sandbox:"自由沙盒",city:"名城规划",daily:"每日挑战",extreme:"极限挑战",business:"城市经营"};
-const labels=["学会画线与换乘","十二关，逐步解锁技巧","应对不断增长的客流","无限资金，自定义地形","探索 18 座名城","同图限时，挑战家庭榜","限额、停运与急增客流","平衡租金、电费和票款"];
+const labels=["学会画线与换乘","十二关，逐步解锁技巧","应对不断增长的客流","无限资金，自定义地形","探索 18 座名城","同图限时，挑战家庭榜","限额、停运与急增客流","无尽经营 · 从小镇到国际大都市"];
 export function home(data){
   const last=data.saves.find(x=>!x.end),rank=data.titles.filter(t=>data.badges.includes(t)).at(-1)||data.titles[0];
   return `<div class="mc-home"><div class="mc-head"><button data-park="home">‹ 游戏乐园</button><span>${rank}</span>${button("archive","城市存档 "+data.saves.length+"/6")}</div>
@@ -16,7 +16,41 @@ export function home(data){
     <div class="mc-head"><h2>选择玩法</h2>${button("medals","规划师手册")}${button("board","运营榜单")}</div>
     <div class="mc-modes">${Object.entries(modes).map(([id,title],i)=>button(id,`<i style="background:${ink(i+1)}">0${i+1}</i><strong>${title}</strong><small>${labels[i]}</small>`)).join("")}</div></div>`;
 }
+function cityChoices(maps){
+  const names=["珠江两岸","黄浦江畔","维多利亚港","泰晤士河","滨海走廊","湖畔环城","山城穿隧","两江交汇","河湾接驳","跨江通勤","西湖绕行","密集通勤","河湾换乘","群岛联络","海湾枢纽","两岸连接","海港航线","海岸开发"];
+  return `<p>选一座城市，从 4 个街区的小镇开始。启动资金 3200，配备 3 列车。每 60 秒结算补给，达标后解锁新区。国际大都市仍可继续扩张。</p>
+    <div class="mc-atlas">${maps.map(({name,water,kind},i)=>button("town:"+i,`<svg viewBox="0 0 1000 660" aria-hidden="true">
+      <rect width="1000" height="660" fill="#e3edda"/>
+      <path d="M-10 170L1010 255M-10 480L1010 510M260 0L205 660M740 0L760 660" stroke="#fff" stroke-width="26"/>
+      ${water.map(poly=>`<polygon fill="#72c7da" points="${poly.map(p=>p.join(",")).join(" ")}"/>`).join("")}
+      ${kind==="gorge"?'<path d="M220 380l115-185 110 185M620 490l90-158 90 158" fill="#76996d"/>':""}
+      </svg><span>${name}<small>${names[i]}</small></span>`)).join("")}</div>
+    <p>地图为原创地理示意。城市自动保存，可在「城市存档」跨天继续。</p>`;
+}
+
+export function cityLedger(s){
+  const g=s.growth||{},m=s.development,stage=g.stage||0,next=m.stages[stage+1],r=g.receipt;
+  const net=s.income-s.expenses;
+  const latest=s.places[g.latest];
+  return `<div class="mc-growth">
+    <div class="mc-phases">${m.stages.map(([name],i)=>`<span class="${i<=stage?"open":""}">${name}</span>`).join("")}</div>
+    <p>${next?`晋升${next[0]}需通车 ${m.served}/${next[1]} 个街区、累计送达 ${s.delivered}/${next[2]} 人，结算时服务 ≥ 55 且资金不为负。晋升加发 400 资金、1 列车和 1 节车厢。`:"已成为国际大都市。继续保持服务，向外围拓展新区。"}</p>
+    <h3>新区开发 · ${m.supply} 秒后评估</h3>
+    <progress value="${Math.min(m.target,m.progress)}" max="${m.target}"></progress>
+    <p>本轮送达 ${m.progress}/${m.target} · 覆盖 ${s.info.cover}% · 服务 ${s.happy}<br>${m.needs.join("、")||"条件已满足，保持到下次结算"}</p>
+    ${latest?button("district","定位最新街区 · "+latest.name,"row primary"):""}
+    <div class="mc-numbers"><span>常住人口<b>${s.population.toLocaleString()}</b></span><span>街区<b>${s.info.size}</b></span><span>累计经营净利<b>${net}</b></span><span>可用资金<b>${s.cash}</b></span></div>
+    <p>票款 ${6*s.delivered} · 租金 ${s.income-6*s.delivered} · 运营费 ${s.expenses}<br>累计补贴 ${s.subsidy} · 工程与采购 ${s.spent}</p>
+    ${s.accounts.length>1?balanceChart(s.accounts):""}
+    <h3>设备与补给</h3>
+    <p>${r?`上次到账 ${r.grant} 资金，${r.stock.fleet} 列车、${r.stock.cars} 节车厢、1 座桥、1 技术。`:"每 60 秒发放资金、1 列车、2 节车厢、1 座桥、1 技术，并增加 1 条线路额度。"}<br>库存 ${s.fleet} 列车 · ${s.cars} 节车厢 · ${s.bridges} 座桥 · ${s.tech} 技术</p>
+    <small>每人票款 6。通车的商场和换乘枢纽带来租金。国际大都市服务达到 70 时，通车且人口满 5 万的街区另付商铺租金。服务连续 10 秒低于 20 或负债超过 250 会停运。剩余资源和城市进度随存档保留。</small>
+    ${s.timeline.length?`<h3>近期发展</h3>${[...s.timeline,...(g.promotions||[])].sort((a,b)=>b[0]-a[0]).slice(0,6).map(([t,name])=>`<small>第 ${1+Math.floor((390+t*10)/1440)} 天　${name}</small>`).join("")}`:""}
+    </div>`;
+}
+
 export function library(key,d){
+  if(key==="business")return cityChoices(d.businessMaps);
   if(key==="challenge")return `<p>首次过关 +1 积分、+1 经验，每天最多两关，超额不补发。达标获一星，服务 ≥ 80 加一星，平均候车 ≤ 18 秒且无拥堵再加一星。</p><div class="mc-levels">${d.levels.map(([name,n,,goal,cov,,cash,task],i)=>
     button("level:"+(i+1),`<b>${i+1}　${name}　<em>${star(d.stars[i+1]||0)}</em></b><small>${task} · ${goal} 人次 · 覆盖 ${cov}%</small><small>${n} 街区 · 启动资金 ${cash}</small>`)).join("")}</div>`;
   if(key==="city")return `<p>原创地理示意图 · 跨水通车并完成换乘，送达 160 人，覆盖 84%。</p>${d.cities.map((name,i)=>button("geo:"+i,name+"　"+["珠江两岸","黄浦江畔","维多利亚港","泰晤士河","滨海走廊","湖畔环城","山城穿隧","两江交汇","河湾接驳","跨江通勤","西湖绕行","密集通勤","河湾换乘","群岛联络","海湾枢纽","两岸连接","海港航线","海岸开发"][i])).join(" ")}`;
@@ -26,7 +60,7 @@ export function library(key,d){
     <label>初始车队<select name="fleet"><option>2</option><option selected>6</option><option>16</option><option>30</option></select></label>
     <label>地形<select name="terrain"><option value="river">河谷</option><option value="lake">湖泊</option><option value="plain">平原</option><option value="coast">海岸</option><option value="harbour">海港</option></select></label>
     <label>随机事件<input type="checkbox" name="events"></label></div>${button("free","创建城市","primary")}`;
-  if(key==="archive")return d.saves.map(x=>button("load:"+x.slot,`${x.slot}　${x.title} · ${modes[x.mode]}　${x.delivered} 人次　${x.end||"继续 →"}`,"row")+button("rename:"+x.slot,"重命名")+button("delete:"+x.slot,"删除","danger")).join("")||"还没有城市，试试新手教学。";
+  if(key==="archive")return d.saves.map(x=>button("load:"+x.slot,`${x.slot}　${x.title} · ${modes[x.mode]}${x.stage?" · "+x.stage+" · 第 "+(1+Math.floor((390+x.elapsed*10)/1440))+" 天":""}　${x.delivered} 人次　${x.end||"继续 →"}`,"row")+button("rename:"+x.slot,"重命名")+button("delete:"+x.slot,"删除","danger")).join("")||"还没有城市，试试新手教学。";
   if(key==="board")return `<h3>${d.today} · 每日挑战</h3>${d.daily.map((x,i)=>`<p>${i+1}　${escape(x.name)}${x.me?"（我）":""}　${x.score} 分</p>`).join("")||"限时 180 秒，到时或停运后上榜。"}
     <h3>经典挑战 · 家庭前十</h3>${d.board.map((x,i)=>`<p>${i+1}　${escape(x.name)}${x.me?"（我）":""}　${x.score} 分 · ${x.delivered} 人 · ${x.elapsed} 秒 · ${x.size} 个街区</p>`).join("")||"收官后自动上榜。"}
     <h3>个人最佳</h3>${Object.entries(d.best).map(([k,v])=>modes[k]+" "+v+" 分").join(" · ")||"暂无"}
@@ -45,7 +79,10 @@ export function mission(ui){
   }
   if(s.mode==="daily")return `今日快线 · 还剩 ${180-s.t} 秒 · ${i.score} 分`;
   if(s.mode==="extreme")return "极限挑战 · 不能拆线或删站，列车限购，留意临时停运";
-  if(s.mode==="business")return `城市经营 · 运营利润 ${s.income-s.expenses} · 枢纽和商场带来租金`;
+  if(s.mode==="business"){
+    const m=s.development;
+    return button("ledger",`${m.name} · ${m.supply} 秒后评估 · ${m.needs[0]||"可以扩张"}　›`);
+  }
   if(["sandbox","endless"].includes(s.mode))return s.mode==="sandbox"?"自由沙盒 · 尽情规划，随时收官":"经典挑战 · 服务指数连续 10 秒低于 20或负债超过 250 时停运";
   return `${i.met?"✓ ":""}${s.task}　${s.delivered}/${s.goal} 人　覆盖 ${i.cover}/${s.coverage}%`;
 }

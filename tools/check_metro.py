@@ -266,7 +266,7 @@ def check(browser, base, token, args, width, height):
                 [data["places"][a][k] for k in ("x","y")],
                 [data["places"][b][k] for k in ("x","y")])
             rear=page.evaluate("""async ([s,a,b,u,scale])=>{
-                const {coaches}=await import('/metro/coaches.js?v=20261218-spacing1');
+                const {coaches}=await import('/metro/coaches.js?v=20261218-town1');
                 const t={...s.trains[0],seats:[{},{}]};
                 return coaches(s,s.lines[0],{a,b,u,i:0},t,scale,false)[1];
             }""",[longer,a,b,u,scale])
@@ -606,7 +606,7 @@ def check_dispatch(browser,base,token,args):
         if args.output:
             page.screenshot(path=str(args.output/"passing.png"))
         heads=page.evaluate("""async ({city:s,frames})=>{
-          const {coaches,separateTrains}=await import('/metro/coaches.js?v=20261218-spacing1');
+          const {coaches,separateTrains}=await import('/metro/coaches.js?v=20261218-town1');
           const box=document.querySelector('.mc-world canvas').getBoundingClientRect();
           const portrait=box.height>box.width*1.23;
           const k=Math.min(box.width/(portrait?660:1000),box.height/(portrait?1000:660));
@@ -656,6 +656,95 @@ def check_dispatch(browser,base,token,args):
         print("OK four clockwise trains at 4x",flush=True)
         assert not errors,errors
         print("OK loop counter-running, individual reversal and cancellation",flush=True)
+    finally:
+        context.close()
+
+
+def check_business(browser,base,token,args):
+    context=browser.new_context(viewport=dict(width=768,height=1024),has_touch=True)
+    context.add_cookies([dict(url=base,name=lan.COOKIE+"_student",value=token)])
+    page=context.new_page()
+    page.set_default_timeout(10000)
+    errors=[]
+    page.on("pageerror",lambda e:errors.append(str(e)))
+
+    def tap(name):
+        page.locator(f'[data-m="{name}"]:visible').first.tap()
+
+    def command(action):
+        return page.expect_response(lambda r:r.url.endswith("/api/game") and r.request.post_data_json.get("action")==action)
+
+    def snap(name):
+        if args.output:
+            args.output.mkdir(exist_ok=True,parents=True)
+            page.screenshot(path=str(args.output/f"business-{name}.png"))
+
+    try:
+        page.goto(base+"/#metro")
+        tap("business")
+        expect(page.locator(".mc-atlas button")).to_have_count(18)
+        snap("cities")
+        with command("new") as start:
+            tap("town:0")
+        city=start.value.json()["city"]
+        assert city["title"]=="广州" and len(city["places"])==4
+        expect(page.locator('[data-m="ledger"]')).to_contain_text("小镇")
+        tap("newLine")
+        box=page.locator(".mc-world canvas").bounding_box()
+        w,h=box["width"],box["height"]
+        portrait=h>w*1.23
+        scale=min(w/660,h/1000) if portrait else min(w/1000,h/660)
+        for i in (0,2,1,3):
+            p=city["places"][i]
+            x,y=p["x"]-500,p["y"]-330
+            if portrait:
+                x,y=-y,x
+            page.touchscreen.tap(box["x"]+w/2+x*scale,box["y"]+h/2+y*scale)
+        tap("details")
+        page.check('[data-field="loop"]')
+        page.select_option('[data-field="count"]',"3")
+        with command("line"):
+            tap("commit")
+        expect(page.locator(".mc-build")).to_be_hidden()
+        for _ in range(3):
+            with command("clock"):
+                tap("speed:8")
+            for _ in range(15):
+                with command("clock") as tick:
+                    pass
+                city=tick.value.json()["city"]
+                if not city["speed"]:
+                    break
+            if city["t"]>=60:
+                break
+        assert city["t"]==60 and len(city["places"])==5 and city["extent"]>1,city["development"]
+        page.wait_for_timeout(400)
+        snap("growth")
+        tap("ledger")
+        expect(page.locator(".mc-growth")).to_contain_text("天河公园")
+        snap("ledger")
+        tap("district")
+        expect(page.locator(".mc-dialog")).to_be_hidden()
+        page.wait_for_timeout(200)
+        snap("focus")
+        tap("reset")
+        with command("save"):
+            tap("save")
+        expect(page.locator(".mc-toast")).to_contain_text("已保存")
+        tap("menu")
+        tap("archive")
+        expect(page.locator(".mc-dialog")).to_contain_text("小镇")
+        with command("load") as loaded:
+            page.locator('.mc-dialog [data-m="load:1"]').tap()
+        restored=loaded.value.json()["city"]
+        for key in ("growth","extent","places","trains","lines","t","cash"):
+            assert restored[key]==city[key],key
+        page.set_viewport_size(dict(width=390,height=844))
+        tap("ledger")
+        assert page.locator(".mc-dialog").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+        snap("phone")
+        assert not errors,errors
+        print("OK enterprise city selection, expansion, ledger, resume",flush=True)
     finally:
         context.close()
 
@@ -740,6 +829,10 @@ if __name__=="__main__":
             with sync_playwright() as p:
                 browser=p.webkit.launch() if args.ipad or args.channel=="webkit" else p.chromium.launch(channel=args.channel)
                 if not args.ipad:
+                    check_business(browser,"http://"+host,token,args)
+                    dispatch=Path(folder)/"dispatch.sqlite3"
+                    token=seed(lan,dispatch)
+                    server.database=dispatch
                     check_dispatch(browser,"http://"+host,token,args)
                     # The previous tab can still send a final park heartbeat.
                     # Finish seeding each DB before exposing it to the handler.

@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 18 日 · 地铁大亨无尽经营
+
+家庭站 `/#metro` 版本 `20261218-town1` 更新 `metro.py`、`metro_city.py`、`metro_network.py`、`metro_sim.py` 和 `dist/client/metro/` 中的 `main.js`、`map.js`、`panels.js`、`coaches.js`、`scene.js`、`plan.js`、`style.css`。主模块与样式沿用原地址重新验证。经营档在现有 JSON 中追加发展进度和地图范围，无表结构或积分规则变更，无需批量转换旧档。[操作与数值说明](games/metro-city.md)和[长局验收记录](games/metro-city-tests.md)。
+
+发布目录 `/opt/mathatlas/releases/metro-town-20261218-01` 保留 `git-commit`、`manifest.json`、`site-change.diff`、`candidate`、`app.before` 和数据库与画室快照。在目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 检查线上文件、服务状态、登录与受保护接口、独立库测试。仅在该版本仍在线且核验通过时，将 `verify` 换为 `rollback`，等待空闲、备份并恢复上版 11 个程序文件。保留最新数据。上版无法显示完整的新增外围区域，回退后应先修复新版再继续经营扩张档。
+
 ## 2026 年 12 月 18 日 · 地铁大亨同向间距和连续行驶
 
 家庭站 `/#metro` 版本 `20261218-spacing1` 更新 `metro_network.py` 与 `dist/client/metro/` 中的 `main.js`、`coaches.js`、`map.js`、`touch.js`。主模块沿用原地址重新验证。服务重启生效，无数据库迁移和积分变更。[操作说明](games/metro-city.md)和[验收记录](games/metro-city-tests.md)。

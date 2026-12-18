@@ -94,11 +94,14 @@ def resize_fleet(s, old, line, recall):
 def station(s, d):
     op = d.get("action")
     if op == "station":
-        x, y = integer(d.get("x"), 20, 980), integer(d.get("y"), 25, 635)
+        extent = s.get("extent",1)
+        dx,dy = round(500*extent),round(330*extent)
+        x = integer(d.get("x"),520-dx,480+dx)
+        y = integer(d.get("y"),355-dy,305+dy)
         p = dict(x=x, y=y, cap=24, kind=integer(d.get("kind",-1),-1,10) if s["mode"]=="sandbox" else -1, name="新站"+str(len(s["places"])+1),
                  born=s["t"], hub=False, built=True, jam=0)
-        require(len(s["places"]) < 300 and not wet(s, x, y) and all(dist(p, q) >= 36 for q in s["places"]),
-                "请在空旷陆地建站，最多 300 个地点。")
+        require(s["mode"]=="business" or len(s["places"])<300, "最多 300 个地点。")
+        require(not wet(s,x,y) and all(dist(p,q)>=36 for q in s["places"]), "请在空旷陆地建站。")
         pay(s, 60)
         s["places"].append(p)
         return

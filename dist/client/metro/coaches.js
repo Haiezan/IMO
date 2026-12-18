@@ -1,5 +1,5 @@
 import {roundedRect} from "./canvas.js?v=20261218-ipad1";
-import {curve,onCurve,pairs,ink} from "./plan.js?v=20261218-seat1";
+import {curve,onCurve,pairs,ink} from "./plan.js?v=20261218-town1";
 import {pictogram} from "./icons.js?v=20261218-seat1";
 
 // Measure the rail once per snapshot. Reversing a train only reverses the
@@ -213,7 +213,7 @@ export function separateShared(fleet,shared,scale){
     others.push([p,sign]);
   }
 }
-export const spanKey=(a,b)=>Math.min(a,b)*1000+Math.max(a,b);
+export const spanKey=(a,b)=>Math.min(a,b)+":"+Math.max(a,b);
 
 export function hitCoach(vehicles,p,scale){
   // Hit-test the rotated body in screen pixels, respecting paint order.

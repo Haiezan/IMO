@@ -1,7 +1,7 @@
 """One simulated second per tick. The browser receives only aggregate statistics."""
 from collections import Counter
 from metro_ops import MODES
-from metro_city import calendar, develop
+from metro_city import calendar, develop, growth_status, settle_business
 from metro_network import Routes, move, capacity, service, ticket
 
 
@@ -12,6 +12,7 @@ def network(s):
     served = {i for line in s["lines"] for i in service(s, line)}
     return dict(connected=len(counts), hubs=len(hubs), cross=any(l["water"] for l in s["lines"]),
                 loop=any(l["loop"] for l in s["lines"]), size=len(districts),
+                served=len(served.intersection(districts)),
                 cover=round(100*len(served.intersection(districts))/len(districts)))
 
 
@@ -97,11 +98,19 @@ def tick(s, routes=None):
     if not routes or period!=calendar(s)[2] or routes.version != s.get("version",0) or event != s["event"] or len(s["places"]) != size or s["t"]%6 == 0:
         routes = Routes(s)
     move(s, routes)
+    if s["mode"]=="business" and s["t"]%60==0:
+        served={a for line in s["lines"] for a in service(s,line) if s["places"][a]["kind"]>=0}
+        settle_business(s,network(s),served)
     if s["t"]%5 == 0:
         cost = sum(l["count"]*(l["cars"]+l["speed"]+l["express"]+l["peak"]) for l in s["lines"])
         if s["mode"]=="business":
             cost += sum(p["built"] for p in s["places"])+sum(l["count"]*MODES[l["mode"]][3] for l in s["lines"])
-            rent = sum(4 for p in s["places"] if p["hub"] or p["kind"]==3 and p["built"])
+            served = {a for line in s["lines"] for a in service(s,line)}
+            rent = sum(4 for a,p in enumerate(s["places"]) if a in served and (p["hub"] or p["kind"]==3))
+            # Mature districts can support station upkeep through retail leases.
+            if s.get("growth",{}).get("stage")==4 and s["happy"]>=70:
+                rent += sum(p["kind"]>=0 and p.get("residents",0)>=50000
+                            for a,p in enumerate(s["places"]) if a in served)
             s["cash"]+=rent
             s["income"]+=rent
         if 5 in s["research"]:
@@ -174,6 +183,8 @@ def view(s):
                        for l in s["lines"] for j,tr in enumerate(l["trains"])]
     result.update(canUndo=bool(s.get("undo")),canRedo=bool(s.get("redo")))
     result["info"] = info = stats(s, all_flows=True)
+    if s["mode"]=="business":
+        result["development"] = growth_status(s,info)
     info["met"] = accomplished(s, info)
     result["stars"] = 1+int(s["happy"] >= 80)+int(info["avgWait"] <= 18 and info["congestion"] == 0) if s["end"] == "通关" else 0
     return result

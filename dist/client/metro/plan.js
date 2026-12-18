@@ -73,13 +73,13 @@ function lanes(s,a,b){
   if(!layout){
     layout=new Map();
     for(const line of s.lines)for(const [u,v] of pairs(line)){
-      const key=Math.min(u,v)*1000+Math.max(u,v);
+      const key=Math.min(u,v)+":"+Math.max(u,v);
       if(!layout.has(key))layout.set(key,[]);
       layout.get(key).push(line);
     }
     layouts.set(s,layout);
   }
-  return layout.get(Math.min(a,b)*1000+Math.max(a,b))||[];
+  return layout.get(Math.min(a,b)+":"+Math.max(a,b))||[];
 }
 
 // A bounded tangent bisects incoming and outgoing headings. Both adjoining
@@ -107,7 +107,7 @@ export function curve(s,l,a,b){
   if(!cache||cache.s!==s||cache.key!==key){
     cache={s,key,paths:new Map()};geometry.set(l,cache);
   }
-  const id=a*1000+b;
+  const id=a+":"+b;
   if(cache.paths.has(id))return cache.paths.get(id);
   const p=s.places[a],q=s.places[b],dx=q.x-p.x,dy=q.y-p.y,d=distance(p,q)||1;
   const first=a===b?p:handle(s,l,a,b),last=a===b?q:handle(s,l,b,a);

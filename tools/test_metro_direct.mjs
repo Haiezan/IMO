@@ -368,3 +368,12 @@ test("new trains start at dispatch, pause and edits snap to authoritative frames
   player.push(3,[[]],0,5000);
   assert.deepEqual(player.positions(6000),[]);
 });
+
+test("long-lived cities keep distinct spans over a thousand stations",()=>{
+  assert.notEqual(spanKey(0,1002),spanKey(1,2));
+  assert.equal(spanKey(1002,0),spanKey(0,1002));
+  const s=setup([0,1002,1,2]),l=s.lines[0];
+  s.places[1002]={x:-420,y:828,built:true};
+  assert.equal(curve(s,l,0,1002).q,s.places[1002]);
+  assert.equal(curve(s,l,1,2).q,s.places[2]);
+});

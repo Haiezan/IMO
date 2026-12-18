@@ -290,3 +290,19 @@ body:has(.mc-game){overflow:hidden}
 .mc-mixer input{accent-color:#007769;height:40px}
 .mc-mixer output{min-width:48px;text-align:right}
 .mc-mixer>small{margin-top:15px}
+
+.mc-atlas{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+#park .mc-game .mc-atlas button{min-width:0;justify-content:start;text-align:left;gap:12px;padding:7px;margin:0}
+.mc-atlas svg{width:38%;border-radius:8px}
+.mc-atlas span{font-size:16px}
+.mc-phases{display:flex;gap:3px;margin-top:12px}
+.mc-phases span{flex:auto;padding:8px 0;border-top:5px solid #dae5e7;font-size:13px;color:#526b7c;text-align:center}
+.mc-phases .open{color:#00695d;border-color:#048575;font-weight:700}
+.mc-growth progress{accent-color:#007769;width:100%;height:12px}
+.mc-task:has([data-m="ledger"]){padding:0}
+#park .mc-game .mc-task [data-m="ledger"]{pointer-events:auto;min-height:44px;color:#00695d;font-size:13px}
+@media(max-width:520px){
+ #park .mc-game .mc-atlas button{gap:6px}
+ #park .mc-game .mc-atlas small{font-size:11px}
+ #park .mc-game .mc-task [data-m="ledger"]{font-size:12px}
+}
