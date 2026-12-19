@@ -2,6 +2,7 @@
 const parkResources = new Map();
 const parkFiles = ["game-hub.css","games.js"];
 const parkAppFiles = {
+  "flag-race":["flag-race/style.css","flag-race/main.js"],
   draw_guess:["guess-game.css","guess-board.css","guess-board.js","guess-game.js"],
   magic_paintbrush:["magic-board.css","magic-studio.css","magic-board.js","magic-studio.js"],
   magic_life:["magic-life.css","magic-motion.js","magic-life.js"],
@@ -20,16 +21,17 @@ function parkResource(file) {
     parkResources.set(file, new Promise((resolve, reject) => {
       const css = file.endsWith(".css");
       const tag = document.createElement(css ? "link" : "script");
-      const url=parkAppFiles["extreme-skiing"].includes(file) ? file+"?v=20261219-net1" :
+      const url=parkAppFiles["flag-race"].includes(file) ? file+"?v=20261220-flag1" :
+        parkAppFiles["extreme-skiing"].includes(file) ? file+"?v=20261219-net1" :
         parkAppFiles.metro.includes(file) ? file+"?v=20261218-seat1" :
         parkAppFiles.skyline.includes(file) ? file+"?v=20261212-skyline2" :
         parkAppFiles.chase.includes(file) ? file+"?v=20261213-cast1" :
         parkAppFiles.flight.includes(file) ? file+"?v=20261212-flight1" : file;
       if (css) { tag.rel = "stylesheet"; tag.href = url; }
       else {
-        if (file==="extreme-skiing/main.js" || file==="speed-chase/main.js" || file==="metro/main.js") tag.type="module";
+        if (file==="flag-race/main.js" || file==="extreme-skiing/main.js" || file==="speed-chase/main.js" || file==="metro/main.js") tag.type="module";
         tag.async = false;
-        tag.src = file==="games.js" ? file+"?v=20261218-ski1" : file.startsWith("guess-") ? file+"?v=20261212-guess1" : file.startsWith("magic-") ? file+"?v=20261212-magic3" : url;
+        tag.src = file==="games.js" ? file+"?v=20261220-flag1" : file.startsWith("guess-") ? file+"?v=20261212-guess1" : file.startsWith("magic-") ? file+"?v=20261212-magic3" : url;
       }
       tag.onload = resolve;
       tag.onerror = () => { parkResources.delete(file); tag.remove(); reject(Error(file)); };

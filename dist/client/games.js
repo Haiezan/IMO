@@ -1,6 +1,7 @@
 /* The LAN service owns game state, hidden moves and point transactions. */
 const parkNames = {pairs:"翻牌配对",maze:"伙伴迷宫",ai:"AI 陪练",challenge:"每日试炼",friend:"好友对决",lesson:"伙伴对决教学",expedition:"伙伴远征"};
 const parkApps = {
+  "flag-race":{name:"知识夺旗赛",group:"益智",tags:["多人","策略"],difficulty:"2–4 人",description:"选科答题，带小狐飞越山谷夺金旗。同屏或联网，轮流答或抢答。"},
   magic_paintbrush:{name:"神笔马良",group:"创作",difficulty:"自由绘画",description:"画出自己的伙伴，给它取名字，把原画变成一幅绘本。"},
   draw_guess:{name:"你画我猜",group:"创作",tags:["多人"],difficulty:"2–6 人",description:"轮流画，抢着猜！邀请朋友，或者请 AI 画友一起玩。"},
   "extreme-skiing":{name:"极限滑雪",group:"运动",tags:["反应","休闲"],difficulty:"雪山大冒险",description:"穿过雪松和冰峡，飞越跳台，在极光下刷新速降纪录。"},
@@ -370,7 +371,7 @@ async function gamePage() {
     const rest=data.playTime?.remainingSeconds===0;
     const flightKey=cacheKey+":flight-best:"+level;
     const flightBest=Number(localStorage.getItem(flightKey))||0;
-    const appIcon=key=>key==="extreme-skiing"?'<img width="86" height="76" src="extreme-skiing/icon.svg" alt="">':key==="metro"?'<img width="86" height="76" src="metro/icon.svg" alt="">':key==="draw_guess"?'<img width="86" height="76" src="guess-friends.svg" alt="">':key==="magic_paintbrush"?'<img width="86" height="76" src="magic-cat.svg" alt="">':key==="flight"?'<span class="flight-icon" aria-hidden="true"><i></i></span>':key==="expedition"?'<span class="exp-icon" aria-hidden="true">'+portrait("pokemon-25")+portrait("pokemon-7")+'</span>':'<img loading="lazy" width="80" height="80" src="game-icons/'+key+'.webp" alt="">';
+    const appIcon=key=>key==="flag-race"?'<img width="86" height="76" src="flag-race/icon.svg" alt="">':key==="extreme-skiing"?'<img width="86" height="76" src="extreme-skiing/icon.svg" alt="">':key==="metro"?'<img width="86" height="76" src="metro/icon.svg" alt="">':key==="draw_guess"?'<img width="86" height="76" src="guess-friends.svg" alt="">':key==="magic_paintbrush"?'<img width="86" height="76" src="magic-cat.svg" alt="">':key==="flight"?'<span class="flight-icon" aria-hidden="true"><i></i></span>':key==="expedition"?'<span class="exp-icon" aria-hidden="true">'+portrait("pokemon-25")+portrait("pokemon-7")+'</span>':'<img loading="lazy" width="80" height="80" src="game-icons/'+key+'.webp" alt="">';
     const balance='<p>当前可用 '+data.balance+' 积分 '+(!data.unlocked?navbutton("去打卡","daily"):"")+'</p>';
     const app=parkApps[screen];
     if(!app) {
@@ -387,6 +388,7 @@ async function gamePage() {
       }catch{}
       const stage=touch?chase?.touchStage:chase?.stage, wpm=touch?chase?.touchBestWpm:chase?.bestWpm;
       const best={
+        "flag-race":"云顶山 · 四科挑战",
         magic_paintbrush:data.magicPaintbrush==="archive"?"仅查看和下载":"原画与新图分别存放",
         draw_guess:"私人房间 · 可添加 AI 画友",
         metro:hubRecords?.metro?"最佳运营评分 "+hubRecords.metro:"",
@@ -407,7 +409,7 @@ async function gamePage() {
         '<div class="park-shelf">'+items.map(([key,item])=>'<button type="button" class="park-app park-entry" data-park="open-'+key+'">'+
           '<span class="park-cover">'+appIcon(key)+'</span><span class="park-summary"><small>'+item.group+' · '+item.difficulty+'</small><strong>'+item.name+'</strong>'+
           '<span>'+item.description+'</span><small class="park-record">'+(best[key]||(hubRecords?"尚无通关纪录":hubFailed?"纪录暂未读取":"正在读取纪录…"))+'</small></span>'+
-          '<span class="park-entry-foot"><small>'+(["chase","metro","extreme-skiing"].includes(key)?"免费 · 继续游戏":key==="magic_paintbrush"?"绘画免门票":["draw_guess","flight"].includes(key)?"免费":priceLabel(["duel","skyline"].includes(key)?"ai":key)+" / 局")+'</small>'+
+          '<span class="park-entry-foot"><small>'+(["chase","metro","extreme-skiing"].includes(key)?"免费 · 继续游戏":key==="magic_paintbrush"?"绘画免门票":["flag-race","draw_guess","flight"].includes(key)?"免费":priceLabel(["duel","skyline"].includes(key)?"ai":key)+" / 局")+'</small>'+
           (hubRecords?.recent[key]?'<small>上次 '+dateLabel(hubRecords.recent[key])+'</small>':'')+'<b aria-hidden="true">↗</b></span></button>').join("")+'</div>'+
         (lan?'<div class="zh-launch"><button type="button" data-go="chinese" data-zh-park>趣味语文</button></div>':'')+
         (hubFailed?'<p role="status">个人纪录暂时无法读取。 '+btn("重试","retry-hub")+'</p>':'')+
@@ -419,6 +421,14 @@ async function gamePage() {
         requestGame({op:"hub"}).then(reply=>{hubRecords=reply;}).catch(()=>{hubFailed=true;}).finally(()=>{
           hubPending=false;if(live()&&!screen&&box.querySelector(".park-library"))lobby();
         });
+      }
+      return;
+    }
+    if(screen==="flag-race"){
+      if(!box.querySelector(".fr-game")){
+        box.setAttribute("aria-live","off");
+        releaseMiniGame=window.mountFlagRace(box,{request:requestGame,grade:level,
+          key:cacheKey+":flag-race:"+level,showClock,volume:()=>duelAudio.volume});
       }
       return;
     }

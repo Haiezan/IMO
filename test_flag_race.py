@@ -1,0 +1,287 @@
+"""Exercise adjudication with a fake match clock and a private, disposable family database."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import flag_questions as questions
+import flag_race
+import games
+import lan
+from park_rules import Rule
+
+
+class FlagRace(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "match.sqlite3"
+        lan.initialize(path)
+        self.db = lan.connect(path)
+        self.addCleanup(self.db.close)
+        self.addCleanup(flag_race.ROOMS.clear)
+        self.grades = [3, 3, 3, 3, 4]
+        self.code = ""
+        with self.db:
+            self.db.execute("INSERT INTO park_settings VALUES(1,1)")
+            for i, grade in enumerate(self.grades):
+                self.db.execute("INSERT INTO users(id,name,salt,password,grade) VALUES(?,?,?,?,?)",
+                                (f"private{i}", f"name{i}", b"", b"", grade))
+        clock = patch.object(flag_race, "time")
+        self.clock = clock.start().monotonic
+        self.clock.return_value = 100
+        self.addCleanup(clock.stop)
+
+    @property
+    def room(self):
+        return next(r for r in flag_race.ROOMS.values() if r.members)
+
+    def send(self, i, cmd, **extra):
+        d = dict(op="flag-race", tab=f"tab{i}", grade=self.grades[i], code=self.code,
+                 cmd=cmd, mode="turn", subjects=dict(math="", zh="", en="", life=""), count=2)
+        if any(r.members for r in flag_race.ROOMS.values()):
+            d.update(token=self.room.token)
+        d.update(extra)
+        response = games.command(self.db, (f"private{i}", f"name{i}", False, self.grades[i]),
+                                 d, lan.account_snapshot)
+        return response.get("room", response)
+
+    def after(self, seconds, i=0):
+        self.clock.return_value += seconds
+        return self.send(i, "poll")
+
+    def start(self, mode="turn", ids=(0, 1)):
+        self.code = self.send(0, "create", mode=mode)["code"]
+        for i in ids[1:]:
+            self.send(i, "join")
+        for i in ids:
+            self.send(i, "ready", ready=True)
+        self.send(0, "start")
+        return self.after(3.1)
+
+    def answer(self, i, ok=True):
+        r = self.room
+        q = r.question(r.turn if r.local else i)
+        pick = q["options"].index(q["answer"])
+        return self.send(i, "answer", choice=pick if ok else (pick + 1) % 3)
+
+    def test_all_grades_and_catalog(self):
+        for grade in range(1,9):
+            for s, pools in questions.topics_for(grade).items():
+                self.assertGreater(sum(map(len, pools.values())), 30)
+                for pool in pools.values():
+                    for q in pool:
+                        self.assertEqual(len(set(q["options"])),3)
+                        self.assertIn(q["answer"],q["options"])
+                        self.assertTrue(q["source"].startswith(f"basic-{s}-{grade}-"))
+                for mode in ("turn", "rush"):
+                    cfg = flag_race.settings(dict(mode=mode, subjects={s:""}))
+                    deck = questions.deck(self.db, [("private0",grade)], [grade]*4, cfg)
+                    qs = [q["text"] for pack in deck for q in pack.values()]
+                    self.assertEqual(len(qs), 32 if mode=="turn" else 10)
+                    self.assertEqual(len(set(qs)), len(qs))
+
+    def test_four_player_privacy_capacity_and_host(self):
+        self.code = self.send(0, "create")["code"]
+        self.assertRegex(self.code,r"^[0-9]{6}$")
+        self.send(0,"ready",ready=True)
+        for i in (1,2,3):
+            state = self.send(i,"join")
+        self.assertFalse(any(p["ready"] for p in state["players"]))
+        self.assertNotIn("private",str(state))
+        with self.assertRaises(Rule):
+            self.send(4,"join")
+        with self.assertRaises(Rule):
+            self.send(0,"create",tab="other")
+        with self.assertRaises(Rule):
+            self.send(2,"start")
+        self.send(0,"leave")
+        self.assertTrue(self.send(1,"poll")["host"])
+
+    def test_cross_grade_and_reconnect(self):
+        s = self.start(ids=(0,4))
+        self.assertEqual(s["turn"],0)
+        self.assertNotIn("text",s)
+        with self.assertRaises(Rule):
+            self.send(4,"open")
+        s = self.send(0,"open",ticket=True)
+        self.assertNotIn("answer",s)
+        self.assertNotIn("why",s)
+        self.assertEqual(self.send(0,"resume")["token"],s["token"])
+        self.assertEqual(self.send(0,"resume",tab="other"),{})
+        self.assertTrue(self.send(4,"answer",choice=1)["trial"])
+        self.assertFalse(self.room.answers)
+        self.answer(0)
+        self.send(0,"answer",choice=1,token=s["token"])
+        self.assertEqual(len(self.room.answers),1)
+        self.assertIn("-4-",self.room.question(1)["source"])
+        self.send(4,"open")
+        q=self.room.question(1)
+        s=self.send(4,"answer",choice=q["options"].index(q["answer"]))
+        self.assertEqual([p["pos"] for p in s["players"]],[3,2])
+        self.assertIsNone(s["report"][0]["choice"])
+        self.send(0,"next")
+        self.assertEqual(self.send(4,"next")["turn"],1)
+
+    def test_timeouts_and_stepping(self):
+        self.send(0,"local", subjects={"math":"应用题"})
+        self.after(3)
+        self.assertEqual(self.room.question(0)["topic"], "应用题")
+        self.send(0,"open",ticket=True)
+        s = self.after(21)
+        self.assertEqual(s["turn"],1)
+        self.assertFalse(s["players"][0]["ticket"])
+        self.assertEqual(s["players"][0]["pos"],0)
+        self.send(0,"open")
+        self.answer(0)
+        self.assertFalse(self.room.report[0]["choice"])
+        self.assertEqual(self.room.report[1]["move"],2)
+
+    def test_local_sudden_death_and_shared_flag(self):
+        for both in (True, False):
+            self.send(0, "local")
+            self.after(3)
+            for k in range(4):
+                for j in range(2):
+                    self.send(0,"open",ticket=k==0)
+                    self.answer(0)
+                self.send(0,"next")
+            self.assertEqual(self.room.extra,1)
+            for k in range(2 if both else 1):
+                for j in range(2):
+                    self.send(0,"open")
+                    self.answer(0,both or self.room.turn==0)
+                s=self.send(0,"next")
+            self.assertEqual(s["winners"],[0,1] if both else [0])
+            self.assertEqual(s["players"][0]["hits"],4)
+            self.send(0,"leave")
+
+    def test_rush_window_duplicate_and_lockout(self):
+        self.start("rush",(0,1,2,3))
+        for i in range(4):
+            self.send(i,"loaded")
+        read = self.send(0,"poll")
+        self.assertEqual(read["phase"],"read")
+        with self.assertRaises(Rule):
+            self.send(1,"buzz")
+        s=self.after(3.01)
+        self.send(0,"buzz",seat=3)
+        self.send(0,"buzz")
+        self.after(.13)
+        self.send(1,"buzz")
+        self.after(.03)
+        late=self.send(2,"buzz",token=s["token"])
+        self.assertEqual(late["buzz"],[0,1])
+        self.answer(0,False)
+        self.answer(0)
+        for i in (1,2,3):
+            self.answer(i)
+        self.assertEqual([p["pos"] for p in self.room.players],[0,2,1,1])
+        for i in range(4):
+            self.send(i,"next")
+        for i in range(4):
+            self.send(i,"loaded")
+        self.after(3.1)
+        with self.assertRaises(Rule):
+            self.send(0,"buzz")
+        self.after(2.1)
+        self.assertEqual(self.room.stage,"answer")
+        self.assertFalse(self.room.buzz)
+
+    def test_restrictions_and_no_rewards(self):
+        with self.assertRaises(Rule):
+            self.send(0,"local",grade=4)
+        with self.assertRaises(Rule):
+            self.send(0,"local",subjects={"math":"无此专题"})
+        self.start("rush")
+        with self.assertRaises(Rule):
+            self.send(4,"join")
+        with self.db:
+            self.db.execute("INSERT INTO english_prefs VALUES(?,?)",("private0", json.dumps({"disabled":["games"]})))
+        self.assertEqual(self.send(0,"poll")["phase"],"closed")
+        self.assertFalse(self.send(0,"catalog")["topics"]["en"])
+        with self.assertRaises(Rule):
+            self.send(0,"local",subjects={"en":""})
+        with self.db:
+            self.db.execute("INSERT INTO park_limits VALUES('private0',0)")
+        with self.assertRaises(Rule):
+            self.send(0,"local",subjects={"math":""})
+        self.assertEqual(self.db.execute("SELECT count(*) FROM progress").fetchone()[0],0)
+
+    def test_disconnect_and_no_forfeit_win(self):
+        self.start()
+        self.after(11)
+        self.assertEqual(self.after(8)["phase"],"closed")
+        self.assertFalse(self.room.winners)
+
+    def test_rush_grade_validation(self):
+        self.code=self.send(0, "create",mode="rush")["code"]
+        with self.assertRaises(Rule):
+            self.send(4,"join")
+
+    def test_four_player_countdown_departure_and_ownership(self):
+        self.code=self.send(0,"create")["code"]
+        for i in (1,2,3):
+            self.send(i,"join")
+        for i in range(4):
+            self.send(i,"ready",ready=True)
+        self.send(0,"start")
+        self.send(0,"leave")
+        s=self.after(3.1,1)
+        self.assertTrue(s["host"])
+        self.assertEqual(s["turn"],1)
+        self.send(1,"leave")
+        self.assertEqual(self.send(2,"poll")["turn"],2)
+        self.assertTrue(self.send(2,"poll")["host"])
+
+    def test_locked_english_book_and_withdrawal(self):
+        import english_catalog
+        book="gz-3a"
+        revision=english_catalog.draft(self.db,book)["revision"]
+        prefs=dict(locked=True,book=book,rangeMode="all")
+        with self.db:
+            english_catalog.publish(self.db,book,revision,"test")
+            self.db.execute("INSERT INTO english_prefs VALUES('private0',?)",(json.dumps(prefs),))
+        catalog=self.send(0,"catalog")["topics"]["en"]
+        self.assertEqual(set(catalog),{questions.WORDS})
+        with self.assertRaises(Rule):
+            self.send(0,"local",subjects={"en":""})
+        self.send(0,"local",subjects={"en":questions.WORDS})
+        self.assertTrue(all(q["source"]=="en-book" for part in self.room.deck for q in part.values()))
+        with self.db:
+            english_catalog.withdraw(self.db,book,revision,"test")
+        self.assertEqual(self.send(0,"poll")["phase"],"closed")
+
+    def test_published_chinese_choice_items_only(self):
+        rows=[dict(kind="词语",prompt=f"字词题 {i}",options=["春","夏","秋"],correct=0,
+                   explanation="解析",format="choice" if i<20 else "listen") for i in range(21)]
+        book=dict(grade=3,units=[dict(lessons=[dict(questions=rows)])])
+        with self.db:
+            self.db.execute("INSERT INTO chinese_versions VALUES('b','r',?)",(json.dumps(book),))
+            self.db.execute("INSERT INTO chinese_books VALUES('b','r',NULL,1)")
+        self.assertNotIn(questions.CHINESE,self.send(0,"catalog")["topics"]["zh"])
+        with self.db:
+            self.db.execute("UPDATE chinese_books SET live='r'")
+        self.assertEqual(self.send(0,"catalog")["topics"]["zh"][questions.CHINESE],20)
+        self.send(0,"local",subjects={"zh":questions.CHINESE})
+        self.assertTrue(all(q["source"]=="zh-book" for part in self.room.deck for q in part.values()))
+        with self.db:
+            self.db.execute("UPDATE chinese_books SET live=NULL")
+        self.assertEqual(self.send(0,"poll")["phase"],"closed")
+
+    def test_all_incorrect_no_champion(self):
+        self.send(0,"local")
+        self.after(3)
+        for _ in range(6):
+            for i in range(2):
+                self.send(0,"open")
+                self.answer(0,False)
+            s=self.send(0,"next")
+        self.assertEqual(s["phase"],"done")
+        self.assertFalse(s["winners"])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM progress").fetchone()[0],0)
+
+
+if __name__=="__main__":
+    unittest.main()

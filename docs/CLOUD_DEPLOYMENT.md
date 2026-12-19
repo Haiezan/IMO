@@ -1,5 +1,15 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 20 日 · 知识夺旗赛
+
+家庭版 `/#flag-race` 版本 `20261220-flag1`，支持 2–4 人同屏或联网轮答、抢答。更新 5 个共享文件，新增 7 个程序及资源文件，保留家庭站原有入口和资源版本。沿用入园、游戏时长和教材权限，比赛不计学习积分。房间保存在单进程内存中，重启会关闭房间。见[玩法和验收方法](games/flag-race.md)。
+
+云端使用预生成的 1–8 年级题库。更新题源时，用与目标站逐字节一致的题源在有 Node 的机器上运行 `python -B flag_questions.py`，将 `flag-v1/<题源摘要>` 放入服务账号的私有基础题缓存。核对 `basic_grading.signature()`、八个文件摘要及服务账号的读取权限。教材范围仍按参与者实时校验。
+
+发布目录 `/opt/mathatlas/releases/flag-race-20261219-01` 保存 `git-commit`、`manifest.json`、`site-change.diff`、`candidate`、`app.before`、题库摘要和停服后的私有数据库、画室快照。`git-files.json` 逐项记录 Git 与线上文件的摘要差异，包括站点专有内容和文件末尾换行。
+
+切换前已演练回退。进入该目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify`，核验服务、程序与资源摘要、HTTPS、接口访问限制、题库、隔离库对战测试及主库完整性。仅在本站仍运行该版且校验通过时，将 `verify` 换为 `rollback`，待空闲并重新备份后还原 5 个原文件，移除 7 个新增文件，保留最新数据。
+
 ## 2026 年 12 月 19 日 · 地铁大亨线路图例开关
 
 家庭站 `/#metro` 版本 `20261219-legend1` 仅替换 `dist/client/metro/main.js` 和 `style.css`。底部「线路」可以展开或收起图例，收起后在地图左侧保留展开按钮。无需重启服务或改写存档，已打开的页面刷新后生效。[操作说明](games/metro-city.md#线路图例与免费换乘) · [验收记录](games/metro-city-tests.md)

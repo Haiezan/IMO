@@ -15,6 +15,7 @@ import game_time
 import speed_chase
 import metro
 import extreme_skiing
+import flag_race
 import chase_match
 import park_puzzles
 import partner_game
@@ -623,6 +624,11 @@ def command(db,account,d,wallet,*,growth_preview=False):
     grade, op = d.get("grade"),d.get("op")
     require(type(grade) is int and 1<=grade<=8,"年级无效。")
     require(isinstance(op,str),"请选择有效的游戏操作。")
+    if op == "flag-race":
+        require(len(account)<4 or grade==account[3], "请选择账号所属年级。")
+        with db:
+            db.execute("BEGIN" if d.get("cmd") == "catalog" else "BEGIN IMMEDIATE")
+            return flag_race.command(db, uid, grade, d, lambda: eligibility(db, uid, grade, wallet)[0])
     if op in ("metro", "extreme-skiing"):
         require(len(account)<4 or grade==account[3], "请选择账号所属年级。")
         with db:
