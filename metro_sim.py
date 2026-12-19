@@ -85,6 +85,18 @@ def assess(s):
     return info
 
 
+def clear_resolved_jams(s):
+    """Reconcile older saves and capacity changes made while paused."""
+    if not any(p["jam"] for p in s["places"]):
+        return
+    waiting = Counter()
+    for g in s["wait"]:
+        waiting[g[0]] += g[2]
+    for i, p in enumerate(s["places"]):
+        if waiting[i] < p["cap"]:
+            p["jam"] = 0
+
+
 def tick(s, routes=None):
     s.pop("undo",None)
     s.pop("redo",None)
@@ -136,7 +148,8 @@ def tick(s, routes=None):
     for i, p in enumerate(s["places"]):
         n = waiting[i]
         worst = max(worst, n/p["cap"])
-        p["jam"] = p["jam"]+1 if n >= p["cap"] else max(0, p["jam"]-2)
+        # Only consecutive seconds at capacity count toward overcrowding.
+        p["jam"] = p["jam"]+1 if n >= p["cap"] else 0
         if p["jam"] > 12:
             damage += 1 if p["jam"] < 28 else 3
     if worst >= 1:
@@ -153,7 +166,11 @@ def tick(s, routes=None):
         mean = sum((s["t"]-g[4])*g[2] for g in groups)/max(1,sum(waiting.values()))
         if mean > 46 or served < 40 or s["delivered"] < (s["generated"]-sum(waiting.values()))*.4:
             damage += 2
-    s["happy"] = max(0, min(100, s["happy"]-damage+(not damage and s["t"]%3 == 0)))
+    recovering = s["mode"] == "business" and worst < 1 and s["happy"] < 55
+    if damage:
+        s["happy"] = max(0, s["happy"]-damage)
+    elif recovering or s["t"]%3 == 0:
+        s["happy"] = min(100, s["happy"]+1)
     s["critical"] = s.get("critical",0)+1 if s["happy"]<20 else 0
     if s["t"]%8 == 0:
         s["history"] = (s["history"]+[[s["generated"], s["delivered"], sum(waiting.values())]])[-40:]

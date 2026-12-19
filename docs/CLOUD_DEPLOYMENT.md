@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 19 日 · 地铁大亨服务恢复
+
+家庭站 `/#metro` 服务端版本 `20261219-service1` 更新 `metro.py` 和 `metro_sim.py`。站台疏通后立即清除本次拥堵计时，经营模式在符合条件时加快服务恢复。沿用地图资源 `20261219-geo1`，无表结构、权限或学习积分规则变更。见[经营说明](games/metro-city.md#无尽经营)与[验收记录](games/metro-city-tests.md)。
+
+发布目录 `/opt/mathatlas/releases/metro-service-20261219-01` 保存 `manifest.json`、`site-change.diff`、`candidate`、`app.before`、`git-commit` 和停服后的数据库与画室快照。在目录内执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核验线上程序、入口、受保护接口、地图资源、数据库和隔离库测试。仅在仍运行该版且核验通过时，将 `verify` 换为 `rollback`，空闲检查和备份后恢复两个程序文件，保留最新存档。
+
 ## 2026 年 12 月 19 日 · 极限滑雪联网对战
 
 家庭版 `/#extreme-skiing` 版本 `20261219-net1`。新增 `ski_rooms.py` 和 `extreme-skiing/online.js`，更新 `extreme_skiing.py`、滑雪主模块、赛局、渲染、样式和两个入口版本号。沿用家庭服单进程内存房间及现有游戏计时接口，服务重启会关闭房间。未新增数据库表、账号权限或学习积分规则。见[联网对战](games/extreme-skiing.md#联网对战)和[联网验收](games/extreme-skiing.md#2026-年-12-月-19-日联网验收)。

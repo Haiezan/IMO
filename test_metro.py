@@ -46,6 +46,44 @@ def plan(s):
 
 
 class Simulation(unittest.TestCase):
+    def test_business_clearing_resets_streak_before_critical_check(self):
+        s = city.new_city(dict(mode="business", city="广州"), 11)
+        p = s["places"][0]
+        p["jam"] = 38
+        s.update(happy=19, critical=9, wait=[[0,1,p["cap"]-1,0,0,0,0,0,0]])
+        with patch.object(sim, "develop"):
+            sim.tick(s)
+            self.assertEqual((p["jam"],s["happy"],s["critical"],s["end"]), (0,20,0,""))
+            s["wait"][0][2] = p["cap"]
+            for _ in range(12):
+                sim.tick(s)
+            self.assertEqual((p["jam"],s["happy"]), (12,24))
+            sim.tick(s)
+            self.assertEqual((p["jam"],s["happy"]), (13,23))
+
+    def test_only_unresolved_stations_penalize_and_other_failures_still_apply(self):
+        s = city.new_city(dict(mode="business", city="广州"), 11)
+        a,b = s["places"][:2]
+        a["jam"], b["jam"] = 30,27
+        s.update(happy=35, wait=[[1,0,b["cap"],0,0,0,0,0,0]])
+        sim.tick(s)
+        self.assertEqual((a["jam"],b["jam"],s["happy"]), (0,28,32))
+        s.update(t=78, wait=[], happy=10, critical=9)
+        sim.tick(s)
+        self.assertEqual((b["jam"],s["happy"],s["end"]), (0,9,"停运"))
+
+    def test_accelerated_recovery_only_for_low_business_service(self):
+        for mode, expected in (("business",[55,55,56]), ("endless",[54,54,55])):
+            s = city.new_city(dict(mode=mode), 11)
+            s["happy"] = 54
+            s["places"][0]["jam"] = 16
+            for value in expected:
+                sim.tick(s)
+                self.assertEqual((s["places"][0]["jam"],s["happy"]), (0,value))
+            s.update(t=5, happy=100)
+            sim.tick(s)
+            self.assertEqual(s["happy"],100)
+
     def test_loop_directions_route_and_board_both_ways(self):
         s = city.new_city(dict(mode="tutorial"), 42)
         s["wait"] = [[0,1,3,0,0,0,0,0,0],[0,2,4,0,0,0,0,0,0]]
@@ -569,6 +607,24 @@ class Account(unittest.TestCase):
         r = games.command(self.db, ("kid","Metro",False,3), d, lan.account_snapshot)
         self.rev = r.get("rev", self.rev)
         return r
+
+    def test_load_and_paused_expansion_clear_only_resolved_alerts(self):
+        self.command("new",mode="business",city="广州")
+        self.command("line",stops=[0,2,1,3])
+        s=json.loads(self.db.execute("SELECT state FROM metro_cities").fetchone()[0])
+        s["places"][0]["jam"],s["places"][1]["jam"]=16,30
+        s.update(wait=[[0,1,24,0,0,0,0,0,0]], generated=24, happy=35)
+        with self.db:
+            self.db.execute("UPDATE metro_cities SET state=?", (json.dumps(s),))
+        def check(action, jams, **params):
+            city = self.command(action,**params)["city"]
+            self.assertEqual([p["jam"] for p in city["places"][:2]], jams)
+            self.assertEqual((city["happy"],city["t"],city["info"]["queue"]), (35,0,24))
+        check("load",[16,0])
+        check("expand",[0,0],stop=0)
+        check("undo",[16,0])
+        check("redo",[0,0])
+        check("load",[0,0],parkClient="phone")
 
     def test_restructure_atomic_save(self):
         self.command("new",mode="business",city="广州")

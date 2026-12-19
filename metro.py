@@ -9,7 +9,7 @@ from datetime import datetime
 import game_time
 import metro_city as city
 import metro_network as network
-from metro_sim import assess, frame, tick, view
+from metro_sim import assess, clear_resolved_jams, frame, tick, view
 from park_rules import require
 
 SCHEMA = """
@@ -201,6 +201,8 @@ def command(db, uid, grade, d, allowed):
             ops.modify(s,d,network)
             assess(s)
         game_time.pulse(db, uid, client, source=(grade, "metro"))
+    if action != "clock" and not s["end"]:
+        clear_resolved_jams(s)
     result = view(s)
     result["speed"]=speed
     result["slowed"]=slowed
