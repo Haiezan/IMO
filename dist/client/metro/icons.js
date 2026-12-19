@@ -106,11 +106,15 @@ export function layoutSigns(s,ui,{project,scale,caps,w,h,mode,exporting,blocked,
   }
   for(const row of ordered){
     const {i,radius:r,z,sel}=row,p=s.places[i];
-    if(!sel&&!exporting&&(detail<2||ui.labels===2||z<.8||ui.labels!==1&&scale<=.64&&rows.length>=12))continue;
+    // Keep a few geographic reference points on a compact city overview.
+    const landmark=s.waterName&&!exporting&&ui.labels===0&&rows.length<=35&&
+      (i===1||i===5||i===9||i===10)&&z>=.52;
+    if(!sel&&!exporting&&!landmark&&(detail<2||ui.labels===2||z<.8||ui.labels!==1&&scale<=.64&&rows.length>=12))continue;
     const value=(ui.labels===1&&!sel&&!exporting?names[p.kind]||"自建站":p.name)+(p.hub?" ⇄":"");
-    const width=value.length*14+12,dy=r+16,dx=r+width/2+5;
-    const spot=fit(row,width,21,[[0,dy],[-10,dy],[10,dy],[dx,0],[-dx,0]]);
-    if(spot)row.label={...spot,width,value};
+    const font=landmark?Math.max(13,11/z):13;
+    const width=value.length*(font+1)+12,dy=r+font+3,dx=r+width/2+5;
+    const spot=fit(row,width,font+8,[[0,dy],[-10,dy],[10,dy],[dx,0],[-dx,0]]);
+    if(spot)row.label={...spot,width,value,font};
   }
   return rows;
 }

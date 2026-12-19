@@ -1,6 +1,7 @@
 """Seeded city plans, demand calendar and challenge rules. Distances in map units."""
 import math
 import random
+from metro_places import ATLAS, CITIES, EXTRA, choose
 from park_rules import require
 
 # name, districts, terrain, passengers, coverage, demand/minute, funds, objective
@@ -30,33 +31,22 @@ LEVELS = [
     ("群岛城市", 20, "isles", 220, 85, 96, 12100, "跨越三段水域，开通 3 座换乘站"),
     ("超大城市交通规划", 24, "harbour", 280, 90, 110, 14800, "四线运营 · 服务 ≥ 75"),
 ]
-CITIES = {
-    "广州": ("pearl", ["西关", "珠江新城", "大学城", "北京路", "天河公园", "广州南站"]),
-    "上海": ("river", ["浦西", "陆家嘴", "杨浦", "南京路", "世纪公园", "虹桥站"]),
-    "香港": ("harbour", ["九龙", "中环", "沙田", "尖沙咀", "铜锣湾", "西九龙"]),
-    "伦敦": ("thames", ["南岸", "金融城", "布卢姆斯伯里", "西区", "海德公园", "滑铁卢站"]),
-    "深圳": ("coast", ["南山","福田","大学城","罗湖","莲花山","深圳北站"]),
-    "北京": ("lake", ["西城","国贸","海淀","王府井","北海","北京南站"]),
-    "重庆": ("gorge", ["沙坪坝","解放碑","大学城","观音桥","鹅岭","重庆北站"]),
-    "武汉": ("fork", ["汉阳","江汉路","珞珈山","光谷","东湖","汉口站"]),
-    "成都": ("thames", ["青羊","天府广场","华西","春熙路","人民公园","成都东站"]),
-    "南京": ("river", ["浦口","新街口","仙林","鼓楼","玄武湖","南京南站"]),
-    "杭州": ("lake", ["滨江","钱江新城","紫金港","武林","西湖","杭州东站"]),
-    "东京": ("coast", ["世田谷","丸之内","本乡","新宿","上野","东京站"]),
-    "巴黎": ("thames", ["左岸","拉德芳斯","拉丁区","歌剧院","卢森堡公园","北站"]),
-    "纽约": ("isles", ["布鲁克林","曼哈顿","晨边高地","第五大道","中央公园","中央车站"]),
-    "新加坡": ("coast", ["女皇镇","滨海湾","肯特岗","乌节路","植物园","兀兰"]),
-    "首尔": ("harbour", ["麻浦","江南","新村","明洞","南山","首尔站"]),
-    "悉尼": ("isles", ["北岸","环形码头","达灵顿","岩石区","海德公园","中央站"]),
-    "迪拜": ("coast", ["德拉","商业湾","知识村","市中心","海滨","联合站"]),
-}
 TYPES = ["家园", "中心", "学校", "商场", "公园", "火车站", "医院", "工厂", "体育场", "景区", "机场"]
 PREFIX = "青松星湖南湾东港云杉金桂白沙玉兰新城海棠紫竹"
+OLD_PREFIXES = {PREFIX[i:i+2] for i in range(0,len(PREFIX),2)}
 GROW = {0: "新住宅落成", 2: "学校开学", 3: "商场开业", 10: "机场启用"}
 MAJOR_EVENTS = {"列车故障","车站关闭","线路维修","临时停运","暴雨限速"}
 EVENTS = ["体育赛事", "演唱会", "节假日", "暴雨限速", "列车故障", "车站关闭", "线路维修", "人口增长", "火车站扩建"]
 ANCHORS = [(210, 285), (714, 235), (395, 165), (606, 450), (320, 485), (840, 380),
            (116, 440), (595, 106), (415, 334), (750, 537), (883, 123)]
+
+
+# Keep the four original town plots and their starting construction budgets.
+TOWN_START = {
+    "广州": [(143,240),(656,216),(785,458),(361,234)],
+    "香港": [(432,225),(422,521),(633,102),(580,293)],
+    "伦敦": [(579,485),(732,240),(462,135),(388,283)],
+}
 
 
 def integer(n, low, high):
@@ -110,16 +100,55 @@ def wet(s, x, y):
     return False
 
 
+def local_names(s):
+    """Translate only legacy auto-generated labels. Leave saved text and IDs intact."""
+    title=s["title"]
+    if title not in CITIES:
+        return {}
+    places=s["places"]
+    used={p["name"] for p in places}
+    translated={}
+    for i,p in enumerate(places):
+        name=p["name"]
+        stem=name.rstrip("0123456789")
+        if (stem=="新站" and stem!=name) or (stem[:2] in OLD_PREFIXES and stem[2:] in TYPES):
+            replacement=choose(title,p["kind"],p["x"],p["y"],used)
+            translated[i]=replacement
+            used.add(replacement)
+    return translated
+
+
+def place_name(s, p, kind, fallback):
+    if s["title"] not in CITIES:
+        return fallback
+    used={q["name"] for q in s["places"]}
+    used.update(local_names(s).values())
+    return choose(s["title"], kind, p["x"], p["y"], used)
+
+
 def add_place(s, rng, kind, anchor=None, name=None):
     places = s["places"]
     for i in range(500):
-        x, y = (anchor[0]+rng.randint(-27, 27), anchor[1]+rng.randint(-24, 24)) if anchor and i < 20 else (
-            rng.randint(75, 925), rng.randint(80, 580))
+        if anchor and i<20:
+            x, y = anchor[0]+rng.randint(-27, 27), anchor[1]+rng.randint(-24, 24)
+        elif name and s["mode"]=="city" and anchor and i<300:
+            # Try the neighbouring blocks when a landmark falls in water or
+            # conflicts with an earlier station, before searching citywide.
+            reach=45+i//2
+            x, y = anchor[0]+rng.randint(-reach,reach),anchor[1]+rng.randint(-reach,reach)
+        else:
+            x, y = rng.randint(75, 925), rng.randint(80, 580)
+        if name and s["mode"]=="city" and not (60<=x<=940 and 55<=y<=605):
+            continue
         if any(wet(s, x+dx, y+dy) for dx, dy in ((0, 0), (16, 0), (-16, 0), (0, 16), (0, -16))):
             continue
         p = dict(x=x, y=y, kind=kind, cap=24, hub=False, built=False, jam=0, born=s["t"])
-        if all(dist(p, q) >= (122 if i < 90 else 72 if i < 300 else 48) for q in places):
-            p["name"] = name or PREFIX[2*(len(places)%11):2*(len(places)%11)+2]+TYPES[kind]
+        spacing = 122 if i<90 else 72 if i<300 else 48
+        if name and s["mode"]=="city" and i>=20:
+            spacing=86 if i<90 else 69 if i<300 else 48
+        if all(dist(p,q)>=spacing for q in places):
+            default = PREFIX[2*(len(places)%11):2*(len(places)%11)+2]+TYPES[kind]
+            p["name"] = name or place_name(s,p,kind,default)
             places.append(p)
             return True
     return False
@@ -131,8 +160,9 @@ STAGES = (("小镇", 0, 0, 3500), ("县城", 6, 25, 9000), ("城市", 10, 100, 2
 
 
 def business_maps():
-    return [dict(name=name, water=terrain(kind, random.Random(17)), kind=kind)
-            for name, (kind, _) in CITIES.items()]
+    return [dict(name=name, water=terrain(kind, random.Random(17)), kind=kind,
+                 landmarks=[names[1],names[9],names[10]])
+            for name, (kind, names) in CITIES.items()]
 
 
 def extend_rivers(core, extent):
@@ -246,8 +276,7 @@ def district(s, rng, served, index, population):
     kind = (4,5,0,7,6,3,0,8,2,10,0,9)[index%12]
     if index>=6 and anchor["hub"] and rng.random()<.4:
         kind = 3
-    names = CITIES.get(s["title"], ("", []))[1]
-    name = names[kind] if index<2 and names else PREFIX[index%11*2:index%11*2+2]+TYPES[kind]
+    name = place_name(s,p,kind,PREFIX[index%11*2:index%11*2+2]+TYPES[kind])
     if any(q["name"]==name for q in places):
         name += str(index+1)
     p.update(name=name, residents=population, kind=kind, cap=24, built=False, hub=False,
@@ -360,14 +389,18 @@ def new_city(options, seed):
     if mode=="challenge" and level==8:
         s["fleet"]=5
     for i in range(n):
+        if mode=="city" and i>=11:
+            label,kind,x,y=EXTRA[title][i-11]
+            add_place(s,rng,kind,(x,y),label)
+            continue
         kind = i if i < 11 else rng.choice([0, 0, 1, 2, 3, 4, 7])
         if (level==6 or title in ("广州","东京","上海")) and i==9:
             kind=1
         anchor = ANCHORS[i] if i < 11 else None
-        if names and title in ("广州", "香港", "伦敦"):
-            anchor = {"广州": [(143, 240), (656, 216), (785, 458), (361, 234), (843, 131), (408, 510)],
-                      "香港": [(432, 225), (422, 521), (633, 102), (580, 293), (655, 491), (243, 267)],
-                      "伦敦": [(579, 485), (732, 240), (462, 135), (388, 283), (211, 211), (402, 532)]}[title][i] if i < 6 else anchor
+        if names and mode=="city" and i<len(names):
+            anchor=ATLAS[title].anchors[i]
+        elif mode=="business" and title in TOWN_START:
+            anchor=TOWN_START[title][i]
         add_place(s, rng, kind, anchor, names[i] if i < len(names) else None)
     for p in s["places"]:
         p["residents"]=s["population"]//len(s["places"])

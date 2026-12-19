@@ -7,7 +7,7 @@ import {ink,pairs,same,curve,onCurve} from "./plan.js?v=20261218-town1";
 
 import {ends} from "./direct.js?v=20261218-seat1";
 
-import {pictogram,passenger,layoutSigns} from "./icons.js?v=20261219-atlas1";
+import {pictogram,passenger,layoutSigns} from "./icons.js?v=20261219-places1";
 
 function dot(c,x,y,r,color){
   c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.fill();
@@ -23,6 +23,25 @@ function line(c,pts,color,w){
   c.beginPath();for(const [x,y] of pts)c.lineTo(x,y);
   c.lineWidth=w;c.strokeStyle=color;c.stroke();
 }
+// Positions lie on the original tile even after rivers extend into new districts.
+function waterLabel(c,s,scale,portrait,night){
+  const points={
+    lake:[[514,263]],coast:[[913,565],[960,480]],harbour:[[485,402],[185,367]],
+    thames:[[180,353],[450,410]],pearl:[[400,357],[686,342]]
+  }[s.land]||s.water[0].filter(([,y])=>y===180||y===480).map(([x,y])=>[x+27,y]);
+  const spot=points.find(([x,y])=>s.places.every(p=>Math.hypot(p.x-x,p.y-y)*scale>54));
+  if(!spot)return;
+  const [x,y]=spot,vertical=["river","fork","gorge","isles"].includes(s.land);
+  c.save();c.translate(x,y);
+  if(portrait)c.rotate(-Math.PI/2);
+  const name=s.waterName,size=Math.min(16,Math.max(11,14*scale))/scale;
+  const ink=night?"#b3e3f5":"#156785";
+  if(vertical!==portrait&&s.land!=="lake"&&s.land!=="coast"){
+    [...name].forEach((ch,i)=>text(c,ch,0,(i-(name.length-1)/2)*size*1.18,size,ink));
+  }else text(c,name,0,0,size,ink);
+  c.restore();
+}
+
 export function detailLevel(scale,zoom,count){
   // Preserve touch-sized symbols on a small, uncrowded starting map.
   if(count<18&&zoom>=1)return 2;
@@ -386,6 +405,7 @@ export function createMap(canvas,ui){
         c.save();c.globalAlpha=reduce||dense?1:Math.min(1,(now-fresh.get(i)+50)/500);landmark(c,p);c.restore();
       }
       if(night){c.fillStyle="#10284cb5";c.fillRect(-4000,-3000,9000,7000);}
+      if(s.waterName&&detail>0&&scale>.53&&ui.labels!==2)waterLabel(c,s,scale,portrait,night);
       const covered=mode===5?new Set(s.lines.flatMap(l=>l.stops)):null;
       for(const [i,p] of s.places.entries()){
         if(!visible(p))continue;
@@ -577,8 +597,8 @@ export function createMap(canvas,ui){
       }
       if(label){
         if(label.y===0)line(c,[[Math.sign(label.x)*radius,0],[label.x,0]],night?"#fff":"#163952",2);
-        box(c,label.x-label.width/2,label.y-11,label.width,21,6,night?"#132e46":"#fffffff5");
-        text(c,label.value,label.x,label.y,13,night?"#fff":"#163952");
+        box(c,label.x-label.width/2,label.y-(label.font+8)/2,label.width,label.font+8,6,night?"#132e46":"#fffffff5");
+        text(c,label.value,label.x,label.y,label.font,night?"#fff":"#163952");
       }
       c.restore();
     }

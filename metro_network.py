@@ -2,7 +2,7 @@
 from heapq import heappop, heappush
 from math import ceil
 import re
-from metro_city import dist, wet, integer, calendar, alignment
+from metro_city import dist, wet, integer, calendar, alignment, place_name
 from park_rules import require
 from metro_ops import MODES, mountain
 
@@ -130,6 +130,7 @@ def station(s, d):
         require(s["mode"]=="business" or len(s["places"])<300, "最多 300 个地点。")
         require(not wet(s,x,y) and all(dist(p,q)>=36 for q in s["places"]), "请在空旷陆地建站。")
         pay(s, 60)
+        p["name"] = place_name(s,p,p["kind"],p["name"])
         s["places"].append(p)
         return
     a = integer(d.get("stop"), 0, len(s["places"])-1)

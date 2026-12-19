@@ -331,6 +331,57 @@ class Simulation(unittest.TestCase):
         self.assertEqual(len(s["places"]),60)
 
 
+class PlaceNames(unittest.TestCase):
+    def test_maps_have_local_landmarks_and_no_collisions(self):
+        from metro_places import ATLAS, CATEGORIES
+        for title,atlas in ATLAS.items():
+            catalog=sum(CATEGORIES[title],[])
+            self.assertEqual(len(catalog),len(set(catalog)),title)
+            for seed in (0,11,123,54321):
+                s=city.new_city(dict(mode="city",city=title),seed)
+                labels=[p["name"] for p in s["places"]]
+                self.assertEqual(len(set(labels)),18 if title in ("上海","广州","东京") else 13,title)
+                self.assertLessEqual(set(labels),set(catalog))
+                self.assertEqual(sim.view(s)["waterName"],atlas.water)
+                self.assertFalse(city.local_names(s))
+                if title=="广州":
+                    coords={p["name"]:(p["x"],p["y"]) for p in s["places"]}
+                    self.assertLess(coords["荔湾"][0],coords["珠江新城"][0])
+                    self.assertLess(coords["白云机场"][1],coords["广州南站"][1])
+
+    def test_new_neighbourhoods_events_and_manual_stations(self):
+        from metro_places import CATEGORIES
+        import random
+        for title in city.CITIES:
+            s=city.new_city(dict(mode="business",city=title),11)
+            net.edit(s,dict(action="station",x=75,y=80))
+            for i in range(25):
+                self.assertTrue(city.district(s,random.Random(i),{0,1,2,3},i,3500))
+            self.assertTrue(city.add_place(s,random.Random(99),0))
+            labels=[p["name"] for p in s["places"]]
+            self.assertEqual(len(labels),len(set(labels)),title)
+            self.assertLessEqual({n.split("·")[0] for n in labels},set(sum(CATEGORIES[title],[])))
+        s=city.new_city(dict(mode="sandbox",size=4),11)
+        net.edit(s,dict(action="station",x=75,y=80))
+        self.assertEqual(s["places"][-1]["name"],"新站5")
+
+    def test_legacy_auto_labels_are_projected_without_rewriting_history(self):
+        s=city.new_city(dict(mode="business",city="广州"),11)
+        p=s["places"][0]
+        p.update(name="青松家园12",born=10)
+        s["places"][1]["name"]="旧城自定站"
+        s["timeline"]=[[10,p["name"]]]
+        s["growth"]["receipt"]=dict(t=10,name=p["name"])
+        original=json.loads(json.dumps(s))
+        current=sim.view(s)
+        self.assertEqual(s,original)
+        self.assertEqual(current["places"][0]["name"],"西关")
+        self.assertEqual(current["places"][1]["name"],"旧城自定站")
+        self.assertEqual(current["timeline"],[[10,"西关"]])
+        self.assertEqual(current["growth"]["receipt"]["name"],"西关")
+        self.assertEqual(current["places"],sim.view(original)["places"])
+
+
 class Corridors(unittest.TestCase):
     def city(self):
         s=city.new_city(dict(mode="business",city="广州"),11)

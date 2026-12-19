@@ -1,17 +1,17 @@
 import {incidentMarkup,displayIncident,locateIncident,recovery} from "./incidents.js?v=20261219-response1";
-import {soundscape} from "./audio.js?v=20261219-response1";
+import {soundscape} from "./audio.js?v=20261219-places1";
 import {quote,accessLabel,accessDraft,organize,join,mergePreview,splitPreview,reorder} from "./reshape.js?v=20261219-corridor1";
 import {ink,names} from "./plan.js?v=20261218-town1";
-import {createMap} from "./map.js?v=20261219-response1";
+import {createMap} from "./map.js?v=20261219-places1";
 import {navigatorMarkup,finder,results,trainSizeControl} from "./atlas.js?v=20261219-size1";
 import {gestures} from "./touch.js?v=20261219-size1";
-import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan,cityLedger} from "./panels.js?v=20261219-response1";
+import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan,cityLedger} from "./panels.js?v=20261219-places1";
 
 import {proposal} from "./direct.js?v=20261218-seat1";
 
 import {depotMarkup,syncDepot} from "./depot.js?v=20261218-seat1";
 
-import {legend} from "./icons.js?v=20261218-seat1";
+import {legend} from "./icons.js?v=20261219-places1";
 
 const layers=["城市地图","简约线路","客流热力","客流方向","车站拥堵","交通覆盖","列车载客","平均等待","人口密度","换乘压力"];
 const titles={business:"无尽经营 · 选择起点",challenge:"关卡挑战",city:"城市挑战",sandbox:"自由沙盒",archive:"城市存档",medals:"规划师手册",board:"运营榜单"};

@@ -1,7 +1,7 @@
-import {announcement} from "./announcements.js?v=20261219-response1";
+import {announcement} from "./announcements.js?v=20261219-places1";
 import {quote,accessLabel} from "./reshape.js?v=20261219-corridor1";
 import {ink,colors,names} from "./plan.js?v=20261218-town1";
-import {symbol,legend} from "./icons.js?v=20261218-seat1";
+import {symbol,legend} from "./icons.js?v=20261219-places1";
 import {seatPlan,trainKey,waitingFor} from "./riders.js?v=20261218-seat1";
 export const button=(id,label,cls="",disabled=false)=>`<button type="button" data-m="${id}" class="${cls}" ${disabled?"disabled":""}>${label}</button>`;
 export const escape=value=>String(value).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
@@ -17,16 +17,16 @@ export function home(data){
     <div class="mc-head"><h2>选择玩法</h2>${button("medals","规划师手册")}${button("board","运营榜单")}</div>
     <div class="mc-modes">${Object.entries(modes).map(([id,title],i)=>button(id,`<i style="background:${ink(i+1)}">0${i+1}</i><strong>${title}</strong><small>${labels[i]}</small>`)).join("")}</div></div>`;
 }
-function cityChoices(maps){
+function cityChoices(maps,town=true){
   const names=["珠江两岸","黄浦江畔","维多利亚港","泰晤士河","滨海走廊","湖畔环城","山城穿隧","两江交汇","河湾接驳","跨江通勤","西湖绕行","密集通勤","河湾换乘","群岛联络","海湾枢纽","两岸连接","海港航线","海岸开发"];
-  return `<p>选一座城市，从 4 个街区的小镇开始。启动资金 3200，配备 3 列车。每 60 秒结算补给，达标后解锁新区。国际大都市仍可继续扩张。</p>
-    <div class="mc-atlas">${maps.map(({name,water,kind},i)=>button("town:"+i,`<svg viewBox="0 0 1000 660" aria-hidden="true">
+  return `<p>${town?"选一座城市，从 4 个街区的小镇开始。启动资金 3200，配备 3 列车。每 60 秒结算补给，达标后解锁新区。国际大都市仍可继续扩张。":"按真实地名规划线路。跨水通车并完成换乘，送达 160 人，覆盖 84%。"}</p>
+    <div class="mc-atlas">${maps.map(({name,water,kind,landmarks},i)=>button((town?"town:":"geo:")+i,`<svg viewBox="0 0 1000 660" aria-hidden="true">
       <rect width="1000" height="660" fill="#e3edda"/>
       <path d="M-10 170L1010 255M-10 480L1010 510M260 0L205 660M740 0L760 660" stroke="#fff" stroke-width="26"/>
       ${water.map(poly=>`<polygon fill="#72c7da" points="${poly.map(p=>p.join(",")).join(" ")}"/>`).join("")}
       ${kind==="gorge"?'<path d="M220 380l115-185 110 185M620 490l90-158 90 158" fill="#76996d"/>':""}
-      </svg><span>${name}<small>${names[i]}</small></span>`)).join("")}</div>
-    <p>地图为原创地理示意。城市自动保存，可在「城市存档」跨天继续。</p>`;
+      </svg><span>${name}<small>${names[i]}</small><small>${landmarks?.slice(0,2).join(" · ")||""}</small></span>`)).join("")}</div>
+    <p>街区和地标采用本地地名，位置与站点用途为游戏示意。城市自动保存，可在「城市存档」跨天继续。</p>`;
 }
 
 export function cityLedger(s){
@@ -55,7 +55,7 @@ export function library(key,d){
   if(key==="business")return cityChoices(d.businessMaps);
   if(key==="challenge")return `<p>首次过关 +1 积分、+1 经验，每天最多两关，超额不补发。达标获一星，服务 ≥ 80 加一星，平均候车 ≤ 18 秒且无拥堵再加一星。</p><div class="mc-levels">${d.levels.map(([name,n,,goal,cov,,cash,task],i)=>
     button("level:"+(i+1),`<b>${i+1}　${name}　<em>${star(d.stars[i+1]||0)}</em></b><small>${task} · ${goal} 人次 · 覆盖 ${cov}%</small><small>${n} 街区 · 启动资金 ${cash}</small>`)).join("")}</div>`;
-  if(key==="city")return `<p>原创地理示意图 · 跨水通车并完成换乘，送达 160 人，覆盖 84%。</p>${d.cities.map((name,i)=>button("geo:"+i,name+"　"+["珠江两岸","黄浦江畔","维多利亚港","泰晤士河","滨海走廊","湖畔环城","山城穿隧","两江交汇","河湾接驳","跨江通勤","西湖绕行","密集通勤","河湾换乘","群岛联络","海湾枢纽","两岸连接","海港航线","海岸开发"][i])).join(" ")}`;
+  if(key==="city")return cityChoices(d.businessMaps,false);
   if(key==="sandbox")return `<div class="mc-form">
     <label>初始人口<select name="population"><option>50000</option><option selected>100000</option><option>200000</option></select></label><label>城市规模<select name="size"><option>6</option><option selected>12</option><option>24</option><option>40</option><option>60</option></select></label>
     <label>每分钟客流<select name="rate"><option>15</option><option selected>60</option><option>120</option><option>300</option></select></label>

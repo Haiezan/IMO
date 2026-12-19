@@ -1,4 +1,4 @@
-import {announcement,reminders,stationAudio,closureText} from "./announcements.js?v=20261219-response1";
+import {announcement,reminders,stationAudio,closureText} from "./announcements.js?v=20261219-places1";
 import {trainKey} from "./riders.js?v=20261218-seat1";
 import {instruments} from "./score.js?v=20261218-sound1";
 

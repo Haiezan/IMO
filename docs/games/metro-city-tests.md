@@ -1,5 +1,14 @@
 # 地铁大亨 · 验收与性能记录
 
+## 2026-12-19 · 名城地名与报站
+
+`20261219-places1` 的本地预览与自动化验收使用不同数据库。核对 18 座名城、840 条地名、817 个不同名称均有录音索引。详见[地名表维护与资料来源](metro-places.md)。
+
+- `python -B -m unittest test_metro` 本地、云端候选各通过 45 项。包含地名不重名、手动设站、城市扩张、旧站名称显示与时间轴一致、原存档不改写。另取 18 城种子 0 到 99 共 1800 张地图，逐图检查开局数量、站名唯一与站点不在水中。经营模式每城从种子 11 开局，按 81 至 180 逐次生成 100 个新区，每城 104 个站名均可区分。
+- 所有地铁 JavaScript 文件通过 `node --check`，`node --test tools/test_metro_direct.mjs tools/test_metro_sound.mjs` 通过 45 项。`python -B tools/check_metro_places.py` 在 Chrome、加 `--channel webkit` 在 WebKit 验收 18 城选单、广州塔、浦东机场、浅草寺搜索和定位。覆盖平板横竖屏及手机视口。
+- Chrome 在 24 kHz 离线音频上下文中通过实际报站模块解码 18 个新增音库，检查全部 724 段时长和非静音信号，以及带编号和换乘的组合语音。`python -B tools/check_metro_sound.py` 通过原有教学、站台音效和报站用例。WebKit 环境无 Web Audio，验证文字和操作。未逐条人工校音，未在真机 iPad 试听。
+- 在正式站程序副本叠加 29 个候选文件，`python -B tools/check_metro.py` 与 `--channel webkit` 均通过 1366×820、1024×768、768×1024、390×844 视口回归。另执行 `python -B tools/check_metro_incidents.py`。Chrome 通过。WebKit 并发测试时曾在切换到第三个存档前等待存档入口超时，使用相同程序单独复跑通过。
+
 ## 2026-12-19 · 应急调度
 
 `20261219-response1` 使用独立测试库，预览库不参与验收。地铁脚本通过 `node --check`。本地及云端候选程序运行 `python -B -m unittest test_metro` 均通过 42 项。覆盖 8× 下事件起始时截停多余模拟步、降至 1×、故障停车和替班、资金不足、无备用车、重复请求、维修中读档、恢复及拆线释放、封站不停靠和乘客守恒。`node --test tools/test_metro_direct.mjs tools/test_metro_sound.mjs` 通过 44 项。`python -B tools/check_park_ui.py` 检查空闲绘制与恢复通过。

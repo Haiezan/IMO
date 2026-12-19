@@ -1,7 +1,8 @@
 """One simulated second per tick. The browser receives only aggregate statistics."""
 from collections import Counter
 from metro_ops import MODES
-from metro_city import calendar, develop, growth_status, settle_business
+from metro_city import calendar, develop, growth_status, settle_business, local_names
+from metro_places import ATLAS
 from metro_network import Routes, move, capacity, service, ticket, access_plan, available_fleet, REPAIR_COST
 
 
@@ -199,6 +200,24 @@ def incident_status(s):
 
 def view(s):
     result = {k:v for k,v in s.items() if k not in ("wait","lines","undo","redo")}
+    if s["title"] in ATLAS:
+        result["waterName"]=ATLAS[s["title"]].water
+        translated=local_names(s)
+        if translated:
+            # Adapt the outgoing view, including historical labels, without
+            # writing back to old saves or duplicating the passenger queues.
+            places=result["places"]=s["places"].copy()
+            changes={}
+            for i,name in translated.items():
+                p=places[i]
+                changes[p["born"],p["name"]]=name
+                places[i]=dict(p,name=name)
+            result["timeline"]=[[t,changes.get((t,name),name)] for t,name in s["timeline"]]
+            growth=s.get("growth",{})
+            receipt=growth.get("receipt",{})
+            if receipt and (receipt.get("t"),receipt.get("name")) in changes:
+                label=changes[receipt["t"],receipt["name"]]
+                result["growth"]=dict(growth,receipt=dict(receipt,name=label))
     result["incident"]=incident_status(s)
     result["fleet"]=available_fleet(s)
     result["lines"] = [{k:v for k,v in line.items() if k != "trains"} for line in s["lines"]]

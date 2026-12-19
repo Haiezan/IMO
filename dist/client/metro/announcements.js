@@ -1,3 +1,4 @@
+import {placeClips} from "./place-clips.js?v=20261219-places1";
 import {pa,city} from "./pa-clips.js?v=20261218-pa1";
 
 export const closureText="本站临时关闭，列车将不停车通过。";
@@ -50,7 +51,9 @@ function number(n){
 export function phrases(call){
   if(typeof call==="string")return [[call]];
   const {name,arrived,transfers}=call;
-  const station=pa[name]||city[name]?[name]:/^新站\d+$/.test(name)?
+  const [local,serial]=name.split("·");
+  const station=serial&&/^\d+$/.test(serial)?[local,...number(Number(serial))]:
+    pa[name]||city[name]||placeClips[name]?[name]:/^新站\d+$/.test(name)?
     ["新站",...number(+name.slice(2))]:[name.slice(0,2),name.slice(2)];
   const groups=arrived?[station,["到了"]]:[["下一站"],station];
   if(transfers.length){
@@ -65,7 +68,13 @@ export function stationAudio(ctx){
   const banks=new Map();
   function load(bank){
     if(!banks.has(bank)){
-      const url=new URL("./"+bank+"-zh.mp3?v="+(bank==="closure"?"20261219-response1":"20261218-pa1"),import.meta.url);
+      const local=bank.startsWith("places-");
+      if(local){
+        const active=[...banks.keys()].filter(k=>k.startsWith("places-"));
+        if(active.length>=2)banks.delete(active[0]);
+      }
+      const version=local?"20261219-places1":bank==="closure"?"20261219-response1":"20261218-pa1";
+      const url=new URL("./"+bank+"-zh.mp3?v="+version,import.meta.url);
       banks.set(bank,fetch(url).then(r=>{
         if(!r.ok)throw Error("voice file");
         return r.arrayBuffer();
@@ -78,9 +87,10 @@ export function stationAudio(ctx){
     const sequence=phrases(call).flatMap(group=>group.map((key,i)=>({key,gap:i?0:120})));
     const rate=ctx.sampleRate;
     const parts=await Promise.all(sequence.map(async({key,gap})=>{
-      const span=pa[key]||city[key];
+      const entry=placeClips[key];
+      const span=entry?entry.slice(1):pa[key]||city[key];
       if(!Array.isArray(span))throw Error("unknown station");
-      const buffer=await load(pa[key]?"pa":"city");
+      const buffer=await load(entry?"places-"+entry[0]:pa[key]?"pa":"city");
       const first=Math.round(span[0]*rate/1000);
       const data=buffer.getChannelData(0).subarray(first,first+Math.round(span[1]*rate/1000));
       return {data,space:Math.round(rate*gap/1000)};

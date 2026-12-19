@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {announcement,phrases,reminders} from "../dist/client/metro/announcements.js";
+import {placeClips} from "../dist/client/metro/place-clips.js";
 import {pa,city} from "../dist/client/metro/pa-clips.js";
 import {reaction,lessons,soundscape} from "../dist/client/metro/audio.js";
 
@@ -87,6 +88,14 @@ test("follow express, loop, closed station and turnback in travel order",()=>{
   t.to=3;
   assert.equal(announcement(s,t),null);
 });
+test("local landmarks and serials stay intact in station announcements",()=>{
+  for(const name of ["广州塔","上海虹桥站","羽田机场","悉尼歌剧院","金浦机场","伦敦塔"]){
+    assert.ok(placeClips[name]);
+    assert.deepEqual(phrases({name,arrived:false,transfers:[]})[1],[name]);
+  }
+  assert.deepEqual(phrases({name:"荔湾·12",arrived:true,transfers:[]})[0],["荔湾","十","二"]);
+});
+
 test("local clips cover names, numbers and all five reminders, long interchanges stay brief",()=>{
   const call={name:"新站108",transfers:[2,12,31,55]};
   assert.deepEqual(phrases(call)[1],["新站","一","百","零","八"]);
