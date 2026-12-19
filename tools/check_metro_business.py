@@ -13,6 +13,24 @@ import metro_sim as sim
 from test_metro import Account
 
 
+def connect(s,a):
+    plan=net.access_plan(s,a)
+    if plan and "insert" in plan:
+        l=net.find_line(s,plan["id"])
+        stops=l["stops"].copy()
+        stops.insert(plan["insert"],a)
+        n=max(l["count"],min(7,1+len(stops)//(2 if s["t"]>=600 else 3)))
+        net.edit(s,dict(action="line",id=l["id"],stops=stops,loop=l["loop"],
+                        count=n,directions=[1 if i%2==0 else -1 for i in range(n)],cars=l["cars"],gap=3,bridge=s["bridges"]>=2))
+    elif plan:
+        net.edit(s,dict(action="line",**plan,count=2 if s["fleet"]>=2 else 1,directions=[1,-1] if s["fleet"]>=2 else [1],gap=3,bridge=s["bridges"]>=2))
+    else:
+        b=min((i for i,p in enumerate(s["places"]) if p["built"]),key=lambda i:city.dist(s["places"][i],s["places"][a]))
+        net.edit(s,dict(action="line",stops=[b,a],bridge=s["bridges"]>=2))
+        if not s["places"][b]["hub"]:
+            net.edit(s,dict(action="hub",stop=b))
+
+
 def operate():
     state=city.new_city(dict(mode="business",city="广州"),11)
     net.edit(state,dict(action="line",stops=[0,2,1,3],loop=True,count=3,gap=3))
@@ -20,23 +38,26 @@ def operate():
     for t in range(7200):
         if t in (0,60):
             ops.modify(state,dict(action="research",key=4+t//60),net)
+        if t>=360 and t%60==0 and state["cash"]>740 and len(state["research"])<6:
+            ops.modify(state,dict(action="research",key=len(state["research"])-2),net)
         if t and t%60==0:
             for a,p in enumerate(state["places"]):
                 if p["built"]:
                     continue
-                b=min((i for i,q in enumerate(state["places"]) if q["built"]),
-                      key=lambda i:city.dist(state["places"][i],p)-160*state["places"][i]["hub"])
-                net.edit(state,dict(action="line",stops=[b,a],bridge=bool(state["bridges"])))
-                if not state["places"][b]["hub"]:
-                    net.edit(state,dict(action="hub",stop=b))
+                connect(state,a)
+            waiting=sim.stats(state)["waiting"]
             for i,p in enumerate(state["places"]):
-                if p["hub"] and p["cap"]<88 and state["cash"]>=400 and t>=900:
+                if p["built"] and (waiting[i]>=p["cap"]*.4 or p["hub"] and p["cap"]<65) and p["cap"]<120 and state["cash"]>=560 and t>=600:
                     net.edit(state,dict(action="expand",stop=i))
         routes=sim.tick(state,routes)
         assert not state["end"],(t,state.get("reason"))
-    assert state["growth"]["stage"]==4 and len(state["places"])>110 and len(state["lines"])>40
+    assert state["growth"]["stage"]==4 and len(state["places"])>110
+    assert 1<len(state["lines"])<len(state["places"])//2
+    assert sum(len(l["stops"])==2 for l in state["lines"])<len(state["lines"])*.15
     assert state["cash"]==3200+state["income"]+state["subsidy"]-state["expenses"]-state["spent"]
     assert state["generated"]==state["delivered"]+state["lost"]+sum(g[2] for g in state["wait"])+sum(f[5] for f in sim.frame(state))
+    print("Routes",len(state["lines"]),"two-stop",sum(len(l["stops"])==2 for l in state["lines"]),
+          "mean stops",round(sum(len(l["stops"]) for l in state["lines"])/len(state["lines"]),2))
     return state
 
 

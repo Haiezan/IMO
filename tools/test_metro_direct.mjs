@@ -440,3 +440,58 @@ test("paired arrows and trains share travel direction and separate before meetin
     }
   }
 });
+
+import {join,joins,splitPreview,accessDraft,quote as projectCost} from "../dist/client/metro/reshape.js";
+
+test("backward business drag extends only unambiguous aligned approaches",()=>{
+  const s=setup([2,1]);
+  s.mode="business";s.cash=10000;s.maxLines=5;s.places[3].built=false;
+  const stroke=begin(s,3,null,null);
+  const edit=aim(s,stroke,2,modes);
+  assert.equal(edit.kind,"延长");
+  assert.deepEqual(edit.d.stops,[3,2,1]);
+  assert.deepEqual(stroke.path,[3,2]);
+  assert.equal(aim(s,stroke,1,modes).d.id,undefined);
+  assert.equal(aim(s,begin(s,3,null,null),1,modes).d.id,undefined);
+  s.lines.push({...s.lines[0],id:2,stops:[2,5]});
+  assert.equal(aim(s,begin(s,3,null,null),2,modes).d.id,undefined);
+});
+
+test("through service sorts by alignment, rejects branches and distinguishes a closing arc",()=>{
+  const s=setup([0,1],[2,1],[1,0],[0,4,5],[4,3]);
+  const [a,b,c,d,e]=s.lines;
+  assert.deepEqual(join(s,a,b).stops,[0,1,2]);
+  assert.equal(join(s,a,c),undefined);
+  assert.equal(join(s,d,e),undefined);
+  assert.equal(joins(s)[0].turn,1);
+  const arc=setup([0,1,2],[0,3,2]);
+  const merged=join(arc,...arc.lines);
+  assert.deepEqual(merged.stops,[0,1,2,3]);
+  assert.equal(merged.ring,true);
+  assert.equal(joins(arc,arc.lines[0]).length,1);
+  arc.lines[0].heights[0]=1;
+  assert.equal(join(arc,...arc.lines),undefined);
+});
+
+test("ring split preview retains every edge and budgets required transfers",()=>{
+  const s=setup([0,1,2,3,4,5]),l=s.lines[0];
+  l.loop=true;l.count=5;
+  const split=splitPreview(s,l,0,3);
+  assert.deepEqual(split.left,[0,1,2,3]);
+  assert.deepEqual(split.right,[3,4,5,0]);
+  assert.equal(split.n,3);
+  assert.equal(split.cost,270);
+  assert.ok(splitPreview(s,l,2,2).error);
+});
+
+test("district drafts preserve heights and price the optional interchange",()=>{
+  const s=setup([1,2]);
+  s.lines[0].heights=[-1,0];
+  s.development={plan:{id:1,insert:0,stop:0}};
+  assert.deepEqual(accessDraft(s).heights,[0,-1,0]);
+  assert.deepEqual(s.lines[0].stops,[1,2]);
+  s.development.plan={stops:[1,2,3],hubAt:2};
+  const d=accessDraft(s),q=projectCost(s,d,modes);
+  delete d.hubAt;
+  assert.equal(q.cost-projectCost(s,d,modes).cost,135);
+});

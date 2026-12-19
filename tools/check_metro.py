@@ -666,6 +666,65 @@ def check_dispatch(browser,base,token,args):
         context.close()
 
 
+def check_reshape(browser,base,token,args):
+    context=browser.new_context(viewport=dict(width=1024,height=768),has_touch=True)
+    context.add_cookies([dict(url=base,name=lan.COOKIE+"_student",value=token)])
+    page=context.new_page()
+    errors=[]
+    page.on("pageerror",lambda e:errors.append(str(e)))
+    page.set_default_timeout(8000)
+    def snap(label):
+        if args.output:
+            args.output.mkdir(exist_ok=True,parents=True)
+            page.screenshot(path=str(args.output/f"reshape-{label}.png"))
+        assert page.locator(".mc-dialog").evaluate("e=>!e.open||e.scrollWidth<=e.clientWidth+1")
+    def tap(key):
+        page.locator(f'[data-m="{key}"]:visible').first.tap()
+    def action(name,key):
+        with page.expect_response(lambda r:r.url.endswith("/api/game") and r.request.post_data_json.get("action")==name) as response:
+            tap(key)
+        data=response.value.json()
+        assert "city" in data,data.get("error")
+        return data["city"]
+    try:
+        page.goto(base+"/#metro")
+        old=action("load","load:1")
+        tap("tools")
+        tap("organize")
+        snap("short")
+        tap("join:1-2")
+        snap("through")
+        merged=action("merge","ok")
+        assert merged["lines"][0]["stops"]==[0,1,2,3] and len(merged["lines"])==1
+        expect(page.locator('[data-m="undoBuild"]')).to_be_visible()
+        assert action("undo","undoBuild")["lines"]==old["lines"]
+        assert action("redo","redoBuild")["lines"]==merged["lines"]
+        page.set_viewport_size(dict(width=390,height=844))
+        tap("tools")
+        tap("organize")
+        tap("organize:1")
+        snap("split")
+        page.select_option('[data-cut="1"]',"1")
+        tap("divide:1")
+        snap("split-plan")
+        split=action("split","ok")
+        assert [l["stops"] for l in split["lines"]]==[[0,1],[1,2,3]]
+        assert split["places"][1]["hub"]
+        tap("tools")
+        tap("organize")
+        tap("organize:3")
+        tap("order:3")
+        tap("down:1")
+        snap("order")
+        tap("ordered")
+        adjusted=action("line","quickCommit")
+        assert adjusted["lines"][1]["stops"]==[1,3,2]
+        assert not errors,errors
+        print("OK short-line consolidation, undo, redo, split, reorder",flush=True)
+    finally:
+        context.close()
+
+
 def check_business(browser,base,token,args):
     context=browser.new_context(viewport=dict(width=768,height=1024),has_touch=True)
     context.add_cookies([dict(url=base,name=lan.COOKIE+"_student",value=token)])
@@ -749,6 +808,15 @@ def check_business(browser,base,token,args):
         tap("ledger")
         assert page.locator(".mc-dialog").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
         snap("phone")
+        if city["development"]["plan"]:
+            tap("access")
+            expect(page.locator('[data-m="quickCommit"]')).to_be_visible()
+            snap("access")
+            with command("line") as issued:
+                tap("quickCommit")
+            connected=issued.value.json()["city"]
+            assert any(4 in l["stops"] for l in connected["lines"])
+            assert not connected["development"]["plan"]
         assert not errors,errors
         print("OK enterprise city selection, expansion, ledger, resume",flush=True)
     finally:
@@ -935,6 +1003,17 @@ if __name__=="__main__":
                         db.execute("INSERT INTO metro_cities VALUES(?,?,?,?,?,?,?,?)",
                                    ("benchmark",1,1,json.dumps(state),time.time(),"",0,0))
                     check_wayfinding(browser,"http://"+host,token,args)
+                    rearrange=Path(folder)/"rearrange.sqlite3"
+                    token=seed(lan,rearrange)
+                    state=metro_city.new_city(dict(mode="sandbox",size=10,terrain="plain"),11)
+                    state.update(run="split",day="2026-12-19")
+                    for ids in ([0,1,2],[3,2]):
+                        metro_network.edit(state,dict(action="line",stops=ids,count=2))
+                    with closing(lan.connect(rearrange)) as db,db:
+                        db.execute("INSERT INTO metro_cities VALUES(?,?,?,?,?,?,?,?)",
+                                   ("benchmark",1,1,json.dumps(state),time.time(),"",0,0))
+                    server.database=rearrange
+                    check_reshape(browser,"http://"+host,token,args)
                     business=Path(folder)/"business.sqlite3"
                     token=seed(lan,business)
                     server.database=business

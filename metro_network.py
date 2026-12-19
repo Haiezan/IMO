@@ -2,7 +2,7 @@
 from heapq import heappop, heappush
 from math import ceil
 import re
-from metro_city import dist, wet, integer, calendar
+from metro_city import dist, wet, integer, calendar, alignment
 from park_rules import require
 from metro_ops import MODES, mountain
 
@@ -148,6 +148,60 @@ def turn_train(s, d):
         train["turn"] = not train.get("turn", False)
 
 
+def access_plan(s, a):
+    """Offer a draft, never spend or change the network on a growth tick."""
+    places = s["places"]
+    if a is None or not s["lines"] or any(a in l["stops"] for l in s["lines"]):
+        return None
+    p = places[a]
+    served = {b for l in s["lines"] for b in service(s,l)}
+    near = sorted(served,key=lambda b:(dist(p,places[b]),b))
+    reach = min(510,dist(p,places[near[0]])+185)
+    options = []
+    for l in s["lines"]:
+        ids = l["stops"]
+        if l["mode"]!="地铁" or l["express"] or len(ids)>=12:
+            continue
+        if not l["loop"]:
+            for b,c,j in ((ids[0],ids[1],0),(ids[-1],ids[-2],len(ids))):
+                d = dist(p,places[b])
+                turn = alignment(places[c],places[b],p)
+                if 55*abs(l["heights"][ids.index(b)])<=d<=reach and turn>=-.24:
+                    options.append((d+145*(1-turn)+9*len(ids)-85*(len(ids)==2),l["id"],j))
+        for j,(b,c) in enumerate(pairs(l),1):
+            u,v = places[b],places[c]
+            d,e,length = dist(p,u),dist(p,v),dist(u,v)
+            if (d+e<=length*1.22 and max(d,e)<=1200 and
+                    min(d-55*abs(l["heights"][j-1]),e-55*abs(l["heights"][j%len(ids)]))>=0):
+                options.append((65+2*(d+e-length),l["id"],j))
+    if options:
+        _,lid,j = min(options)
+        return dict(id=lid,insert=j,stop=a)
+    # When no extension fits, run through a nearby interchange towards a
+    # second district. Prefer an unserved chord over duplicating existing rail.
+    if len(s["lines"])>=s["maxLines"]:
+        return None
+    spans = {tuple(sorted(k)) for l in s["lines"] for k in pairs(l)}
+    paths = []
+    for b in near[:8]:
+        d = dist(p,places[b])
+        if d>min(1200,reach+190):
+            continue
+        for c in near[:16]:
+            if c==b:
+                continue
+            e = dist(places[b],places[c])
+            turn = alignment(p,places[b],places[c])
+            if e<=min(680,d+350) and turn>=-.36:
+                parallel = tuple(sorted((b,c))) in spans
+                score = d+.56*e+175*(1-turn)+240*parallel-75*places[b]["hub"]
+                paths.append((score,b,c))
+    if paths:
+        _,b,c = min(paths)
+        return dict(stops=[c,b,a],hubAt=b if not places[b]["hub"] else None)
+    return None
+
+
 def build_line(s, d):
     old = find_line(s, d["id"]) if d.get("id") else None
     stops = d.get("stops")
@@ -254,11 +308,121 @@ def build_line(s, d):
         s["places"][a]["built"] = True
 
 
+def resection(s, sources, stops, loop, count):
+    """Partition or concatenate paid edges. Do not accept track data from clients."""
+    first = sources[0]
+    height, built = {}, {}
+    for l in sources:
+        for a,h in zip(l["stops"],l["heights"]):
+            require(height.setdefault(a,h)==h, "共用端站的高度不同，请先调整纵断面。")
+        for a,b in pairs(l):
+            key = tuple(sorted((a,b)))
+            built[key] = list(key) in l["bridges"]
+    require(len(stops)<=40 and len(set(stops))==len(stops),"合并后需为不超过 40 站的无重复线路。")
+    require(first["mode"]!="机场快线" or any(s["places"][a]["kind"]==10 for a in stops),"两段机场快线都须经过机场。")
+    l = {k:first[k] for k in ("id","name","color","mode","speed","gap","cars","peak","express")}
+    l.update(stops=stops, heights=[height[i] for i in stops], loop=loop, count=count,
+             trains=[], bridges=[], water=0, mountains=0, research=list(s["research"]),
+             directions=[1 if i%2==0 else -1 for i in range(count)])
+    for k in ("board","full","revenue"):
+        l[k] = sum(r.get(k,0) for r in sources)
+    for a,b in pairs(l):
+        key = tuple(sorted((a,b)))
+        require(key in built,"请先补建缺失区间。")
+        if built[key]:
+            l["bridges"].append(list(key))
+        l["water"] += int(edge(s,a,b)[1])
+        l["mountains"] += int(l["mode"]!="缆车" and mountain(s,s["places"][a],s["places"][b]))
+    return l
+
+
+def reshape(s,d):
+    require(s["mode"]!="extreme","极限模式不能重组线路。")
+    first = find_line(s,integer(d.get("id"),1,s["nextId"]-1))
+    ids = first["stops"]
+    if d["action"]=="merge":
+        other = find_line(s,integer(d.get("other"),1,s["nextId"]-1))
+        require(first is not other and not first["loop"] and not other["loop"],"请选择两条往返线。")
+        require(first["mode"]==other["mode"] and first["express"]==other["express"],"请统一交通方式与快慢车类型。")
+        tail = other["stops"]
+        common = set(ids)&set(tail)
+        require(common and common<={ids[0],ids[-1]} and common<={tail[0],tail[-1]},"仅可在共用端站合并，不可重复经过中途站。")
+        ring = len(common)==2
+        require(not ring or len(ids)+len(tail)>4,"不能合并两条完全相同的区间。")
+        # Preserve the primary line's station order, also when prepending.
+        if ids[-1] in common:
+            span = tail if ids[-1]==tail[0] else tail[::-1]
+            stops = ids+(span[1:-1] if ring else span[1:])
+        else:
+            span = tail if ids[0]==tail[-1] else tail[::-1]
+            stops = span[:-1]+ids
+        both = [first,other]
+        total = sum(l["count"] for l in both)
+        count = min(10,total)
+        line = resection(s,both,stops,ring,count)
+        cars = sum(l["count"]*(l["cars"]-1) for l in both)
+        line.update(cars=min(5,1+cars//count),speed=max(l["speed"] for l in both))
+        if s["mode"]!="sandbox":
+            s["fleet"] += total-count
+            s["cars"] += cars-count*(line["cars"]-1)
+            s["tech"] += min(l["speed"] for l in both)-1
+        for event in (s["notice"],s["event"]):
+            if event and event.get("line")==other["id"]:
+                event["line"] = first["id"]
+        for old in both:
+            evacuate(s,old)
+        s["lines"][s["lines"].index(first)] = line
+        s["lines"].remove(other)
+    else:
+        require(len(s["lines"])<(40 if s["mode"]=="sandbox" else s["maxLines"]),"线路额度不足。")
+        cut = integer(d.get("stop"),0,len(s["places"])-1)
+        require(cut in ids,"请选择本线车站。")
+        i = ids.index(cut)
+        if first["loop"]:
+            second = integer(d.get("second"),0,len(s["places"])-1)
+            require(second in ids and second!=cut,"请在环线上选择两个不同的换乘站。")
+            j = ids.index(second)
+            i,j = sorted((i,j))
+            left,right = ids[i:j+1],ids[j:]+ids[:i+1]
+            seams = [cut,second]
+        else:
+            require(0<i<len(ids)-1,"请从中间站拆分。")
+            left,right,seams = ids[:i+1],ids[i:],[cut]
+        extra = int(first["count"]==1)
+        if s["mode"]=="challenge" and s["level"]==8 and not s.get("legacy"):
+            require(sum(l["count"] for l in s["lines"])+extra<=5,"本局列车额度不足。")
+        total = first["count"]+extra
+        n = max(1,min(total-1,int(total*(len(left)-1)/(len(left)+len(right)-2)+.5)))
+        line = resection(s,[first],left,False,n)
+        new = resection(s,[first],right,False,total-n)
+        new.update(id=s["nextId"],color=first["color"]%9+1,name="",speed=1,board=0,full=0,revenue=0)
+        hubs = [a for a in seams if not s["places"][a]["hub"]]
+        cars = extra*(first["cars"]-1)
+        cost = len(hubs)*(85 if 12 in s["research"] else 135)+100*first["express"]
+        cost += extra*((80 if 9 in s["research"] else 115)+120*(s["fleet"]==0))+35*cars
+        pay(s,cost,cars=cars,fleet=min(extra,s["fleet"]))
+        evacuate(s,first)
+        s["lines"][s["lines"].index(first)] = line
+        s["lines"].append(new)
+        s["nextId"] += 1
+        for a in hubs:
+            p = s["places"][a]
+            p.update(hub=True,cap=p["cap"]+16)
+            for l in s["lines"]:
+                if l["express"] and a in l["stops"]:
+                    evacuate(s,l)
+
+
 def edit(s, d):
     s["version"] = s.get("version", 0)+1
     action = d.get("action")
     if action == "line":
         build_line(s, d)
+        if d.get("hubAt") is not None:
+            require(not d.get("id") and d["hubAt"] in d["stops"],"请确认新线换乘站。")
+            station(s,dict(action="hub",stop=d["hubAt"]))
+    elif action in ("merge","split"):
+        reshape(s,d)
     elif action == "turn":
         turn_train(s,d)
     elif action == "remove":
@@ -274,9 +438,9 @@ def edit(s, d):
         station(s, d)
     else:
         require(False, "未知建设指令。")
-    if action in ("line", "remove") and s["mode"]!="sandbox":
+    if action in ("line", "remove", "merge", "split") and s["mode"]!="sandbox":
         require(len(s["lines"])<=s["maxLines"],"线路额度不足。")
-    if action in ("line", "remove"):
+    if action in ("line", "remove", "merge", "split"):
         ids = {l["id"] for l in s["lines"]}
         for g in s["wait"]:
             if g[7] not in ids or not any(l["id"]==g[7] and g[0] in service(s,l) for l in s["lines"]):

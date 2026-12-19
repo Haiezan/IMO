@@ -331,6 +331,106 @@ class Simulation(unittest.TestCase):
         self.assertEqual(len(s["places"]),60)
 
 
+class Corridors(unittest.TestCase):
+    def city(self):
+        s=city.new_city(dict(mode="business",city="广州"),11)
+        s.update(cash=60000,fleet=30,cars=80,tech=10,bridges=20)
+        return s
+
+    def resources(self,s):
+        return (s["fleet"]+sum(l["count"] for l in s["lines"]),
+                s["cars"]+sum(l["count"]*(l["cars"]-1) for l in s["lines"]),
+                s["tech"]+sum(l["speed"]-1 for l in s["lines"]),
+                s["bridges"]+sum(len(l["bridges"]) for l in s["lines"]))
+
+    def test_merge_both_ends_and_reverse(self):
+        for a,b in [([0,1],[1,2,3]),([0,1],[3,2,1]),([2,3],[0,1,2]),([2,3],[2,1,0])]:
+            s=self.city()
+            net.edit(s,dict(action="line",stops=a,count=7,cars=3,bridge=True,speed=2))
+            net.edit(s,dict(action="line",stops=b,count=6,cars=2,bridge=True,speed=3))
+            before=self.resources(s),s["cash"]
+            s["notice"]=dict(name="线路维修",line=2)
+            net.edit(s,dict(action="merge",id=1,other=2,stops=[3,1],count=99))
+            self.assertEqual((self.resources(s),s["cash"]),before)
+            self.assertEqual(s["notice"]["line"],1)
+            l,=s["lines"]
+            self.assertEqual((l["stops"],l["count"],l["cars"],l["speed"]),([0,1,2,3],10,3,3))
+            self.assertEqual(l["water"],len(l["bridges"]))
+
+    def test_split_and_rejoin_loop(self):
+        s=self.city()
+        net.edit(s,dict(action="line",stops=[0,1,2,3],loop=True,count=5,bridge=True,heights=[0,1,1,0]))
+        before=self.resources(s),s["cash"]
+        net.edit(s,dict(action="split",id=1,stop=2,second=0))
+        self.assertEqual([l["stops"] for l in s["lines"]],[[0,1,2],[2,3,0]])
+        self.assertTrue(all(s["places"][a]["hub"] for a in (0,2)))
+        self.assertEqual((self.resources(s),s["cash"]+270),before)
+        self.assertIsNotNone(net.Routes(s).plan(1,3))
+        net.edit(s,dict(action="merge",id=1,other=2))
+        l,=s["lines"]
+        self.assertTrue(l["loop"])
+        self.assertEqual(l["heights"],[0,1,1,0])
+        self.assertEqual(self.resources(s),before[0])
+
+    def test_occupied_split_single_train_then_merge(self):
+        s=self.city()
+        net.edit(s,dict(action="line",stops=[0,1,2,3],cars=2))
+        for _ in range(20):
+            sim.tick(s)
+            if any(f[5] for f in sim.frame(s)):
+                break
+        self.assertGreater(sum(f[5] for f in sim.frame(s)),0)
+        before=self.resources(s),s["cash"]
+        board=s["lines"][0]["board"]
+        net.edit(s,dict(action="split",id=1,stop=1))
+        self.assertEqual((self.resources(s),s["cash"]+135+115+35),before)
+        self.assertEqual(sum(g[2] for g in s["wait"])+s["delivered"]+s["lost"],s["generated"])
+        for _ in range(30):
+            sim.tick(s)
+        net.edit(s,dict(action="merge",id=1,other=2))
+        self.assertGreaterEqual(s["lines"][0]["board"],board)
+        self.assertEqual(s["lines"][0]["revenue"],s["delivered"]*6)
+        self.assertEqual(self.resources(s),before[0])
+        self.assertEqual(sum(g[2] for g in s["wait"])+s["delivered"]+s["lost"],s["generated"])
+
+    def test_invalid_joins_and_cuts(self):
+        for left,right in [([0,1],[2,3]),([0,1,2],[1,3]),([0,1],[1,0])]:
+            s=self.city()
+            for ids in (left,right):
+                net.edit(s,dict(action="line",stops=ids))
+            with self.assertRaises(Rule):
+                net.edit(s,dict(action="merge",id=1,other=2))
+            with self.assertRaises(Rule):
+                net.edit(s,dict(action="split",id=1,stop=left[0]))
+        s=self.city()
+        net.edit(s,dict(action="line",stops=[0,1]))
+        net.edit(s,dict(action="line",stops=[1,2],heights=[1,0]))
+        with self.assertRaises(Rule):
+            net.edit(s,dict(action="merge",id=1,other=2))
+
+    def test_growth_balance_and_clearance(self):
+        import random
+        for title in city.CITIES:
+            s=city.new_city(dict(mode="business",city=title),11)
+            net.edit(s,dict(action="line",stops=[0,2,1,3]))
+            for j in range(40):
+                self.assertTrue(city.district(s,random.Random(j),set(range(4)),j,10000))
+                p=s["places"][-1]
+                self.assertFalse(city.wet(s,p["x"],p["y"]))
+                self.assertGreaterEqual(min(city.dist(p,q) for q in s["places"][:-1]),115)
+            counts=[sum((p["x"]>=500)==x and (p["y"]>=330)==y for p in s["places"][4:]) for x in (True,False) for y in (True,False)]
+            self.assertGreaterEqual(min(counts),4,(title,counts))
+
+    def test_offer_extension_and_infill(self):
+        s=self.city()
+        for i,p in enumerate(s["places"]):
+            p.update(x=i*150,y=100)
+        net.edit(s,dict(action="line",stops=[0,2]))
+        self.assertEqual(net.access_plan(s,1),dict(id=1,stop=1,insert=1))
+        self.assertEqual(net.access_plan(s,3),dict(id=1,stop=3,insert=2))
+        self.assertIsNone(net.access_plan(s,2))
+
+
 class Account(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -350,6 +450,21 @@ class Account(unittest.TestCase):
         r = games.command(self.db, ("kid","Metro",False,3), d, lan.account_snapshot)
         self.rev = r.get("rev", self.rev)
         return r
+
+    def test_restructure_atomic_save(self):
+        self.command("new",mode="business",city="广州")
+        self.command("line",stops=[0,1,2,3],count=2)
+        result=self.command("split",id=1,stop=2)
+        stale=self.rev
+        with self.assertRaises(Rule):
+            self.command("merge",id=1,other=1)
+        self.assertEqual(self.command("load")["city"]["lines"],result["city"]["lines"])
+        with self.assertRaises(Rule):
+            self.command("merge",id=1,other=2,rev=stale)
+        merged=self.command("merge",id=1,other=2)["city"]
+        self.assertEqual(self.command("undo")["city"]["lines"],result["city"]["lines"])
+        self.assertEqual(self.command("redo")["city"]["lines"],merged["lines"])
+        self.assertEqual(self.command("load",parkClient="phone")["city"]["lines"],merged["lines"])
 
     def test_host_clock_stale_devices_and_limits(self):
         with patch("time.time",return_value=1800000000):

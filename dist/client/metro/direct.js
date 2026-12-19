@@ -83,6 +83,24 @@ export function aim(s,g,target,modes){
       old.splice(j,1);d.heights.splice(j,1);kind="缩短";valid=true;
     }
   }
+  // A backward stroke from a new district has the same meaning as dragging
+  // the single, aligned terminus outwards. Keep g untouched for retracing.
+  if(valid&&s.mode==="business"&&!g.old&&g.path.length===2&&!s.places[g.path[0]].built){
+    const [start,end]=g.path;
+    const choices=s.lines.filter(l=>!l.loop&&(l.stops[0]===end||l.stops.at(-1)===end));
+    const line=choices[0];
+    if(choices.length===1&&line.mode==="地铁"&&!line.express&&line.stops.length<40){
+      const front=line.stops[0]===end;
+      const p=s.places[start],q=s.places[end],r=s.places[front?line.stops[1]:line.stops.at(-2)];
+      const turn=((p.x-q.x)*(q.x-r.x)+(p.y-q.y)*(q.y-r.y))/(distance(p,q)*distance(q,r));
+      if(turn>=-.24){
+        const next=proposal(s,line),j=front?0:next.stops.length;
+        next.stops.splice(j,0,start);next.heights.splice(j,0,0);
+        const estimate=quote(s,next,modes);
+        if(!estimate.error)return {d:next,kind:"延长",anchors,target,q:estimate};
+      }
+    }
+  }
   const q=valid?quote(s,d,modes):null;
   if(q&&kind==="缩短"&&s.mode==="extreme")q.error="极限模式须保留原站";
   if(q&&d.stops.length>40)q.error="每线最多 40 站";

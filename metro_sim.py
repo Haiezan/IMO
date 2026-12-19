@@ -2,7 +2,7 @@
 from collections import Counter
 from metro_ops import MODES
 from metro_city import calendar, develop, growth_status, settle_business
-from metro_network import Routes, move, capacity, service, ticket
+from metro_network import Routes, move, capacity, service, ticket, access_plan
 
 
 def network(s):
@@ -185,6 +185,7 @@ def view(s):
     result["info"] = info = stats(s, all_flows=True)
     if s["mode"]=="business":
         result["development"] = growth_status(s,info)
+        result["development"]["plan"] = access_plan(s,s.get("growth",{}).get("latest"))
     info["met"] = accomplished(s, info)
     result["stars"] = 1+int(s["happy"] >= 80)+int(info["avgWait"] <= 18 and info["congestion"] == 0) if s["end"] == "通关" else 0
     return result

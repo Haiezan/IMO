@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 19 日 · 地铁大亨新区接入与线路重组
+
+家庭站 `/#metro` 版本 `20261219-corridor1` 更新 `metro_city.py`、`metro_network.py`、`metro_sim.py` 及 `dist/client/metro/` 下的 `direct.js`、`touch.js`、`main.js`、`panels.js`、`style.css`，新增 `reshape.js`。主入口和样式沿用原地址。无表结构、存档格式和积分变更。旧城的下一次开发按新规则选址，已建线路由玩家自行调整。[操作手册](games/metro-city.md)和[验收与长局记录](games/metro-city-tests.md)。
+
+发布目录 `/opt/mathatlas/releases/metro-corridor-20261219-01` 记录 `git-commit`、`manifest.json`、`site-change.diff`、`candidate`、`app.before` 及停服后的数据库和画室备份。在目录内运行 `/opt/mathatlas/venv/bin/python -B release.py verify` 校验资源、服务、受保护接口、数据库和隔离库测试。仅在该版本仍在线且核验通过时，将 `verify` 换为 `rollback`，空闲检查并备份后恢复原八个程序文件、移除新增模块，保留最新数据。
+
 ## 2026 年 12 月 19 日 · 地铁大亨大城市导航与双向分轨
 
 家庭站 `/#metro` 版本 `20261219-atlas1` 在 `dist/client/metro/` 新增 `atlas.js`，更新 `map.js`、`coaches.js`、`icons.js`、`touch.js`、`main.js` 和 `style.css`。主入口与样式在原地址重新验证。只替换静态文件，无需重启、迁移数据或修改积分规则。见[地图操作说明](games/metro-city.md)和[浏览器验收记录](games/metro-city-tests.md)。

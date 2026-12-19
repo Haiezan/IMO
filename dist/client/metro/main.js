@@ -1,9 +1,10 @@
 import {soundscape} from "./audio.js?v=20261218-turn1";
-import {ink,quote,names} from "./plan.js?v=20261218-town1";
+import {quote,accessLabel,accessDraft,organize,join,mergePreview,splitPreview,reorder} from "./reshape.js?v=20261219-corridor1";
+import {ink,names} from "./plan.js?v=20261218-town1";
 import {createMap} from "./map.js?v=20261219-atlas1";
 import {navigatorMarkup,finder,results} from "./atlas.js?v=20261219-atlas1";
-import {gestures} from "./touch.js?v=20261219-atlas1";
-import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan,cityLedger} from "./panels.js?v=20261218-town1";
+import {gestures} from "./touch.js?v=20261219-corridor1";
+import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan,cityLedger} from "./panels.js?v=20261219-corridor1";
 
 import {proposal} from "./direct.js?v=20261218-seat1";
 
@@ -48,6 +49,7 @@ window.mountMetro=function(box,host){
         base[k]=p[k];
       }
       for(const k of ["peak","loop","express","bridge"])base[k]=!!p[k];
+      if(!old&&Number.isInteger(p.hubAt)&&s.places[p.hubAt])base.hubAt=p.hubAt;
       if(Array.isArray(p.directions)&&p.directions.length===p.count&&p.directions.every(v=>v===1||v===-1))base.directions=p.directions;
       ui.draft={...base,mode:p.mode,name:String(p.name||""),stops:p.stops,heights:p.heights};
       undo=[];redo=[];toast("已恢复这台设备上的未提交草案");
@@ -86,7 +88,7 @@ window.mountMetro=function(box,host){
     if(!dialog.open)dialog.showModal();dialog.scrollTop=0;
   }
   function confirm(text,run){
-    pending=run;show("确认操作",`<p>${text}</p>${button("ok","确认","primary")} ${button("dismiss","取消")}`);
+    pending=run;show("确认操作",`<div>${text}</div>${button("ok","确认","primary")} ${button("dismiss","取消")}`);
   }
   function stop(){
     sound.reset();hide3d();map?.stop();release?.();map=null;release=null;
@@ -168,6 +170,14 @@ window.mountMetro=function(box,host){
       map.animate(result.frames,action==="clock"?ui.speed:0);
       if(result.unlocked.length)libraryData.badges.push(...result.unlocked);
       ui.s.earned=result.city.badges;
+      if(action==="merge"||action==="split"){
+        const line=ui.s.lines.find(l=>l.id===args.id);
+        if(line){
+          const stops=action==="split"?line.stops.concat(ui.s.lines.at(-1).stops):line.stops;
+          map.fit(stops.map(i=>ui.s.places[i]));
+          toast(action==="merge"?"已合并为 "+line.id+" 号线 · "+line.stops.length+" 站":"已拆分为 "+line.id+"、"+ui.s.lines.at(-1).id+" 号线");
+        }
+      }
       if(action==="study")toast("回答正确 · 城市资金 +65");
       if(action==="research")toast("研发成功，技术已生效");
       sound.update(prior,ui.s,action,result,entry,ui.speed,ui.train);
@@ -243,7 +253,7 @@ window.mountMetro=function(box,host){
     if(d||ui.cachedDraft){cachePlan();ui.cachedDraft=!!d;}
     update(".mc-hud",`<b>第 ${i.date[0]} 天 ${i.date[1]} · ${i.date[2]}</b><span>资金 <b>${s.mode==="sandbox"?"∞":s.cash}</b></span><span>送达 <b>${s.delivered}</b></span><span>服务 <b>${s.happy}%</b></span>`);
     const selected=s.lines.find(l=>l.id===ui.selected);
-    const task=d?(d.stops.length<2?"依次点选车站，或拖过多个站点":(quote(s,d,libraryData.modes).error||d.stops.length+" 站 · 点首站闭环，拖动站点可替换")):
+    const task=d?(d.stops.length<2?"依次点选车站，或拖过多个站点":(quote(s,d,libraryData.modes).error||d.stops.length+" 站 · "+(d.hubAt!=null?"含换乘改造 · "+s.places[d.hubAt].name:"点首站闭环，拖动站点可替换"))):
       selected?"拖动 ＋ 延长，拖起线段插站 · 点空白退出":mission(ui);
     const replay=s.mode==="tutorial"&&!s.end&&!d&&!selected&&settings.voice;
     update(".mc-task",replay?`<button type="button" data-m="listen" aria-label="重听本步教学">
@@ -255,6 +265,7 @@ window.mountMetro=function(box,host){
     const highlight=s.mode==="tutorial"&&s.lesson<6;
     update(".mc-tools",`<h3>线路调度</h3>${button("newLine","＋ 新建线路","row primary"+(highlight&&s.lesson!==2?" glow":""),!!d)}
       ${button("station",ui.placing?"取消设站":"＋ 独立设站","row",!!d)}
+      ${s.lines.length&&!d&&s.mode!=="extreme"?button("organize","整合短线 · 合并与拆分","row"):""}
       ${s.lines.map(l=>button("edit:"+l.id,`<i style="background:${ink(l.color||l.id)}">${l.id}</i><b>${escape(l.name)||(l.loop?"环线":l.express?"快线":l.mode)}</b><small>${l.stops.length} 站 · ${l.count} 列</small>`,"row mc-route"+(highlight&&s.lesson===2?" glow":""),!!d)).join("")}
       <p>${d?"编辑期间暂停运营。":s.lines.length?"点线路调整运力或改线。":"按需求画线，未建站的街区将自动设站。"}</p>
       ${button("guide","玩法说明","row")}${button("closeTools","收起","row")}`);
@@ -273,7 +284,7 @@ window.mountMetro=function(box,host){
         return button("boost:"+field,label+"<small>"+(selected[field]>=limit?"已满":s.mode==="sandbox"?"免费":"−"+q.cost)+"</small>","",selected[field]>=limit);
       };
       update(".mc-build",'<i style="background:'+ink(selected.color)+'">'+selected.id+'</i>'+
-        plus("count","＋ 列车",10)+plus("cars","＋ 车厢",5)+button("edit:"+selected.id,selected.loop?"方向":"调整")+button("close","关闭"));
+        plus("count","＋ 列车",10)+plus("cars","＋ 车厢",5)+button("edit:"+selected.id,selected.loop?"方向":"调整")+(s.mode==="extreme"?"":button("organize:"+selected.id,"改线"))+button("close","关闭"));
       return;
     }
     const q=d&&quote(s,d,libraryData.modes);
@@ -433,6 +444,50 @@ window.mountMetro=function(box,host){
     }
     if(id==="town"){launch({mode:"business",city:libraryData.businessMaps[n].name});return;}
     if(id==="ledger"){pause();show(ui.s.title+" · 城市经营",cityLedger(ui.s));return;}
+    if(id==="access"&&!d){
+      const plan=accessDraft(ui.s);
+      if(!plan)return;
+      dialog.close();hide3d();pause();ui.train=ui.selected=ui.stop=null;
+      ui.placing=ui.river=false;undo=[];redo=[];
+      ui.draft=plan;drawer("");map.fit(plan.stops.map(i=>ui.s.places[i]));refresh();
+      toast(accessLabel(ui.s)+" · 点通车确认，点方案可修改");return;
+    }
+    if(id==="detach"&&d){change(l=>delete l.hubAt);return;}
+    if(id==="organize"&&!d){
+      hide3d();pause();drawer("");
+      const line=ui.s.lines.find(l=>l.id===n);
+      show(line?n+" 号线 · 快速改线":"合并与拆分",organize(ui.s,line,button));return;
+    }
+    if(id==="join"){
+      const [a,b]=arg.split("-").map(k=>ui.s.lines.find(l=>l.id===+k));
+      const pair=join(ui.s,a,b);
+      if(pair)confirm(mergePreview(ui.s,pair),()=>send("merge",{id:a.id,other:b.id}));
+      return;
+    }
+    if(id==="divide"){
+      const line=ui.s.lines.find(l=>l.id===n);
+      const stop=+dialog.querySelector('[data-cut="1"]').value;
+      const second=line.loop?+dialog.querySelector('[data-cut="0"]').value:undefined;
+      const plan=splitPreview(ui.s,line,stop,second);
+      if(plan.error){
+        dialog.querySelector(".mc-cuts").nextElementSibling.textContent=plan.error;return;
+      }
+      confirm(plan.html,()=>send("split",{id:n,stop,second}));return;
+    }
+    if(id==="order"){
+      if(!d)draft(ui.s.lines.find(l=>l.id===n));
+      show("快速调整站序",reorder(ui.s,ui.draft,button));return;
+    }
+    if((id==="up"||id==="down")&&d){
+      const next=n+(id==="up"?-1:1),scroll=dialog.scrollTop;
+      change(l=>{
+        for(const list of [l.stops,l.heights])[list[n],list[next]]=[list[next],list[n]];
+      });
+      show("快速调整站序",reorder(ui.s,d,button));dialog.scrollTop=scroll;return;
+    }
+    if(id==="ordered"&&d){
+      dialog.close();drawer("");map.fit(d.stops.map(i=>ui.s.places[i]));return;
+    }
     if(id==="district"){
       dialog.close();hide3d();drawer("");ui.stop=ui.s.growth.latest;
       ui.train=ui.selected=null;map.focus(ui.s.places[ui.stop]);refresh();return;
@@ -513,7 +568,7 @@ window.mountMetro=function(box,host){
       (ui.s.mode==="sandbox"&&!d?button("river","绘制河流","",!!ui.s.lines.length)+'<select id="mc-event">'+libraryData.events.map(e=>'<option>'+e+'</option>').join("")+'</select>'+button("event","安排事件"):"")+
       button("guide","怎么玩")+button("full","全屏切换")+button("export","导出线路图")+button("share","分享网络")+button("finish","结束本局","danger"));return;}
     if(id==="passengers"){pause();show("全城乘客去向",passengerBoard(ui.s));return;}
-    if(id==="guide"){pause();show("调度手册",`<p>点右下角「查找」定位站点、线路、最新街区或候车压力最高的站。点地图图标展开小地图，点按或拖动切换区域。缩小查看路网，放大查看座位，点「定位」回到全城。</p><p>从站点拖过多个站，松手建线。拖线头的 ＋ 延长，拖回相邻站缩短，接到另一端闭环。拖彩色线段到站点可插站，点线可加车。空白处松手取消，空白起拖平移，双指缩放。</p><p>底部列车和车厢可拖到线路上。将车头或车厢拖回底部回收，也可把线段拖到对应库存。发车前或点选线路后，线旁还有回收图标。每条线至少一列，每列至少一节。全线统一编组，加挂一次每列用一节。回收返还车辆，不退施工费。满载缩编时超出座位的乘客返回上一站。</p><p>从已有端点另开线路，可先点「画线」，依次点站后点「通车」。点「方案」调整细节，拖动草案节点到另一站可替换。改线会让列车上的乘客回到上一站等车。</p>
+    if(id==="guide"){pause();show("调度手册",`<p>新区开放后点经营账本或新区站点，预览延长、插站或跨区接入。从新区拖到唯一顺向的地铁端站可延长原线。要另开线路请先点「画线」。点线路上的「改线」可合并共用端站的往返线、从中间站拆分或调整站序。环线选两个换乘站拆分。「线路 → 整合短线」集中查找可贯通的两站线。</p><p>点右下角「查找」定位站点、线路、最新街区或候车压力最高的站。点地图图标展开小地图，点按或拖动切换区域。缩小查看路网，放大查看座位，点「定位」回到全城。</p><p>从站点拖过多个站，松手建线。拖线头的 ＋ 延长，拖回相邻站缩短，接到另一端闭环。拖彩色线段到站点可插站，点线可加车。空白处松手取消，空白起拖平移，双指缩放。</p><p>底部列车和车厢可拖到线路上。将车头或车厢拖回底部回收，也可把线段拖到对应库存。发车前或点选线路后，线旁还有回收图标。每条线至少一列，每列至少一节。全线统一编组，加挂一次每列用一节。回收返还车辆，不退施工费。满载缩编时超出座位的乘客返回上一站。</p><p>从已有端点另开线路，可先点「画线」，依次点站后点「通车」。点「方案」调整细节，拖动草案节点到另一站可替换。改线会让列车上的乘客回到上一站等车。</p>
     <p>人形旁是候车总数。车厢内每个图标代表一名乘客的最终目的站，浅色空框表示空位。点环线选「方向」，可设顺时针、逆时针或双向交替。点单列车可在停靠站换向。点车厢看人数和空位，也能听这列车报站。点「重听报站」再听一遍，返回地图停止跟听。可在「更多 → 声音设置」分别开关报站和乘车提醒。「列车载客」图层会放大座位。红环持续 12 秒会损失满意度。两线经过同一站后还要点站开通换乘。高峰加密会缩短始发间隔，编组决定容量。</p>
     <p>每送达一人收入 6，每 60 秒发补贴和工程资源。双线交叉没有站台，不能换乘。建站 60，隧道 175，列车投运 115，库存用尽后加购 120。</p>`+library("medals",libraryData));return;}
     if(id==="report"){pause();showReport();return;}

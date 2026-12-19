@@ -172,39 +172,76 @@ def growth_status(s, info):
                 needs=needs, stages=[v[:3] for v in STAGES], supply=60-s["t"]%60)
 
 
+def alignment(a,b,c):
+    """Cosine of the change of heading at b. Straight ahead scores one."""
+    return ((b["x"]-a["x"])*(c["x"]-b["x"])+(b["y"]-a["y"])*(c["y"]-b["y"])) / max(1,dist(a,b)*dist(b,c))
+
+
 def district(s, rng, served, index, population):
-    # Unbounded concentric belts. Start near a served edge, then fill gaps on
-    # the belt before opening another one. Existing geometry never moves.
+    """Grow a few adjacent blocks, then switch to the opposite side of town."""
     places = s["places"]
-    belt, remaining = 0, index
-    while remaining >= 8+4*belt:
-        remaining -= 8+4*belt
+    if not served:
+        return None
+    belt, slot = 0, index
+    while slot >= 8+4*belt:
+        slot -= 8+4*belt
         belt += 1
+    # Each quarter has an equal share of sites. Stagger successive rings to
+    # avoid rows of identical junctions. The seed fixes the city's orientation.
+    width = belt+2
+    quarter, step = divmod(slot, width)
+    phase = (s["seed"] % 360)*math.pi/180 + .31*belt
+    target = phase + ((0,2,1,3)[quarter]+(step+.5)/width)*math.pi/2
+    pitch = math.pi/(2*width)
     stations = [places[i] for i in sorted(served)]
-    best = None
+    ends = []
+    degree = {}
+    for line in s["lines"]:
+        ids = line["stops"]
+        for i in ids:
+            degree[i] = degree.get(i,0)+1
+        if line["mode"]=="地铁" and not line["loop"] and len(ids)<12:
+            ends.extend(((ids[0],ids[1]),(ids[-1],ids[-2])))
     core = s.setdefault("coreWater",s["water"])
+    best = None
     for attempt in range(3):
-        radius = 1.15+.34*(belt+attempt)
-        terrain_check = dict(water=extend_rivers(core,radius+.3))
+        radius = 1.2+.43*belt+.33*attempt
+        terrain_check = dict(water=extend_rivers(core,radius+.45))
         for j in range(48):
-            angle = math.tau*(j+rng.random())/48
+            # Narrow band first, with wider alternatives for coasts and old saves.
+            delta = (j//2+rng.random())/24 * max(.55, pitch*1.45) * (-1 if j%2 else 1)
+            angle = target+delta
             ux,uy = math.cos(angle),math.sin(angle)
-            k = radius/max(abs(ux),abs(uy))
-            x = round(500+500*k*ux)
-            y = round(330+330*k*uy)
+            r = radius+rng.uniform(-.105,.105)
+            k = r/(abs(ux)**4+abs(uy)**4)**.25
+            x,y = round(500+500*k*ux),round(330+330*k*uy)
+            if index==0 and 0<=x<=1000 and 0<=y<=660:
+                continue
             p = dict(x=x,y=y)
             distance = min(dist(p,q) for q in places)
-            if distance < 115 or any(wet(terrain_check,x+u,y+v) for u,v in ((0,0),(20,0),(-20,0),(0,20),(0,-20))):
+            if distance<115 or any(wet(terrain_check,x+u,y+v) for u,v in ((0,0),(20,0),(-20,0),(0,20),(0,-20))):
                 continue
-            neighbor = min(stations,key=lambda q:dist(p,q)-60*q["hub"])
-            score = dist(p,neighbor)-65*neighbor["hub"]-min(distance,205)*.45
-            if best is None or score < best[0]:
-                best = score, p, neighbor
+            neighbor = min(stations,key=lambda q:dist(p,q))
+            reach = dist(p,neighbor)
+            score = .4*reach + 210*abs(delta)/pitch + .55*abs(distance-195)
+            # Prefer through running over a cluster of spokes from the same hub.
+            for a,b in ends:
+                d = dist(p,places[a])
+                if d>min(480,reach+140):
+                    continue
+                straight = alignment(places[b],places[a],p)
+                bonus = 125*max(0,straight)-.36*(d-reach)-30*(degree[a]-1)
+                if bonus>0:
+                    score -= bonus
+                    break
+            if best is None or score<best[0]:
+                best = score,p,neighbor
         if best:
             break
     if not best:
         return None
     _, p, anchor = best
+    radius = max(abs(p["x"]-500)/500,abs(p["y"]-330)/330)
     kind = (4,5,0,7,6,3,0,8,2,10,0,9)[index%12]
     if index>=6 and anchor["hub"] and rng.random()<.4:
         kind = 3

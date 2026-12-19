@@ -1,5 +1,6 @@
 import {announcement} from "./announcements.js?v=20261218-pa1";
-import {ink,colors,quote,names} from "./plan.js?v=20261218-town1";
+import {quote,accessLabel} from "./reshape.js?v=20261219-corridor1";
+import {ink,colors,names} from "./plan.js?v=20261218-town1";
 import {symbol,legend} from "./icons.js?v=20261218-seat1";
 import {seatPlan,trainKey,waitingFor} from "./riders.js?v=20261218-seat1";
 export const button=(id,label,cls="",disabled=false)=>`<button type="button" data-m="${id}" class="${cls}" ${disabled?"disabled":""}>${label}</button>`;
@@ -39,6 +40,7 @@ export function cityLedger(s){
     <progress value="${Math.min(m.target,m.progress)}" max="${m.target}"></progress>
     <p>本轮送达 ${m.progress}/${m.target} · 覆盖 ${s.info.cover}% · 服务 ${s.happy}<br>${m.needs.join("、")||"条件已满足，保持到下次结算"}</p>
     ${latest?button("district","定位最新街区 · "+latest.name,"row primary"):""}
+    ${m.plan?button("access",accessLabel(s)+" · 预览接入方案","row"):""}
     <div class="mc-numbers"><span>常住人口<b>${s.population.toLocaleString()}</b></span><span>街区<b>${s.info.size}</b></span><span>累计经营净利<b>${net}</b></span><span>可用资金<b>${s.cash}</b></span></div>
     <p>票款 ${6*s.delivered} · 租金 ${s.income-6*s.delivered} · 运营费 ${s.expenses}<br>累计补贴 ${s.subsidy} · 工程与采购 ${s.spent}</p>
     ${s.accounts.length>1?balanceChart(s.accounts):""}
@@ -172,6 +174,8 @@ export function inspector(ui){
     const check=(k,label)=>`<label><input type="checkbox" data-field="${k}" ${d[k]?"checked":""}>${label}</label>`;
     return `<h3 style="color:${ink(d.color)}">${id} 号线 · ${d.stops.length} 站</h3><p>${button("details","‹ 回地图加站")}　点击站名移除。</p>
     <div class="mc-stops">${d.stops.length>1?button("reverse","倒排站序"):""}${d.stops.map((a,j)=>button("drop:"+j,s.places[a].name+" ×")).join("")}</div>
+    ${d.stops.length>2?button("order","快速调整站序","row"):""}
+    ${d.hubAt!=null?button("detach","同步设换乘站 · "+s.places[d.hubAt].name+" ×","row"):""}
     ${d.loop?dispatchControls(s,d):""}
     <div class="mc-form">
     <label>名称<input data-field="name" maxlength="12" placeholder="${id} 号线" value="${escape(d.name||"").replaceAll('"',"&quot;")}"></label>
@@ -206,7 +210,9 @@ export function inspector(ui){
     return `<h3>${symbol(p.kind)} ${p.name}</h3><small>${names[p.kind]||"自建站"} · ${p.hub?"换乘站":p.built?"普通站":"待建站"}</small>
       <p>片区人口 ${p.residents??9000} · 平均已等 ${i.delay[a]} 秒 · 换乘中 ${i.changing[a]} 人</p><h2>${n} / ${p.cap} 人</h2><p>${p.jam>28?"交通瘫痪":n>=p.cap?"严重拥堵":n>=p.cap*.75?"拥挤":n>=p.cap*.5?"繁忙":"正常"} · ${list.map(l=>l.id+" 号线").join(" / ")||"暂无线路"}</p>
       ${n?"<h3>候车乘客目的站</h3>"+breakdown(s,waitingFor(s,a)):"<p>当前无人候车</p>"}
+      ${s.development?.plan&&s.growth.latest===a?button("access",accessLabel(s)+" · 预览","row primary"):""}
       ${button("from","从这里画线","row primary")}
+      ${s.mode!=="extreme"?list.map(l=>button("organize:"+l.id,l.id+" 号线 · 改线","row")).join(""):""}
       ${p.built?button("expand","扩容 16 人 · "+(s.research.includes(10)?55:90),"row",p.cap>=120)+(!p.hub?button("hub","设换乘站 · "+(s.research.includes(12)?85:135),"row",list.length<2):"")+button("demolish","拆站","danger",list.length>0):button("build","建设车站 · 60","row")}
       ${button("close","返回")}`;
   }
