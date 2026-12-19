@@ -1,5 +1,6 @@
 import { mountains, modes, times, weathers, landmarks } from './course.js'
-import { names, defaults, colors, slots } from './rider.js'
+import { names, defaults, colors, slots } from './rider.js?v=20261219-vs1'
+import { opponents, tags, segment } from './duel.js'
 import { keys, actions } from './controls.js?v=20261218-tilt1'
 const paths = {
   back: 'M20 12H4m7-7-7 7 7 7',
@@ -103,7 +104,7 @@ export function panel(heading, body, back = 'home', cls = '') {
   )
 }
 export function home(p, l) {
-  return `<div class="sk-home"><div class="sk-top">${exit}<aside>${icon('snow')}${p.coins}　 ${title(p)}</aside></div>
+  return `<div class="sk-home"><div class="sk-top">${exit}${btn('duel', '<i>VS</i> 对战模式', 'sk-vs')}<aside>${icon('snow')}${p.coins}　 ${title(p)}</aside></div>
  <div class="sk-brand"><small>EXTREME　SKIING</small><h1>极限滑雪</h1><h2>雪 山 大 冒 险</h2>
  ${btn('start', '<span>开始滑雪<small>' + mountains[l.zone] + ' / ' + modes[l.mode] + '</small></span>' + icon('start'), 'sk-primary')}
  <div class="sk-modes">${btn('map', icon('map') + '关卡挑战')}${btn('modes', icon('roam') + '自由滑雪')}${btn('escape', icon('escape') + '雪崩逃生')}${btn('park', icon('park') + '特技公园')}${btn('quiz', icon('quiz') + '知识滑雪')}${btn('gate', icon('gate') + '旗门挑战')}</div></div>
@@ -233,15 +234,86 @@ export function trophies(p, daily, study, levels) {
         .join(''),
   )
 }
-export function result(r, next) {
+export function duelPanel(levels, level, opponent) {
+  const local = opponent < 0
+  return panel(
+    '雪山对战',
+    '<div class="sk-grid">' +
+      btn('duelist:0', '人机对战', local ? '' : 'active') +
+      btn('duelist:-1', '双人轮流', local ? 'active' : '') +
+      '</div>' +
+      '<div class="sk-match"><b>' +
+      (local ? '橙队' : '我') +
+      '</b><i>VS</i><b>' +
+      (local ? '蓝队' : tags[opponent]) +
+      '</b></div>' +
+      (local
+        ? '<p>橙队先滑完，再将设备交给蓝队追逐橙队的轨迹。两次滑行均计入当前账号和游戏时间。离开对战后配对清除。</p>'
+        : select('opponent', '对手', opponents, opponent) +
+          '<p>跟紧有 VS 标记的对手。其他选手只参与速降排名。</p>') +
+      select(
+        'level',
+        '赛道',
+        levels.map((l) => mountains[l.zone] + ' · ' + l.name),
+        level,
+      ) +
+      '<p>全程 ' +
+      levels[level].length +
+      ' m，分三段独立计时。每段快者得 1 分，同速不得分。总分高者获胜。速降成绩与奖励照常结算。</p>' +
+      btn('go', (local ? '橙队出发' : '开始对战') + icon('start'), 'sk-primary'),
+    'home',
+    'sk-battle',
+  )
+}
+function duelResult(d) {
+  const row = (times, i) => (times[i] == null ? '—' : (segment(times, i) / 100).toFixed(2))
+  const handover = d.recording && d.times.length === 3
+  return (
+    '<div class="sk-match"><b>' +
+    d.me +
+    '</b><i>' +
+    (d.recording ? 'VS' : d.scores.join(' : ')) +
+    '</i><b>' +
+    (d.recording ? '蓝队' : d.vs) +
+    '</b></div>' +
+    '<div class="sk-rounds">' +
+    d.marks
+      .map(
+        (line, i) =>
+          '<div><b class="' +
+          (d.points[i] > 0 ? 'best' : '') +
+          '">' +
+          row(d.times, i) +
+          '</b><small>第 ' +
+          (i + 1) +
+          ' 段 / 秒</small><b class="' +
+          (d.points[i] < 0 ? 'best' : '') +
+          '">' +
+          row(d.other, i) +
+          '</b></div>',
+      )
+      .join('') +
+    '</div>' +
+    (handover ? btn('handover', '交给蓝队 · 开始追逐', 'sk-primary') : '') +
+    '<div class="sk-grid">' +
+    btn(
+      d.first && d.times.length === 3 ? 'rematch' : 'again',
+      d.recording ? '橙队重滑' : d.first && d.times.length !== 3 ? '蓝队重滑' : '再战一场',
+    ) +
+    btn('duel', '更换对手') +
+    '</div><h3>本次速降</h3>'
+  )
+}
+export function result(r, next, d) {
   const a = r.stats
   return panel(
-    a.won ? '冲线成功！' : '本次滑行',
-    `<h2>${r.stars ? stars(r.stars) + '　' : ''}${r.record ? '个人新纪录' : a.score + ' 分'}</h2>
+    d ? d.verdict : a.won ? '冲线成功！' : '本次滑行',
+    (d ? duelResult(d) : '') +
+      `<h2>${r.stars ? stars(r.stars) + '　' : ''}${r.record ? '个人新纪录' : a.score + ' 分'}</h2>
  <p>${r.medal ? ['', '铜牌', '银牌', '金牌'][r.medal] + ' · 第 ' + a.rank + ' 名　·　' : ''}均速 ${((a.distance * 3.6) / a.elapsed).toFixed(1)} km/h　·　原最佳 ${r.previous ?? '—'}</p>
  ${stat('time distance top drop height air tricks combo hits score style ' + (a.questions ? 'accuracy' : a.gates || a.miss ? 'gates' : 'spin'), a)}
  <h3>+ ${r.xp} XP　　+ ${r.coins} ❄</h3><p>${[...r.badges, ...r.rewards, ...(r.gifts || [])].join(' · ')}</p>
- ${btn('again', '再来一次', 'sk-primary')}<div class="sk-grid">${next ? btn('advance', '下一关') : ''}${btn('replay', '查看回放')}${btn('gear', '更换装备')}${btn('map', '雪山地图')}${exit}</div>`,
+ ${d ? '' : btn('again', '再来一次', 'sk-primary')}<div class="sk-grid">${next ? btn('advance', '下一关') : ''}${btn('replay', '查看回放')}${btn('gear', '更换装备')}${btn('map', '雪山地图')}${exit}</div>`,
     'home',
     'sk-result',
   )

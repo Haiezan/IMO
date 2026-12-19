@@ -1,5 +1,6 @@
 import * as T from '../speed-chase/three.module.min.js'
-import { clamp } from './course.js'
+import { fallPose } from './fall.js'
+import { clamp, mix } from './course.js'
 export const colors = [0xff522c, 0x04b8bb, 0xffb615, 0xa363ff, 0x1373f0, 0xfa4487, 0x102747, 0xf7fcff]
 export const slots = ['角色', '滑雪服', '头盔', '护目镜', '手套', '背包', '雪板', '雪杖', '尾迹', '雪花']
 export const names = ['阿岚', '小羽', '北辰']
@@ -154,55 +155,109 @@ export function rider(outfit = defaults, board = false, simple = false, ghost = 
     hip = new T.Vector3(),
     knee = new T.Vector3(),
     ankle = new T.Vector3()
+  // Find the lowest support point in the slope's local frame. This keeps
+  // the helmet, gloves and ski ends on the snow throughout a shoulder roll.
+  const probe = new T.Vector3()
+  function support(node, y = 0, z = 0, r = 0) {
+    probe.set(0, y, z)
+    for (let n = node; n !== root; n = n.parent) probe.applyQuaternion(n.quaternion).add(n.position)
+    return r - probe.y
+  }
+  function settle() {
+    pivot.position.y = 0
+    let lift = Math.max(
+      support(head, 0.06, 0, 0.32),
+      support(chest, 0.29, 0.12, 0.32),
+      support(chest, 0, 0, 0.26),
+    )
+    for (const { base, foot, hand, arm, shin, thigh, pole } of limbs) {
+      // Fold the pole back along the snow rather than driving it underground.
+      if (!board) {
+        const orientation = dir.set(0, -1, 0)
+        for (let n = pole; n !== root; n = n.parent) orientation.applyQuaternion(n.quaternion)
+        if (orientation.y < -0.1) {
+          orientation.y = -0.1
+          orientation.normalize()
+          for (const parent of [pivot, body, chest, arm, hand])
+            orientation.applyQuaternion(inverse.copy(parent.quaternion).invert())
+          pole.quaternion.setFromUnitVectors(up, orientation.negate())
+        }
+      }
+      lift = Math.max(
+        lift,
+        support(base, 0, 0.78, 0.04),
+        support(base, 0, -0.88, 0.04),
+        support(foot, 0.16, 0, 0.12),
+        support(hand, -0.28, 0, 0.105),
+        support(arm, -0.29, 0, 0.11),
+        support(shin, 0, 0, 0.13),
+        support(thigh, 0, 0, 0.14),
+      )
+    }
+    return lift
+  }
+  const inverse = new T.Quaternion()
   function animate(p, t, idle = false, win = false) {
     const air = p.air > 0,
       lean = idle ? 0 : p.steer,
       stop = idle ? 0 : p.brake
     const hit = p.collision
-    const sideHit = hit?.side ?? -1
+    const motion = p.fall ? fallPose(p) : null
+    const sideHit = motion?.side ?? hit?.side ?? -1
     const age = hit ? p.elapsed - hit.time : 10
     const recoil =
       hit && age >= 0 && age < 0.46 && hit.kind !== 'shield'
         ? Math.sin(age * 16) * Math.exp(-age * 6) * hit.power * (hit.kind === 'hit' ? 1 : 0.6)
         : 0
-    const phase = 1 - clamp(p.fall / (p.fallLength || 1), 0, 1)
-    // Fold quickly, skim sideways, then brace with the downhill arm to rise.
-    const fall = p.fall ? Math.sin(Math.PI * Math.sqrt(phase)) : 0
+    const fall = motion?.down ?? 0,
+      curl = motion?.curl ?? 0,
+      plant = motion?.plant ?? 0
+    const fold = Math.max(curl, plant)
     const tuck = idle
       ? 0.04
       : clamp(
-          0.14 + p.tuck * 0.52 + p.charge * 0.59 + p.landing * 0.56 + (air ? 0.42 : 0) + p.vs * 0.006,
+          0.14 +
+            fold * 0.68 +
+            p.tuck * 0.52 +
+            p.charge * 0.59 +
+            p.landing * 0.56 +
+            (air ? 0.42 : 0) +
+            p.vs * 0.006,
           0,
           1,
         )
-    const height = 0.91 - 0.285 * tuck + 0.018 * Math.sin(t * (idle ? 2.5 : 11)) - 0.31 * fall
-    pivot.position.y = 0.9 - 0.32 * fall * fall
+    const height = 0.91 - 0.285 * tuck + 0.018 * Math.sin(t * (idle ? 2.5 : 11)) - 0.06 * fall
+    pivot.position.y = 0.9
     pivot.rotation.set(
-      (p.flip || 0) + recoil * 0.32,
-      (p.spin || 0) - sideHit * fall * 0.72,
-      -sideHit * (fall * 1.13 + recoil * 0.21) + Math.sin(t * 24) * p.stumble * 0.23,
+      (p.flip || 0) + recoil * 0.32 - curl * 0.16,
+      (p.spin || 0) + (motion?.yaw ?? 0),
+      (motion?.roll ?? 0) - sideHit * recoil * 0.21 + Math.sin(t * 24) * p.stumble * 0.23,
       'YXZ',
     )
-    chest.position.set(lean * 0.24, height - 0.9, 0.09 + tuck * 0.127)
+    chest.position.set(lean * 0.24 + sideHit * plant * 0.13, height - 0.9, 0.09 + tuck * 0.127)
     chest.rotation.set(
       -0.13 - tuck * 0.76,
       board ? -1.08 : 0.23 * lean + (idle ? 0.14 * Math.sin(t) : 0),
-      -lean * 0.44 - sideHit * 0.24 * recoil,
+      -lean * 0.44 - sideHit * (0.24 * recoil + fall * 0.16 - plant * 0.28),
       'ZXY',
     )
-    head.rotation.set(0.1 + tuck * 0.58, board ? 0.82 : -lean * 0.39 + Math.sin(t * 1.4) * 0.08, lean * 0.17)
+    head.rotation.set(
+      0.1 + tuck * 0.58,
+      board ? 0.82 : -lean * 0.39 + Math.sin(t * 1.4) * 0.08,
+      lean * 0.17 + sideHit * fall * 0.36,
+    )
     for (const { foot, arm, hand, pole, thigh, shin, side, base } of limbs) {
       foot.position.set(
         board ? 0 : side * (0.169 + stop * 0.079),
-        -0.9,
-        board ? 0.285 * side : side * 0.096 * lean,
+        -0.9 + curl * 0.22 + (!board && side !== sideHit ? fall * 0.12 : 0),
+        board ? 0.285 * side : side * (0.096 * lean + 0.135 * fall),
       )
       foot.rotation.set(
         0,
         board ? -1.24 : side * (stop * 0.206 + fall * 0.22 + (p.pose & 2 ? 0.52 : 0)),
         air ? 0 : -lean * 0.156,
       )
-      if (board) base.position.y = -0.9
+      if (board) base.position.y = foot.position.y
       hip.set(chest.position.x + side * 0.125, chest.position.y, 0.085 + tuck * 0.12)
       ankle.copy(foot.position)
       ankle.y += 0.236
@@ -224,11 +279,17 @@ export function rider(outfit = defaults, board = false, simple = false, ghost = 
                 : 1.19
             : 0.26 + 0.25 * tuck + lean * side * 0.23)
       arm.rotation.x = 0.29 + stride * 0.84 + 0.081 * Math.sin(t * 3 + side) - tuck * 0.51 + lean * side * 0.4
-      arm.rotation.z += side * (fall * (side === sideHit ? 0.49 : 1.38) + recoil * 0.85)
-      arm.rotation.x += side * sideHit * fall * 0.66
+      const brace = side === sideHit
+      arm.rotation.z +=
+        side * (recoil * 0.85 + fall * (brace ? -0.24 : 0.72) * (1 - curl) + (brace ? 0.55 : 0.93) * plant)
+      arm.rotation.x += fall * (brace ? 0.9 : 0.22) + curl * 0.52 + (brace ? 0.44 : -0.62) * plant
       hand.rotation.x = air && p.pose & 1 ? 0.32 : 0.72 + tuck * 0.3
       pole.rotation.x = -hand.rotation.x - arm.rotation.x - (idle ? 0.3 : 0.86) - stride * 0.4
       pole.rotation.z = -side * 0.21
+    }
+    if (motion) {
+      const lift = settle()
+      pivot.position.y = mix(0.9, lift, Math.min(1, fall * 5 + plant * 2)) + motion.bounce * 0.055
     }
   }
   return { root, animate }

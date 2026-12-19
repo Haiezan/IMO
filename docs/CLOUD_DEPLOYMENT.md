@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 19 日 · 极限滑雪翻滚与对战
+
+家庭站 `/#extreme-skiing` 版本 `20261219-vs1` 新增 `fall.js`、`duel.js`，更新滑雪的九个静态文件和加载器、学生入口版本号。保留正式站专有脚本。沿用速降接口、时限和结算规则，无数据库或权限改动，服务无需重启。[对战规则](games/extreme-skiing.md#玩法与记录)及[验收](games/extreme-skiing.md#2026-年-12-月-19-日摔倒动作和对战)。
+
+目录 `/opt/mathatlas/releases/ski-duel-20261219-01` 保存 `manifest.json`、`candidate`、`app.before` 和 `git-commit`。在该目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核验文件摘要、HTTPS 资源、登录和受保护接口。仅在此版仍在线且核验通过时，将 `verify` 换为 `rollback` 可恢复原 11 个文件并移除两项新增资源，保留用户数据。
+
 ## 2026 年 12 月 19 日 · 极限滑雪障碍碰撞
 
 家庭站 `/#extreme-skiing` 版本 `20261219-hit1` 新增 `collision.js`，更新滑雪目录的十个静态文件和加载器、学生入口的版本号。保留站点专有脚本。未改动数据库、权限或学习积分，服务无需重启。见[碰撞规则与测试](games/extreme-skiing.md#2026-年-12-月-19-日障碍碰撞)。

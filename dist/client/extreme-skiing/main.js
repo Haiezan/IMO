@@ -1,9 +1,10 @@
 import { Course, modes, mountains, weathers, times, clamp } from './course.js'
-import { Clock, speed } from './physics.js?v=20261219-hit1'
-import { Run } from './run.js?v=20261219-hit1'
-import { view } from './view.js?v=20261219-hit1'
+import { Clock, speed } from './physics.js?v=20261219-vs1'
+import { fallPose } from './fall.js'
+import { Run } from './run.js?v=20261219-vs1'
+import { view, traceAt } from './view.js?v=20261219-vs1'
 import { keys, controls, audio } from './controls.js?v=20261219-hit1'
-import * as ui from './panels.js?v=20261218-tilt1'
+import * as ui from './panels.js?v=20261219-vs1'
 import { motion, ranges, tiltDefaults } from './tilt.js'
 import { tiltPanel, displayTilt } from './tilt-panel.js'
 const { btn, icon, panel, exit, format, esc, select } = ui
@@ -50,30 +51,6 @@ function preferences(p, localMethod) {
     if (typeof s.keys?.[k] === 'string' && /^[A-Za-z0-9]{1,22}$/.test(s.keys[k])) base.keys[k] = s.keys[k]
   return base
 }
-function traceAt(run, trace, i) {
-  const [elapsed, x, y, s, edge, steer, spin, flip, air, tuck, pose] = trace[i]
-  return {
-    ...run.p,
-    elapsed,
-    x,
-    y,
-    s,
-    edge,
-    steer,
-    spin,
-    flip,
-    air,
-    tuck,
-    pose,
-    g: run.c.sample(x, s),
-    collision: trace[i][11] ?? null,
-    fall: trace[i][12] ?? 0,
-    fallLength: trace[i][13] ?? 0,
-    stumble: 0,
-    shield: 0,
-    landing: 0,
-  }
-}
 window.mountSki = (box, host) => {
   box.innerHTML =
     '<div class="ski-game"><canvas aria-label="三维滑雪场"></canvas><div class="sk-ui"></div><output></output><pre hidden></pre></div>'
@@ -98,6 +75,7 @@ window.mountSki = (box, host) => {
     state = '',
     countdown = 0,
     camera = 0
+  let match = null
   let variant = 0,
     mode = 'race',
     slot = 0,
@@ -105,6 +83,7 @@ window.mountSki = (box, host) => {
     pass,
     receipt,
     play = 0,
+    cursor = 0,
     frame,
     limit = Infinity,
     pending = false
@@ -158,6 +137,7 @@ window.mountSki = (box, host) => {
     )
   }
   function home() {
+    match = null
     Object.assign(options, preferences(profile, method))
     if (sensor.simulation && options.debug) options.touch = 2
     if (options.touch !== 2 || (!options.debug && sensor.simulation)) sensor.stop()
@@ -210,10 +190,18 @@ window.mountSki = (box, host) => {
     if (run) run.assist = options.assist
   }
   function openMap() {
+    match = null
     playing(false)
     run = null
     load('map')
     show('map', ui.map(profile, levels[level], levels))
+  }
+  function battle(opponent = 0) {
+    chooseMode('race')
+    match = { opponent }
+    run = null
+    load()
+    show('duel', ui.duelPanel(levels, level, opponent))
   }
   function choose() {
     const l = levels[level]
@@ -293,7 +281,7 @@ window.mountSki = (box, host) => {
     show(
       countdown > 0 ? 'count' : 'play',
       `<div class="sk-hud">
-   <div class="sk-race"><b>${modes[mode]}　·　${levels[level].name}</b><div id="sk-mission"></div><small id="sk-limit"></small><progress max="1"></progress></div>
+   <div class="sk-race"><b>${run.duel ? '对战 · 第 ' + Math.min(3, run.duel.times.length + 1) + ' 段' : modes[mode] + '　·　' + levels[level].name}</b><div id="sk-mission"></div><small id="sk-limit"></small><progress max="1"></progress></div>
    <div class="sk-time"></div><div class="sk-tools"><b></b>${tilt ? btn('quickTilt', '校准') : ''}${btn('camera', icon('camera'))}${btn('pause', icon('pause'))}</div>
    <div class="sk-flash"></div><div class="sk-speed"></div><div class="sk-energy"></div>
    ${touch}</div>`,
@@ -323,7 +311,9 @@ window.mountSki = (box, host) => {
       endless: '碰撞 ' + a.hits + ' / 5 · ' + mountains[c.theme(p.s)],
       quiz: '正确 ' + a.correct + ' / ' + a.questions,
     }
-    get('#sk-mission').textContent = status[mode]
+    if (run.duel)
+      get('.sk-race b').textContent = '对战 · 第 ' + Math.min(3, run.duel.times.length + 1) + ' 段'
+    get('#sk-mission').textContent = run.duel ? run.duel.status(p) : status[mode]
     get('#sk-limit').textContent = limit <= 120 ? '剩余游戏时间 ' + Math.max(0, Math.ceil(limit)) + ' 秒' : ''
     get('progress').value = c.end === Infinity ? (p.s % 750) / 750 : p.s / c.end
     const best = profile.best[key()]
@@ -331,7 +321,13 @@ window.mountSki = (box, host) => {
       format(run.time) +
       '<small>' +
       (Number.isFinite(left) ? Math.max(0, left) + ' m' : '∞') +
-      (run.split.length ? '　分段 ' + format(run.split.at(-1)) : best != null ? '　最佳 ' + best : '') +
+      (run.duel
+        ? '　段末 ' + Math.max(0, Math.ceil((run.duel.marks[run.duel.times.length] ?? c.end) - p.s)) + ' m'
+        : run.split.length
+          ? '　分段 ' + format(run.split.at(-1))
+          : best != null
+            ? '　最佳 ' + best
+            : '') +
       '</small>'
     get('.sk-tools b').textContent = '❄ ' + a.coins + '　' + (a.score + a.style + Math.floor(a.distance))
     get('.sk-speed').innerHTML =
@@ -355,7 +351,16 @@ window.mountSki = (box, host) => {
       '"></progress>'
     el.classList.toggle('boost', p.boost > 0)
     el.classList.toggle('danger', mode === 'escape' && run.danger < 37)
-    let feedback = p.elapsed < run.until ? run.notice : p.elapsed < 4 ? tips[mode] : ''
+    let feedback =
+      p.elapsed < run.until
+        ? run.notice
+        : p.elapsed < 4
+          ? run.duel
+            ? run.duel.recording
+              ? '橙队先滑 · 留下挑战轨迹'
+              : '三段计时 · 每段快者得一分'
+            : tips[mode]
+          : ''
     if (options.assist && !feedback) {
       const s = p.s + p.vs * 1.25
       const obs = c
@@ -389,7 +394,9 @@ window.mountSki = (box, host) => {
     if (recent && countdown <= 0 && !c.quiz) {
       const name = { rock: '岩石', pine: '雪松', boulder: '滚石', gate: '旗杆', rope: '防护网' }[hit.type]
       feedback = {
-        hit: p.fall ? '撞到' + name + ' · 稳住！' : '重新出发！',
+        hit: p.fall
+          ? '撞到' + name + ' · ' + (fallPose(p).phase === '起身' ? '重新站稳' : '稳住！')
+          : '重新出发！',
         graze: hit.type === 'rope' ? '防护网 · 回到雪道' : '擦过' + name + ' · 稳住了',
         shield: '气泡挡住了' + name,
         pole: run.notice,
@@ -421,6 +428,7 @@ window.mountSki = (box, host) => {
     )
   }
   function chooseMode(m) {
+    match = null
     mode = m
     variant = 0
     weather = levels[level].weather
@@ -436,7 +444,7 @@ window.mountSki = (box, host) => {
     setLimit(result.clock)
     camera = camera % 4
     if (lift) {
-      const { reset } = await import('./physics.js?v=20261219-hit1')
+      const { reset } = await import('./physics.js?v=20261219-vs1')
       reset(run.c, run.p, 0)
       run.last = 0
       countdown = 2
@@ -466,14 +474,15 @@ window.mountSki = (box, host) => {
       sound.play,
       options.quality < 2 ? 3 : 5,
       options.board && ['roam', 'endless', 'park'].includes(mode),
+      match,
     )
     el.classList.remove('boost', 'danger')
     camera = 0
     spoken = -1
     countdown = 3
     clock = new Clock()
-    let trace
-    if (options.ghost && mode === 'race')
+    let trace = match?.first?.trace
+    if (!match && options.ghost && mode === 'race')
       try {
         trace = JSON.parse(localStorage.getItem(host.key + key()))
       } catch {}
@@ -508,7 +517,7 @@ window.mountSki = (box, host) => {
         } catch {}
       sound.play('finish')
       if (rescued) await new Promise((resolve) => setTimeout(resolve, 1200))
-      if (!signal.aborted) show('result', ui.result(receipt, level < 29))
+      if (!signal.aborted) show('result', ui.result(receipt, !run.duel && level < 29, run.duel))
     } catch (e) {
       show('failed', panel('未能保存', '<p>' + esc(e.message) + '</p>' + btn('finish', '重试结算') + exit))
     }
@@ -543,6 +552,22 @@ window.mountSki = (box, host) => {
           level++
           custom = false
           chooseMode(levels[level].mode)
+          await start()
+          break
+        case 'duel':
+          battle()
+          break
+        case 'duelist':
+          battle(v)
+          break
+        case 'handover':
+          if (state === 'result' && run.duel?.recording && run.won) {
+            match = { opponent: -1, first: { trace: run.trace, times: run.duel.times } }
+            await start()
+          }
+          break
+        case 'rematch':
+          match = { opponent: -1 }
           await start()
           break
         case 'go':
@@ -581,12 +606,13 @@ window.mountSki = (box, host) => {
           break
         case 'replay':
           play = 0
+          cursor = 0
           camera = 4
           show('replay', btn('endReplay', '结束回放', 'sk-float'))
           break
         case 'endReplay':
           camera = 0
-          show('result', ui.result(receipt, level < 29))
+          show('result', ui.result(receipt, !run.duel && level < 29, run.duel))
           break
         case 'prev':
           level = (Math.floor(level / 5) * 5 + 25) % 30
@@ -745,6 +771,7 @@ window.mountSki = (box, host) => {
       v = Number(e.target.value)
     if (!k) return
     if (k === 'level') level = v
+    else if (k === 'opponent' && match) match.opponent = v
     else if (k === 'variant') variant = v
     else if (k === 'weather') weather = v
     else if (k === 'hour') hour = v
@@ -762,6 +789,7 @@ window.mountSki = (box, host) => {
     }
     if (state === 'rank') ranking().catch((e) => message(e.message))
     if (state === 'modes') choose()
+    if (state === 'duel') show('duel', ui.duelPanel(levels, level, match.opponent))
   })
   el.addEventListener('ski-clock', (e) => {
     lastLease = performance.now()
@@ -824,9 +852,9 @@ window.mountSki = (box, host) => {
       }
     } else if (state === 'replay') {
       play += dt
-      const i = Math.floor(play / 0.105)
-      if (i >= run.trace.length) act('endReplay')
-      else playback = traceAt(run, run.trace, i)
+      while (run.trace[cursor + 1]?.[0] <= play) cursor++
+      if (play > run.trace.at(-1)[0]) act('endReplay')
+      else playback = traceAt(run.c, run.trace, cursor, play)
     }
     const render = performance.now()
     engine.draw(now / 1000, dt, alpha, state, camera, playback)
@@ -867,7 +895,7 @@ window.mountSki = (box, host) => {
             info.geometries,
           p
             ? [
-                p.air ? '腾空' : p.fall ? '摔倒' : '滑行',
+                p.air ? '腾空' : p.fall ? fallPose(p).phase : '滑行',
                 speed(p).toFixed(1) + ' m/s',
                 '碰撞 ' +
                   p.crashes +

@@ -1,6 +1,8 @@
 import { clamp, STEP, landmarks, pickups } from './course.js'
-import { athlete, reset, speed, step } from './physics.js?v=20261219-hit1'
-import { solid, strike } from './collision.js'
+import { athlete, reset, speed, step } from './physics.js?v=20261219-vs1'
+import { solid, strike } from './collision.js?v=20261219-vs1'
+import { Duel } from './duel.js'
+const silent = () => {}
 const { min, max, abs, round, sin } = Math
 export const grades = ['摔倒', '落地不稳', '平稳落地', '优秀落地', '完美落地']
 export function driver(c, p, i, field) {
@@ -31,12 +33,13 @@ export function driver(c, p, i, field) {
   }
 }
 export class Run {
-  constructor(c, assist, sound, count = 5, board = false) {
+  constructor(c, assist, sound, count = 5, board = false, match = null) {
     this.c = c
     this.assist = assist
     this.sound = sound
     this.p = athlete(c)
     this.p.board = board
+    this.duel = match && c.mode === 'race' ? new Duel(c.end, match.opponent, match.first) : null
     this.rivals =
       c.mode === 'race'
         ? Array.from({ length: count }, (_, i) => athlete(c, (i % 2 ? -1 : 1) * (2 + Math.floor(i / 2) * 2)))
@@ -155,7 +158,7 @@ export class Run {
         this.penalty += 3
         this.message('漏门  +3 秒')
       }
-      if (pole) {
+      if (pole && !p.fall) {
         const side = x > o.u ? 1 : -1
         const power = clamp(p.vs / 29, 0.25, 1)
         p.vs *= 1 - 0.22 * power
@@ -203,17 +206,22 @@ export class Run {
       this.message('滑轨平衡  +150')
     }
   }
+  advanceField(field) {
+    const c = this.c
+    for (let i = 0; i < field.length; i++) {
+      const o = field[i]
+      if (o.finish) continue
+      step(c, o, driver(c, o, i, field), false, silent)
+      if (o.s >= c.end) o.finish = o.elapsed
+    }
+  }
   update(k) {
     if (this.done) return
     const { p, c, stats: a } = this
     Object.assign(this.old, p)
     step(c, p, k, this.assist, this.event)
-    for (let i = 0; i < this.rivals.length; i++) {
-      const o = this.rivals[i]
-      if (o.finish) continue
-      step(c, o, driver(c, o, i, this.rivals), false, () => {})
-      if (o.s >= c.end) o.finish = o.elapsed
-    }
+    this.advanceField(this.rivals)
+    this.duel?.tick(this, this.rivals[this.duel.opponent])
     a.distance += Math.max(0, p.s - this.old.s)
     a.drop += max(0, this.old.g.h - p.g.h)
     a.top = max(a.top, speed(p) * 3.6)
@@ -242,9 +250,16 @@ export class Run {
     if (p.s >= c.end) {
       this.done = true
       this.won = true
+      this.duel?.settle(this, (field) => this.advanceField(field))
     }
     if (p.elapsed >= 3600) this.done = true
-    if (this.trace.length < 36000 && (!this.trace.length || p.elapsed - this.trace.at(-1)[0] >= 0.1))
+    if (
+      this.trace.length < 36000 &&
+      (!this.trace.length ||
+        this.done ||
+        (this.old.fall === 0 && p.fall > 0) ||
+        p.elapsed - this.trace.at(-1)[0] >= 0.1)
+    )
       this.trace.push([
         p.elapsed,
         p.x,
@@ -257,7 +272,7 @@ export class Run {
         p.air,
         p.tuck,
         p.pose,
-        ...(p.collision ? [p.collision, p.fall, p.fallLength] : []),
+        ...(p.collision || p.fall ? [p.collision, p.fall, p.fallLength, p.tumble] : []),
       ])
   }
   recover() {

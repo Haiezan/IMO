@@ -1,6 +1,8 @@
 import { clamp, mix, STEP } from './course.js'
-import { obstacles } from './collision.js'
+import { obstacles } from './collision.js?v=20261219-vs1'
+import { knockDown, slideOnSnow } from './fall.js'
 const { abs, min, max, hypot, sin, cos, PI, atan2 } = Math
+const noInput = Object.freeze({})
 const angleError = (x, step) => abs(x - step * Math.round(x / step))
 export const speed = (p) => hypot(p.vx, p.vy, p.vs)
 export function athlete(c, offset = 0) {
@@ -28,6 +30,8 @@ export function athlete(c, offset = 0) {
     energy: 55,
     landing: 0,
     fall: 0,
+    fallLength: 0,
+    tumble: null,
     stumble: 0,
     brake: 0,
     tuck: 0,
@@ -61,6 +65,8 @@ export function reset(c, p, s) {
     flip: 0,
     pose: 0,
     fall: 0,
+    fallLength: 0,
+    tumble: null,
     steer: 0,
     charge: 0,
     edge: 0,
@@ -73,8 +79,7 @@ export function impact(p, assist, emit) {
     emit('shield')
     return
   }
-  p.crashes++
-  p.fall = p.fallLength = assist ? 0.61 : 1.25
+  knockDown(p, clamp(speed(p) / 35, 0.3, 1), Math.sign(p.vx || p.steer || 1), assist)
   p.vs *= assist ? 0.67 : 0.34
   p.vx *= -0.3
   p.boost = 0
@@ -122,10 +127,15 @@ export function step(c, p, k, assist, emit, dt = STEP) {
   const g = p.g,
     v = speed(p),
     t = (p.elapsed += dt)
-  for (const field of ['fall', 'stumble', 'boost', 'lucky', 'magnet', 'landing'])
+  if (p.fall && (!p.air || p.fall > p.fallLength * 0.87)) {
+    p.fall = max(0, p.fall - dt)
+    if (!p.fall) p.tumble = null
+  }
+  for (const field of ['stumble', 'boost', 'lucky', 'magnet', 'landing'])
     p[field] = max(0, p[field] - dt * (field === 'landing' ? 3.4 : 1))
+  if (p.fall) k = noInput
   const steer = clamp(k.steer || 0, -1, 1),
-    brake = k.brake || p.fall > 0
+    brake = k.brake
   p.tuck = mix(p.tuck, k.tuck && !brake ? 1 : 0, dt * 7)
   p.brake = mix(p.brake, brake ? 1 : 0, dt * 9)
   p.steer = mix(p.steer, p.fall ? 0 : steer, dt * 9)
@@ -134,7 +144,8 @@ export function step(c, p, k, assist, emit, dt = STEP) {
     p.energy = 0
     emit('sprint')
   }
-  if (!p.air) {
+  if (p.fall && !p.air) slideOnSnow(p, dt)
+  else if (!p.air) {
     const lead = clamp(6 + 0.49 * p.vs, 7, 24),
       outside = abs(g.u) > g.width - 2
     const fork = c.split(p.s + lead)
@@ -217,7 +228,7 @@ export function step(c, p, k, assist, emit, dt = STEP) {
     return
   }
   const next = c.sample(p.x, p.s)
-  if (!p.air && p.y - next.h > 5.4 * dt * dt && p.vs > 7) {
+  if (!p.fall && !p.air && p.y - next.h > 5.4 * dt * dt && p.vs > 7) {
     p.air = dt
     p.charge = 0
   }

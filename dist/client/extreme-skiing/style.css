@@ -99,6 +99,65 @@ body:has(.ski-game) {
   stroke-linejoin: round;
   flex-shrink: 0;
 }
+
+#park .ski-game button.sk-vs {
+  color: white;
+  background: linear-gradient(115deg, #072f63, #06658e);
+  border: 1px solid #c0faff;
+  box-shadow: 0 4px 14px #0026564a;
+}
+.sk-vs i,
+.sk-match i {
+  color: #ffe57b;
+  font: 1000 italic 21px Arial;
+}
+.sk-match,
+.sk-rounds > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  text-align: center;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.sk-match {
+  background: linear-gradient(115deg, #cd4a20 0 33%, #073965 33.4% 66%, #017299 66.4%);
+  border-radius: 15px;
+  padding: 17px 0;
+  margin: 14px 0;
+  color: white;
+  font-size: 20px;
+}
+.sk-rounds > div {
+  padding: 7px 0;
+  border-bottom: 1px solid #c9e4f6;
+}
+.sk-rounds .best {
+  color: #00775d;
+}
+.sk-rounds .best:before {
+  content: '★ ';
+  color: #c97c00;
+}
+.sk-rounds + .sk-grid,
+.sk-result > .sk-grid {
+  margin-top: 10px;
+}
+@media (max-width: 550px) {
+  .ski-game .sk-top > button,
+  .ski-game .sk-top > aside {
+    font-size: 12px;
+    min-height: 38px;
+    padding: 5px 7px;
+    gap: 3px;
+  }
+  .sk-vs i {
+    font-size: 15px;
+  }
+  .ski-game .sk-top > aside {
+    max-width: 37%;
+    white-space: normal;
+  }
+}
 .sk-top {
   position: absolute;
   left: var(--safe);

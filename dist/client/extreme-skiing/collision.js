@@ -1,3 +1,4 @@
+import { knockDown } from './fall.js'
 import { clamp } from './course.js'
 
 const { abs, min, max, hypot, sin, sqrt } = Math
@@ -40,10 +41,7 @@ function respond(p, o, x, side, direct, relativeSpeed, assist, emit) {
   const glance = relativeSpeed < 4 || direct < (assist ? 0.63 : 0.48)
   const scale = assist ? 0.72 : 1
   if (!glance) {
-    p.crashes++
-    p.fall = p.fallLength = (0.64 + 0.6 * power) * scale
-    p.charge = p.boost = 0
-    if (p.air) p.stumble = p.fallLength
+    knockDown(p, power, side, assist)
   }
   p.vs *= 1 - scale * (glance ? 0.08 + power * 0.14 : 0.29 + power * 0.38)
   p.vx = side * clamp(abs(p.vx) * 0.62 + power * (glance ? 2.8 : 6), 2.25, 8)
@@ -96,7 +94,12 @@ function safetyRope(c, p, old) {
   }
 }
 export function obstacles(c, p, old, dt, assist, emit) {
-  if (p.collision && p.elapsed - p.collision.time > 1.5) p.collision = null
+  if (
+    p.collision &&
+    !p.fall &&
+    p.elapsed - p.collision.time > Math.max(1.5, p.collision.kind === 'hit' ? p.fallLength + 0.3 : 0)
+  )
+    p.collision = null
   if (p.contact && p.s > p.contact.s + 2) p.contact = null
   const bounce = safetyRope(c, p, old)
   if (bounce) strike(p, 'rope', p.s, p.x, -Math.sign(p.g.u), bounce, 'graze', emit)

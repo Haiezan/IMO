@@ -1,11 +1,53 @@
 import * as T from '../speed-chase/three.module.min.js'
 import { sky, chunk, palettes, batch, label } from './landscape.js?v=20261219-hit1'
-import { rider, dispose, defaults } from './rider.js?v=20261219-hit1'
+import { rider, dispose, defaults } from './rider.js?v=20261219-vs1'
 import { resort } from './resort.js?v=20261219-hit1'
-import { effects } from './effects.js?v=20261219-hit1'
+import { effects } from './effects.js?v=20261219-vs1'
 import { clamp, mix, Course, random } from './course.js'
-import { athlete } from './physics.js?v=20261219-hit1'
+import { fallPose } from './fall.js'
+import { athlete } from './physics.js?v=20261219-vs1'
 const { sin, cos, atan, atan2, min, max, PI } = Math
+// Older best runs have no impact data. Interpolate only continuous motion,
+// never a checkpoint reset or the unwrapping of a trick on landing.
+export function traceAt(course, trace, i, time) {
+  const a = trace[i],
+    b = trace[i + 1] || a
+  const dt = b[0] - a[0]
+  const f = dt > 0 && b[3] >= a[3] && Math.abs(b[1] - a[1]) < 5 ? clamp((time - a[0]) / dt, 0, 1) : 0
+  const at = (k) => mix(a[k], b[k], f)
+  const s = at(3),
+    x = at(1),
+    g = course.sample(x, s)
+  const air = a[8],
+    trick = (k) => (b[8] && air ? at(k) : a[k])
+  return {
+    elapsed: time,
+    x,
+    s,
+    g,
+    y: air ? Math.max(g.h, at(2)) : g.h,
+    edge: at(4),
+    steer: at(5),
+    spin: trick(6),
+    flip: trick(7),
+    air,
+    tuck: at(9),
+    pose: a[10],
+    collision: a[11] || null,
+    fall: a[12] ? mix(a[12], b[12] || 0, f) : 0,
+    fallLength: a[13] || 0,
+    tumble: a[14],
+    pitch: atan(g.ds),
+    vx: dt ? (b[1] - a[1]) / dt : 0,
+    vs: dt ? clamp((b[3] - a[3]) / dt, 0, 44) : 0,
+    brake: 0,
+    charge: 0,
+    landing: 0,
+    shield: 0,
+    boost: 0,
+    stumble: 0,
+  }
+}
 function relief(levels, index) {
   const root = new T.Group(),
     rnd = random(index + 75),
@@ -150,11 +192,21 @@ export function view(canvas) {
     scene.add(model.root)
     avatar = (run?.rivals || []).map((p, i) => {
       const a = rider([i % 3, 1 + i, 2 + i, 4, 6, 6, 3, 7], false, true)
+      if (run.duel?.opponent === i)
+        label(a.root, run.duel.vs + '  VS', 0, 2.3, 0, 2.04, 0.51, '#0b4179', '#ffdf77')
       scene.add(a.root)
       return a
     })
     ghost = trace?.length ? { model: rider(defaults, false, true, true), trace, index: 0 } : null
-    if (ghost) scene.add(ghost.model.root)
+    if (ghost) {
+      if (run?.duel?.first) label(ghost.model.root, '橙队', 0, 2.32, 0, 2, 0.48, '#bd4709')
+      scene.add(ghost.model.root)
+    }
+    if (run?.duel)
+      for (const [i, s] of run.duel.marks.slice(0, 2).entries()) {
+        const x = c.center(s)
+        label(scene, '第 ' + (i + 1) + ' 段  /  VS', x, c.height(x, s) + 5, s, 9, 2.1, '#114977', '#ffec95')
+      }
     fx = effects(scene, c, outfit, quality)
   }
   function resize() {
@@ -226,7 +278,7 @@ export function view(canvas) {
           tile.userData.react(p, cam.position)
         }
       scene.fog.far = min(range * 95, [305, 245, 215, 143, 93, 119, 275][c.weather])
-      pose(model, p, t, menu && screen !== 'demo', run?.won && !playback)
+      pose(model, p, t, menu && screen !== 'demo', run?.won && !playback && !p.fall)
       if (screen === 'demo') model.root.rotation.y = PI + rot + p.steer * 0.38
       model.root.visible = menu || camera !== 3
       avatar.forEach((a, i) => {
@@ -237,32 +289,12 @@ export function view(canvas) {
       })
       if (ghost) {
         while (ghost.trace[ghost.index + 1]?.[0] <= p.elapsed) ghost.index++
-        const [time, x, y, s, edge, steer, spin, flip, air, tuck, poseId] = ghost.trace[ghost.index]
+        const rival = traceAt(c, ghost.trace, ghost.index, p.elapsed)
         ghost.model.root.visible =
-          !playback && Math.abs(p.s - s) < 90 && Math.abs(p.x - x) + Math.abs(p.s - s) > 0.56
-        if (ghost.model.root.visible)
-          pose(
-            ghost.model,
-            {
-              ...p,
-              x,
-              y,
-              s,
-              edge,
-              steer,
-              spin,
-              flip,
-              air,
-              tuck,
-              pose: poseId,
-              collision: ghost.trace[ghost.index][11],
-              fall: ghost.trace[ghost.index][12] || 0,
-              fallLength: ghost.trace[ghost.index][13],
-              stumble: 0,
-              g: c.sample(x, s),
-            },
-            time,
-          )
+          !playback &&
+          Math.abs(p.s - rival.s) < 90 &&
+          Math.abs(p.x - rival.x) + Math.abs(p.s - rival.s) > 0.56
+        if (ghost.model.root.visible) pose(ghost.model, rival, t)
       }
       fx(p, t, dt, menu, run, camera === 3)
       if (menu) {
@@ -285,7 +317,8 @@ export function view(canvas) {
         angle = mix(angle, atan2((c.center(p.s + ahead) - p.x) * 0.62 + p.vx * 0.46, ahead), smoothing)
         distance = mix(
           distance,
-          [5.4, 3.65, 8.6, 0][camera] + (camera === 3 ? 0 : p.vs * 0.037 + (p.air ? 1.15 : 0)),
+          [5.4, 3.65, 8.6, 0][camera] +
+            (camera === 3 ? 0 : p.vs * 0.037 + (p.fall ? 0.66 * fallPose(p).down : 0) + (p.air ? 1.15 : 0)),
           smoothing,
         )
         const s = p.s - distance * cos(angle),
@@ -301,7 +334,9 @@ export function view(canvas) {
             : 0
         const shake =
           settings.shake && screen === 'play'
-            ? (p.landing * 0.035 + p.fall * 0.075 + (run.danger < 22 && c.mode === 'escape' ? 0.052 : 0)) *
+            ? (p.landing * 0.035 +
+                (p.fall ? 0.016 * fallPose(p).down : 0) +
+                (run.danger < 22 && c.mode === 'escape' ? 0.052 : 0)) *
               sin(t * 88)
             : 0
         wanted.set(

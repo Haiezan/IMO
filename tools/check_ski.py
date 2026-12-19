@@ -82,7 +82,43 @@ def check(browser, base, token, args):
 
     try:
         start()
-        if args.impacts:
+        if args.duel or args.pair:
+            snap("duel-home")
+            click("duel")
+            if args.pair:
+                click("duelist:-1")
+            else:
+                page.select_option('[data-opt="opponent"]', "1")
+            snap("duel-menu")
+            for leg in range(2 if args.pair else 1):
+                click("handover" if leg else "go")
+                mission = page.locator("#sk-mission")
+                expect(mission).to_contain_text(("蓝队" if leg else "橙队") if args.pair else "闪电")
+                page.keyboard.down("w")
+                wait(4100)
+                snap("duel-race" + str(leg))
+                if leg:
+                    page.keyboard.up("w")
+                    wait(3600)
+                    page.keyboard.down("w")
+                expect(page.locator(".sk-result")).to_be_visible(timeout=270000)
+                page.keyboard.up("w")
+                expect(page.locator(".sk-rounds>div")).to_have_count(3)
+                result = page.locator(".sk-result header").inner_text()
+                print(result, page.locator(".sk-rounds").inner_text(), flush=True)
+                if not args.pair or leg:
+                    assert "获胜" in result or "战平" in result
+                else:
+                    expect(page.locator('[data-ski="handover"]')).to_be_visible()
+                snap("duel-finish" + str(leg))
+            click("replay")
+            wait(1200)
+            click("endReplay")
+            click("rematch" if args.pair else "again")
+            expect(page.locator("#sk-mission")).to_contain_text("橙队" if args.pair else "闪电")
+            click("pause")
+            click("home")
+        elif args.impacts:
             # Put a single prop on the start straight in this test page only.
             # Use the production physics, timing, rendering and sound paths.
             page.evaluate("""async () => {
@@ -115,6 +151,10 @@ def check(browser, base, token, args):
                 print(prop, kind, banner.inner_text(), flush=True)
                 wait(65 if kind in ("shield", "pole") else 120)
                 snap(prop + "-" + kind)
+                if prop == "rock" and kind == "hit" and args.output:
+                    for i in range(7):
+                        wait(105)
+                        snap("roll-" + str(i))
                 wait(1460)
                 expect(banner).to_have_count(0)
                 snap(prop + "-" + kind + "-after")
@@ -154,6 +194,15 @@ def check(browser, base, token, args):
             page.set_viewport_size(dict(width=390, height=844))
             wait(300)
             snap("phone")
+            click("duel")
+            click("duelist:-1")
+            click("go")
+            expect(page.locator("#sk-mission")).to_contain_text("橙队")
+            snap("phone-duel")
+            page.set_viewport_size(dict(width=844, height=390))
+            wait(400)
+            click("pause")
+            click("home")
         elif args.lifecycle:
             click("start")
             wait(3500)
@@ -421,7 +470,18 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path)
     parser.add_argument("--channel", default="chrome")
-    for flag in ("touch", "full", "video", "scenes", "limit", "cameras", "lifecycle", "impacts"):
+    for flag in (
+        "touch",
+        "full",
+        "video",
+        "scenes",
+        "limit",
+        "cameras",
+        "lifecycle",
+        "impacts",
+        "duel",
+        "pair",
+    ):
         parser.add_argument("--" + flag, action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder, lan.lan_tls.FamilyServer(

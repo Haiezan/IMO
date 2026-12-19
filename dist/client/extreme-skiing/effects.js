@@ -1,6 +1,7 @@
 import * as T from '../speed-chase/three.module.min.js'
-import { colors } from './rider.js?v=20261219-hit1'
+import { colors } from './rider.js?v=20261219-vs1'
 import { batch } from './landscape.js?v=20261219-hit1'
+import { fallPose } from './fall.js'
 import { random } from './course.js'
 // Fixed instance buffers, animated by simulation time. A pause freezes the
 // burst, and replaying a contact reproduces its trajectory without a timer.
@@ -250,11 +251,13 @@ export function effects(root, c, outfit, q) {
       wave.instanceMatrix.needsUpdate = true
     }
     if (!menu && dt > 0 && p.vs > 1 && !p.air) {
-      const strength = Math.abs(p.steer) + p.brake + p.landing * 2 + p.fall + (p.boost ? 0.6 : 0)
+      const skid = p.fall ? fallPose(p).down : 0
+      const strength =
+        Math.abs(p.steer) + p.brake + p.landing * 2 + skid * Math.min(1.45, p.vs / 12) + (p.boost ? 0.6 : 0)
       for (let i = 0; i < Math.min(25, dt * (75 + strength * 390)); i++) {
         const side = rnd() < 0.5 ? -1 : 1
         Object.assign(pool[cursor++ % N], {
-          x: p.x + side * 0.17,
+          x: p.x + side * (0.17 + 0.3 * skid),
           y: p.y + 0.12,
           s: p.s - 0.45,
           life: 0.18 + rnd() * 0.32,
@@ -273,7 +276,7 @@ export function effects(root, c, outfit, q) {
         for (let i = 0; i < 2; i++) {
           const a = previous[i],
             b = next[i],
-            w = p.boost ? 0.103 : 0.039
+            w = skid ? 0.039 + skid * 0.075 : p.boost ? 0.103 : 0.039
           tracks.set(
             [
               a[0] - w,
