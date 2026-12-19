@@ -1,5 +1,13 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 20 日 · 知识夺旗赛四种玩法
+
+家庭版 `/#flag-race` 版本 `20261220-flag2` 新增宝箱探险、连线占旗和风暴救援，默认仍是登顶夺旗。四种玩法都支持同屏、联网和两种答题方式。[玩法和验收方法](games/flag-race.md#选一种玩法)
+
+本次更新 `flag_race.py`、`dist/client/index.html`、`dist/client/park-loader.js` 以及 `dist/client/flag-race/` 下的主模块、三维场景和样式。保留家庭站的入口差异，复用已经核验的 1–8 年级题库，不改数据库结构、教材权限或积分规则。游戏房间在服务重启后关闭。
+
+发布目录 `/opt/mathatlas/releases/flag-modes-20261220-01` 保存 `git-commit`、`git-files.json`、`manifest.json`、`site-change.diff`、`candidate`、`app.before` 及停服后的数据库和画室快照。进入该目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify`，校验程序、HTTPS、资源、题库、受保护接口、隔离库对战测试及主库完整性。确认仍在运行该版本后，将 `verify` 换为 `rollback` 可在空闲检查和重新备份后恢复全部 6 个原文件，保留最新数据。
+
 ## 2026 年 12 月 20 日 · 知识夺旗赛
 
 家庭版 `/#flag-race` 版本 `20261220-flag1`，支持 2–4 人同屏或联网轮答、抢答。更新 5 个共享文件，新增 7 个程序及资源文件，保留家庭站原有入口和资源版本。沿用入园、游戏时长和教材权限，比赛不计学习积分。房间保存在单进程内存中，重启会关闭房间。见[玩法和验收方法](games/flag-race.md)。

@@ -51,8 +51,8 @@ class FlagRace(unittest.TestCase):
         self.clock.return_value += seconds
         return self.send(i, "poll")
 
-    def start(self, mode="turn", ids=(0, 1)):
-        self.code = self.send(0, "create", mode=mode)["code"]
+    def start(self, mode="turn", ids=(0, 1), game="summit"):
+        self.code = self.send(0, "create", mode=mode, game=game)["code"]
         for i in ids[1:]:
             self.send(i, "join")
         for i in ids:
@@ -60,11 +60,11 @@ class FlagRace(unittest.TestCase):
         self.send(0, "start")
         return self.after(3.1)
 
-    def answer(self, i, ok=True):
+    def answer(self, i, ok=True, **extra):
         r = self.room
         q = r.question(r.turn if r.local else i)
         pick = q["options"].index(q["answer"])
-        return self.send(i, "answer", choice=pick if ok else (pick + 1) % 3)
+        return self.send(i, "answer", choice=pick if ok else (pick + 1) % 3, **extra)
 
     def test_all_grades_and_catalog(self):
         for grade in range(1,9):
@@ -269,6 +269,144 @@ class FlagRace(unittest.TestCase):
         with self.db:
             self.db.execute("UPDATE chinese_books SET live=NULL")
         self.assertEqual(self.send(0,"poll")["phase"],"closed")
+
+    def local_turns(self, correct=(0,1), **options):
+        for _ in range(len(self.room.playing)):
+            seat = self.room.turn
+            self.send(0, "open", ticket=seat in options.get("torches", ()))
+            result = self.answer(0, seat in correct, stride=options.get("steps", {}).get(seat, 1))
+        self.assertEqual(result["phase"], "review")
+        return result
+
+    def test_treasure_shared_chest_and_choices(self):
+        with self.assertRaises(Rule):
+            self.send(0, "local", game="unlisted")
+        self.send(0, "local", game="treasure")
+        self.after(3)
+        with self.assertRaises(Rule):
+            self.send(0, "open", ticket=True)
+        self.send(0, "open")
+        for invalid in (True, 0, 3, "2"):
+            with self.assertRaises(Rule):
+                self.answer(0, stride=invalid)
+        first = self.room.chests[2]
+        self.answer(0, stride=2)
+        self.send(0, "open")
+        s = self.answer(0, stride=2)
+        self.assertEqual([p["gems"] for p in s["players"]], [first, first])
+        self.assertEqual(s["chests"][2], 0)
+        self.send(0, "next")
+        self.local_turns(steps={0:2})
+        self.send(0, "next")
+        s = self.local_turns(steps={0:2})
+        self.assertEqual(s["report"][1]["gems"], 0)
+
+    def test_treasure_ranking_and_rematch(self):
+        self.send(0, "local", game="treasure")
+        self.after(3)
+        self.room.chests = [0,4,1,3,1,3,2,2,2,4]
+        for stride in (1,2,2,2,1):
+            self.local_turns(steps={0:2, 1:stride})
+            s = self.send(0, "next")
+        self.assertEqual(s["players"][0]["pos"], 9)
+        self.assertEqual(s["winners"], [1])
+        s = self.send(0, "again")
+        self.assertTrue(all(s["chests"][1:]))
+        self.assertEqual([p["gems"] for p in s["players"]], [0,0])
+
+    def test_grid_line_first_player_and_invalid_move(self):
+        self.send(0,"local",game="grid")
+        self.after(3)
+        for i, cells in enumerate(((1, 2), (4, 5), (9,))):
+            self.local_turns()
+            s = self.send(0, "next")
+            self.assertEqual((s["phase"], s["turn"]), ("claim", i%2))
+            for cell in cells:
+                for bad in (False, 10, -1):
+                    with self.assertRaises(Rule):
+                        self.send(0, "claim", cell=bad)
+                old = s["token"]
+                s = self.send(0, "claim", cell=cell)
+                if s["phase"] == "claim":
+                    with self.assertRaises(Rule):
+                        self.send(0, "claim", cell=cell)
+                    self.assertEqual(self.send(0,"claim",cell=8,token=old)["flags"], s["flags"])
+        self.assertEqual(s["line"], [1,5,9])
+        self.assertEqual(s["winners"], [0])
+        self.assertEqual(self.send(0,"again")["flags"], [None]*9)
+
+    def test_grid_full_and_timeout(self):
+        self.send(0,"local",game="grid")
+        self.after(3)
+        self.local_turns()
+        self.send(0,"next")
+        s = self.after(21)
+        self.assertEqual(s["flags"].count(0),1)
+        self.assertEqual(s["turn"],1)
+        self.room.flags = [0,1,0, 1,0,1, 1,0,None]
+        s = self.send(0,"claim",cell=9)
+        self.assertEqual((s["phase"], s["winners"], s["line"]), ("done", [1], []))
+
+    def test_grid_online_priority_reconnect_and_departure(self):
+        self.start("rush", (0,1,2), game="grid")
+        for i in range(3):
+            self.send(i,"loaded")
+        self.after(3.1)
+        self.send(2,"buzz")
+        self.after(.2)
+        for i in range(3):
+            self.answer(i)
+        for i in range(3):
+            s = self.send(i,"next")
+        self.assertEqual(s["turn"],2)
+        with self.assertRaises(Rule):
+            self.send(0,"claim",cell=2)
+        self.send(2,"claim",cell=5)
+        self.assertEqual(self.send(0,"resume")["flags"][4],2)
+        self.send(0,"leave")
+        self.assertEqual(self.send(1,"poll")["turn"],1)
+        self.assertEqual(self.send(1,"claim",cell=6)["phase"],"sync")
+
+    def test_storm_shared_hearts_and_torches(self):
+        self.send(0, "local", game="storm", count=4)
+        self.after(3)
+        s = self.local_turns(correct=(1,),torches=(1,))
+        self.assertEqual(s["hearts"], 2)
+        self.assertFalse(s["players"][1]["ticket"])
+        self.send(0, "next")
+        with self.assertRaises(Rule):
+            self.send(0, "open",ticket=True)
+        s = self.local_turns(torches=(0,2))
+        self.assertEqual([p["pos"] for p in s["players"]], [2]*4)
+        self.send(0,"next")
+        for _ in range(2):
+            self.local_turns(correct=())
+            s = self.send(0,"next")
+        self.assertEqual((s["phase"], s["hearts"], s["winners"]), ("done",0,[]))
+
+    def test_all_games_online_rush(self):
+        for game in ("treasure", "grid", "storm"):
+            self.start("rush", game=game)
+            for i in range(3):
+                self.send(0,"loaded")
+                self.send(1,"loaded")
+                self.after(3.1)
+                self.send(0,"buzz")
+                self.after(.2)
+                self.answer(0, stride=2)
+                s = self.answer(1, game!="grid", stride=2)
+                if game=="treasure":
+                    self.assertEqual(s["report"][0]["gems"], s["report"][1]["gems"]+1)
+                self.send(0,"next")
+                s = self.send(1,"next")
+                if game=="grid":
+                    s = self.send(0,"claim",cell=i+1)
+            if game=="storm":
+                self.assertEqual(s["winners"],[0,1])
+            if game=="grid":
+                self.assertEqual(s["winners"],[0])
+            self.send(1,"leave")
+            self.send(0,"leave")
 
     def test_all_incorrect_no_champion(self):
         self.send(0,"local")

@@ -13,17 +13,20 @@ NAMES = ("小橘", "小蓝", "小紫", "小青")
 ROOMS = {}
 LOCK = threading.Lock()
 FINISHED = ("done", "closed")
+LINES = ((1,2,3), (4,5,6), (7,8,9), (1,4,7), (2,5,8), (3,6,9), (1,5,9), (3,5,7))
 
 
 def settings(data):
     mode, subjects = data.get("mode"), data.get("subjects")
+    game = data.get("game", "summit")
+    require(game in ("summit", "treasure", "grid", "storm"), "请选择有效的玩法。")
     level, pace = data.get("difficulty", "normal"), data.get("pace", 20)
     require(mode in ("turn", "rush") and level in ("easy", "normal", "hard"), "请选择赛制和难度。")
     require(type(pace) is int and pace in (20, 35), "请选择答题时间。")
     require(isinstance(subjects, dict) and 1 <= len(subjects) <= 4 and all(
         s in questions.SUBJECTS and isinstance(t, str) and len(t) <= 40 for s, t in subjects.items()
     ), "请选择至少一门有效科目。")
-    return dict(mode=mode, subjects=subjects, difficulty=level, pace=pace)
+    return dict(game=game, mode=mode, subjects=subjects, difficulty=level, pace=pace)
 
 
 class Race:
@@ -34,6 +37,7 @@ class Race:
         self.host = None
         self.created = now
         self.rush = config["mode"] == "rush"
+        self.game = config["game"]
         self.limit = 8 if self.rush else 6
         self.first = 0
         self.wait()
@@ -80,9 +84,13 @@ class Race:
             else:
                 self.playing = [i for i in self.playing if i != seat]
                 self.queue = [i for i in self.queue if i != seat]
+                if self.game == "grid":
+                    self.flags = [None if i == seat else i for i in self.flags]
                 if self.extra and len(self.playing) <= 1:
                     self.close("加赛选手离场，本局中止。")
-                elif self.stage in ("choose", "answer"):
+                elif self.stage == "claim" and seat == self.current:
+                    self.next_claim(now)
+                elif self.stage in ("choose", "answer", "pass"):
                     self.continue_turn(now)
 
     def start(self, db, now):
@@ -95,8 +103,13 @@ class Race:
         self.permissions = questions.scope(db, accounts, self.config["subjects"])
         self.accounts = accounts
         self.deck = questions.deck(db, accounts, grades, self.config)
-        self.players = [dict(name=NAMES[i], pos=0, hits=0, ticket=True, block=0, out=False,
+        self.players = [dict(name=NAMES[i], pos=0, hits=0, ticket=self.game in ("summit","storm"), block=0, out=False,
+                             gems=0,
                              history=[]) for i in range(len(grades))]
+        self.flags, self.line = [None] * 9, []
+        self.hearts = 3
+        if self.game == "treasure":
+            self.chests = [0] + random.sample([1, 1, 2, 2, 2, 3, 3, 4], 8) + [4]
         self.playing = list(range(len(grades)))
         self.queue = []
         self.round, self.extra, self.winners, self.report, self.reason = 1, 0, [], [], ""
@@ -113,6 +126,7 @@ class Race:
         shift = (self.first + self.round - 1 + self.extra) % len(self.playing)
         self.queue = self.playing[shift:] + self.playing[:shift]
         self.answers, self.trials = {}, {}
+        self.strides = {}
         self.boost, self.buzz, self.confirmed, self.loaded = set(), set(), set(), set()
         if self.rush and not self.extra:
             if self.local:
@@ -149,6 +163,8 @@ class Race:
 
     @property
     def turn(self):
+        if self.stage == "claim":
+            return self.current
         return self.current if self.stage in ("answer", "choose", "pass") and not self.simultaneous else None
 
     def submit(self, seat, choice, now):
@@ -158,6 +174,7 @@ class Race:
 
     def settle(self, now):
         self.report = []
+        opened = set()
         for seat in self.playing:
             player, q = self.players[seat], self.question(seat)
             chosen = self.answers.get(seat)
@@ -166,27 +183,96 @@ class Race:
             before = player["pos"]
             if not self.extra:
                 if ok:
-                    steps = (1 + (seat in self.buzz)) if self.rush else (2 + (seat in self.boost))
-                    player["pos"] = min(9, before + steps)
                     player["hits"] += 1
+                    if self.game == "summit":
+                        steps = (1 + (seat in self.buzz)) if self.rush else (2 + (seat in self.boost))
+                        player["pos"] = min(9, before + steps)
+                    elif self.game == "treasure":
+                        player["pos"] = min(9, before + self.strides[seat])
+                        opened.add(player["pos"])
                 elif seat in self.buzz:
                     player["block"] = self.round + 1
             row = dict(seat=seat, ok=ok, move=player["pos"]-before, ticket=seat in self.boost,
                        buzz=seat in self.buzz, text=q["text"], answer=q["answer"], why=q["why"],
                        subject=q["subject"], topic=q["topic"], choice=answer, extra=self.extra, round=self.round)
+            if self.game == "treasure" and not self.extra:
+                row["gems"] = self.chests[player["pos"]] + int(row["buzz"]) if ok else 0
+                player["gems"] += row["gems"]
             self.report.append(row)
             player["history"].append(row)
+        # Everyone reaching a chest in this round gets its full contents.
+        for cell in opened:
+            self.chests[cell] = 0
+        if self.game == "storm":
+            hits = sum(r["ok"] for r in self.report)
+            bonus = any(r["ok"] and (r["ticket"] or r["buzz"]) for r in self.report)
+            if hits * 2 < len(self.playing):
+                self.hearts -= 1
+                steps = 0
+            else:
+                steps = 1 + int(hits == len(self.playing)) + int(bonus)
+            for row in self.report:
+                p = self.players[row["seat"]]
+                row["move"] = min(9 - p["pos"], steps)
+                p["pos"] += row["move"]
         self.confirmed = set()
         self.phase("review", now, 45 if self.local else 10)
 
+    def next_claim(self, now):
+        if self.queue and None in self.flags:
+            self.current = self.queue[0]
+            self.phase("claim", now, 20 if self.local else 12)
+        else:
+            self.rank(now)
+
+    def claim(self, cell, now):
+        require(type(cell) is int and 1 <= cell <= 9 and self.flags[cell-1] is None, "请选择空白旗位。")
+        seat = self.queue.pop(0)
+        self.flags[cell-1] = seat
+        self.players[seat]["pos"] = cell
+        for line in LINES:
+            if all(self.flags[i-1] == seat for i in line):
+                self.line, self.winners = list(line), [seat]
+                self.reason = "第 " + "、".join(map(str, line)) + " 号旗连成一线！"
+                self.phase("done")
+                return
+        self.next_claim(now)
+
     def advance(self, now):
+        if not self.extra and self.game == "grid":
+            shift = (self.first + self.round - 1) % len(self.playing)
+            order = self.playing[shift:] + self.playing[:shift]
+            right = {r["seat"] for r in self.report if r["ok"]}
+            self.queue = sorted((i for i in order if i in right), key=lambda i: i not in self.buzz)
+            self.next_claim(now)
+        else:
+            self.rank(now)
+
+    def rank(self, now):
+        if self.game == "storm":
+            if self.players[self.playing[0]]["pos"] == 9:
+                self.reason = "登顶点亮信号灯，救援成功！"
+                self.winners = list(self.playing)
+            elif not self.hearts or self.round == self.limit:
+                self.reason = "爱心用完了，下次再试！" if not self.hearts else "风暴到达山顶，没能及时点亮信号灯。"
+            else:
+                self.round += 1
+                self.begin(now)
+                return
+            self.phase("done")
+            return
         if self.extra:
             right = [r["seat"] for r in self.report if r["ok"] and r["seat"] in self.playing]
             self.playing = right or self.playing
         else:
-            score = lambda i: (self.players[i]["pos"], self.players[i]["hits"])
+            def score(i):
+                p = self.players[i]
+                if self.game == "grid":
+                    return self.flags.count(i), 0
+                return (p["gems"] if self.game == "treasure" else p["pos"]), p["hits"]
             best = max(map(score, self.playing))
-            if best[0] < 9 and self.round < self.limit:
+            ended = None not in self.flags if self.game == "grid" else any(self.players[i]["pos"] == 9 for i in self.playing)
+            if not ended and self.round < self.limit:
                 self.round += 1
                 self.begin(now)
                 return
@@ -198,6 +284,10 @@ class Race:
             self.playing = [i for i in same if score(i) == best]
             self.reason = ("同格比答对数，答对更多的人获胜。" if len(same) > 1 else
                            "本轮率先到达山顶！" if best[0] == 9 else "常规题结束，走得最远的人获胜。")
+            if self.game == "grid":
+                self.reason = f"无人连线，最多占领了 {best[0]} 面旗。"
+            elif self.game == "treasure":
+                self.reason = f"获得 {best[0]} 颗宝石！" + ("宝石相同时比答对数。" if len(same)>1 else "宝石最多的人获胜。")
         if len(self.playing) == 1 or self.extra == 2:
             self.winners = list(self.playing)
             if self.extra:
@@ -227,6 +317,8 @@ class Race:
             self.after_buzz(now)
         elif self.stage == "choose":
             self.open_card(now)
+        elif self.stage == "claim":
+            self.claim(random.choice([i for i,v in enumerate(self.flags,1) if v is None]), now)
         elif self.stage in ("answer", "pass"):
             if self.simultaneous:
                 self.settle(now)
@@ -247,6 +339,9 @@ class Race:
         seat = self.members[uid]["seat"]
         if cmd == "loaded" and self.stage == "sync":
             self.loaded.add(seat)
+        elif cmd == "claim" and self.stage == "claim":
+            require(self.local or seat == self.turn, "请等待轮到自己落旗。")
+            self.claim(d.get("cell"), now)
         elif cmd == "buzz" and self.stage == "buzz":
             i = d.get("seat") if self.local else seat
             require(type(i) is int and i in self.playing and self.players[i]["block"] != self.round,
@@ -273,6 +368,10 @@ class Race:
             if not self.simultaneous and i != self.turn:
                 self.trials.setdefault((self.turn, i), choice)
             elif i in self.queue:
+                if self.game == "treasure" and not self.extra:
+                    stride = d.get("stride", 1)
+                    require(type(stride) is int and stride in (1,2), "请选择走一格或两格。")
+                    self.strides[i] = stride
                 self.submit(i, choice, now)
         elif cmd == "next" and self.stage == "review":
             self.confirmed.add(seat)
@@ -290,6 +389,12 @@ class Race:
                                for k, m in self.members.items()]
             return data
         data["players"] = [{k: v for k, v in p.items() if k != "history"} for p in self.players]
+        if self.game == "grid":
+            data.update(flags=list(self.flags), line=self.line)
+        elif self.game == "treasure" and self.players:
+            data["chests"] = list(self.chests)
+        elif self.game == "storm":
+            data["hearts"] = self.hearts
         if self.stage == "done":
             data["history"] = [p["history"] if self.local or i == me else []
                                for i, p in enumerate(self.players)]

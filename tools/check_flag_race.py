@@ -76,6 +76,77 @@ def check(browser, url, tokens, args):
     click(a,"view")
     expect(a.locator(".fr-flat")).to_be_visible()
     click(a,"view")
+    if args.variants:
+        for game in ("treasure","grid","storm"):
+            click(a,"game",game)
+            expect(a.locator(".fr-game")).to_have_attribute("data-game",game)
+            snap(a,"mode-"+game)
+            click(a,"view")
+            expect(a.locator(".fr-flat")).to_be_visible()
+            click(a,"view")
+            for online in (False,True):
+                rush = online == (args.variants=="standard")
+                click(a,"mode","rush" if rush else "turn")
+                click(a,"preset","create" if online else "local")
+                if online:
+                    click(a,"create")
+                    phase(a,"waiting")
+                    click(b,"preset","join")
+                    b.locator(".fr-code").fill(a.locator(".fr-invite b").inner_text())
+                    click(b,"join")
+                    phase(b,"waiting")
+                    expect(b.locator(".fr-game")).to_have_attribute("data-game",game)
+                    expect(a.locator(".fr-person")).to_have_count(2)
+                    for p in pages:
+                        click(p,"ready")
+                    click(a,"start")
+                else:
+                    click(a,"local")
+                clients=pages if online else [a]
+                for k in range(6):
+                    if rush:
+                        phase(a,"buzz",18000)
+                        click(a,"buzz",None if online else 0)
+                    for seat in ([0,1] if rush or k%2==0 else [1,0]):
+                        p=pages[seat] if online else a
+                        if not (online and rush):
+                            phase(p,"pass" if rush else "choose")
+                            click(p,"ticket" if game=="storm" and not rush and seat==k else "open")
+                        phase(p,"answer")
+                        if game=="treasure" and seat==0 and k<4:
+                            click(p,"stride",2)
+                            expect(button(p,"stride",2)).to_have_attribute("aria-pressed","true")
+                            if k==0:
+                                snap(p,"treasure-choice")
+                        play(p,seat==0 or game=="storm")
+                    for p in clients:
+                        phase(p,"review")
+                    if k==0:
+                        snap(clients[-1],game+"-review")
+                    for p in clients:
+                        click(p,"next")
+                    if game=="grid":
+                        phase(a,"claim")
+                        if k==0:
+                            if online:
+                                a.reload()
+                                phase(a,"claim")
+                                phase(b,"claim")
+                                expect(button(b,"claim",1)).to_be_disabled()
+                            snap(a,"grid-claim")
+                        click(a,"claim",k+1)
+                    if k+1==dict(grid=3,treasure=5,storm=3 if rush else 4)[game]:
+                        break
+                for p in clients:
+                    phase(p,"done")
+                    expect(p.locator(".fr-panel h2")).to_contain_text("全队救援成功" if game=="storm" else "小橘夺旗")
+                snap(a,game+"-victory")
+                for p in reversed(clients):
+                    click(p,"leave")
+                    phase(p,"setup")
+                print(game,"online" if online else "local","rush" if rush else "turn","OK",flush=True)
+        assert not errors,errors
+        return
     click(a,"sub","life")
     click(a,"size",4)
     a.locator(".fr-filters summary").click()
@@ -184,6 +255,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--channel",choices=("chrome","webkit"),default="chrome")
     parser.add_argument("--output",type=Path)
+    parser.add_argument("--variants",choices=("standard","reverse"),help="New games in local turn + online rush, or the reverse")
     args=parser.parse_args()
     with tempfile.TemporaryDirectory() as folder, lan.lan_tls.FamilyServer(("127.0.0.1",0), Quiet) as server:
         server.database=Path(folder)/"flag.sqlite3"

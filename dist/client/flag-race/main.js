@@ -1,4 +1,4 @@
-import { mountain } from "./mountain.js?v=20261220-flag1"
+import { mountain } from "./mountain.js?v=20261220-flag2"
 
 const names = ["小橘","小蓝","小紫","小青"]
 const colors = ["#f3622b","#3479df","#9352d9","#008776"]
@@ -16,11 +16,35 @@ const face = i=>`<svg viewBox="-26 -26 52 52" aria-hidden="true" class="fr-face"
   <path fill="#fff7de" d="M-19 2Q-9-3 0 6Q9-3 19 2Q14 18 0 18Q-14 18-19 2"/>
   <g fill="#203d3b"><circle cy="7" r="3"/><ellipse cx="-9" cy="1" rx="2.4" ry="3.2"/><ellipse cx="9" cy="1" rx="2.4" ry="3.2"/></g></svg>`
 
+const games={
+  summit:["登顶夺旗","飞索冲顶","第 9 格夺旗",'<path fill="#52ad7a" d="M2 38 16 14l10 15 6-10 12 19Z"/><path fill="#fffcde" d="m10 24 6-10 7 11-6-3-4 4Z"/><path stroke="#754628" stroke-width="3" d="M24 26V4"/><path fill="#ff9738" d="M25 5h18l-5 6 5 6H25Z"/>'],
+  treasure:["宝箱探险","选路寻宝","收集最多宝石",'<path fill="#994927" d="M4 24v-7q0-8 8-8h22q8 0 8 8v19q0 3-3 3H7q-3 0-3-3Z"/><path fill="#fbb133" d="M4 19h38v6H4zM9 10h5v28H9zm23 0h5v28h-5z"/><path fill="#14b5ab" stroke="#fff7bf" stroke-width="2.5" d="m23 16 7 7-7 8-7-8Z"/>'],
+  grid:["连线占旗","三旗连线","横竖斜连三旗",'<rect x="3" y="3" width="40" height="40" rx="9" fill="#d9d9fa"/><path stroke="#837cd0" stroke-width="2" d="M4 16h38M4 30h38M16 4v38M30 4v38"/><path stroke="#6247ae" stroke-width="4" d="m9 37 28-28"/><g fill="#ff8c37" stroke="#fff" stroke-width="1.6"><circle cx="9" cy="37" r="6"/><circle cx="23" cy="23" r="6"/><circle cx="37" cy="9" r="6"/></g>'],
+  storm:["风暴救援","全队合作","一起登顶",'<path fill="#5084bd" d="M11 30C0 30 0 14 10 14c3-15 23-14 25 1 13-1 12 16 1 16Z"/><path fill="#ef575d" stroke="white" stroke-width="2.5" d="M23 24C12 12 2 28 23 41 44 28 34 12 23 24Z"/>']
+}
+function rule(game,rush){
+  if(game==="grid")return "答对后轮流选空位落旗，横、竖或斜连三旗即胜。"+(rush?"抢对先落。":"每轮换先手。")+"无人连线比旗数。"
+  if(game==="treasure")return "作答前选走 1 格或跳 2 格，答对开落点宝箱。"+(rush?"抢对多 1 颗。":"")+"有人登顶或轮数用尽，比宝石数。"
+  if(game==="storm")return "至少半数答对全队走 1 格，全对走 2 格，否则失去一颗心。"+(rush?"抢对":"点火答对")+"再走 1 格，合力登顶。"
+  return rush?"抢对走 2 格，跟答对走 1 格。抢错下一题只能跟答。":"答对走 2 格。每人一张飞索票，用票答对走 3 格。"
+}
+const previewChests=[0,2,3,1,4,2,1,3,2,4]
+const hearts=n=>"♥".repeat(n)+"♡".repeat(3-n)
+function gameMenu(selected){
+  return Object.entries(games).map(([key,[name,tag,,art]])=>select("game",
+    `<svg viewBox="0 0 46 46" aria-hidden="true">${art}</svg><span>${name}<small>${tag}</small></span>`,key,key===selected)).join("")
+}
+function gridView(flags,line=[],mine=false){
+  return '<div class="fr-grid">'+flags.map((i,j)=>button("claim",i==null?j+1:face(i)+names[i],j+1,
+    line.includes(j+1)?"fr-lit":"",`${mine&&i==null?"":"disabled"} aria-label="${j+1} 号${i==null?"空位":names[i]}"`)).join("")+"</div>"
+}
+
 function flatMap(el){
   el.innerHTML='<div class="fr-flat"></div>'
-  return {update(players){
+  return {update(players,winners,moves,active,{game,flags,line,chests}){
+    if(game==="grid"){el.firstChild.innerHTML=gridView(flags,line);return}
     el.firstChild.innerHTML=[9,8,7,4,5,6,3,2,1,0].map(n=>
-      `<div style="grid-column:${[1,2,3,4,4,3,2,1,2,3][n]};grid-row:${n>6?1:n>3?2:3}">${n===9?"⚑ ": ""}${n}<span>${players.map((p,i)=>p.pos===n&&!p.out?face(i):"").join("")}</span></div>`).join("")
+      `<div style="grid-column:${[1,2,3,4,4,3,2,1,2,3][n]};grid-row:${n>6?1:n>3?2:3}">${n===9?"⚑ ": ""}${n}${game==="treasure"&&chests[n]?" ◆"+chests[n]:""}<span>${players.map((p,i)=>p.pos===n&&!p.out?face(i):"").join("")}</span></div>`).join("")
   },stop(){el.innerHTML=""}}
 }
 
@@ -28,7 +52,7 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
   const tab=sessionStorage.getItem(key)||crypto.getRandomValues(new Uint32Array(4)).join("-")
   sessionStorage.setItem(key,tab)
   const prefers=matchMedia("(prefers-reduced-motion: reduce)").matches
-  let preset="local",count=2,config={subjects:{math:"",en:"",zh:""},mode:"turn",difficulty:"normal",pace:grade<3?35:20}
+  let preset="local",count=2,stride=1,config={game:"summit",subjects:{math:"",en:"",zh:""},mode:"turn",difficulty:"normal",pace:grade<3?35:20}
   let topics=null,room=null,map,dead=false,poll,expires=0,latest="",audio,quiet=prefers,flat=false
   let chain=Promise.resolve(),busy=false,choices=false,errCount=0
   box.innerHTML=`<section class="fr-game" aria-label="知识夺旗赛">
@@ -38,6 +62,7 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
         <div class="fr-tools">${button("view","平面棋盘")}${button("mute",quiet?"打开音效":"关闭音效")}${button("help","玩法说明")}
           ${button("back","返回乐园")}<button type="button" data-park="home" hidden>返回游戏乐园</button></div>
       </div>
+      <div class="fr-games" role="group" aria-label="选择玩法"></div>
       <div class="fr-main">
         <section class="fr-left"><div class="fr-frame">
           <div class="fr-world" role="img" aria-label="九格山路与立体棋子，位置见下方"></div>
@@ -54,10 +79,12 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
   const world=$(".fr-world"),panel=$(".fr-panel"),dialog=$(".fr-dialog")
   dialog.addEventListener("close",()=>{if(!dialog.open)dialog.replaceChildren()})
   const warn=s=>{$(".fr-alert").textContent=s}
+  let sceneGame
   function createMap(){
+    sceneGame=room?.config.game||config.game
     map?.stop()
     if(!flat){
-      try{map=mountain(world,prefers)}
+      try{map=mountain(world,prefers,sceneGame)}
       catch{flat=true}
     }
     if(flat)map=flatMap(world)
@@ -70,7 +97,12 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
   function scores(){
     const seats=players(),r=room
     const list=seats.map(p=>({pos:p.pos||0,out:p.out}))
-    map.update(list,r?.winners,r?.report,!!r)
+    const game=r?.config.game||config.game,flags=r?.flags||Array(9).fill(null)
+    if(sceneGame!==game)return createMap()
+    root.dataset.game=game
+    map.update(list,r?.winners,r?.report,!!r,{game,flags,line:r?.line||[],hearts:r?.hearts??3,chests:r?.chests||previewChests})
+    world.setAttribute("aria-label",games[game][0]+"棋盘 · "+games[game][2])
+    $(".fr-heading small").textContent=games[game][0]+" · "+(r?.local?"同屏":r?"联网":"云顶山")
     const scores=$(".fr-scores")
     scores.style.setProperty("--n",seats.length)
     scores.innerHTML=seats.map((p,i)=>{
@@ -78,17 +110,20 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
       let info=r?.phase==="waiting"?(p.ready?"已准备":"待准备"):p.out?"已离开":(p.pos||0)+" 格"
       if(!r)info=preset==="local"?"起点":"房主"
       else if(!p.out&&r.phase!=="waiting"){
-        if(r.phase==="done")info+=" · "+p.hits+" 对"
-        else if(r.answered?.includes(i))info+=" · 已答"
+        if(game==="grid")info=flags.filter(a=>a===i).length+" 旗"
+        if(game==="treasure")info+=" · "+p.gems+" 宝石"
+        if(r.phase==="done"&&game!=="treasure")info+=" · "+p.hits+" 对"
+        else if(r.phase==="claim"&&turn)info+=" · 落旗"
+        else if(r.answered?.includes(i)&&r.phase!=="claim"&&r.phase!=="review")info+=" · 已答"
         else if(r.extra)info+=r.playing?.includes(i)?" · 加赛":" · 观战"
-        else if(r.config.mode==="turn")info+=p.ticket?" · 有票":" · 已用"
+        else if(r.config.mode==="turn"&&["summit","storm"].includes(game))info+=game==="storm"?(p.ticket?" · 有火把":" · 已用"):(p.ticket?" · 有票":" · 已用")
         else if(p.block===r.round)info+=" · 跟答"
         else if(r.buzz?.includes(i))info+=" · 抢到"
       }
       return `<div class="fr-person ${turn||r?.winners?.includes(i)?"fr-on":""}">${face(i)}<div><b>${e(p.name)}${me?" · 我":""}</b><small>${info}</small></div></div>`
     }).join("")
-    $(".fr-tag").textContent=r?.code?"房间 "+r.code:"第 9 格夺旗"
-    $(".fr-status").textContent=!r?"从山脚出发，登顶夺金旗":r.phase==="done"?(r.winners.length?"旗手 · "+r.winners.map(i=>names[i]).join("、"):"一起再挑战"):r.phase==="waiting"?"等待伙伴加入":r.extra?"金旗挑战 · "+r.extra+" / 2":(r.config.mode==="turn"?"轮流答":"抢答")+" · "+r.round+" / "+r.limit
+    $(".fr-tag").textContent=(r?.code?"房间 "+r.code+" · ":"")+(game==="storm"?hearts(r?.hearts??3):games[game][2])
+    $(".fr-status").textContent=!r?games[game][0]+" · "+games[game][1]:r.phase==="done"?(r.winners.length?"旗手 · "+r.winners.map(i=>names[i]).join("、"):"一起再挑战"):r.phase==="waiting"?"等待伙伴加入":r.extra?"金旗挑战 · "+r.extra+" / 2":(r.config.mode==="turn"?"轮流答":"抢答")+" · "+r.round+" / "+r.limit
   }
   function setup(){
     const online=preset==="create",rush=config.mode==="rush",subs=config.subjects
@@ -99,7 +134,7 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
     }
     const picks=Object.keys(labels).map(s=>select("sub",(s in subs?"✓ ":"")+labels[s],s,s in subs,!Object.keys(topics[s]).length))
     const unavailable=Object.keys(labels).filter(s=>!Object.keys(topics[s]).length)
-    const desc=rush?"抢对走 2 格，跟答对走 1 格。抢错下一题只能跟答。":"答对走 2 格。每人一张飞索票，用票答对走 3 格。"
+    const desc=rule(config.game,rush)
     const more=Object.keys(subs).map(s=>{
       const rows=Object.entries(topics[s])
       const hasBasic=rows.some(([k])=>!k.startsWith("教材"))
@@ -113,7 +148,7 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
       `<details class="fr-filters" ${choices?"open":""}><summary>细选范围 · ${Object.values(subs).filter(Boolean).map(e).join("、")||"本年级综合"}</summary>
         ${more}<label>题目难度<select data-setting="difficulty">${[["easy","轻松"],["normal","标准"],["hard","挑战"]].map(([v,l])=>`<option value="${v}" ${config.difficulty===v?"selected":""}>${l}</option>`).join("")}</select></label>
         <label>答题时间<select data-setting="pace"><option value="20">${rush?10:20} 秒</option><option value="35" ${config.pace===35?"selected":""}>${rush?15:35} 秒</option></select></label></details>`+
-      note(desc+"最多 "+(rush?"8 题":"6 轮")+"，整轮答完再判胜负。")+
+      note(desc+"最多 "+(rush?"8 题":"6 轮")+"。")+
       action(online?"create":"local",online?"创建房间":"出发夺旗 →")
   }
   function heading(r){
@@ -121,10 +156,15 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
     return `<div class="fr-kicker"><b>${label} · ${e(labels[r.subject])} ${e(r.topic)}</b><span class="fr-time"></span></div>`
   }
   function reveal(r){
-    const summary=title(r.extra?"加赛揭晓":r.players.some(p=>p.pos===9)?"有人登顶了！":"本轮揭晓")
+    const game=r.config.game
+    const summary=title(r.extra?"加赛揭晓":game==="grid"?r.report.some(a=>a.ok)?"答对的伙伴可以落旗！":"本轮无人落旗":
+      game==="storm"?(r.report[0].move?"全队前进 "+r.report[0].move+" 格":"风暴来袭，失去一颗心")+" · "+hearts(r.hearts):
+      game==="treasure"?"宝箱结算":r.players.some(p=>p.pos===9)?"有人登顶了！":"本轮揭晓")
     const rows=r.report.map(a=>{
       const note=a.choice===null?"":a.choice?"你选了 "+e(a.choice):"超时未作答"
-      const say=a.ok?(a.move?(a.ticket?"飞索 ":"")+"前进 "+a.move+" 格":"答对了"):(a.buzz?"抢答失误":"原地停留")
+      const say=r.extra?(a.ok?"答对了":"未答对"):game==="grid"?(a.ok?"获得落旗权":"未获落旗权"):
+        game==="storm"?(a.ticket?"点火 · ":"")+(a.ok?"答对了":"未答对"):
+        game==="treasure"&&a.ok?"走 "+a.move+" 格 · +"+a.gems+" 宝石":a.ok?(a.move?(a.ticket?"飞索 ":"")+"前进 "+a.move+" 格":"答对了"):(a.buzz?"抢答失误":"原地停留")
       return `<div class="fr-result"><strong>${face(a.seat)}${names[a.seat]} · ${say}</strong>
        ${r.config.mode==="turn"?`<p>${e(a.text)}</p><b>正确答案　${e(a.answer)}</b><small>${e(a.why)}</small>`:""}
        ${!a.ok&&note?"<small>"+note+"</small>":""}</div>`
@@ -132,30 +172,36 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
     const q=r.report[0]
     return heading({...r,subject:q.subject,topic:q.topic})+summary+
       (r.config.mode==="rush"?note(e(q.text)+"<br><b>答案　"+e(q.answer)+"</b><br>"+e(q.why)):"")+
-      '<div class="fr-results">'+rows+'</div>'+action("next",r.confirmed?"等伙伴继续…":"继续 →",r.confirmed)
+      '<div class="fr-results">'+rows+'</div>'+action("next",r.confirmed?"等伙伴继续…":!r.extra&&game==="grid"&&r.report.some(a=>a.ok)?"去落旗 →":"继续 →",r.confirmed)
   }
   function done(r){
-    const label=r.winners.length?r.winners.map(i=>names[i]).join("、")+(r.winners.length>1?"共同举旗！":"夺旗！"):"再试一局吧"
+    const label=r.config.game==="storm"?(r.winners.length?"全队救援成功！":"救援未完成"):r.winners.length?r.winners.map(i=>names[i]).join("、")+(r.winners.length>1?"共同举旗！":"夺旗！"):"再试一局吧"
     const review=r.history.map((rows,i)=>{
       const missed=rows.filter(a=>!a.ok)
       if(!rows.length)return ""
       return `<details><summary>${names[i]} · 答对 ${r.players[i].hits} / ${r.round}　回看 ${missed.length} 道</summary>
         ${missed.map(a=>note(e(a.text)+"<br>我的选择　"+(e(a.choice)||"超时")+"<br><b>正确答案　"+e(a.answer)+"</b><br>"+e(a.why))).join("")||"全对，漂亮！"}</details>`
     }).join("")
-    return title(label)+note(e(r.reason))+review+(r.host?action("again",r.local?"再来一局":"邀请原班人马再战"):note("房主可以再开一局。"))+button("leave","回到选科")
+    return title(label)+note(e(r.reason))+(r.config.game==="grid"?gridView(r.flags,r.line):"")+review+(r.host?action("again",r.local?"再来一局":"邀请原班人马再战"):note("房主可以再开一局。"))+button("leave","回到选科")
   }
   function roundPanel(r){
-    const phase=r.phase,me=r.me
+    const phase=r.phase,me=r.me,game=r.config.game,rush=r.config.mode==="rush",rules=rule(game,rush)
     if(phase==="waiting"){
       const p=r.players[me],ready=r.players.every(p=>p.ready)&&r.players.length>1
-      return title("邀请伙伴来登山")+`<div class="fr-invite"><small>六位房间号</small><b>${e(r.code)}</b><span>${r.players.length} / 4 人已加入</span></div>`+
-        note((r.config.mode==="turn"?"轮流答":"抢答")+" · "+Object.entries(r.config.subjects).map(([s,t])=>labels[s]+(t?"（"+e(t)+"）":"")).join("、")+"<br>每人点准备后，房主就能开始。新成员加入要重新准备。")+
+      return title(games[game][0]+" · 邀请伙伴")+`<div class="fr-invite"><small>六位房间号</small><b>${e(r.code)}</b><span>${r.players.length} / 4 人已加入</span></div>`+
+        note((r.config.mode==="turn"?"轮流答":"抢答")+" · "+Object.entries(r.config.subjects).map(([s,t])=>labels[s]+(t?"（"+e(t)+"）":"")).join("、")+"<br>"+rules+"<br>每人点准备后，房主就能开始。")+
         button("ready",p.ready?"取消准备":"我准备好了","",p.ready?"":"fr-primary")+(r.host?action("start","全员出发",!ready):"")
     }
     if(phase==="closed")return title("本局已结束")+note(e(r.reason))+action("leave","回到选科")
     if(phase==="done")return done(r)
-    if(phase==="count")return title("准备出发！")+'<div class="fr-count fr-time"></div>'+note("答对向前走，到第 9 格夺金旗。")
+    if(phase==="count")return title("准备出发！")+'<div class="fr-count fr-time"></div>'+note(rules)
     if(phase==="review")return reveal(r)
+    if(phase==="claim"){
+      const mine=r.local||me===r.turn
+      return `<div class="fr-kicker"><b>第 ${r.round} 轮 · 连线占旗</b><span class="fr-time"></span></div>`+
+        title(names[r.turn]+(mine?"，选一个空位落旗":"正在选旗位"))+gridView(r.flags,r.line,mine)+
+        note("横、竖、斜连三旗即胜。超时将随机选一个空位。")
+    }
     const head=heading(r)
     if(phase==="sync")return title("大家就位…")+note("正在同步下一题。")
     if(!r.local&&!r.playing.includes(me))return head+title("一起看金旗挑战")+note("并列的伙伴正在加赛，稍后揭晓结果。")
@@ -163,11 +209,12 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
     if(phase==="choose"||phase==="pass"){
       if(!mine)return head+title("轮到"+names[r.turn]+"了")+note("等对方翻题后，你也可以试答。")
       const hasTicket=phase==="choose"&&p.ticket
-      const message=r.extra?"金旗挑战只比对错，不用票，也不抢答。":phase==="pass"?
+      const message=r.extra?"金旗挑战只比对错，不用票，也不抢答。":
+        game!=="summit"?(r.buzz.includes(seat)?"你抢到了！":"")+rules:phase==="pass"?
         (r.buzz.includes(seat)?"你抢到了，答对走 2 格。":"你是跟答，答对走 1 格。"):
         p.pos===8?"普通答对就能登顶！":hasTicket?"看知识点决定要不要用票。答错也会用掉这张票。":"走山路，答对前进 2 格。"
       return head+title((r.local?"交给":"轮到")+names[seat]+"作答")+note(message+(r.local?"<br>其他人请暂时移开视线。":""))+
-        action("open",phase==="pass"?"我准备好了":"走山路 · 翻题")+(hasTicket?button("ticket","用飞索票 · 答对走 3 格","","fr-gold"):"")
+        action("open",phase==="pass"?"我准备好了":game==="summit"?"走山路 · 翻题":"翻题作答")+(hasTicket?button("ticket",game==="storm"?"点火把 · 本局仅一次":"用飞索票 · 答对走 3 格","","fr-gold"):"")
     }
     const q=`<p class="fr-question">${e(r.text)}</p>`
     if(phase==="read"||phase==="buzz"){
@@ -181,9 +228,18 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
         title(enabled?"现在抢答！":"先读题，等亮灯")+group(keys,"fr-buzz")+(r.local&&enabled?button("skip","都不抢，一起跟答"):"")
     }
     const trial=r.turn!=null&&!mine,submitted=trial?r.trial:r.answered.includes(seat)
-    const status=trial?"试答 · 不影响比赛":r.extra?"金旗挑战":r.config.mode==="rush"?
+    const strategy=game==="treasure"&&!r.extra&&!trial&&!submitted
+    const paths=strategy?group([1,2].filter(d=>p.pos+d<=9).map(d=>{
+      const cell=p.pos+d
+      return select("stride",`<span>${d===1?"走一格":"跳两格"}<small>第 ${cell} 格 · ${r.chests[cell]||"空"}${r.chests[cell]?" 宝石":"箱"}</small></span>`,d,d===stride)
+    }),"fr-paths"):""
+    const status=trial?"试答 · 不影响比赛":r.extra?"金旗挑战":
+      game==="treasure"?(r.buzz.includes(seat)?"抢对多 1 颗 · ":"")+"先选路，再答题":
+      game==="grid"?(r.buzz.includes(seat)?"抢对先落旗":"答对可以落旗"):
+      game==="storm"?(r.boosted.includes(seat)?"已点火把":r.buzz.includes(seat)?"抢对助力":"合力登顶")+" · "+hearts(r.hearts):
+      r.config.mode==="rush"?
       (r.buzz.includes(seat)?"抢答 · 答对走 2 格":"跟答 · 答对走 1 格"):r.boosted.includes(seat)?"飞索 · 答对走 3 格":"答对走 2 格"
-    return head+`<div class="fr-who">${face(seat)}${names[seat]} · ${status}</div>`+q+
+    return head+`<div class="fr-who">${face(seat)}${names[seat]} · ${status}</div>`+paths+q+
       (submitted?note("已提交，等其他人答完一起揭晓。"):
         r.options.map((x,j)=>button("answer","<b>"+"ABC"[j]+"</b>"+e(x),j,"fr-pick")).join("")+
         (r.config.mode==="turn"&&!/拼音|字音|辨音|读音/.test(r.topic+r.text)?button("speak","朗读题目","","fr-link"):""))
@@ -205,7 +261,10 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
     const r=room,stamp=JSON.stringify(r?{...r,remaining:0}:null)
     if(!force&&stamp===latest)return
     const changed=panel.dataset.token!==r?.token
-    if(changed)questionReader.stop()
+    if(changed){questionReader.stop();stride=1}
+    const menu=$(".fr-games")
+    menu.hidden=!!r||preset==="join"
+    if(!menu.hidden)menu.innerHTML=gameMenu(config.game)
     latest=stamp
     panel.dataset.token=r?.token||""
     root.dataset.phase=r?.phase||"setup"
@@ -289,9 +348,11 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
   function modal(exit=false){
     dialog.innerHTML=exit?
       title("要离开本局吗？")+note("离开后不能中途加入。剩下不足两人时比赛中止。")+action("close","继续比赛")+button("leave","确认离开"):
-      title("怎样夺到金旗？")+note("<b>轮流答</b>　每人每轮一题，最多 6 轮。答对走两格，翻题前可以用一次飞索票，答对多走一格。")+
-      note("<b>抢答</b>　最多 8 题。亮灯后点抢答，抢对走两格，跟答对走一格。抢错下题只能跟答。同屏点自己的名字，再传递设备答题。")+
-      note("<b>决胜</b>　有人到第九格后等本轮答完。按格数、常规答对数排名，再平手就加赛，最多两题后共同举旗。全场零正确不判胜。")+
+      title("怎样夺到金旗？")+Object.entries(games).map(([k,[name]])=>note("<b>"+name+"</b>　"+rule(k,(room?.config||config).mode==="rush")+
+        ({treasure:"同轮到达，每人拿满。箱子随后清空。宝石相同比答对数。",storm:"三颗心，每人轮答有一支火把，翻题就消耗。每轮最多额外走一格，未达半数时不加步。爱心或轮数用尽前须登顶。",grid:"每人每轮最多落一旗，先连线即胜。超时随机落旗，棋盘满或轮数用尽比旗数。",summit:"先比位置，同格比答对数。"}[k]))).join("")+
+      note("<b>轮流答</b>　每人每轮一题，最多 6 轮，每轮轮换先手。")+
+      note("<b>抢答</b>　最多 8 题。亮灯后点抢答，抢错下题只能跟答。同屏点自己的名字，再传递设备答题。")+
+      note("<b>决胜</b>　个人赛平手就加赛，最多两题后共同举旗。全场零正确不判胜。")+
       note("按 A / B / C 作答。联网可按空格抢答，同屏按 1–4 抢答。打开说明时赛局仍在计时。")+action("close","知道了")
     dialog.showModal()
   }
@@ -317,10 +378,11 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
       questionReader.play(parts,()=>warn("暂时无法朗读，可以直接看题作答。"))
       return
     }
-    if(["preset","size","mode","sub"].includes(a)){
+    if(["preset","size","mode","sub","game"].includes(a)){
       warn("")
       choices=$(".fr-filters")?.open||false
       if(a==="preset")preset=v
+      if(a==="game")config.game=v
       if(a==="size")count=Number(v)
       if(a==="mode")config.mode=v
       if(a==="sub"){
@@ -343,7 +405,9 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
     }else if(a==="local"||a==="create")send(a,{...config,count})
     else if(a==="ready")send(a,{ready:!room.players[room.me].ready})
     else if(a==="open"||a==="ticket")send("open",{ticket:a==="ticket"})
-    else if(a==="answer")send(a,{choice:Number(v)})
+    else if(a==="stride"){stride=Number(v);render(true)}
+    else if(a==="claim")send(a,{cell:Number(v)})
+    else if(a==="answer")send(a,{choice:Number(v),stride})
     else if(a==="buzz")send(a,{seat:Number(v)})
     else send(a)
   }

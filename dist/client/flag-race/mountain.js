@@ -1,10 +1,10 @@
 import * as T from "../speed-chase/three.module.min.js"
 
 const colors = [0xf86424,0x347af5,0x9e54df,0x009b87]
-const route = [[-3.9,4.9],[-1.43,4.65],[1.03,4.4],[3.43,3.96],[3.57,1.68],[1,.96],[-1.58,.7],[-3.72,-.65],[-1.26,-2.08],[1.24,-3.63]]
+const trail = [[-3.9,4.9],[-1.43,4.65],[1.03,4.4],[3.43,3.96],[3.57,1.68],[1,.96],[-1.58,.7],[-3.72,-.65],[-1.26,-2.08],[1.24,-3.63]]
 const height=(x,z)=>.04-.33*z+.15*Math.cos(x*.72)
 const ground=(x,z)=>new T.Vector3(x,height(x,z),z)
-const points=route.map(([x,z])=>ground(x,z).add(new T.Vector3(0,.33,0)))
+const gridRoute=[[-4.9,4.6],...[-2.54,.56,3.92].flatMap(z=>[-3.12,0,3.12].map(x=>[x,z]))]
 const clamp=x=>Math.min(1,Math.max(0,x))
 const tau=Math.PI*2
 function randomSource(){
@@ -33,7 +33,9 @@ function label(n) {
   return tex
 }
 
-export function mountain(container,reduced){
+export function mountain(container,reduced,game){
+  const route=game==="grid"?gridRoute:trail
+  const points=route.map(([x,z])=>ground(x,z).add(new T.Vector3(0,.33,0)))
   const gl=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:"low-power"})
   gl.setPixelRatio(Math.min(devicePixelRatio,1.65))
   container.append(gl.domElement)
@@ -120,7 +122,7 @@ export function mountain(container,reduced){
       if(i%2)shape(land,"gem",i%5?0xffeb98:0xff8864,x+s*.4,height(x,z)+s*.68,z+.08,.07)
     }
   }
-  for(const [x,z,s] of [[-5,1.2,.88],[-5.6,1.52,.79],[-4.4,-3.2,1],[3,-3.1,.87],[4.3,-3.6,1],[5.1,1.1,1.08],[-.3,-4.11,.54]])pine(x,z,s)
+  for(const [x,z,s] of [[-5,1.2,.88],[-5.6,1.52,.79],[-4.4,-3.2,1],[game==="grid"?5.68:3,-3.1,.87],[4.3,-3.6,1],[5.1,1.1,1.08],[-.3,-4.11,.54]])pine(x,z,s)
   // Camp, guy ropes and a tiny fire beside the starting pad.
   const tent=group(land,-5.53,height(-5,4.05),4.04)
   tent.scale.setScalar(.86)
@@ -128,11 +130,11 @@ export function mountain(container,reduced){
   shape(tent,"box",0xf77a3e,.42,.51,0,.09,1.57,1.45).rotation.z=.56
   shape(tent,"box",0xffae37,-.42,.51,0,.09,1.57,1.45).rotation.z=-.56
   shape(tent,"pine",0x773725,0,.51,0,.83,1.35,.86)
-  for(let i=0;i<12;i++){
+  for(let i=0;game!=="grid"&&i<12;i++){
     const z=2.73+(i-5.5)*.152
     shape(land,"box",i%2?0xc08149:0xd79a55,3.52,height(3.52,z)+.12,z,1.52,.16,.145).rotation.x=.3
   }
-  for(const x of [2.73,4.31]){
+  for(const x of game==="grid"?[]:[2.73,4.31]){
     const posts=[]
     for(const z of [2.22,2.78,3.36]){
       const y=height(x,z)+.39
@@ -142,7 +144,7 @@ export function mountain(container,reduced){
     beam(land,posts[0],posts[1],.036,0xf4cc7b)
     beam(land,posts[1],posts[2],.036,0xf4cc7b)
   }
-  for(let i=1;i<points.length;i++){
+  for(let i=1;game!=="grid"&&i<points.length;i++){
     const a=points[i-1].clone(),b=points[i].clone()
     a.y-=.23;b.y-=.23
     if(i!==4){
@@ -162,7 +164,7 @@ export function mountain(container,reduced){
     const tile=group(land,p.x,p.y,p.z)
     shape(tile,"cyl",0x95623a,0,-.27,0,.83,.35,.83)
     shape(tile,"cyl",colorsPad[i===0?0:i===9?2:1],0,-.095,0,.87,.17,.87)
-    shape(tile,"cyl",i===9?0xffcf46:0xfff4d1,0,-.01,0,.767,.07,.767)
+    shape(tile,"cyl",i===9&&game!=="grid"?0xffcf46:0xfff4d1,0,-.01,0,.767,.07,.767)
     const disk=new T.Mesh(new T.PlaneGeometry(.56,.56),
       new T.MeshBasicMaterial({map:label(i),transparent:true,depthWrite:false}))
     disk.rotation.x=-1.28
@@ -195,6 +197,81 @@ export function mountain(container,reduced){
   cloth.position.set(.64,1.54,0)
   const emblem=shape(flag,"box",0xfff4aa,.47,1.54,.05,.32,.32,.045)
   emblem.rotation.z=.785
+  flag.visible=game!=="grid"
+  const marks=[],rain=[]
+  if(game==="grid"){
+    for(let a=1;a<=9;a++){
+      for(const b of [a+1,a+3]){
+        if(b>9||b===a+1&&a%3===0)continue
+        const start=points[a].clone().lerp(points[b],.21)
+        const end=points[b].clone().lerp(points[a],.21)
+        start.y-=.16;end.y-=.16
+        beam(scene,start,end,.09,0xfac069)
+      }
+    }
+    for(const p of points.slice(1)){
+      const g=group(scene,p.x-.5,p.y,p.z-.27)
+      shape(g,"cyl",0x733f27,0,.68,0,.046,1.4,.046)
+      shape(g,"ball",0xffd55b,0,1.42,0,.1)
+      const banner=shape(g,"box",0xc4bfaa,.46,1.08,0,.91,.53,.075)
+      const badge=shape(g,"box",0xfff3ad,.46,1.08,.06,.18,.18,.045)
+      badge.rotation.z=.786
+      marks.push({g,banner,badge})
+    }
+  }else if(game==="treasure"){
+    for(const p of points.slice(1)){
+      const g=group(scene,p.x,p.y,p.z-.22)
+      shape(g,"box",0xb75f21,0,.24,0,.97,.45,.65)
+      const lid=group(g,0,.45,-.31)
+      shape(lid,"box",0xffb62c,0,.1,.31,1,.22,.69)
+      for(const x of [-.32,.32]){
+        shape(g,"box",0xffdb64,x,.245,0,.09,.44,.68)
+        shape(lid,"box",0xffec9f,x,.1,.31,.09,.25,.72)
+      }
+      shape(g,"box",0xffdb56,0,.392,.367,.2,.21,.08)
+      const stones=Array.from({length:4},()=>shape(g,"gem",0x17e5db,0,1,0,.156,.205,.156))
+      marks.push({g,lid,stones})
+    }
+  }else if(game==="storm"){
+    scene.background.set(0x8399c9)
+    sun.color.set(0xc9d8ff)
+    for(let j=0;j<5;j++){
+      const x=j*3.1-6.2
+      for(let i=0;i<3;i++)shape(scene,"ball",i===1?0x7e8db0:0x96aecc,x+i*.7-.7,2.25+(i===1?.3:0),-5.1,1,.7,.7)
+    }
+    if(!reduced)for(let j=0;j<70;j++){
+      const m=shape(scene,"box",0xc6f0ff,0,0,0,.024,.31,.024)
+      m.rotation.z=-.24
+      m.userData={x:rand()*16-8,y:rand()*9,z:rand()*9-4}
+      rain.push(m)
+    }
+    for(const x of [-.6,2.57]){
+      const g=group(scene,x,height(x,-3.44),-3.44)
+      shape(g,"cyl",0x803e1b,0,.55,0,.105,1.1,.105)
+      shape(g,"cyl",0x4e3a2d,0,1.02,0,.24,.18,.24)
+      const flame=shape(g,"pine",0xff8717,0,1.45,0,.26,.89,.26)
+      shape(g,"ball",0xffde4d,0,1.26,.08,.148,.26,.145)
+      marks.push({flame})
+    }
+  }
+  function updateMarks({flags,line,chests}){
+    marks.forEach(({g,banner,badge,lid,stones},j)=>{
+      if(banner){
+        const i=flags[j]
+        if(i!=null)banner.material=mats.get(colors[i])
+        else banner.material=mats.get(0xc4bfaa)
+        badge.visible=i!=null
+        g.scale.setScalar(line.includes(j+1)?1.4:i==null?.58:1)
+      }
+      if(lid){
+        const n=chests[j+1]
+        lid.rotation.x=n?0:1.35
+        g.scale.setScalar(n?1:.56)
+        g.position.x=points[j+1].x+(n?0:-.62)
+        stones.forEach((s,i)=>{s.visible=i<n;s.position.x=(i-(n-1)/2)*.33})
+      }
+    })
+  }
   function fox(i){
     const body=group(scene), fur=colors[i],ivory=0xfff4d8,ink=0x25222d
     const head=group(body,0,.84,.055),limbs=[]
@@ -237,7 +314,8 @@ export function mountain(container,reduced){
   const ropes=colors.map(()=>new T.Line(new T.BufferGeometry(),new T.LineBasicMaterial({color:0x925323})))
   ropes.forEach(l=>scene.add(l))
   let last=[],state=[],win=[],motionStart=0,frame,paused=false,lastDraw=-100,playing=false
-  function update(players,winners=[],moves=[],active=false){
+  function update(players,winners=[],moves=[],active=false,board){
+    updateMarks(board)
     playing=active
     const next=players.map((p,i)=>{
       const same=players.map((v,j)=>v.pos===p.pos?j:-1).filter(j=>j>=0)
@@ -245,7 +323,7 @@ export function mountain(container,reduced){
       const target=points[p.pos].clone()
       target.x+=(same.indexOf(i)-(same.length-1)/2)*.94*scale
       target.y+=.04;target.z-=.16
-      return {target,scale,index:p.pos,out:p.out,boost:moves.some(r=>r.seat===i&&r.ticket&&r.move)}
+      return {target,scale,index:p.pos,out:p.out,boost:game==="summit"&&moves.some(r=>r.seat===i&&r.ticket&&r.move)}
     })
     if(next.length===state.length&&next.every((a,i)=>a.index===state[i].index&&a.out===state[i].out)
        &&String(win)===String(winners))return
@@ -272,6 +350,15 @@ export function mountain(container,reduced){
     if(document.hidden||paused||!container.clientHeight||t-lastDraw<(reduced?180:elapsed<1.4||win.length?24:playing?64:42))return
     lastDraw=t
     const clock=reduced?0:t/1000
+    rain.forEach(m=>{
+      const {x,y,z}=m.userData,fall=(clock*4.2+y)%9
+      m.position.set(x-fall*.24,7-fall,z)
+    })
+    marks.forEach(({stones,flame,banner},i)=>{
+      if(stones)for(const s of stones){s.rotation.y=clock*1.8+i;s.position.y=1.02+.065*Math.sin(clock*3+i)}
+      if(flame)flame.scale.y=.87+.12*Math.sin(clock*9+i)
+      if(banner)banner.rotation.y=.25*Math.sin(clock*2+i)
+    })
     const wave=cloth.geometry.attributes.position
     for(let i=0;i<wave.count;i++){
       const k=wave.getX(i)+.635
@@ -285,16 +372,17 @@ export function mountain(container,reduced){
       body.visible=shadow.visible=!!seat&&!seat.out
       if(!body.visible)return
       const prev=last[i],steps=prev?seat.index-prev.index:0
-      const jump=steps>0&&!reduced,boost=seat.boost&&jump
-      const progress=jump?clamp(elapsed/(boost?1.22:.36*steps)):1
+      const direct=game==="grid"&&seat.index>0
+      const jump=(direct?!!steps:steps>0)&&!reduced,boost=seat.boost&&jump
+      const progress=jump?clamp(elapsed/(direct?.63:boost?1.22:.36*steps)):1
       const dancing=win.includes(i)&&!reduced
       trophy.visible=win.includes(i)
       trophy.rotation.z=-.18+Math.sin(clock*5)*.11
       const flight=boost?Math.sin(Math.PI*progress):0
-      const stride=progress*steps,part=stride%1
+      const stride=progress*(direct?1:steps),part=stride%1
       const q=seat.target.clone()
       if(progress<1){
-        if(boost)q.lerpVectors(prev.target,seat.target,progress)
+        if(boost||direct)q.lerpVectors(prev.target,seat.target,progress)
         else{
           const k=prev.index+Math.floor(stride)
           q.lerpVectors(k===prev.index?prev.target:points[k], k+1===seat.index?seat.target:points[k+1],part)
