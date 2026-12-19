@@ -1,4 +1,4 @@
-import {curve,onCurve} from "./plan.js?v=20261218-town1";
+import {curve,onCurve} from "./plan.js?v=20261219-geo1";
 
 const lineEvents=new Set(["线路维修","临时停运","暴雨限速","列车故障"]);
 const guidance={

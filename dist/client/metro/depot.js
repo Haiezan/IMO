@@ -1,5 +1,5 @@
-import {ink,quote} from "./plan.js?v=20261218-seat1";
-import {hitTrack,proposal} from "./direct.js?v=20261218-seat1";
+import {ink,quote} from "./plan.js?v=20261219-geo1";
+import {hitTrack,proposal} from "./direct.js?v=20261219-geo1";
 
 const labels={count:"列车",cars:"车厢"};
 const icon=field=>`<svg aria-hidden="true" viewBox="0 0 32 22" width="32" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">

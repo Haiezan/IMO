@@ -1,6 +1,6 @@
 import {announcement} from "./announcements.js?v=20261219-places1";
-import {quote,accessLabel} from "./reshape.js?v=20261219-corridor1";
-import {ink,colors,names} from "./plan.js?v=20261218-town1";
+import {quote,accessLabel} from "./reshape.js?v=20261219-geo1";
+import {ink,colors,colorNames,names} from "./plan.js?v=20261219-geo1";
 import {symbol,legend} from "./icons.js?v=20261219-places1";
 import {seatPlan,trainKey,waitingFor} from "./riders.js?v=20261218-seat1";
 export const button=(id,label,cls="",disabled=false)=>`<button type="button" data-m="${id}" class="${cls}" ${disabled?"disabled":""}>${label}</button>`;
@@ -20,11 +20,12 @@ export function home(data){
 function cityChoices(maps,town=true){
   const names=["珠江两岸","黄浦江畔","维多利亚港","泰晤士河","滨海走廊","湖畔环城","山城穿隧","两江交汇","河湾接驳","跨江通勤","西湖绕行","密集通勤","河湾换乘","群岛联络","海湾枢纽","两岸连接","海港航线","海岸开发"];
   return `<p>${town?"选一座城市，从 4 个街区的小镇开始。启动资金 3200，配备 3 列车。每 60 秒结算补给，达标后解锁新区。国际大都市仍可继续扩张。":"按真实地名规划线路。跨水通车并完成换乘，送达 160 人，覆盖 84%。"}</p>
-    <div class="mc-atlas">${maps.map(({name,water,kind,landmarks},i)=>button((town?"town:":"geo:")+i,`<svg viewBox="0 0 1000 660" aria-hidden="true">
+    <div class="mc-atlas">${maps.map(({name,water,hills=[],islands=[],core=[],landmarks},i)=>button((town?"town:":"geo:")+i,`<svg viewBox="0 0 1000 660" aria-hidden="true">
       <rect width="1000" height="660" fill="#e3edda"/>
-      <path d="M-10 170L1010 255M-10 480L1010 510M260 0L205 660M740 0L760 660" stroke="#fff" stroke-width="26"/>
+      ${hills.map(([x,y,r])=>`<circle cx="${x}" cy="${y}" r="${r}" fill="#84b788"/>`).join("")}
       ${water.map(poly=>`<polygon fill="#72c7da" points="${poly.map(p=>p.join(",")).join(" ")}"/>`).join("")}
-      ${kind==="gorge"?'<path d="M220 380l115-185 110 185M620 490l90-158 90 158" fill="#76996d"/>':""}
+      ${islands.map(poly=>`<polygon fill="#dcebd2" points="${poly.map(p=>p.join(",")).join(" ")}"/>`).join("")}
+      ${core.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="29" stroke="white" stroke-width="13" fill="#25475d"/>`).join("")}
       </svg><span>${name}<small>${names[i]}</small><small>${landmarks?.slice(0,2).join(" · ")||""}</small></span>`)).join("")}</div>
     <p>街区和地标采用本地地名，位置与站点用途为游戏示意。城市自动保存，可在「城市存档」跨天继续。</p>`;
 }
@@ -39,6 +40,7 @@ export function cityLedger(s){
     <h3>新区开发 · ${m.supply} 秒后评估</h3>
     <progress value="${Math.min(m.target,m.progress)}" max="${m.target}"></progress>
     <p>本轮送达 ${m.progress}/${m.target} · 覆盖 ${s.info.cover}% · 服务 ${s.happy}<br>${m.needs.join("、")||"条件已满足，保持到下次结算"}</p>
+    ${m.upcoming?`<p><b>下一区域 · ${m.upcoming.name}</b>　${m.upcoming.area}<br><small>按现有线路预计，达标后开放。虚线加号为规划位置。</small></p>`:""}
     ${latest?button("district","定位最新街区 · "+latest.name,"row primary"):""}
     ${m.plan?button("access",accessLabel(s)+" · 预览接入方案","row"):""}
     <div class="mc-numbers"><span>常住人口<b>${s.population.toLocaleString()}</b></span><span>街区<b>${s.info.size}</b></span><span>累计经营净利<b>${net}</b></span><span>可用资金<b>${s.cash}</b></span></div>
@@ -179,7 +181,10 @@ export function inspector(ui){
     ${d.loop?dispatchControls(s,d):""}
     <div class="mc-form">
     <label>名称<input data-field="name" maxlength="12" placeholder="${id} 号线" value="${escape(d.name||"").replaceAll('"',"&quot;")}"></label>
-    <label>颜色<select data-field="color" style="color:${ink(d.color)}">${colors.map((c,j)=>`<option value="${j+1}" style="color:${c}" ${d.color===j+1?"selected":""}>● ${["朱红","海蓝","松绿","紫藤","金橙","青碧","玫红","靛蓝","栗棕"][j]}</option>`).join("")}</select></label>
+    <label>颜色<select data-field="color" style="color:${ink(d.color)}">${Array.from({length:Math.max(colors.length,d.color)},(_,j)=>{
+      const owner=s.lines.find(l=>l.id!==d.id&&l.color===j+1);
+      return `<option value="${j+1}" style="color:${ink(j+1)}" ${d.color===j+1?"selected":""} ${owner?"disabled":""}>● ${colorNames[j]||"色号 "+(j+1)}${owner?" · "+owner.id+" 号线":""}</option>`;
+    }).join("")}</select></label>
     <label>交通<select data-field="mode">${Object.keys(ui.library.modes).map(k=>`<option ${d.mode===k?"selected":""}>${k}</option>`).join("")}</select></label>
     <label>插站位置<select data-field="insert"><option value="-1">末尾</option>${d.stops.map((a,j)=>`<option value="${j}" ${d.insert===j?"selected":""}>${s.places[a].name}前</option>`).join("")}</select></label>
     ${range("count","列车",10)}${range("cars","编组",5)}${range("gap","间隔 / 秒",16,2)}${range("speed","速度",3)}

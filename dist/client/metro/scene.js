@@ -1,6 +1,6 @@
-import {serviceSigns} from "./coaches.js?v=20261219-size1";
+import {serviceSigns} from "./coaches.js?v=20261219-geo1";
 import * as T from "../speed-chase/three.module.min.js";
-import {pairs,curve,onCurve,carPosition,ink,water} from "./plan.js?v=20261219-size1";
+import {pairs,curve,onCurve,carPosition,ink,water} from "./plan.js?v=20261219-geo1";
 
 // Orthographic city model. World x/z are the exact planning coordinates.
 export function scene(host,ui,map){
@@ -41,10 +41,12 @@ export function scene(host,ui,map){
     base=new T.Group();land=new T.Group();rails=new T.Group();world.add(base);base.add(land,rails);
     const size=s.extent||1,dx=500*size,dy=330*size;
     block(land,500,-6,330,2*dx+30,12,2*dy+30,0xd4e6c7);
-    for(const poly of s.water){
-      const shape=new T.Shape(poly.map(([x,z])=>new T.Vector2(x,-z)));
-      const lake=new T.Mesh(new T.ShapeGeometry(shape),paint(0x57c4dc));
-      lake.rotation.x=-Math.PI/2;lake.position.y=2;land.add(lake);
+    for(const [polygons,y,color] of [[s.water,2,0x57c4dc],[s.islands||[],2.5,0xd4e6c7]]){
+      for(const poly of polygons){
+        const shape=new T.Shape(poly.map(([x,z])=>new T.Vector2(x,-z)));
+        const sheet=new T.Mesh(new T.ShapeGeometry(shape),paint(color));
+        sheet.rotation.x=-Math.PI/2;sheet.position.y=y;land.add(sheet);
+      }
     }
     for(const [x,z,r] of s.hills){
       const hill=new T.Mesh(new T.ConeGeometry(r,90,7),paint(0x6c9c78));hill.position.set(x,45,z);land.add(hill);
@@ -67,7 +69,7 @@ export function scene(host,ui,map){
       const h=p.kind===4?6:(p.kind===1?80:25)+(p.hub?55:p.built?16:0);
       for(let j=-1;j<=1;j++){
         const height=h*(1-Math.abs(j)*.4);
-        if(trackPoints.some(v=>Math.hypot(p.x+23*j-v.x,p.y-32-v.y)<17))continue;
+        if(water(s,p.x+23*j,p.y-32)||trackPoints.some(v=>Math.hypot(p.x+23*j-v.x,p.y-32-v.y)<17))continue;
         block(land,p.x+23*j,height/2,p.y-32,18,height,20,p.kind===4?0x63b079:p.kind===0?0xffc38e:0x92b7cc);
         block(land,p.x+23*j,height,p.y-32,19,3,21,0xfffcf1);
         for(let level=7;level<height-4;level+=9){
@@ -160,13 +162,14 @@ export function scene(host,ui,map){
         if(!train){
           train=new T.Group();moving.add(train);trains.set(tag,train);
           block(train,0,0,0,30,10,11,0xffffff,true);
-          block(train,0,1,0,24,5,12,0x234661);
+          train.userData.stripe=block(train,0,1,0,24,5,12,ink(l.color),true);
           if(!j){
             block(train,12,6,0,6,3,8,0xffbc47,true);
             train.userData.beacon=block(train,0,10,0,9,9,9,0xffd21e,true);
           }
         }
         train.visible=true;
+        train.userData.stripe.material=paint(ink(l.color),true);
         if(!j){
           const lamp=train.userData.beacon;
           lamp.visible=!i&&s.event?.name==="列车故障"&&id===s.event.line&&!s.event.relief;

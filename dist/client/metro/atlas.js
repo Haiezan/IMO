@@ -1,4 +1,4 @@
-import {ink,pairs,curve} from "./plan.js?v=20261218-town1";
+import {ink,pairs,curve} from "./plan.js?v=20261219-geo1";
 
 // All navigation uses the planning camera, including its quarter turn in portrait.
 export function camera(size,portrait,extent,zoom,x,y){
@@ -94,6 +94,11 @@ export function navigation(canvas,ui){
       svg.classList.toggle("upright",portrait);
       const xy=p=>{const [u,v]=project(p);return Math.round(u+width/2)+","+Math.round(v+height/2);};
       const water=s.water.map(poly=>`<polygon fill="#8bcbd9" points="${poly.map(([x,y])=>xy({x,y})).join(" ")}"/>`).join("");
+      const terrain=(s.islands||[]).map(poly=>`<polygon fill="#dcebd2" points="${poly.map(([x,y])=>xy({x,y})).join(" ")}"/>`).join("");
+      const hills=(s.hills||[]).map(([x,y,r])=>{
+        const [cx,cy]=xy({x,y}).split(",");
+        return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#93bd8a"/>`;
+      }).join("");
       const rail=s.lines.map(l=>{
         const d=pairs(l).map(([a,b])=>"M"+curve(s,l,a,b).samples.filter((_,i)=>i%5===0).map(xy).join(" ")).join("");
         return `<path fill="none" d="${d}" stroke="${ink(l.color||l.id)}" stroke-width="${(l.id===ui.highlight?20:9)*span}"/>`;
@@ -103,7 +108,7 @@ export function navigation(canvas,ui){
         const hot=i===ui.stop||i===s.growth?.latest&&!p.built;
         return `<circle cx="${cx}" cy="${cy}" r="${(hot?24:p.hub?12:7)*span}" fill="${hot?"#ef8033":p.built?"#173752":"#87a0a5"}" stroke="white" stroke-width="${3*span}"/>`;
       }).join("");
-      svg.innerHTML=water+rail+stops+`<path fill="#15355155" fill-rule="evenodd"/><rect fill="none" stroke="#007267" stroke-width="${14*span}"/>`;
+      svg.innerHTML=hills+water+terrain+rail+stops+`<path fill="#15355155" fill-rule="evenodd"/><rect fill="none" stroke="#007267" stroke-width="${14*span}"/>`;
     }
     const stamp=[x,r,y,b].join("/");
     if(view===stamp)return;

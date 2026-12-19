@@ -541,3 +541,34 @@ test("short sections cap enlargement and still allow shrinking a five-car train"
   assert.equal(pick(1)[0].cell,pick(1.5)[0].cell);
   assert.ok(pick(1.5).every(v=>v.x>v.hw&&v.x+v.hw<100));
 });
+
+import {colors,colorNames,ink} from "../dist/client/metro/plan.js";
+
+test("route proposals use free colours and keep existing route identity",()=>{
+  assert.equal(colors.length,40);
+  assert.equal(colorNames.length,colors.length);
+  const palette=Array.from({length:200},(_,i)=>ink(i+1));
+  assert.ok(palette.every(c=>/^#[a-f0-9]{6}$/.test(c)));
+  assert.equal(new Set(palette).size,palette.length);
+  const s=setup();
+  for(let i=1;i<=40;i++){
+    const draft=proposal(s);
+    assert.equal(draft.color,i);
+    s.lines.push({...draft,id:s.nextId++});
+  }
+  s.lines.splice(2,1);
+  assert.equal(proposal(s).color,3);
+  assert.equal(proposal(s,s.lines.at(-1)).color,40);
+});
+
+test("outbound and return coaches share the route ink at every detail level",()=>{
+  const s=setup([0,5]),line=s.lines[0];
+  line.color=17;
+  const t={capacity:8,load:2,seats:seatPlan({capacity:8,destinations:[[1,2]]},1)};
+  for(const detail of [0,1,2]){
+    for(const [a,b,i] of [[0,5,0],[5,0,1]]){
+      const cars=coaches(s,line,{a,b,u:.5,i},t,1,false,detail);
+      assert.equal(cars[0].color,ink(17));
+    }
+  }
+});

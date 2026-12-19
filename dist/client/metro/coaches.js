@@ -1,5 +1,5 @@
 import {roundedRect} from "./canvas.js?v=20261218-ipad1";
-import {curve,onCurve,pairs,ink} from "./plan.js?v=20261218-town1";
+import {curve,onCurve,pairs,ink} from "./plan.js?v=20261219-geo1";
 import {pictogram} from "./icons.js?v=20261218-seat1";
 
 // Measure the rail once per snapshot. Reversing a train only reverses the
@@ -260,7 +260,7 @@ export function drawCoach(c,s,v,scale,portrait){
   c.save();c.translate(x,y);c.rotate(angle);c.scale(1/scale,1/scale);
   if(v.compact){
     c.beginPath();roundedRect(c,-hw,-hh,hw*2,hh*2,hh*.84);
-    c.strokeStyle="white";c.lineWidth=2*v.size;c.stroke();c.fillStyle="#102f47";c.fill();
+    c.strokeStyle="white";c.lineWidth=2*v.size;c.stroke();c.fillStyle=color;c.fill();
     c.fillStyle="white";c.fillRect(hw-hh,-hh*.55,hh*.6,hh*1.1);
     if(v.detail){
       c.scale(v.size,v.size);

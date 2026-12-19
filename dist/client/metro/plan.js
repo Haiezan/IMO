@@ -1,18 +1,39 @@
-export const colors=["#e95239","#087ccd","#189568","#9351ca","#ec9418","#0d929f","#cc427f","#565acf","#83503b"];
-export const ink=id=>colors[(id-1)%colors.length];
+// One colour per route. Order high-contrast neighbours first.
+export const colors=[
+  "#e95239","#087ccd","#189568","#9351ca","#ec9418","#0d929f","#cc427f","#565acf","#83503b",
+  "#7a9e12","#233e62","#e12d52","#028553","#ad67a2","#be5e0b","#0088ac","#5c6c36",
+  "#963236","#3470a0","#8d654f","#988010","#653789","#c038ab","#347f79","#1670ee",
+  "#ee754c","#673d4b","#48a22f","#657084","#b0465c","#385826","#c75726","#194648",
+  "#9d36e4","#d98200","#1288e0","#643b1a","#91607d","#286455","#954100"
+];
+export const colorNames="朱红 海蓝 松绿 紫藤 金橙 青碧 玫红 靛蓝 栗棕 草绿 深海 石榴 翡翠 藕紫 琥珀 湖蓝 橄榄 枣红 钢蓝 咖啡 芥黄 葡萄 洋红 青瓷 宝蓝 珊瑚 可可 叶绿 石板 玫瑰 墨绿 赤陶 孔雀蓝 兰紫 橘黄 天蓝 胡桃 豆沙 孔雀绿 赭石".split(" ");
+export function ink(id){
+  if(colors[id-1])return colors[id-1];
+  // Endless cities can exceed 40 routes. Channel steps are coprime to 160.
+  const n=Number(id)||1;
+  return "#"+[n*71,Math.floor(n/160)+n*23,Math.floor(n/25600)+n*117]
+    .map(v=>(32+v%160).toString(16).padStart(2,"0")).join("");
+}
+export function freeColor(s,id,preferred){
+  const used=new Set((s.lines||[]).filter(l=>l.id!==id).map(l=>l.color));
+  if(preferred&&!used.has(preferred))return preferred;
+  let i=1;while(used.has(i))i++;
+  return i;
+}
 export const names=["居民区","办公区","学校","商业区","公园","火车站","医院","工业区","体育场","景区","机场"];
 export const distance=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y);
 export const pairs=l=>l.stops.slice(l.loop?0:1).map((_,i)=>[l.stops[i],l.stops[(i+1)%l.stops.length]]);
 export const same=(a,b)=>a[0]===b[0]&&a[1]===b[1]||a[0]===b[1]&&a[1]===b[0];
 export function water(city,x,y){
-  return city.water.some(poly=>{
+  const inside=poly=>{
     let odd=false;
     poly.forEach(([u,v],i)=>{
       const [a,b]=poly[(i+poly.length-1)%poly.length];
       if((v>y)!==(b>y)&&x<u+(a-u)*(y-v)/(b-v))odd=!odd;
     });
     return odd;
-  });
+  };
+  return city.water.some(inside)&&!city.islands?.some(inside);
 }
 function crossing(p,q,r,t){
   const side=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y);

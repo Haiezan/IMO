@@ -1,8 +1,8 @@
-import {distance,curve,onCurve,pairs,quote} from "./plan.js?v=20261218-seat1";
+import {freeColor,distance,curve,onCurve,pairs,quote} from "./plan.js?v=20261219-geo1";
 
 export function proposal(s,old,first){
   if(old)return {...old,stops:[...old.stops],heights:[...old.heights],bridge:false};
-  return {mode:"地铁",name:"",color:(s.nextId-1)%9+1,heights:first===undefined?[]:[0],
+  return {mode:"地铁",name:"",color:freeColor(s),heights:first===undefined?[]:[0],
     stops:first===undefined?[]:[first],count:1,cars:1,gap:6,speed:1,loop:false,express:false,bridge:false,peak:false};
 }
 

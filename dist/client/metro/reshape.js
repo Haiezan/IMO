@@ -1,5 +1,5 @@
-import {ink,quote as trackQuote} from "./plan.js?v=20261218-town1";
-import {proposal} from "./direct.js?v=20261218-seat1";
+import {freeColor,ink,quote as trackQuote} from "./plan.js?v=20261219-geo1";
+import {proposal} from "./direct.js?v=20261219-geo1";
 
 const ends=l=>[l.stops[0],l.stops.at(-1)];
 const chip=l=>`<b class="mc-chip" style="background:${ink(l.color)}">${l.id}</b>`;
@@ -135,7 +135,7 @@ export function splitPreview(s,l,a,b){
   if(l.mode==="机场快线"&&[left,right].some(ids=>!ids.some(i=>s.places[i].kind===10)))return {error:"每段机场快线都需要机场"};
   if(s.mode!=="sandbox"&&(s.cash<cost||s.cars<extra*(l.cars-1)))return {error:`需要 ${cost} 资金、${extra*(l.cars-1)} 节备用车厢`};
   return {left,right,n,cost,html:[left,right].map((ids,i)=>{
-    const route=i?{id:s.nextId,color:l.color%9+1}:l;
+    const route=i?{id:s.nextId,color:freeColor(s)}:l;
     return `<p>${chip(route)} ${ids.length} 站 · ${i?total-n:n} 列 · ${i?"普通速度":"原速度"}</p>`+strip(s,ids,route.color,seams);
   }).join("")+`<p>共用站可换乘 · 改造 ${hubs} 站${extra?" · 增投 1 列车":""} · ${s.mode==="sandbox"?"免费":"合计 "+cost+" 资金"}</p>`+caution};
 }

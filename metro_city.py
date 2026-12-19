@@ -1,7 +1,8 @@
 """Seeded city plans, demand calendar and challenge rules. Distances in map units."""
 import math
 import random
-from metro_places import ATLAS, CITIES, EXTRA, choose
+import metro_geography as geo
+from metro_places import ATLAS, CITIES, choose
 from park_rules import require
 
 # name, districts, terrain, passengers, coverage, demand/minute, funds, objective
@@ -39,14 +40,6 @@ MAJOR_EVENTS = {"列车故障","车站关闭","线路维修","临时停运","暴
 EVENTS = ["体育赛事", "演唱会", "节假日", "暴雨限速", "列车故障", "车站关闭", "线路维修", "人口增长", "火车站扩建"]
 ANCHORS = [(210, 285), (714, 235), (395, 165), (606, 450), (320, 485), (840, 380),
            (116, 440), (595, 106), (415, 334), (750, 537), (883, 123)]
-
-
-# Keep the four original town plots and their starting construction budgets.
-TOWN_START = {
-    "广州": [(143,240),(656,216),(785,458),(361,234)],
-    "香港": [(432,225),(422,521),(633,102),(580,293)],
-    "伦敦": [(579,485),(732,240),(462,135),(388,283)],
-}
 
 
 def integer(n, low, high):
@@ -88,8 +81,8 @@ def terrain(kind, rng):
     return [pts+[[x+55, y] for x, y in reversed(pts)]]
 
 
-def wet(s, x, y):
-    for poly in s["water"]:
+def contains(polygons, x, y):
+    for poly in polygons:
         odd = False
         for i, (u, v) in enumerate(poly):
             a, b = poly[i-1]
@@ -98,6 +91,10 @@ def wet(s, x, y):
         if odd:
             return True
     return False
+
+
+def wet(s,x,y):
+    return contains(s["water"],x,y) and not contains(s.get("islands",()),x,y)
 
 
 def local_names(s):
@@ -123,28 +120,44 @@ def place_name(s, p, kind, fallback):
         return fallback
     used={q["name"] for q in s["places"]}
     used.update(local_names(s).values())
+    if s.get("geography"):
+        # Reserve the sites of future districts, even when a player places
+        # an independent platform before they open.
+        used.update(name for name,_,_,_ in geo.sites(s["title"]))
+        used.update(geo.CATEGORIES[s["title"]][-1])
     return choose(s["title"], kind, p["x"], p["y"], used)
 
 
 def add_place(s, rng, kind, anchor=None, name=None):
     places = s["places"]
+    fixed = name and anchor and s.get("geography") and s["mode"]=="city"
     for i in range(500):
-        if anchor and i<20:
+        if fixed:
+            # Deterministic spiral around the real site. The old citywide
+            # random fallback could put a landmark on the opposite bank.
+            angle=i*2.39996322973
+            radius=7*math.sqrt(i)
+            x=round(anchor[0]+radius*math.cos(angle))
+            y=round(anchor[1]+radius*math.sin(angle))
+        elif anchor and i<20:
             x, y = anchor[0]+rng.randint(-27, 27), anchor[1]+rng.randint(-24, 24)
-        elif name and s["mode"]=="city" and anchor and i<300:
-            # Try the neighbouring blocks when a landmark falls in water or
-            # conflicts with an earlier station, before searching citywide.
+        elif name and anchor and i<300:
             reach=45+i//2
             x, y = anchor[0]+rng.randint(-reach,reach),anchor[1]+rng.randint(-reach,reach)
         else:
             x, y = rng.randint(75, 925), rng.randint(80, 580)
-        if name and s["mode"]=="city" and not (60<=x<=940 and 55<=y<=605):
+        if name and not (60<=x<=940 and 55<=y<=605):
             continue
-        if any(wet(s, x+dx, y+dy) for dx, dy in ((0, 0), (16, 0), (-16, 0), (0, 16), (0, -16))):
+        if fixed and any(math.hypot(x-q["x"],y-q["y"])<64 for q in places):
+            continue
+        bank=12 if fixed else 16
+        if any(wet(s, x+dx, y+dy) for dx, dy in ((0,0),(bank,0),(-bank,0),(0,bank),(0,-bank))):
             continue
         p = dict(x=x, y=y, kind=kind, cap=24, hub=False, built=False, jam=0, born=s["t"])
         spacing = 122 if i<90 else 72 if i<300 else 48
-        if name and s["mode"]=="city" and i>=20:
+        if fixed:
+            spacing=64
+        elif name and i>=20:
             spacing=86 if i<90 else 69 if i<300 else 48
         if all(dist(p,q)>=spacing for q in places):
             default = PREFIX[2*(len(places)%11):2*(len(places)%11)+2]+TYPES[kind]
@@ -160,8 +173,8 @@ STAGES = (("小镇", 0, 0, 3500), ("县城", 6, 25, 9000), ("城市", 10, 100, 2
 
 
 def business_maps():
-    return [dict(name=name, water=terrain(kind, random.Random(17)), kind=kind,
-                 landmarks=[names[1],names[9],names[10]])
+    return [dict(name=name, kind=kind, **geo.landscape(name),
+                 core=ATLAS[name].anchors[:4], landmarks=[names[1],names[9],names[10]])
             for name, (kind, names) in CITIES.items()]
 
 
@@ -208,6 +221,24 @@ def alignment(a,b,c):
     return ((b["x"]-a["x"])*(c["x"]-b["x"])+(b["y"]-a["y"])*(c["y"]-b["y"])) / max(1,dist(a,b)*dist(b,c))
 
 
+def regional_plot(s,site,first):
+    name,kind,u,v=site
+    terrain=geo.landscape(s["title"],max(s["extent"],abs(u-500)/500,abs(v-330)/330)+1.3)
+    # Search the shoreline locally rather than dropping a landmark at random.
+    for r in range(0,420,14):
+        for j in range(32 if r else 1):
+            angle=j*math.tau/32
+            x,y=round(u+r*math.cos(angle)),round(v+r*math.sin(angle))
+            if first and 0<=x<=1000 and 0<=y<=660:
+                continue
+            if any(math.hypot(x-q["x"],y-q["y"])<115 for q in s["places"]):
+                continue
+            if any(wet(terrain,x+dx,y+dy) for dx,dy in ((0,0),(18,0),(-18,0),(0,18),(0,-18))):
+                continue
+            return dict(x=x,y=y,name=name,kind=kind)
+    return None
+
+
 def district(s, rng, served, index, population):
     """Grow a few adjacent blocks, then switch to the opposite side of town."""
     places = s["places"]
@@ -233,19 +264,44 @@ def district(s, rng, served, index, population):
             degree[i] = degree.get(i,0)+1
         if line["mode"]=="地铁" and not line["loop"] and len(ids)<12:
             ends.extend(((ids[0],ids[1]),(ids[-1],ids[-2])))
-    core = s.setdefault("coreWater",s["water"])
-    best = None
-    for attempt in range(3):
+    regional=s.get("geography")
+    core=None if regional else s.setdefault("coreWater",s["water"])
+    site=geo.next_region(s)
+    local=regional_plot(s,site,index==0) if site else None
+    best=(0,local,None) if local else None
+    # Coastlines can occupy a whole sector. Prefer under-served shores and
+    # scan inland as well as around the full perimeter when a sector is sea.
+    fill=None
+    if regional and not local:
+        counts=[0]*4
+        for q in places[4:]:
+            counts[int(q["x"]>=500)+2*int(q["y"]>=330)]+=1
+        if min(counts)<4:
+            fill=counts.index(min(counts))
+            target=(-3,-1,3,1)[fill]*math.pi/4
+    attempts=5 if regional else 3
+    for attempt in range(-1 if fill is not None else 0, 0 if local else attempts):
         radius = 1.2+.43*belt+.33*attempt
-        terrain_check = dict(water=extend_rivers(core,radius+.45))
-        for j in range(48):
+        terrain_check = (geo.landscape(s["title"],max(s["extent"],radius+.45)) if regional
+                         else dict(water=extend_rivers(core,radius+.45)))
+        for j in range(96 if attempt<0 else 48):
             # Narrow band first, with wider alternatives for coasts and old saves.
             delta = (j//2+rng.random())/24 * max(.55, pitch*1.45) * (-1 if j%2 else 1)
+            if regional and attempt>=3:
+                delta=(j/48-.5)*math.tau
             angle = target+delta
             ux,uy = math.cos(angle),math.sin(angle)
             r = radius+rng.uniform(-.105,.105)
+            if attempt<0:
+                # Look for infill between already unlocked neighbourhoods
+                # before crossing open sea to reach an empty quadrant.
+                r=.28+.155*(j%8)
+            if regional and attempt==4:
+                r=rng.uniform(.7,radius)
             k = r/(abs(ux)**4+abs(uy)**4)**.25
             x,y = round(500+500*k*ux),round(330+330*k*uy)
+            if attempt<0 and int(x>=500)+2*int(y>=330)!=fill:
+                continue
             if index==0 and 0<=x<=1000 and 0<=y<=660:
                 continue
             p = dict(x=x,y=y)
@@ -274,9 +330,12 @@ def district(s, rng, served, index, population):
     _, p, anchor = best
     radius = max(abs(p["x"]-500)/500,abs(p["y"]-330)/330)
     kind = (4,5,0,7,6,3,0,8,2,10,0,9)[index%12]
-    if index>=6 and anchor["hub"] and rng.random()<.4:
-        kind = 3
-    name = place_name(s,p,kind,PREFIX[index%11*2:index%11*2+2]+TYPES[kind])
+    if local:
+        name,kind=p["name"],p["kind"]
+    else:
+        if index>=6 and anchor["hub"] and rng.random()<.4:
+            kind = 3
+        name = place_name(s,p,kind,PREFIX[index%11*2:index%11*2+2]+TYPES[kind])
     if any(q["name"]==name for q in places):
         name += str(index+1)
     p.update(name=name, residents=population, kind=kind, cap=24, built=False, hub=False,
@@ -284,7 +343,10 @@ def district(s, rng, served, index, population):
     places.append(p)
     s["population"] += population
     s["extent"] = max(s.get("extent",1), round(radius+.24,2))
-    s["water"] = extend_rivers(core,s["extent"])
+    if regional:
+        s.update(geo.landscape(s["title"],s["extent"]))
+    else:
+        s["water"] = extend_rivers(core,s["extent"])
     return name
 
 
@@ -388,20 +450,22 @@ def new_city(options, seed):
         s["maxLines"]=5
     if mode=="challenge" and level==8:
         s["fleet"]=5
+    if names:
+        zoom=geo.overview(title) if mode=="city" else 1
+        s.update(geography=1,**geo.landscape(title,zoom=zoom))
+        landmarks=geo.sites(title)
     for i in range(n):
-        if mode=="city" and i>=11:
-            label,kind,x,y=EXTRA[title][i-11]
-            add_place(s,rng,kind,(x,y),label)
-            continue
         kind = i if i < 11 else rng.choice([0, 0, 1, 2, 3, 4, 7])
         if (level==6 or title in ("广州","东京","上海")) and i==9:
             kind=1
         anchor = ANCHORS[i] if i < 11 else None
-        if names and mode=="city" and i<len(names):
-            anchor=ATLAS[title].anchors[i]
-        elif mode=="business" and title in TOWN_START:
-            anchor=TOWN_START[title][i]
-        add_place(s, rng, kind, anchor, names[i] if i < len(names) else None)
+        label=None
+        if names:
+            label,role,x,y=landmarks[i]
+            if i>=11:
+                kind=role
+            anchor=round(500+(x-500)/zoom),round(330+(y-330)/zoom)
+        add_place(s,rng,kind,anchor,label)
     for p in s["places"]:
         p["residents"]=s["population"]//len(s["places"])
     if mode=="extreme":

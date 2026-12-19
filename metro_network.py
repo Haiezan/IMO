@@ -230,6 +230,28 @@ def access_plan(s, a):
     return None
 
 
+def free_color(lines, preferred=None):
+    used = {line["color"] for line in lines}
+    if preferred and preferred not in used:
+        return preferred
+    return next(i for i in range(1,len(used)+2) if i not in used)
+
+
+def line_colors(lines):
+    """Keep the first owner of each legacy colour, then fill unused slots."""
+    taken = {line["color"] for line in lines}
+    if len(taken)==len(lines):
+        return lines
+    slots = (i for i in range(1,len(lines)+1) if i not in taken)
+    result=[]
+    seen=set()
+    for line in lines:
+        color=line["color"]
+        result.append(dict(line,color=next(slots)) if color in seen else line)
+        seen.add(color)
+    return result
+
+
 def build_line(s, d):
     old = find_line(s, d["id"]) if d.get("id") else None
     stops = d.get("stops")
@@ -255,7 +277,9 @@ def build_line(s, d):
                 board=old["board"] if old else 0, trains=[], bridges=[], water=0)
     name = d.get("name", "")
     require(isinstance(name, str) and re.fullmatch(r"[一-鿿A-Za-z0-9 ·-]{0,12}", name), "线路名称限 12 个汉字、字母或数字。")
-    line.update(name=name.strip(), color=integer(d.get("color",(line["id"]-1)%9+1),1,9),
+    others=[l for l in s["lines"] if l is not old]
+    preferred=integer(d["color"],1,max(40,s["nextId"])) if "color" in d else old and old["color"]
+    line.update(name=name.strip(), color=free_color(others,preferred),
                 revenue=old.get("revenue",0) if old else 0, full=old.get("full",0) if old else 0)
     line.update(mode=mode,heights=heights,research=list(s["research"]),mountains=0)
     depth=dict(zip(stops,heights))
@@ -423,7 +447,7 @@ def reshape(s,d):
         n = max(1,min(total-1,int(total*(len(left)-1)/(len(left)+len(right)-2)+.5)))
         line = resection(s,[first],left,False,n)
         new = resection(s,[first],right,False,total-n)
-        new.update(id=s["nextId"],color=first["color"]%9+1,name="",speed=1,board=0,full=0,revenue=0)
+        new.update(id=s["nextId"],color=free_color(s["lines"]),name="",speed=1,board=0,full=0,revenue=0)
         hubs = [a for a in seams if not s["places"][a]["hub"]]
         cars = extra*(first["cars"]-1)
         cost = len(hubs)*(85 if 12 in s["research"] else 135)+100*first["express"]
@@ -442,6 +466,7 @@ def reshape(s,d):
 
 
 def edit(s, d):
+    s["lines"]=line_colors(s["lines"])
     s["version"] = s.get("version", 0)+1
     action = d.get("action")
     if action == "line":

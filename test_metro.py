@@ -279,7 +279,11 @@ class Simulation(unittest.TestCase):
             city.new_city(dict(mode="business",city="不存在"),1)
         with self.assertRaises(Rule):
             net.edit(s,dict(action="station",x=-600,y=330))
-        net.edit(s,dict(action="station",x=-75,y=160))
+        # Dubai's NW coast is open water. Verify both sides of its new boundary.
+        self.assertTrue(city.wet(s,-75,160))
+        with self.assertRaises(Rule):
+            net.edit(s,dict(action="station",x=-75,y=160))
+        net.edit(s,dict(action="station",x=1085,y=345))
 
     def test_business_expansion_conditions_and_legacy_operations(self):
         s=city.new_city(dict(mode="business"),23)
@@ -331,6 +335,68 @@ class Simulation(unittest.TestCase):
         self.assertEqual(len(s["places"]),60)
 
 
+class RegionalMaps(unittest.TestCase):
+    def test_shores_islands_and_crossings(self):
+        import metro_geography as geo
+        waters=set()
+        for title in city.CITIES:
+            s=city.new_city(dict(mode="city",city=title),11)
+            waters.add(json.dumps(s["water"]))
+            points=s["places"]
+            self.assertTrue(all(not city.wet(s,p["x"],p["y"]) for p in points),title)
+            self.assertTrue(any(net.edge(s,i,j)[1] for j in range(len(points)) for i in range(j)),title)
+        self.assertEqual(len(waters),18)
+        harbour=geo.landscape("香港",2)
+        self.assertTrue(city.contains(harbour["water"],-322,365))
+        self.assertFalse(city.wet(harbour,-322,365))
+        self.assertTrue(city.wet(harbour,550,393))
+
+    def test_region_forecast_and_expansion(self):
+        import random
+        import metro_geography as geo
+        for title in city.CITIES:
+            s=city.new_city(dict(mode="business",city=title),11)
+            net.edit(s,dict(action="line",stops=[0,2,1,3]))
+            if title=="广州":
+                self.assertEqual(sim.view(s)["development"]["upcoming"]["name"],"天河公园")
+            inner={p[0] for p in geo.sites(title)[4:]}
+            for i in range(len(inner)+len(geo.OUTER[title])):
+                expected=geo.next_region(s)[0]
+                previous=s["extent"]
+                self.assertEqual(expected,city.district(s,random.Random(i),set(range(4)),i,3500),title)
+                self.assertGreaterEqual(s["extent"],previous)
+                if inner:
+                    inner.remove(expected)
+                self.assertTrue(all(not city.wet(s,p["x"],p["y"]) for p in s["places"]),title)
+            self.assertIsNone(geo.next_region(s))
+            self.assertTrue(city.district(s,random.Random(77),set(range(4)),40,3500))
+            del s["geography"]
+            self.assertIsNone(geo.next_region(s))
+
+    def test_unique_colours_and_reuse_before_limit(self):
+        s=city.new_city(dict(mode="sandbox",size=5,terrain="plain"),11)
+        for _ in range(40):
+            net.edit(s,dict(action="line",stops=[0,1],color=1))
+        self.assertEqual([l["color"] for l in s["lines"]],list(range(1,41)))
+        net.edit(s,dict(action="remove",id=6))
+        net.edit(s,dict(action="line",stops=[1,2]))
+        self.assertEqual(s["lines"][-1]["color"],6)
+
+    def test_split_and_duplicate_colours_in_legacy_saves(self):
+        s=city.new_city(dict(mode="sandbox",size=5,terrain="plain"),11)
+        net.edit(s,dict(action="line",stops=[0,1,2],count=2))
+        net.edit(s,dict(action="line",stops=[3,4]))
+        net.edit(s,dict(action="split",id=1,stop=1))
+        self.assertEqual([l["color"] for l in s["lines"]],[1,2,3])
+        for line,color in zip(s["lines"],[1,1,2]):
+            line["color"]=color
+        original=json.loads(json.dumps(s))
+        self.assertEqual([l["color"] for l in sim.view(s)["lines"]],[1,3,2])
+        self.assertEqual(s,original)
+        net.edit(s,dict(action="line",stops=[3,4],id=2))
+        self.assertEqual({l["id"]:l["color"] for l in s["lines"]},{1:1,2:3,3:2})
+
+
 class PlaceNames(unittest.TestCase):
     def test_maps_have_local_landmarks_and_no_collisions(self):
         from metro_places import ATLAS, CATEGORIES
@@ -354,7 +420,9 @@ class PlaceNames(unittest.TestCase):
         import random
         for title in city.CITIES:
             s=city.new_city(dict(mode="business",city=title),11)
-            net.edit(s,dict(action="station",x=75,y=80))
+            x,y=next((x,y) for x in range(75,950,100) for y in range(80,600,100)
+                     if not city.wet(s,x,y) and all(city.dist(dict(x=x,y=y),p)>=36 for p in s["places"]))
+            net.edit(s,dict(action="station",x=x,y=y))
             for i in range(25):
                 self.assertTrue(city.district(s,random.Random(i),{0,1,2,3},i,3500))
             self.assertTrue(city.add_place(s,random.Random(99),0))

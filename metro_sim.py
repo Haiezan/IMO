@@ -3,7 +3,8 @@ from collections import Counter
 from metro_ops import MODES
 from metro_city import calendar, develop, growth_status, settle_business, local_names
 from metro_places import ATLAS
-from metro_network import Routes, move, capacity, service, ticket, access_plan, available_fleet, REPAIR_COST
+from metro_geography import next_region, area
+from metro_network import Routes, move, capacity, service, ticket, access_plan, available_fleet, REPAIR_COST, line_colors
 
 
 def network(s):
@@ -220,7 +221,7 @@ def view(s):
                 result["growth"]=dict(growth,receipt=dict(receipt,name=label))
     result["incident"]=incident_status(s)
     result["fleet"]=available_fleet(s)
-    result["lines"] = [{k:v for k,v in line.items() if k != "trains"} for line in s["lines"]]
+    result["lines"] = [{k:v for k,v in line.items() if k != "trains"} for line in line_colors(s["lines"])]
     result["trains"]=[dict(line=l["id"],number=j+1,at=tr["at"],to=tr["to"],direction=tr["direction"],turn=tr.get("turn",False),
                            load=sum(g[2] for g in tr["riders"]),capacity=capacity(l),
                            destinations=destinations(tr["riders"]),
@@ -230,6 +231,10 @@ def view(s):
     result["info"] = info = stats(s, all_flows=True)
     if s["mode"]=="business":
         result["development"] = growth_status(s,info)
+        site=next_region(s)
+        if site:
+            name,kind,x,y=site
+            result["development"]["upcoming"]=dict(name=name,kind=kind,area=area(x,y),x=x,y=y)
         result["development"]["plan"] = access_plan(s,s.get("growth",{}).get("latest"))
     info["met"] = accomplished(s, info)
     result["stars"] = 1+int(s["happy"] >= 80)+int(info["avgWait"] <= 18 and info["congestion"] == 0) if s["end"] == "通关" else 0

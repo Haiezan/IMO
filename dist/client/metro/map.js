@@ -1,11 +1,11 @@
-import {drawIncident} from "./incidents.js?v=20261219-response1";
-import {navigation} from "./atlas.js?v=20261219-atlas1";
+import {drawIncident} from "./incidents.js?v=20261219-geo1";
+import {navigation} from "./atlas.js?v=20261219-geo1";
 import {roundedRect} from "./canvas.js?v=20261218-ipad1";
-import {coaches,drawCoach,serviceSigns,railSpacing,arrowFractions,separateTrains,separateShared,spanKey} from "./coaches.js?v=20261219-size1";
+import {coaches,drawCoach,serviceSigns,railSpacing,arrowFractions,separateTrains,separateShared,spanKey} from "./coaches.js?v=20261219-geo1";
 import {seatPlan,trainKey,waitingFor} from "./riders.js?v=20261218-seat1";
-import {ink,pairs,same,curve,onCurve} from "./plan.js?v=20261218-town1";
+import {ink,pairs,same,curve,onCurve,water} from "./plan.js?v=20261219-geo1";
 
-import {ends} from "./direct.js?v=20261218-seat1";
+import {ends} from "./direct.js?v=20261219-geo1";
 
 import {pictogram,passenger,layoutSigns} from "./icons.js?v=20261219-places1";
 
@@ -23,8 +23,57 @@ function line(c,pts,color,w){
   c.beginPath();for(const [x,y] of pts)c.lineTo(x,y);
   c.lineWidth=w;c.strokeStyle=color;c.stroke();
 }
-// Positions lie on the original tile even after rivers extend into new districts.
+// A chain of nested ridges follows the same footprint used for tunnel costs.
+function relief(c,s){
+  for(const [x,y,r] of s.hills){
+    c.save();c.translate(x,y);
+    const angle=x*.075+y*.021;
+    c.rotate(angle);c.lineJoin="round";
+    for(const [i,tint] of ["#bfdbac","#a9ce98","#8fbd88","#77a77b","#669973"].entries()){
+      c.beginPath();
+      for(let j=0;j<48;j++){
+        const a=j*Math.PI/24,k=r*(1.2-i*.226)*(1+.088*Math.cos(3*a+angle)+.065*Math.sin(7*a));
+        c.lineTo(k*Math.cos(a)+r*i*.019,k*.83*Math.sin(a)-r*i*.027);
+      }
+      c.closePath();c.fillStyle=tint;c.fill();
+      c.lineWidth=1.7;c.strokeStyle="#f6f5ca99";c.stroke();
+    }
+    c.restore();
+  }
+}
+
+function shore(c,s,simple){
+  // Stroke all banks before filling. Tributaries then join without a seam.
+  for(const [shapes,fill] of [[s.water,simple?"#def1f6":"#82cde2"],[s.islands||[],simple?"#f7f8f3":"#dae7c7"]]){
+    const paths=shapes.map(poly=>{
+      const p=new Path2D();
+      for(const [x,y] of poly)p.lineTo(x,y);
+      p.closePath();return p;
+    });
+    c.strokeStyle="#fff8db";c.lineJoin="round";c.lineWidth=7;
+    for(const path of paths)c.stroke(path);
+    c.fillStyle=fill;
+    for(const path of paths)c.fill(path);
+  }
+}
+
+// Only place labels where the text can clear the neighbouring station symbols.
 function waterLabel(c,s,scale,portrait,night){
+  if(s.features){
+    const size=Math.min(16,Math.max(11.5,14*scale))/scale;
+    for(const [name,x,y] of s.features){
+      if(s.places.some(p=>Math.hypot(p.x-x,p.y-y)*scale<38+name.length*4))continue;
+      const blue=water(s,x,y);
+      c.save();c.translate(x,y);
+      if(portrait)c.rotate(-Math.PI/2);
+      c.font="600 "+size+"px system-ui, sans-serif";c.textAlign="center";c.textBaseline="middle";
+      c.lineWidth=3/scale;c.strokeStyle=night?"#17314ce6":blue?"#ade0ee":"#f1f6e3dc";
+      c.strokeText(name,0,0);
+      text(c,name,0,0,size,night?"#dbf6ff":blue?"#116688":"#386744",600);
+      c.restore();
+    }
+    return;
+  }
   const points={
     lake:[[514,263]],coast:[[913,565],[960,480]],harbour:[[485,402],[185,367]],
     thames:[[180,353],[450,410]],pearl:[[400,357],[686,342]]
@@ -144,7 +193,9 @@ function backdrop(s,simple,quality){
   const random=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
   c.fillStyle=simple?"#f7f8f3":"#ebeddd";c.fillRect(500-550*span,330-380*span,1100*span,760*span);
   if(!simple){
-    c.save();c.translate(490,300);c.rotate(-.18);
+    c.save();c.translate(490,300);
+    const angle=s.geography?{纽约:.46,北京:0,广州:-.06,迪拜:-.63,上海:.14}[s.title]??-.18:-.18;
+    c.rotate(angle);
     const step=Math.max(1,Math.floor(span/2));
     for(let i=-Math.ceil(9*span);i<=9*span;i+=step)for(let j=-Math.ceil(8*span);j<=8*span;j+=step){
       if(s.mode==="business")seed=s.seed^Math.imul(i,51803)^Math.imul(j,10937);
@@ -159,10 +210,10 @@ function backdrop(s,simple,quality){
       }
     }
     c.restore();
-    for(const pts of [[[-60,220],[193,275],[437,224],[712,336],[1050,284]],[[-15,605],[297,496],[407,189],[550,-60]],[[743,-60],[693,276],[769,488],[1040,604]]]){
+    if(!s.geography)for(const pts of [[[-60,220],[193,275],[437,224],[712,336],[1050,284]],[[-15,605],[297,496],[407,189],[550,-60]],[[743,-60],[693,276],[769,488],[1040,604]]]){
       line(c,pts,"#dddbc8",14);line(c,pts,"#fffdf1",10);line(c,pts,"#e9d7af",1);
     }
-    for(const [x,y,r] of [[12,5,86],[89,24,48],[952,618,72],[1012,596,85],[-12,644,85]]){
+    if(!s.geography)for(const [x,y,r] of [[12,5,86],[89,24,48],[952,618,72],[1012,596,85],[-12,644,85]]){
       dot(c,x,y,r,"#b1d7a3");
       for(let j=0;j<4;j++){
         const a=x+random()*65-30,b=y+random()*55-20;
@@ -171,6 +222,10 @@ function backdrop(s,simple,quality){
       }
       for(let j=0;j<13;j++)tree(c,x+random()*98-48,y+random()*80-40,6);
     }
+  }
+  if(s.geography){
+    relief(c,s);shore(c,s,simple);
+    return bg;
   }
   for(const poly of s.water){
     c.save();c.lineJoin="round";c.beginPath();for(const p of poly)c.lineTo(...p);c.closePath();
@@ -381,7 +436,8 @@ export function createMap(canvas,ui){
       if(bg)c.drawImage(bg,500-550*extent,330-380*extent,1100*extent,760*extent);
       else{
         // A decorative background must never prevent drawing the network.
-        for(const poly of s.water){
+        if(s.geography){relief(c,s);shore(c,s,simple);}
+        else for(const poly of s.water){
           c.beginPath();for(const [x,y] of poly)c.lineTo(x,y);
           c.closePath();c.fillStyle="#83cfe0";c.fill();
         }
@@ -395,7 +451,7 @@ export function createMap(canvas,ui){
         c.fillStyle=["#06408673","#2e983537","#8228ca44"][ui.theme-3];
         c.fillRect(-4000,-3000,9000,7000);
       }
-      for(const [x,y,r] of s.hills){
+      if(!s.geography)for(const [x,y,r] of s.hills){
         for(let i=0;i<4;i++)dot(c,x,y-i*5,r*(1-i*.2),["#9bb288","#84a577","#779568","#f8ebc8"][i]);
       }
       if(ui.river&&ui.path)line(c,ui.path.map(p=>[p.x,p.y]),"#36bce1",28);
@@ -419,6 +475,19 @@ export function createMap(canvas,ui){
           if(value)dot(c,p.x,p.y,45+Math.min(100,value*(mode===8?15:3)),mode===7?"#e7564866":mode===8?"#8045cf55":"#f6ac1977");
         }
         if(covered?.has(i))dot(c,p.x,p.y,96,"#00ac8250");
+      }
+      const nextArea=s.development?.upcoming;
+      if(nextArea&&!exporting&&!simple&&detail&&visible(nextArea)){
+        const {x,y}=nextArea;
+        c.save();c.translate(x,y);if(portrait)c.rotate(-Math.PI/2);c.scale(1/scale,1/scale);
+        c.strokeStyle="#936526";c.lineWidth=1.8;c.setLineDash([3,3]);
+        dot(c,0,0,10,"#fff1cacc");c.stroke();c.setLineDash([]);
+        text(c,"+",0,-1,14,"#895722");
+        if(scale>.8&&s.places.every(p=>Math.hypot(x-p.x,y-p.y)*scale>88)){
+          const label="待开放 · "+nextArea.name,w=label.length*12+12;
+          box(c,-w/2,14,w,20,6,"#fff6dfef");text(c,label,0,24,12,"#865323");
+        }
+        c.restore();
       }
       for(const l of lines){
         const color=ink(l.color||l.id||s.nextId);
@@ -445,18 +514,7 @@ export function createMap(canvas,ui){
           if(detail===2&&l.bridges?.some(k=>same(k,[a,b]))){c.lineWidth=3;c.strokeStyle="#fff8";c.stroke(rail.line);}
           if(detail===2&&l.express){c.lineWidth=2;c.strokeStyle="#fff";c.setLineDash([6,6]);c.stroke(rail.line);c.setLineDash([]);}
           if(trackGap){
-            // Give the return track its own tone, with a clear paper gutter.
-            if(detail&&!ui.pattern&&l!==plan){
-              if(rail.offset!==spacing/scale){
-                rail.offset=spacing/scale;
-                rail.reverse=new Path2D();
-                for(const p of track.samples){
-                  const k=rail.offset/(Math.hypot(p.vx,p.vy)||1);
-                  rail.reverse.lineTo(p.x+p.vy*k,p.y-p.vx*k);
-                }
-              }
-              c.lineWidth=(width/2-1)/scale;c.strokeStyle="#082e4f30";c.stroke(rail.reverse);
-            }
+            // Both tracks use the route ink. Separate them with a paper gutter.
             c.lineWidth=(detail===0?1:2.4)/scale;c.strokeStyle="#fffdf7";c.stroke(rail.line);
           }
           if(l!==plan&&(!compact||width>=6))drawArrows(c,track,signs,scale,trackGap,detail,number,ui.pattern&&color);

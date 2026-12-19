@@ -1,15 +1,15 @@
-import {incidentMarkup,displayIncident,locateIncident,recovery} from "./incidents.js?v=20261219-response1";
+import {incidentMarkup,displayIncident,locateIncident,recovery} from "./incidents.js?v=20261219-geo1";
 import {soundscape} from "./audio.js?v=20261219-places1";
-import {quote,accessLabel,accessDraft,organize,join,mergePreview,splitPreview,reorder} from "./reshape.js?v=20261219-corridor1";
-import {ink,names} from "./plan.js?v=20261218-town1";
-import {createMap} from "./map.js?v=20261219-places1";
-import {navigatorMarkup,finder,results,trainSizeControl} from "./atlas.js?v=20261219-size1";
-import {gestures} from "./touch.js?v=20261219-size1";
-import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan,cityLedger} from "./panels.js?v=20261219-places1";
+import {quote,accessLabel,accessDraft,organize,join,mergePreview,splitPreview,reorder} from "./reshape.js?v=20261219-geo1";
+import {freeColor,ink,names} from "./plan.js?v=20261219-geo1";
+import {createMap} from "./map.js?v=20261219-geo1";
+import {navigatorMarkup,finder,results,trainSizeControl} from "./atlas.js?v=20261219-geo1";
+import {gestures} from "./touch.js?v=20261219-geo1";
+import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan,cityLedger} from "./panels.js?v=20261219-geo1";
 
-import {proposal} from "./direct.js?v=20261218-seat1";
+import {proposal} from "./direct.js?v=20261219-geo1";
 
-import {depotMarkup,syncDepot} from "./depot.js?v=20261218-seat1";
+import {depotMarkup,syncDepot} from "./depot.js?v=20261219-geo1";
 
 import {legend} from "./icons.js?v=20261219-places1";
 
@@ -53,6 +53,7 @@ window.mountMetro=function(box,host){
       for(const k of ["peak","loop","express","bridge"])base[k]=!!p[k];
       if(!old&&Number.isInteger(p.hubAt)&&s.places[p.hubAt])base.hubAt=p.hubAt;
       if(Array.isArray(p.directions)&&p.directions.length===p.count&&p.directions.every(v=>v===1||v===-1))base.directions=p.directions;
+      base.color=freeColor(s,p.id,p.color);
       ui.draft={...base,mode:p.mode,name:String(p.name||""),stops:p.stops,heights:p.heights};
       undo=[];redo=[];toast("已恢复这台设备上的未提交草案");
     }catch{}
@@ -72,7 +73,7 @@ window.mountMetro=function(box,host){
     loading3d=true;
     const owner=ui;
     try{
-      const {scene}=await import("./scene.js?v=20261219-response1");
+      const {scene}=await import("./scene.js?v=20261219-geo1");
       if(owner!==ui||!alive)return;
       const wrap=document.createElement("div");
       wrap.className="mc-scene";$(".mc-world").append(wrap);
