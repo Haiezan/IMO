@@ -377,3 +377,66 @@ test("long-lived cities keep distinct spans over a thousand stations",()=>{
   assert.equal(curve(s,l,0,1002).q,s.places[1002]);
   assert.equal(curve(s,l,1,2).q,s.places[2]);
 });
+
+import {camera,matches} from "../dist/client/metro/atlas.js";
+import {chevrons,detailLevel} from "../dist/client/metro/map.js";
+import {railSpacing} from "../dist/client/metro/coaches.js";
+
+test("orientation and extent preserve minimap positions and the visible viewport",()=>{
+  for(const portrait of [false,true])for(const span of [1,3.43,9]){
+    const size=portrait?{w:680,h:1020}:{w:1020,h:680};
+    const whole=camera(size,portrait,span,1,0,0);
+    const point={x:500-290*span,y:330+130*span};
+    const [u,v]=whole.project(point);
+    const zoom=camera(size,portrait,span,4,-4*u*whole.base,-4*v*whole.base);
+    assert.deepEqual(zoom.locate(u,v),point);
+    for(const [i,[start,end]] of zoom.box.entries()){
+      assert.equal(whole.box[i][0],0);
+      assert.equal(whole.box[i][1],whole.bounds[i]);
+      assert.ok(Math.abs((end+start-zoom.bounds[i])/2-[u,v][i])<.0001);
+    }
+  }
+});
+
+test("city search ranks exact lines and the worst platform by capacity",()=>{
+  const s={places:[{name:"西关",cap:30},{name:"西关新城",cap:8}],info:{waiting:[12,7]},
+    lines:[{id:112,name:"跨江"},{id:12,name:"港口"}]};
+  assert.equal(matches(s,"").stops[0].i,1);
+  assert.equal(matches(s,"西关").stops[0].i,0);
+  assert.equal(matches(s,"12").lines[0].id,12);
+  assert.equal(matches(s,"跨江").lines[0].id,112);
+});
+
+test("overview and district symbols restore cars and seats on zoom",()=>{
+  const s=setup([0,5]),l=s.lines[0];
+  l.cars=2;
+  const train={capacity:16,load:5,seats:seatPlan({capacity:16,destinations:[[1,5]]},2)};
+  for(const [scale,detail] of [[.28,0],[.58,1],[1.2,2]]){
+    assert.equal(detailLevel(scale,1,124),detail);
+    const cars=coaches(s,l,{a:0,b:5,i:0,u:.5},train,scale,false,detail);
+    assert.equal(cars.length,detail===2?2:1);
+    assert.equal(!!cars[0].compact,detail!==2);
+    assert.equal(hitCoach(cars,cars[0],scale).index,0);
+  }
+});
+
+test("paired arrows and trains share travel direction and separate before meeting",()=>{
+  const s=setup([0,5]),l=s.lines[0],train={capacity:8,seats:[{}]};
+  for(const k of [.65,1,2]){
+    const spacing=railSpacing(k);
+    const arrows=chevrons(curve(s,l,0,5),[1,-1],k,spacing,2,true);
+    assert.ok(arrows.length>=4);
+    for(const {angle,y} of arrows)assert.ok(Math.abs(y*k-spacing*Math.cos(angle))<1e-6);
+    let prior=0;
+    for(let t=0;t<=100;t++){
+      const a=coaches(s,l,{i:0,a:0,b:5,u:.5},train,k,false);
+      const b=coaches(s,l,{i:1,a:5,b:0,u:.5-.38*(1-t/100)},train,k,false);
+      separateTrains([a,b],k,spacing);
+      const y=a[0].y*k;
+      assert.ok(y>=prior-.001&&y>=spacing-.001);
+      if(t)assert.ok(y-prior<2);
+      assert.ok(overlap(a[0],b[0],k)<0);
+      prior=y;
+    }
+  }
+});

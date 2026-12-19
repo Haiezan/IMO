@@ -1,6 +1,6 @@
-import {hitCoach} from "./coaches.js?v=20261218-spacing1";
+import {hitCoach} from "./coaches.js?v=20261219-atlas1";
 import {distance} from "./plan.js?v=20261218-seat1";
-import {aim,begin,ends,hitTrack} from "./direct.js?v=20261218-seat1";
+import {aim,begin,hitTrack} from "./direct.js?v=20261218-seat1";
 
 import {depotControls} from "./depot.js?v=20261218-seat1";
 
@@ -8,7 +8,7 @@ export function gestures(canvas,ui,map,act){
   const points=new Map(),depot=depotControls(canvas,ui,map,act);
   let start,node,hit,drag,pinch,timer,held,center,stroke,tag;
   const nearest=(p,r=23)=>{
-    let best=Math.max(21,r/map.scale()),id=null;
+    let best=Math.max(21,Math.min(r,map.hitRadius())/map.scale()),id=null;
     ui.s.places.forEach((q,i)=>{const d=distance(p,q);if(d<best){best=d;id=i;}});
     return id;
   };
@@ -16,7 +16,7 @@ export function gestures(canvas,ui,map,act){
     const i=nearest(p);
     if(ui.draft||ui.placing||ui.river||ui.s.end)return [i,null];
     if(i!==null&&ui.layer!==6)return [i,null];
-    const cap=ends(ui.s,map.scale(),ui.selected).find(h=>distance(p,h)*map.scale()<19);
+    const cap=map.handles().find(h=>distance(p,h)*map.scale()<19);
     if(cap)return [cap.node,cap];
     const vehicle=hitCoach(ui.vehicles,p,map.scale());
     const line=vehicle&&ui.s.lines.find(l=>l.id===vehicle.id);

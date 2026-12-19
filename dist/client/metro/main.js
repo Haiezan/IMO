@@ -1,7 +1,8 @@
 import {soundscape} from "./audio.js?v=20261218-turn1";
 import {ink,quote,names} from "./plan.js?v=20261218-town1";
-import {createMap} from "./map.js?v=20261218-town1";
-import {gestures} from "./touch.js?v=20261218-spacing1";
+import {createMap} from "./map.js?v=20261219-atlas1";
+import {navigatorMarkup,finder,results} from "./atlas.js?v=20261219-atlas1";
+import {gestures} from "./touch.js?v=20261219-atlas1";
 import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan,cityLedger} from "./panels.js?v=20261218-town1";
 
 import {proposal} from "./direct.js?v=20261218-seat1";
@@ -161,7 +162,7 @@ window.mountMetro=function(box,host){
         if(dialog.open)dialog.close();
         if(instant&&ui.speed&&!document.hidden&&!dialog.open)queued={speed:ui.speed};
         else ui.speed=0;
-        ui.train=null;ui.selected=null;ui.stop=null;ui.draft=null;ui.placing=false;drawer("");
+        ui.train=null;ui.highlight=null;ui.selected=null;ui.stop=null;ui.draft=null;ui.placing=false;drawer("");
       }
       if(action==="load")restorePlan();
       map.animate(result.frames,action==="clock"?ui.speed:0);
@@ -208,7 +209,10 @@ window.mountMetro=function(box,host){
     ui.speed=n;sound.run(ui.s,n);refresh();send("clock",{speed:n});
   }
   function pause(){if(ui.speed)speed(0);}
-  function drawer(name){$(".mc-stage").dataset.drawer=name;}
+  function drawer(name){
+    $(".mc-stage").dataset.drawer=name;
+    if(name==="info"&&ui.s.places.length>=45)update(".mc-info",inspector(ui));
+  }
   function stage(){
     body.innerHTML=`<div class="mc-stage">
       <div class="mc-bar">${button("menu","‹ 选城")}<strong>${ui.s.title}</strong><div class="mc-hud"></div><div class="mc-time"></div>
@@ -219,7 +223,7 @@ window.mountMetro=function(box,host){
           <div class="mc-allocated"></div><div class="mc-task"></div><div class="mc-hint" hidden></div>
           <div class="mc-views"><select aria-label="地图图层">${layers.map((l,i)=>`<option value="${i}">${l}</option>`).join("")}</select>
           ${button("legend","图例")}${button("theme","◐")}${button("out","−")}${button("reset","定位")}${button("in","＋")}${button("focus","沉浸")}</div>
-          <div class="mc-build"></div>
+          ${navigatorMarkup}<div class="mc-build"></div>
         </div>
         <aside class="mc-info"></aside></div>
       <div class="mc-foot"><div class="mc-res"></div><div class="mc-event"></div>
@@ -254,7 +258,7 @@ window.mountMetro=function(box,host){
       ${s.lines.map(l=>button("edit:"+l.id,`<i style="background:${ink(l.color||l.id)}">${l.id}</i><b>${escape(l.name)||(l.loop?"环线":l.express?"快线":l.mode)}</b><small>${l.stops.length} 站 · ${l.count} 列</small>`,"row mc-route"+(highlight&&s.lesson===2?" glow":""),!!d)).join("")}
       <p>${d?"编辑期间暂停运营。":s.lines.length?"点线路调整运力或改线。":"按需求画线，未建站的街区将自动设站。"}</p>
       ${button("guide","玩法说明","row")}${button("closeTools","收起","row")}`);
-    update(".mc-info",inspector(ui));
+    if(s.places.length<45||$(".mc-stage").dataset.drawer==="info")update(".mc-info",inspector(ui));
     update(".mc-time",[0,1,2,4,8].map(n=>button("speed:"+n,n?n===1?"▶ 1×":n+"×":"Ⅱ",ui.speed===n?"active":"",!!s.end)).join(""));
     const e=s.notice||s.event;
     const target=e?(["暴雨限速","线路维修","列车故障","临时停运"].includes(e.name)?e.line+" 号线 · ":e.name==="车站关闭"?s.places[e.stop].name+" · ":""):"";
@@ -288,7 +292,7 @@ window.mountMetro=function(box,host){
   function gesture(action,value){
     if(action==="undock"){drawer("");return;}
     if(action==="tip"){toast(value);return;}
-    if(action==="touch"){$(".mc-toast").hidden=true;return;}
+    if(action==="touch"){$(".mc-toast").hidden=true;ui.highlight=null;return;}
     if(action==="hint"){
       const el=$(".mc-hint");el.hidden=!value;
       if(!value)return;
@@ -358,6 +362,9 @@ window.mountMetro=function(box,host){
   root.addEventListener("click",sound.unlock,true);
   root.addEventListener("pointerdown",sound.unlock,true);
   root.oninput=e=>{
+    if(e.target.matches(".mc-query")){
+      $(".mc-results").innerHTML=results(ui.s,e.target.value,button,escape);return;
+    }
     if(!e.target.hasAttribute("data-level"))return;
     settings.level=+e.target.value;
     e.target.nextElementSibling.textContent=settings.level+"%";
@@ -451,7 +458,25 @@ window.mountMetro=function(box,host){
     if(id==="share"||id==="export"){share(id==="export");return;}
     if(id==="focus"){$(".mc-stage").classList.toggle("focus");target.textContent=$(".mc-stage").classList.contains("focus")?"退出":"沉浸";return;}
     if(id==="in"||id==="out"){map.zoom(id==="in"?1.25:.8);return;}
-    if(id==="reset"){ui.zoom=1;ui.x=ui.y=0;return;}
+    if(id==="mini"){map.toggle();return;}
+    if(id==="locate"){
+      show("快速定位",finder(ui.s,button));
+      $(".mc-results").innerHTML=results(ui.s,"",button,escape);
+      if(matchMedia("(pointer:fine)").matches)$(".mc-query").focus();
+      return;
+    }
+    if(["reset","whole","jump","route"].includes(id)){
+      dialog.close();drawer("");ui.highlight=null;ui.stop=null;ui.train=null;
+      if(id==="jump"){
+        ui.stop=n;map.focus(ui.s.places[n]);
+        toast(ui.s.places[n].name+" · "+ui.s.info.waiting[n]+" 人候车");
+      }else if(id==="route"){
+        const line=ui.s.lines.find(l=>l.id===n);
+        ui.highlight=n;map.fit(line.stops.map(i=>ui.s.places[i]));
+        toast(n+" 号线 · "+line.stops.length+" 站");
+      }else{ui.zoom=1;ui.x=ui.y=0;}
+      refresh();return;
+    }
     if(id==="legend"){
       pause();
       show("地图图例",legend()+`<div class="mc-sign-settings">
@@ -488,7 +513,7 @@ window.mountMetro=function(box,host){
       (ui.s.mode==="sandbox"&&!d?button("river","绘制河流","",!!ui.s.lines.length)+'<select id="mc-event">'+libraryData.events.map(e=>'<option>'+e+'</option>').join("")+'</select>'+button("event","安排事件"):"")+
       button("guide","怎么玩")+button("full","全屏切换")+button("export","导出线路图")+button("share","分享网络")+button("finish","结束本局","danger"));return;}
     if(id==="passengers"){pause();show("全城乘客去向",passengerBoard(ui.s));return;}
-    if(id==="guide"){pause();show("调度手册",`<p>从站点拖过多个站，松手建线。拖线头的 ＋ 延长，拖回相邻站缩短，接到另一端闭环。拖彩色线段到站点可插站，点线可加车。空白处松手取消，空白起拖平移，双指缩放。</p><p>底部列车和车厢可拖到线路上。将车头或车厢拖回底部回收，也可把线段拖到对应库存。发车前或点选线路后，线旁还有回收图标。每条线至少一列，每列至少一节。全线统一编组，加挂一次每列用一节。回收返还车辆，不退施工费。满载缩编时超出座位的乘客返回上一站。</p><p>从已有端点另开线路，可先点「画线」，依次点站后点「通车」。点「方案」调整细节，拖动草案节点到另一站可替换。改线会让列车上的乘客回到上一站等车。</p>
+    if(id==="guide"){pause();show("调度手册",`<p>点右下角「查找」定位站点、线路、最新街区或候车压力最高的站。点地图图标展开小地图，点按或拖动切换区域。缩小查看路网，放大查看座位，点「定位」回到全城。</p><p>从站点拖过多个站，松手建线。拖线头的 ＋ 延长，拖回相邻站缩短，接到另一端闭环。拖彩色线段到站点可插站，点线可加车。空白处松手取消，空白起拖平移，双指缩放。</p><p>底部列车和车厢可拖到线路上。将车头或车厢拖回底部回收，也可把线段拖到对应库存。发车前或点选线路后，线旁还有回收图标。每条线至少一列，每列至少一节。全线统一编组，加挂一次每列用一节。回收返还车辆，不退施工费。满载缩编时超出座位的乘客返回上一站。</p><p>从已有端点另开线路，可先点「画线」，依次点站后点「通车」。点「方案」调整细节，拖动草案节点到另一站可替换。改线会让列车上的乘客回到上一站等车。</p>
     <p>人形旁是候车总数。车厢内每个图标代表一名乘客的最终目的站，浅色空框表示空位。点环线选「方向」，可设顺时针、逆时针或双向交替。点单列车可在停靠站换向。点车厢看人数和空位，也能听这列车报站。点「重听报站」再听一遍，返回地图停止跟听。可在「更多 → 声音设置」分别开关报站和乘车提醒。「列车载客」图层会放大座位。红环持续 12 秒会损失满意度。两线经过同一站后还要点站开通换乘。高峰加密会缩短始发间隔，编组决定容量。</p>
     <p>每送达一人收入 6，每 60 秒发补贴和工程资源。双线交叉没有站台，不能换乘。建站 60，隧道 175，列车投运 115，库存用尽后加购 120。</p>`+library("medals",libraryData));return;}
     if(id==="report"){pause();showReport();return;}

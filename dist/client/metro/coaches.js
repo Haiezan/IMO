@@ -35,7 +35,7 @@ function berth(distance,clearance){
   return clearance*(1-t)**2;
 }
 
-export function coaches(s,l,frame,train,scale,large){
+export function coaches(s,l,frame,train,scale,large,detail=2){
   const route=rail(s,l),length=route.length*scale;
   if(!length)return [];
   const {a,b,u,i}=frame;
@@ -46,6 +46,13 @@ export function coaches(s,l,frame,train,scale,large){
   const origin=route.sections[start]?.start??route.length;
   const section=route.sections[forward?start:end];
   const at=(origin+(a===b?0:dir*section.path.length*u))*scale;
+  if(detail<2){
+    const hw=detail?12:6.5,hh=detail?5:3;
+    const center=l.loop?at:Math.min(length,Math.max(0,at+berth(at,hw)-berth(length-at,hw)));
+    const p=locate(route,dir,center/scale);
+    return [{...p,dir,id:l.id,index:i,field:"count",j:0,color:ink(l.color||l.id),
+      hw,hh,compact:true,load:train.load/train.capacity,berth:{center,pitch:hw*2,route,loop:l.loop}}];
+  }
   const capacity=Math.ceil(train.capacity/l.cars);
   const rows=capacity<=3?1:capacity<=12?2:3;
   const cols=Math.max(2,Math.ceil(capacity/rows));
@@ -156,27 +163,40 @@ function clearCorners(p,q,scale){
 
 // Offset the rendered poses only. Train indices, passenger seats, and physical
 // station coordinates stay unchanged. Use one approach factor for a whole train.
-export function separateTrains(consists,scale){
-  if(consists.length<2)return;
-  clearTails(consists,scale,1);
-  clearTails(consists,scale,-1);
-  if(!consists.some(cars=>cars[0]?.dir!==consists[0][0]?.dir))return;
+// Distances here are in screen pixels. The same offset defines the painted
+// tracks, chevrons and resting centre of a train, even before the next launch.
+export function railSpacing(scale,detail=2){
+  return detail===0?1.8:detail===1?3.6:Math.max(5.5,3.35*scale);
+}
+
+export function separateTrains(consists,scale,spacing){
+  if(!consists.length)return;
+  if(consists.length>1){
+    clearTails(consists,scale,1);
+    clearTails(consists,scale,-1);
+  }
+  if(spacing===undefined){
+    if(!consists.some(cars=>cars[0]?.dir!==consists[0][0]?.dir))return;
+    spacing=railSpacing(scale);
+  }
+  if(!spacing)return;
   const gaps=consists.map(()=>0),near=[];
   for(let i=0;i<consists.length;i++)for(let j=i+1;j<consists.length;j++){
     const a=consists[i],b=consists[j];
     if(!a.length||!b.length||a[0].dir===b[0].dir)continue;
     for(const p of a)for(const q of b){
       const distance=Math.hypot(p.x-q.x,p.y-q.y)*scale;
-      if(distance>p.hw+q.hw+p.hh+q.hh+90)continue;
+      const lead=Math.max(30,Math.min(132,3*(p.hw+q.hw)));
+      if(distance>p.hw+q.hw+lead)continue;
       near.push([p,q]);
-      const t=Math.min(1,Math.max(0,(p.hw+q.hw+90-distance)/80));
-      const approach=t*t*(3-2*t);
+      const t=1-Math.min(1,Math.max(0,(distance-p.hw-q.hw-4)/(lead-4)));
+      const approach=t*t*t*(10+t*(-15+6*t));
       gaps[i]=Math.max(gaps[i],approach);
       gaps[j]=Math.max(gaps[j],approach);
     }
   }
   for(const [i,cars] of consists.entries())for(const p of cars){
-    const offset=(5+(p.hh-1.5)*gaps[i])/scale;
+    const offset=(spacing+Math.max(0,p.hh+3-spacing)*gaps[i])/scale;
     p.x-=Math.sin(p.angle)*offset;
     p.y+=Math.cos(p.angle)*offset;
   }
@@ -221,13 +241,23 @@ export function hitCoach(vehicles,p,scale){
     const v=vehicles[i];
     const dx=(p.x-v.x)*scale,dy=(p.y-v.y)*scale;
     const cos=Math.cos(v.angle),sin=Math.sin(v.angle);
-    if(Math.abs(dx*cos+dy*sin)<=v.hw+3&&Math.abs(dy*cos-dx*sin)<=Math.max(19,v.hh+3))return v;
+    if(Math.abs(dx*cos+dy*sin)<=v.hw+3&&Math.abs(dy*cos-dx*sin)<=(v.compact?v.hh+3:Math.max(19,v.hh+3)))return v;
   }
 }
 
 export function drawCoach(c,s,v,scale,portrait){
   const {x,y,angle,car,cell,rows,cols,hw,hh,j,color}=v;
   c.save();c.translate(x,y);c.rotate(angle);c.scale(1/scale,1/scale);
+  if(v.compact){
+    c.beginPath();roundedRect(c,-hw,-hh,hw*2,hh*2,hh*.84);
+    c.strokeStyle="white";c.lineWidth=2;c.stroke();c.fillStyle="#102f47";c.fill();
+    c.fillStyle="white";c.fillRect(hw-hh,-hh*.55,hh*.6,hh*1.1);
+    if(hw>8){
+      c.fillStyle="#7898ab";c.fillRect(-hw+3,-1.5,hw*2-11,3);
+      c.fillStyle=v.load>=.9?"#ffad64":"#82ecdc";c.fillRect(-hw+3,-1.5,(hw*2-11)*v.load,3);
+    }
+    c.restore();return;
+  }
   const nose=j?0:cell*.76;
   const r=Math.min(hh*.7,cell*.45);
   c.beginPath();

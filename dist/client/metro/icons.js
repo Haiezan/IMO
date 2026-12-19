@@ -56,16 +56,18 @@ const intersects=(a,b)=>Math.abs(a.x-b.x)<a.w+b.w+2&&Math.abs(a.y-b.y)<a.h+b.h+2
 
 // Place symbols first, then passenger totals in order of platform pressure.
 // Text is optional at overview scale. All collision checks use CSS pixels.
-export function layoutSigns(s,ui,{project,scale,caps,w,h,mode,exporting,blocked}){
+export function layoutSigns(s,ui,{project,scale,caps,w,h,mode,exporting,blocked,detail=2}){
   const points=s.places.map(project);
   const nominal=Math.min(1.9*scale,Math.max(.85*scale,1))*(ui.largeSigns?1.18:1);
   const occupied=blocked.slice();
+  const visible=points.filter(p=>p.x>=-140&&p.x<=w+140&&p.y>=-140&&p.y<=h+140);
   for(const cap of caps)occupied.push({...project(cap),w:12,h:12});
   const rows=points.map((p,i)=>{
     const station=s.places[i],sel=!exporting&&ui.stop===i;
     const radius=station.hub?24:21;
-    let z=nominal;
-    if(!sel)for(const q of points){
+    if(p.x < -120||p.x>w+120||p.y < -120||p.y>h+120)return null;
+    let z=sel?Math.max(.85,nominal):detail===1?Math.min(.63,nominal):nominal;
+    if(!sel)for(const q of visible){
       if(q===p)continue;
       const d=Math.hypot(q.x-p.x,q.y-p.y);
       z=Math.min(z,Math.max(.43,(d-3)/(2*radius)));
@@ -73,7 +75,7 @@ export function layoutSigns(s,ui,{project,scale,caps,w,h,mode,exporting,blocked}
     occupied.push({...p,w:radius*z,h:radius*z,i});
     return {...p,i,sel,radius,z,pressure:s.info.waiting[i]/station.cap};
   });
-  const ordered=rows.slice().sort((a,b)=>Number(b.sel)-Number(a.sel)||b.pressure-a.pressure);
+  const ordered=rows.filter(Boolean).sort((a,b)=>Number(b.sel)-Number(a.sel)||b.pressure-a.pressure);
   function fit(row,width,height,options){
     const {x,y,z,i}=row;
     for(const [dx,dy] of options){
@@ -92,7 +94,7 @@ export function layoutSigns(s,ui,{project,scale,caps,w,h,mode,exporting,blocked}
       mode===4?n+"/"+s.places[i].cap:String(n);
     const size=(metric?12:21)+value.length*9;
     const groups=waitingFor(s,i);
-    const options=!metric&&z>.72?ticketRows(groups,n,ui.low?2:5):[];
+    const options=!metric&&z>.72&&(detail===2||row.sel)?ticketRows(groups,n,ui.low?2:5):[];
     for(const tickets of [...options,null]){
       const width=size+(tickets?.width||0),dx=width/2-6,dy=-r-9;
       const spot=fit(row,width+3,23,[[0,dy],[dx,dy],[-dx,dy],[0,-dy],[dx,-dy],[-dx,-dy],[r+width/2+4,0],[-r-width/2-4,0]]);
@@ -104,7 +106,7 @@ export function layoutSigns(s,ui,{project,scale,caps,w,h,mode,exporting,blocked}
   }
   for(const row of ordered){
     const {i,radius:r,z,sel}=row,p=s.places[i];
-    if(!sel&&!exporting&&(ui.labels===2||z<.8||ui.labels!==1&&scale<=.64&&rows.length>=12))continue;
+    if(!sel&&!exporting&&(detail<2||ui.labels===2||z<.8||ui.labels!==1&&scale<=.64&&rows.length>=12))continue;
     const value=(ui.labels===1&&!sel&&!exporting?names[p.kind]||"自建站":p.name)+(p.hub?" ⇄":"");
     const width=value.length*14+12,dy=r+16,dx=r+width/2+5;
     const spot=fit(row,width,21,[[0,dy],[-10,dy],[10,dy],[dx,0],[-dx,0]]);

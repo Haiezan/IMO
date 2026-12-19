@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 19 日 · 地铁大亨大城市导航与双向分轨
+
+家庭站 `/#metro` 版本 `20261219-atlas1` 在 `dist/client/metro/` 新增 `atlas.js`，更新 `map.js`、`coaches.js`、`icons.js`、`touch.js`、`main.js` 和 `style.css`。主入口与样式在原地址重新验证。只替换静态文件，无需重启、迁移数据或修改积分规则。见[地图操作说明](games/metro-city.md)和[浏览器验收记录](games/metro-city-tests.md)。
+
+发布目录 `/opt/mathatlas/releases/metro-atlas-20261219-01` 保存 `git-commit`、`manifest.json`、`site-change.diff`、`candidate` 和 `app.before`。在此目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核对线上文件、登录入口与受保护接口。仅在该版仍在线且核验通过时，将 `verify` 换为 `rollback` 可恢复原来的六个文件并移除本次新增模块。用户数据保持不变。
+
 ## 2026 年 12 月 18 日 · 地铁大亨无尽经营
 
 家庭站 `/#metro` 版本 `20261218-town1` 更新 `metro.py`、`metro_city.py`、`metro_network.py`、`metro_sim.py` 和 `dist/client/metro/` 中的 `main.js`、`map.js`、`panels.js`、`coaches.js`、`scene.js`、`plan.js`、`style.css`。主模块与样式沿用原地址重新验证。经营档在现有 JSON 中追加发展进度和地图范围，无表结构或积分规则变更，无需批量转换旧档。[操作与数值说明](games/metro-city.md)和[长局验收记录](games/metro-city-tests.md)。

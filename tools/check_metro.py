@@ -266,7 +266,7 @@ def check(browser, base, token, args, width, height):
                 [data["places"][a][k] for k in ("x","y")],
                 [data["places"][b][k] for k in ("x","y")])
             rear=page.evaluate("""async ([s,a,b,u,scale])=>{
-                const {coaches}=await import('/metro/coaches.js?v=20261218-town1');
+                const {coaches}=await import('/metro/coaches.js?v=20261219-atlas1');
                 const t={...s.trains[0],seats:[{},{}]};
                 return coaches(s,s.lines[0],{a,b,u,i:0},t,scale,false)[1];
             }""",[longer,a,b,u,scale])
@@ -605,8 +605,8 @@ def check_dispatch(browser,base,token,args):
         page.wait_for_timeout(220)
         if args.output:
             page.screenshot(path=str(args.output/"passing.png"))
-        heads=page.evaluate("""async ({city:s,frames})=>{
-          const {coaches,separateTrains}=await import('/metro/coaches.js?v=20261218-town1');
+        gap,heads=page.evaluate("""async ({city:s,frames})=>{
+          const {coaches,separateTrains}=await import('/metro/coaches.js?v=20261219-atlas1');
           const box=document.querySelector('.mc-world canvas').getBoundingClientRect();
           const portrait=box.height>box.width*1.23;
           const k=Math.min(box.width/(portrait?660:1000),box.height/(portrait?1000:660));
@@ -615,10 +615,16 @@ def check_dispatch(browser,base,token,args):
             return coaches(s,s.lines[0],{i,a,b,u},{...s.trains[i],seats:[{}]},k,false);
           });
           separateTrains(cars,k);
-          return cars.map(([p])=>[box.x+box.width/2+(portrait?330-p.y:p.x-500)*k,
-            box.y+box.height/2+(portrait?p.x-500:p.y-330)*k]);
+          const [[p],[q]]=cars;
+          // Project the actual coach bodies, including curved approaches, onto
+          // their possible separating axes. Centre distance depends on zoom.
+          const radius=(v,a)=>v.hw*Math.abs(Math.cos(v.angle-a))+v.hh*Math.abs(Math.sin(v.angle-a));
+          const gap=Math.max(...[p.angle,q.angle,p.angle+Math.PI/2,q.angle+Math.PI/2].map(a=>
+            k*Math.abs((p.x-q.x)*Math.cos(a)+(p.y-q.y)*Math.sin(a))-radius(p,a)-radius(q,a)));
+          return [gap,cars.map(([v])=>[box.x+box.width/2+(portrait?330-v.y:v.x-500)*k,
+            box.y+box.height/2+(portrait?v.x-500:v.y-330)*k])];
         }""",paused)
-        assert math.dist(*heads)>35,heads
+        assert gap>=2.9,(gap,heads)
         for number,head in enumerate(heads,1):
             page.touchscreen.tap(*head)
             expect(page.locator(".mc-info")).to_contain_text(f"第 {number} 列车")
@@ -749,6 +755,93 @@ def check_business(browser,base,token,args):
         context.close()
 
 
+def check_wayfinding(browser,base,token,args):
+    context=browser.new_context(viewport=dict(width=1024,height=768),has_touch=True,device_scale_factor=2)
+    context.add_cookies([dict(url=base,name=lan.COOKIE+"_student",value=token)])
+    page=context.new_page()
+    page.set_default_timeout(10000)
+    errors=[]
+    page.on("pageerror",lambda e:errors.append(str(e)))
+    def tap(name):
+        page.locator(f'[data-m="{name}"]:visible').first.tap()
+    def snap(name):
+        if args.output:
+            args.output.mkdir(exist_ok=True,parents=True)
+            page.screenshot(path=str(args.output/f"atlas-{name}.png"),scale="css")
+    try:
+        if args.channel=="webkit":
+            page.add_init_script("""{
+              const get=HTMLCanvasElement.prototype.getContext;
+              HTMLCanvasElement.prototype.getContext=function(kind,...rest){
+                if(kind==="2d"&&!this.isConnected&&this.width>1100){
+                  window.noCache=true;
+                  return null;
+                }
+                return get.call(this,kind,...rest);
+              };
+            }""")
+        page.goto(base+"/#metro")
+        tap("load:1")
+        mini=page.locator(".mc-mini")
+        expect(mini).to_be_visible()
+        expect(mini.locator("rect")).to_have_count(1)
+        snap("overview")
+        if args.channel=="webkit":
+            assert page.evaluate("window.noCache")
+        def view():
+            return mini.locator("rect").evaluate("r=>['x','y','width','height'].map(k=>+r.getAttribute(k))")
+        original=view()
+        box=mini.bounding_box()
+        page.touchscreen.tap(box["x"]+box["width"]*.3,box["y"]+box["height"]*.6)
+        page.wait_for_timeout(260)
+        assert view()[2]<original[2]*.8
+        x,y=box["x"]+box["width"]*.3,box["y"]+box["height"]*.6
+        page.mouse.move(x,y)
+        page.mouse.down()
+        page.mouse.move(x+box["width"]*.42,y,steps=8)
+        page.mouse.up()
+        page.wait_for_timeout(260)
+        assert view()[0]>original[2]*.35
+        tap("mini")
+        expect(mini).to_be_hidden()
+        tap("mini")
+        expect(mini).to_be_visible()
+        tap("locate")
+        page.locator(".mc-query").fill("不存在")
+        expect(page.locator(".mc-results")).to_contain_text("没有匹配")
+        page.locator(".mc-query").fill("西关")
+        snap("search")
+        page.locator('.mc-results [data-m="jump:0"]').tap()
+        expect(page.locator(".mc-toast")).to_contain_text("西关")
+        page.wait_for_timeout(220)
+        snap("stop")
+        # The planning canvas rotates when its own aspect ratio passes 1.23.
+        page.set_viewport_size(dict(width=640,height=1024))
+        expect(mini).to_have_class("mc-mini upright")
+        tap("locate")
+        page.locator(".mc-query").fill("1号线")
+        tap("route:1")
+        page.wait_for_timeout(220)
+        snap("route")
+        tap("reset")
+        page.wait_for_timeout(220)
+        assert view()[2]>view()[0] and view()[0]==0
+        page.set_viewport_size(dict(width=390,height=844))
+        tap("locate")
+        page.locator(".mc-shortcuts button").nth(1).tap()
+        expect(page.locator(".mc-toast")).to_contain_text("人候车")
+        tap("mini")
+        expect(mini).to_be_hidden()
+        with page.expect_response(lambda r:r.url.endswith("/api/game") and r.request.post_data_json.get("action")=="save") as resp:
+            tap("save")
+        result=resp.value.json()["city"]
+        assert result["t"]==0 and len(result["lines"])==1 and len(result["places"])==60
+        assert not errors,errors
+        print("OK minimap, touch, drag, station/line search, rotations, unchanged city",flush=True)
+    finally:
+        context.close()
+
+
 def check_ipad(browser, device, base, token, args):
     # Reproduce a missing Canvas API, then repeat with no memory for a backdrop.
     for no_background in (False, True):
@@ -829,6 +922,22 @@ if __name__=="__main__":
             with sync_playwright() as p:
                 browser=p.webkit.launch() if args.ipad or args.channel=="webkit" else p.chromium.launch(channel=args.channel)
                 if not args.ipad:
+                    import json,time
+                    import metro_city,metro_network
+                    from contextlib import closing
+                    state=metro_city.new_city(dict(mode="business",city="广州"),11)
+                    state.update(run="wayfinding",day="2026-12-19")
+                    metro_network.edit(state,dict(action="line",stops=[0,2,1,3],loop=True,count=2,directions=[1,-1]))
+                    import random
+                    for i in range(56):
+                        assert metro_city.district(state,random.Random(70+i),{0,1,2,3},i,3500)
+                    with closing(lan.connect(server.database)) as db,db:
+                        db.execute("INSERT INTO metro_cities VALUES(?,?,?,?,?,?,?,?)",
+                                   ("benchmark",1,1,json.dumps(state),time.time(),"",0,0))
+                    check_wayfinding(browser,"http://"+host,token,args)
+                    business=Path(folder)/"business.sqlite3"
+                    token=seed(lan,business)
+                    server.database=business
                     check_business(browser,"http://"+host,token,args)
                     dispatch=Path(folder)/"dispatch.sqlite3"
                     token=seed(lan,dispatch)

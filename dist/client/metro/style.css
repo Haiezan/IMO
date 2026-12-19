@@ -306,3 +306,25 @@ body:has(.mc-game){overflow:hidden}
  #park .mc-game .mc-atlas small{font-size:11px}
  #park .mc-game .mc-task [data-m="ledger"]{font-size:12px}
 }
+
+.mc-atlas-nav{position:absolute;right:12px;bottom:12px;background:#fffffff5;padding:4px;border-radius:14px;box-shadow:0 3px 12px #14345124;user-select:none}
+.mc-atlas-nav>div{display:flex;justify-content:space-between}
+#park .mc-game .mc-atlas-nav button{border:0;min-width:44px;min-height:44px;padding:6px;gap:4px}
+#park .mc-game .mc-atlas-nav [aria-expanded=true]{background:#e0f3ee;color:#006659}
+.mc-mini{display:block;width:166px;background:#eef3e9;border-radius:10px;touch-action:none;cursor:crosshair;overflow:hidden;margin-bottom:2px}
+.mc-mini.upright{width:122px}
+.mc-mini[hidden],.mc-stage.view3d .mc-atlas-nav,.mc-world:has(.mc-hint:not([hidden])) .mc-atlas-nav,.mc-world:has(.mc-build:not([hidden])) .mc-atlas-nav,.mc-stage[data-haul] .mc-atlas-nav{display:none}
+#park .mc-game .mc-query{box-sizing:border-box;width:100%;padding:12px;font:inherit;font-size:16px;border:1px solid #82aba9;border-radius:12px;background:white;color:#12364e}
+.mc-shortcuts{display:flex;gap:3px;flex-wrap:wrap;margin-top:8px}
+.mc-results{display:flex;gap:14px;max-height:52vh;overflow:auto;overscroll-behavior:contain}
+.mc-results section{flex:1;min-width:0}
+#park .mc-game .mc-results .row{justify-content:flex-start;min-height:44px;margin:4px 0;padding:8px;text-align:left}
+.mc-results i{width:9px;height:18px;border-radius:4px;flex:none}
+.mc-results small{margin-left:auto;white-space:nowrap}
+@media(max-width:650px),(max-height:480px){
+ .mc-atlas-nav{bottom:65px;right:6px}
+ .mc-mini{width:130px}
+ .mc-mini.upright{width:116px}
+ .mc-results{display:block}
+ #park .mc-game .mc-shortcuts button{font-size:12px;padding:6px}
+}
