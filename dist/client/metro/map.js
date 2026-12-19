@@ -1,6 +1,6 @@
 import {navigation} from "./atlas.js?v=20261219-atlas1";
 import {roundedRect} from "./canvas.js?v=20261218-ipad1";
-import {coaches,drawCoach,serviceSigns,railSpacing,arrowFractions,separateTrains,separateShared,spanKey} from "./coaches.js?v=20261219-atlas1";
+import {coaches,drawCoach,serviceSigns,railSpacing,arrowFractions,separateTrains,separateShared,spanKey} from "./coaches.js?v=20261219-size1";
 import {seatPlan,trainKey,waitingFor} from "./riders.js?v=20261218-seat1";
 import {ink,pairs,same,curve,onCurve} from "./plan.js?v=20261218-town1";
 
@@ -506,7 +506,7 @@ export function createMap(canvas,ui){
         // Interpolate only geometry. Queue and train counts share one snapshot.
         const depth=mode===6||ui.train===trainKey(train)?2:detail;
         if(depth===2&&!train.seats)train.seats=seatPlan(train,l.cars);
-        const cars=coaches(s,l,frame,train,scale,ui.largeSigns||mode===6,depth);
+        const cars=coaches(s,l,frame,train,scale,ui.largeSigns||mode===6,depth,ui.trainSize/100);
         if(!cars.some(visible))continue;
         if(!fleet.has(l))fleet.set(l,[]);
         fleet.get(l).push(cars);
@@ -516,7 +516,7 @@ export function createMap(canvas,ui){
       for(const group of fleet.values())for(const cars of group){
         for(let j=1;j<cars.length;j++){
           const a=cars[j-1],b=cars[j];
-          line(c,[[a.x,a.y],[b.x,b.y]],"#15364c",6/scale);
+          line(c,[[a.x,a.y],[b.x,b.y]],"#15364c",6*ui.trainSize/100/scale);
         }
         for(const car of cars.reverse()){
           if(mode!==6)drawCoach(c,s,car,scale,portrait);
@@ -617,7 +617,7 @@ export function createMap(canvas,ui){
   let signCache;
   function signPositions(s,mode,caps,w,h,exporting,detail){
     const project=p=>({x:ox+(portrait?660-p.y:p.x)*scale,y:oy+(portrait?p.x:p.y)*scale});
-    const key=[w,h,ox,oy,scale,mode,detail,ui.stop,nav.open,ui.largeSigns,ui.labels,ui.low,ui.selected,!!ui.draft,
+    const key=[w,h,ox,oy,scale,mode,detail,ui.stop,nav.open,ui.sizing,ui.largeSigns,ui.labels,ui.low,ui.selected,!!ui.draft,
       !!ui.haul,!!ui.stroke,!!ui.pendingLine,ui.placing,ui.river,caps.length,!!canvas.closest(".focus")].join(":");
     if(!exporting&&s===signCache?.s&&key===signCache.key)return signCache;
     const blocked=[];

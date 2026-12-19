@@ -266,7 +266,7 @@ def check(browser, base, token, args, width, height):
                 [data["places"][a][k] for k in ("x","y")],
                 [data["places"][b][k] for k in ("x","y")])
             rear=page.evaluate("""async ([s,a,b,u,scale])=>{
-                const {coaches}=await import('/metro/coaches.js?v=20261219-atlas1');
+                const {coaches}=await import('/metro/coaches.js?v=20261219-size1');
                 const t={...s.trains[0],seats:[{},{}]};
                 return coaches(s,s.lines[0],{a,b,u,i:0},t,scale,false)[1];
             }""",[longer,a,b,u,scale])
@@ -567,6 +567,15 @@ def check_dispatch(browser,base,token,args):
         assert line["directions"]==[1,-1],line
         expect(page.locator(".mc-build")).to_be_hidden()
         tap("speed:1")
+        size=page.locator(".mc-train-size")
+        toggle=page.locator("[data-size-toggle]")
+        toggle.tap()
+        size.locator('[data-size="65"]').tap()
+        expect(size.locator("output")).to_have_text("65%")
+        with command("clock") as running:
+            pass
+        assert running.value.json()["city"]["speed"]==1
+        toggle.tap()
         tap("details")
         expect(page.locator('[data-m="train:1-2"]')).to_be_visible(timeout=15000)
         tap("speed:0")
@@ -606,13 +615,13 @@ def check_dispatch(browser,base,token,args):
         if args.output:
             page.screenshot(path=str(args.output/"passing.png"))
         gap,heads=page.evaluate("""async ({city:s,frames})=>{
-          const {coaches,separateTrains}=await import('/metro/coaches.js?v=20261219-atlas1');
+          const {coaches,separateTrains}=await import('/metro/coaches.js?v=20261219-size1');
           const box=document.querySelector('.mc-world canvas').getBoundingClientRect();
           const portrait=box.height>box.width*1.23;
           const k=Math.min(box.width/(portrait?660:1000),box.height/(portrait?1000:660));
           const cars=frames.at(-1).map(([id,i,a,b,t])=>{
             const u=t<.2?3.125*t*t:t>.8?1-3.125*(1-t)**2:(t-.1)*1.25;
-            return coaches(s,s.lines[0],{i,a,b,u},{...s.trains[i],seats:[{}]},k,false);
+            return coaches(s,s.lines[0],{i,a,b,u},{...s.trains[i],seats:[{}]},k,false,2,.65);
           });
           separateTrains(cars,k);
           const [[p],[q]]=cars;
@@ -632,11 +641,20 @@ def check_dispatch(browser,base,token,args):
         if args.channel=="chrome":
             tap("scene")
             expect(page.locator(".mc-scene canvas")).to_be_visible()
+            toggle.tap()
+            expect(size.locator("output")).to_have_text("65%")
+            size.locator('[data-size="130"]').tap()
+            toggle.tap()
             page.wait_for_timeout(450)
             if args.output:
                 page.screenshot(path=str(args.output/"passing-3d.png"))
             tap("scene")
-        print("OK passing trains selected separately",flush=True)
+        toggle.tap()
+        expect(size.locator("output")).to_have_text("130%" if args.channel=="chrome" else "65%")
+        size.locator('[data-size="100"]').tap()
+        expect(size.locator("output")).to_have_text("100%")
+        toggle.tap()
+        print("OK live resizing, compact passing trains selected separately",flush=True)
         tap("tools")
         tap("edit:1")
         page.select_option('[data-field="count"]',"4")
@@ -904,6 +922,26 @@ def check_wayfinding(browser,base,token,args):
             tap("save")
         result=resp.value.json()["city"]
         assert result["t"]==0 and len(result["lines"])==1 and len(result["places"])==60
+        toggle=page.locator("[data-size-toggle]")
+        slider=page.locator(".mc-train-size input")
+        toggle.tap()
+        expect(slider).to_have_value("100")
+        box=slider.bounding_box()
+        page.mouse.move(box["x"]+box["width"]/2,box["y"]+box["height"]/2)
+        page.mouse.down()
+        page.mouse.move(box["x"]+box["width"]*.2,box["y"]+box["height"]/2,steps=5)
+        page.mouse.up()
+        changed=slider.input_value()
+        assert 50<=int(changed)<90
+        expect(page.locator(".mc-train-size output")).to_have_text(changed+"%")
+        snap("size")
+        page.reload()
+        tap("load:1")
+        toggle.tap()
+        expect(slider).to_have_value(changed)
+        slider.press("Escape")
+        expect(slider).to_be_hidden()
+        print("OK slider drag, local preference reload and Escape",flush=True)
         assert not errors,errors
         print("OK minimap, touch, drag, station/line search, rotations, unchanged city",flush=True)
     finally:

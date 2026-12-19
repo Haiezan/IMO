@@ -1,6 +1,6 @@
-import {serviceSigns} from "./coaches.js?v=20261218-lanes1";
+import {serviceSigns} from "./coaches.js?v=20261219-size1";
 import * as T from "../speed-chase/three.module.min.js";
-import {pairs,curve,onCurve,carPosition,ink,water} from "./plan.js?v=20261218-town1";
+import {pairs,curve,onCurve,carPosition,ink,water} from "./plan.js?v=20261219-size1";
 
 // Orthographic city model. World x/z are the exact planning coordinates.
 export function scene(host,ui,map){
@@ -138,6 +138,7 @@ export function scene(host,ui,map){
     sun.intensity=night?.48:2;sky.intensity=night?.94:1.8;
     for(const train of trains.values())train.visible=false;
     let tracked=false;
+    const size=ui.trainSize/100;
     for(const {a,b,id,i,u} of map.positions(now)){
       const l=s.lines.find(r=>r.id===id);if(!l)continue;
       const dir=s.trains.find(t=>t.line===id&&t.number===i+1)?.direction||1;
@@ -145,7 +146,7 @@ export function scene(host,ui,map){
         // At a platform use the tangent of the incoming span, not a zero-length segment.
         const n=l.stops.length,previous=l.stops.indexOf(a)-dir;
         const from=a===b&&(l.loop||previous>=0&&previous<n)?l.stops[(previous+n)%n]:a;
-        const p=carPosition(s,l,from,b,dir,a===b?1:u,j);
+        const p=carPosition(s,l,from,b,dir,a===b?1:u,j,37*size);
         if(!p)continue;
         const tag=id+":"+i+":"+j,ha=floor(l,p.a),hb=floor(l,p.b);
         if(layer!==2&&ha!==layer&&hb!==layer)continue;
@@ -157,8 +158,9 @@ export function scene(host,ui,map){
           if(!j)block(train,12,6,0,6,3,8,0xffbc47,true);
         }
         train.visible=true;
-        const lateral=lanes.get(id)||0;
-        train.position.set(p.x-Math.sin(p.angle)*lateral,18+32*(ha+(hb-ha)*p.fraction),p.y+Math.cos(p.angle)*lateral);
+        train.scale.setScalar(size);
+        const lateral=lanes.get(id)?Math.max(offset,6*size+1):0;
+        train.position.set(p.x-Math.sin(p.angle)*lateral,13+5*size+32*(ha+(hb-ha)*p.fraction),p.y+Math.cos(p.angle)*lateral);
         train.rotation.y=-p.angle;
         if(follow&&!tracked){center.copy(train.position);tracked=true;}
       }

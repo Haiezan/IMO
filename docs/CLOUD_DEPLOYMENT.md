@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 19 日 · 地铁大亨列车尺寸
+
+家庭站 `/#metro` 版本 `20261219-size1` 只更新 `dist/client/metro/` 下的 `atlas.js`、`coaches.js`、`main.js`、`map.js`、`plan.js`、`scene.js`、`touch.js` 和 `style.css`。入口与样式沿用原地址重新验证。列车尺寸放在本地显示偏好中，不涉及数据库、积分、存档格式或服务重启。见[操作手册](games/metro-city.md)与[验收记录](games/metro-city-tests.md)。
+
+目录 `/opt/mathatlas/releases/metro-size-20261219-01` 保存 `git-commit`、`manifest.json`、`site-change.diff`、`candidate`、`app.before`。在目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 验证静态资源及登录、受保护接口。仅在该版仍在线且核验通过时，将 `verify` 换为 `rollback` 可恢复八个文件，保留用户数据。
+
 ## 2026 年 12 月 19 日 · 地铁大亨新区接入与线路重组
 
 家庭站 `/#metro` 版本 `20261219-corridor1` 更新 `metro_city.py`、`metro_network.py`、`metro_sim.py` 及 `dist/client/metro/` 下的 `direct.js`、`touch.js`、`main.js`、`panels.js`、`style.css`，新增 `reshape.js`。主入口和样式沿用原地址。无表结构、存档格式和积分变更。旧城的下一次开发按新规则选址，已建线路由玩家自行调整。[操作手册](games/metro-city.md)和[验收与长局记录](games/metro-city-tests.md)。

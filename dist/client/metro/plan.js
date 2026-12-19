@@ -151,9 +151,9 @@ export function onCurve(path,t){
 
 // Each car follows the rail, including through previous stations and a loop seam.
 // Cars beyond a terminus emerge progressively from the departure platform.
-export function carPosition(s,l,a,b,direction,u,j){
+export function carPosition(s,l,a,b,direction,u,j,pitch=37){
   const stops=l.stops,n=stops.length;
-  let along=curve(s,l,a,b).length*u-j*37;
+  let along=curve(s,l,a,b).length*u-j*pitch;
   const diff=stops.indexOf(b)-stops.indexOf(a);
   const dir=a===b?direction:diff===1||l.loop&&diff===1-n?1:-1;
   for(let i=0;i<n;i++){

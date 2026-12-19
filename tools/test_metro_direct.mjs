@@ -495,3 +495,49 @@ test("district drafts preserve heights and price the optional interchange",()=>{
   delete d.hubAt;
   assert.equal(q.cost-projectCost(s,d,modes).cost,135);
 });
+
+test("train size follows zoom detail and preserves seat counts and dispatch state",()=>{
+  const s=setup([0,5]),l=s.lines[0];l.cars=2;
+  const t={capacity:16,load:8,seats:seatPlan({capacity:16,destinations:[[1,8]]},2)};
+  const frame={a:0,b:5,i:1,u:.5},before=structuredClone({s,t,frame});
+  for(const depth of [0,1,2])for(const large of [false,true]){
+    const standard=coaches(s,l,frame,t,1,large,depth);
+    for(const size of [.5,.65,1,1.3,1.5]){
+      const result=coaches(s,l,frame,t,1,large,depth,size);
+      assert.equal(result.length,standard.length);
+      result.forEach((p,j)=>{
+        assert.ok(Math.abs(p.hw-size*standard[j].hw)<.001);
+        assert.ok(Math.abs(p.hh-size*standard[j].hh)<.001);
+        assert.equal(hitCoach(result,p,1).j,j);
+        if(depth===2)assert.equal(p.car,t.seats[j]);
+        else assert.equal(p.load,.5);
+      });
+      const pose=carPosition(s,l,0,5,1,.5,1,37*size);
+      assert.ok(Math.abs(pose.x-(250-37*size))<.001);
+    }
+  }
+  assert.deepEqual({s,t,frame},before);
+});
+
+test("resized opposing trains never select adjacent padded target over the car itself",()=>{
+  const s=setup([0,5]),l=s.lines[0],t={capacity:8,seats:[{}]};
+  for(const size of [.5,.65,1,1.5])for(const detail of [0,1,2]){
+    const a=coaches(s,l,{i:0,a:0,b:5,u:.5},t,1,false,detail,size);
+    const b=coaches(s,l,{i:1,a:5,b:0,u:.5},t,1,false,detail,size);
+    separateTrains([a,b],1,railSpacing(1,detail));
+    assert.ok(overlap(a[0],b[0],1)<0);
+    for(const car of [a[0],b[0]]){
+      const edge={x:car.x,y:car.y-Math.sign(car.y)*car.hh*.9};
+      assert.equal(hitCoach([a[0],b[0]],edge,1),car);
+    }
+  }
+});
+
+test("short sections cap enlargement and still allow shrinking a five-car train",()=>{
+  const s=setup([0,1]),l=s.lines[0];l.cars=5;
+  const t={capacity:40,seats:seatPlan({capacity:40,destinations:[]},5)};
+  const pick=k=>coaches(s,l,{a:0,b:1,u:.5,i:0},t,1,false,2,k);
+  assert.equal(pick(.5)[0].cell,pick(1)[0].cell*.5);
+  assert.equal(pick(1)[0].cell,pick(1.5)[0].cell);
+  assert.ok(pick(1.5).every(v=>v.x>v.hw&&v.x+v.hw<100));
+});

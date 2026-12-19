@@ -35,7 +35,7 @@ function berth(distance,clearance){
   return clearance*(1-t)**2;
 }
 
-export function coaches(s,l,frame,train,scale,large,detail=2){
+export function coaches(s,l,frame,train,scale,large,detail=2,size=1){
   const route=rail(s,l),length=route.length*scale;
   if(!length)return [];
   const {a,b,u,i}=frame;
@@ -47,11 +47,11 @@ export function coaches(s,l,frame,train,scale,large,detail=2){
   const section=route.sections[forward?start:end];
   const at=(origin+(a===b?0:dir*section.path.length*u))*scale;
   if(detail<2){
-    const hw=detail?12:6.5,hh=detail?5:3;
+    const hw=(detail?12:6.5)*size,hh=(detail?5:3)*size;
     const center=l.loop?at:Math.min(length,Math.max(0,at+berth(at,hw)-berth(length-at,hw)));
     const p=locate(route,dir,center/scale);
     return [{...p,dir,id:l.id,index:i,field:"count",j:0,color:ink(l.color||l.id),
-      hw,hh,compact:true,load:train.load/train.capacity,berth:{center,pitch:hw*2,route,loop:l.loop}}];
+      hw,hh,compact:true,detail,size,load:train.load/train.capacity,berth:{center,pitch:hw*2,route,loop:l.loop}}];
   }
   const capacity=Math.ceil(train.capacity/l.cars);
   const rows=capacity<=3?1:capacity<=12?2:3;
@@ -61,7 +61,11 @@ export function coaches(s,l,frame,train,scale,large,detail=2){
   const count=l.loop?(l.directions?.filter(d=>d===dir).length||l.count):Math.ceil(l.count/2);
   const available=Math.min(length-2*margin,length*.87/Math.max(1,count));
   const normal=Math.min(15,8.4+scale*2.6);
-  const cell=Math.min(large?Math.min(22,13+scale*3.4):normal,available/(l.cars*units+1));
+  // Shrinking also applies to consist lengths already limited by short track.
+  // Growing must still leave room for the next train on this service.
+  const preferred=large?Math.min(22,13+scale*3.4):normal;
+  const limit=available/(l.cars*units+1);
+  const cell=Math.min(Math.min(preferred,limit)*size,limit);
   const pitch=units*cell,hh=(rows*.5+.37)*cell;
   const tail=pitch*(l.cars-1);
   let center=at;
@@ -236,13 +240,19 @@ export function separateShared(fleet,shared,scale){
 export const spanKey=(a,b)=>Math.min(a,b)+":"+Math.max(a,b);
 
 export function hitCoach(vehicles,p,scale){
-  // Hit-test the rotated body in screen pixels, respecting paint order.
+  // A direct hit wins over the touch padding of a smaller passing car.
+  let closest,best=Infinity;
   for(let i=(vehicles?.length||0)-1;i>=0;i--){
     const v=vehicles[i];
     const dx=(p.x-v.x)*scale,dy=(p.y-v.y)*scale;
     const cos=Math.cos(v.angle),sin=Math.sin(v.angle);
-    if(Math.abs(dx*cos+dy*sin)<=v.hw+3&&Math.abs(dy*cos-dx*sin)<=(v.compact?v.hh+3:Math.max(19,v.hh+3)))return v;
+    const along=Math.abs(dx*cos+dy*sin)-v.hw,across=Math.abs(dy*cos-dx*sin)-v.hh;
+    if(along<=0&&across<=0)return v;
+    if(along>3||across>(v.compact?3:Math.max(3,19-v.hh)))continue;
+    const gap=Math.max(0,along)**2+Math.max(0,across)**2;
+    if(gap<best){best=gap;closest=v;}
   }
+  return closest;
 }
 
 export function drawCoach(c,s,v,scale,portrait){
@@ -250,11 +260,12 @@ export function drawCoach(c,s,v,scale,portrait){
   c.save();c.translate(x,y);c.rotate(angle);c.scale(1/scale,1/scale);
   if(v.compact){
     c.beginPath();roundedRect(c,-hw,-hh,hw*2,hh*2,hh*.84);
-    c.strokeStyle="white";c.lineWidth=2;c.stroke();c.fillStyle="#102f47";c.fill();
+    c.strokeStyle="white";c.lineWidth=2*v.size;c.stroke();c.fillStyle="#102f47";c.fill();
     c.fillStyle="white";c.fillRect(hw-hh,-hh*.55,hh*.6,hh*1.1);
-    if(hw>8){
-      c.fillStyle="#7898ab";c.fillRect(-hw+3,-1.5,hw*2-11,3);
-      c.fillStyle=v.load>=.9?"#ffad64":"#82ecdc";c.fillRect(-hw+3,-1.5,(hw*2-11)*v.load,3);
+    if(v.detail){
+      c.scale(v.size,v.size);
+      c.fillStyle="#7898ab";c.fillRect(-9,-1.5,13,3);
+      c.fillStyle=v.load>=.9?"#ffad64":"#82ecdc";c.fillRect(-9,-1.5,13*v.load,3);
     }
     c.restore();return;
   }
@@ -262,8 +273,8 @@ export function drawCoach(c,s,v,scale,portrait){
   const r=Math.min(hh*.7,cell*.45);
   c.beginPath();
   roundedRect(c,-hw,-hh,hw*2,hh*2,j?r:[r,hh*.85,hh*.85,r]);
-  c.strokeStyle="white";c.lineWidth=3;c.stroke();
-  c.fillStyle=color;c.fill();c.lineWidth=1.25;c.strokeStyle="#12324b";c.stroke();
+  c.strokeStyle="white";c.lineWidth=Math.min(3,.4*cell);c.stroke();
+  c.fillStyle=color;c.fill();c.lineWidth=Math.min(1.25,.19*cell);c.strokeStyle="#12324b";c.stroke();
   if(!j){
     c.beginPath();roundedRect(c,hw-nose,-hh*.64,nose*.78,hh*1.28,[1,r,r,1]);
     c.fillStyle="#12324b";c.fill();

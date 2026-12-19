@@ -350,3 +350,16 @@ body:has(.mc-game){overflow:hidden}
  .mc-cuts{flex-wrap:wrap}
  #park .mc-game .mc-cuts select{min-width:110px}
 }
+
+.mc-train-size{width:min(252px,calc(100vw - 36px));padding:8px;border-bottom:1px solid var(--edge)}
+.mc-train-size label{display:grid;grid-template-columns:1fr auto;align-items:center;font-weight:700;padding:0 6px}
+.mc-train-size output{color:var(--teal);font-variant-numeric:tabular-nums}
+#park .mc-game .mc-train-size input{grid-column:1/-1;width:100%;height:44px;min-width:0;accent-color:var(--teal);margin:0;touch-action:none;cursor:pointer;padding:0}
+.mc-train-size>div{display:flex;gap:4px}
+#park .mc-game .mc-train-size button{flex:1;background:#f2f6f6}
+#park .mc-game .mc-train-size [aria-pressed=true]{background:var(--teal);color:white}
+.mc-atlas-nav:has([aria-expanded=true][data-size-toggle]) .mc-mini{display:none}
+.mc-atlas-nav .mc-mini{margin-inline:auto}
+.mc-stage.view3d .mc-atlas-nav{display:block;top:8px;bottom:auto;z-index:1}
+.mc-stage.view3d .mc-atlas-nav>div{justify-content:flex-end}
+#park .mc-stage.view3d .mc-atlas-nav :is(.mc-mini,[data-m]){display:none}

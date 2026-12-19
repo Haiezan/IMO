@@ -19,10 +19,53 @@ export function camera(size,portrait,extent,zoom,x,y){
 const glyph=path=>`<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`;
 const find=glyph('<circle cx="10" cy="10" r="6.8"/><path d="M15 15l6 6"/>');
 const fold=glyph('<path d="M3 5l6-2 6 3 6-2v15l-6 2-6-3-6 2ZM9 3v15M15 6v15"/>');
+const train=glyph('<rect x="4" y="3" width="16" height="15" rx="4"/><path d="M4 11h16M12 4v7M8 14h.2M16 14h.2M8 18l-3 3m11-3 3 3"/>');
 export const navigatorMarkup=`<div class="mc-atlas-nav">
   <svg class="mc-mini" role="img" aria-label="全城小地图，点按或拖动定位" hidden></svg>
-  <div><button data-m="locate" aria-label="查找站点和线路">${find}查找</button>
+  <section class="mc-train-size" hidden>
+    <label>列车大小 <output></output><input type="range" min="50" max="150" step="5" aria-label="列车大小"></label>
+    <div><button data-size="65">紧凑</button><button data-size="100">默认</button><button data-size="130">放大</button></div>
+  </section>
+  <div><button type="button" aria-label="调整列车大小" aria-expanded="false" data-size-toggle>${train}车身</button>
+  <button data-m="locate" aria-label="查找站点和线路">${find}查找</button>
   <button data-m="mini" aria-label="切换小地图">${fold}</button></div></div>`;
+
+// Keep a native range control alive across simulation snapshots. The size is
+// a local view preference, never an input to the simulation or city save.
+export function trainSizeControl(root,ui,persist){
+  const toggle=root.querySelector("[data-size-toggle]");
+  const panel=root.querySelector(".mc-train-size");
+  const range=panel.querySelector("input"),output=panel.querySelector("output");
+  const presets=panel.querySelectorAll("[data-size]");
+  function update(value){
+    range.value=value;
+    ui.trainSize=range.valueAsNumber;
+    output.value=ui.trainSize+"%";
+    range.setAttribute("aria-valuetext",output.value);
+    for(const b of presets)b.setAttribute("aria-pressed",String(+b.dataset.size===ui.trainSize));
+  }
+  function open(show){
+    ui.sizing=show;panel.hidden=!show;
+    toggle.setAttribute("aria-expanded",String(show));
+  }
+  update(ui.trainSize);
+  toggle.onclick=()=>open(panel.hidden);
+  range.oninput=()=>update(range.value);
+  range.onchange=()=>persist(ui.trainSize);
+  for(const b of presets)b.onclick=()=>{update(b.dataset.size);persist(ui.trainSize);};
+  // Let neighboring buttons receive their click before the toolbar collapses.
+  root.addEventListener("click",e=>{
+    if(ui.sizing&&!panel.contains(e.target)&&!toggle.contains(e.target))open(false);
+  });
+  root.onpointerdown=e=>{
+    if(ui.sizing&&e.target.matches("canvas"))open(false);
+  };
+  root.onkeydown=e=>{
+    if(e.key==="Escape"&&ui.sizing){
+      open(false);toggle.focus();e.stopPropagation();
+    }
+  };
+}
 
 export function navigation(canvas,ui){
   const panel=canvas.parentElement.querySelector(".mc-atlas-nav");

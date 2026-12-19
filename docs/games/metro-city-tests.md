@@ -1,5 +1,13 @@
 # 地铁大亨 · 验收与性能记录
 
+## 2026-12-19 · 运行中调节列车大小
+
+版本 `20261219-size1`。地铁脚本通过 `node --check`，`node --test tools/test_metro_direct.mjs tools/test_metro_sound.mjs` 通过 44 项，`python -B -m unittest test_metro` 通过 39 项。新增测试覆盖三档地图细节、载客图层、50%～150% 车身与座位尺寸、三维车距、缩小后会车点选及短线五节编组上限。游戏乐园空闲绘制与恢复检查通过。
+
+正式站副本叠加八个候选静态文件，在临时库运行 `python -B tools/check_metro.py` 和 `--channel webkit`。覆盖桌面、平板横竖屏和手机视口。拖动滑杆后刷新并继续存档，核对尺寸恢复。正常运营期间点「紧凑」后确认时钟保持运行，在 65% 下分别点选会车列车。Chrome 另测进入三维视图、切至 130%、返回平面视图和恢复默认。
+
+在广州 124 个街区的独立存档副本上，用 WebKit 触摸视口点按滑杆两端，分别得到 50% 和 150%。收起面板后小地图恢复可见，查找 8 号线后仍可切换至紧凑显示。使用 Windows 上的 Playwright，未在实体 iPad 上验收。
+
 ## 2026-12-19 · 新区接入、线路合并与拆分
 
 版本 `20261219-corridor1`。全部地铁脚本通过 `node --check`，`node --test tools/test_metro_direct.mjs tools/test_metro_sound.mjs` 通过 41 项，`python -B -m unittest test_metro` 通过 39 项，`python -B tools/check_park_ui.py` 空闲绘制和恢复检查通过。

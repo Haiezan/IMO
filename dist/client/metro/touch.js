@@ -1,4 +1,4 @@
-import {hitCoach} from "./coaches.js?v=20261219-atlas1";
+import {hitCoach} from "./coaches.js?v=20261219-size1";
 import {distance} from "./plan.js?v=20261218-seat1";
 import {aim,begin,hitTrack} from "./direct.js?v=20261219-corridor1";
 
