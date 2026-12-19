@@ -1,5 +1,17 @@
 # 地铁大亨 · 验收与性能记录
 
+## 2026-12-19 · 应急调度
+
+`20261219-response1` 使用独立测试库，预览库不参与验收。地铁脚本通过 `node --check`。本地及云端候选程序运行 `python -B -m unittest test_metro` 均通过 42 项。覆盖 8× 下事件起始时截停多余模拟步、降至 1×、故障停车和替班、资金不足、无备用车、重复请求、维修中读档、恢复及拆线释放、封站不停靠和乘客守恒。`node --test tools/test_metro_direct.mjs tools/test_metro_sound.mjs` 通过 44 项。`python -B tools/check_park_ui.py` 检查空闲绘制与恢复通过。
+
+正式站副本叠加全部 14 个候选文件后，`python -B tools/check_metro.py` 和 `--channel webkit` 通过。两端检查 1366×820、1024×768、768×1024、390×844，覆盖调节车身、定位、改线、经营扩张、读档、环线与换向。WebKit 另覆盖没有 `roundRect` 时的两种背景绘制路径。
+
+在正式站程序副本叠加候选文件，用 `python -B tools/check_metro_incidents.py` 与 `--channel webkit` 测试。两个浏览器均通过 768×1024 调度和读档、390×844 封站和重开、1024×768 快进预告与降速，运行中派车后继续以 1× 运营。Chrome 还检查了从三维视图点提醒返回地图。测试使用独立城市，两列车分别在第 19 和 20 秒通过同一关闭站点。Chrome 实际收到封站音频，监听到一次播放并自然结束。
+
+候选程序另做 18 城批量检查。按 `CITIES` 顺序使用种子 11 至 28，新建经营城市，初始 `[0,2,1,3]` 双向环线配 2 列车。每城运行 240 步，按 60 秒间隔交替触发列车故障和封站，事件开始后执行 JSON 往返并重建寻路，故障时派车并加急。累计 4320 步、36 次故障和 36 次封站。逐步核对生成数等于候车、乘车、送达与放弃之和，核对接班占用与事件结束后的库存，全部通过。
+
+`python -B tools/check_metro_sound.py` 在 Chrome 中检查 11 段教学、10 段报站或提醒和 9 段音效样本。此机 Playwright WebKit 不支持 Web Audio，仅验证文字、控件与模拟通过记录。未在实体 iPad 验证声音。
+
 ## 2026-12-19 · 运行中调节列车大小
 
 版本 `20261219-size1`。地铁脚本通过 `node --check`，`node --test tools/test_metro_direct.mjs tools/test_metro_sound.mjs` 通过 44 项，`python -B -m unittest test_metro` 通过 39 项。新增测试覆盖三档地图细节、载客图层、50%～150% 车身与座位尺寸、三维车距、缩小后会车点选及短线五节编组上限。游戏乐园空闲绘制与恢复检查通过。

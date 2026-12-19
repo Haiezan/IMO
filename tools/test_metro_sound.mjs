@@ -132,6 +132,15 @@ test("one speech owner across multiple trains, clock ticks, lessons and deselect
   assert.equal(calls.at(-1),"星湖中心，到了，可换乘1号线");
   sound.unfollow();
   assert.ok(!active);
+  const passing={...s,t:22,event:{name:"车站关闭",stop:1,passed:21}};
+  sound.update({...s,t:19},passing,"clock",{frames:[],unlocked:[]},false,1,null);
+  assert.equal(calls.at(-1),"本站临时关闭，列车将不停车通过。");
+  const total=calls.length;
+  sound.update(passing,{...passing,t:23},"clock",{frames:[],unlocked:[]},false,1,null);
+  sound.unfollow();
+  assert.ok(active);
+  narration.stop();
+  assert.equal(calls.length,total);
   prefs.broadcast=false;
   sound.follow(s,"1-1",true);
   assert.ok(!active);

@@ -1,4 +1,4 @@
-import {announcement} from "./announcements.js?v=20261218-pa1";
+import {announcement} from "./announcements.js?v=20261219-response1";
 import {quote,accessLabel} from "./reshape.js?v=20261219-corridor1";
 import {ink,colors,names} from "./plan.js?v=20261218-town1";
 import {symbol,legend} from "./icons.js?v=20261218-seat1";
@@ -198,6 +198,7 @@ export function inspector(ui){
     const call=announcement(s,t);
     if(t)return `<h3>${t.line} 号线 · 第 ${t.number} 列车</h3>
       <p>${call?escape(call.text)+" · "+t.status:"暂停服务"}</p>
+      ${s.event?.name==="列车故障"&&s.event.line===t.line&&t.number===1?button("incident",s.event.relief?"备用车接班中":"查看故障 · 应急调度","row"):""}
       ${call&&ui.broadcast?button("reannounce","重听报站","row"):""}
       ${call?trainControls(s,t):""}
       <h2>车上 ${t.load} / ${t.capacity} 人</h2>
@@ -210,6 +211,7 @@ export function inspector(ui){
     return `<h3>${symbol(p.kind)} ${p.name}</h3><small>${names[p.kind]||"自建站"} · ${p.hub?"换乘站":p.built?"普通站":"待建站"}</small>
       <p>片区人口 ${p.residents??9000} · 平均已等 ${i.delay[a]} 秒 · 换乘中 ${i.changing[a]} 人</p><h2>${n} / ${p.cap} 人</h2><p>${p.jam>28?"交通瘫痪":n>=p.cap?"严重拥堵":n>=p.cap*.75?"拥挤":n>=p.cap*.5?"繁忙":"正常"} · ${list.map(l=>l.id+" 号线").join(" / ")||"暂无线路"}</p>
       ${n?"<h3>候车乘客目的站</h3>"+breakdown(s,waitingFor(s,a)):"<p>当前无人候车</p>"}
+      ${s.event?.name==="车站关闭"&&s.event.stop===a?button("incident","临时关闭 · 查看应急调度","row danger"):""}
       ${s.development?.plan&&s.growth.latest===a?button("access",accessLabel(s)+" · 预览","row primary"):""}
       ${button("from","从这里画线","row primary")}
       ${s.mode!=="extreme"?list.map(l=>button("organize:"+l.id,l.id+" 号线 · 改线","row")).join(""):""}

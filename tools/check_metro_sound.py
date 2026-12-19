@@ -28,7 +28,7 @@ OBSERVE = """()=>{
 
 RENDER = """async exportSample=>{
   const {instruments}=await import('/metro/score.js?v=20261218-sound1');
-  const {lessons}=await import('/metro/audio.js?v=20261218-turn1');
+  const {lessons}=await import('/metro/audio.js?v=20261219-response1');
   const sr=24000;
   const ctx=new OfflineAudioContext(1,18*sr,sr);
   const band=instruments(ctx,{music:ctx.destination,ambience:ctx.destination,effects:ctx.destination});
@@ -46,12 +46,12 @@ RENDER = """async exportSample=>{
     return p;
   }
   const voices=lessons.map(([a,d])=>peak(pcm.subarray(Math.floor(a*sr),Math.floor((a+d)*sr))));
-  const {stationAudio,reminders}=await import('/metro/announcements.js?v=20261218-pa1');
+  const {stationAudio,reminders}=await import('/metro/announcements.js?v=20261219-response1');
   const build=stationAudio(ctx);
   const clips=await Promise.all([
     {name:"星湖中心",arrived:false,transfers:[2]},
     {name:"珠江新城",arrived:true,transfers:[3,5]},
-    ...reminders,{name:"新站23",transfers:[12]},{name:"青松医院",transfers:[]}
+    ...reminders,{closure:true},{name:"新站23",transfers:[12]},{name:"青松医院",transfers:[]}
   ].map(build));
   const calls=clips.map(clip=>peak(clip.getChannelData(0)));
   const out=(await ctx.startRendering()).getChannelData(0);
@@ -70,7 +70,7 @@ RENDER = """async exportSample=>{
 
 # Keep the browser's real decoder and sources. Advance only the game's audio clock.
 DISPATCH = """async ()=>{
-  const {soundscape}=await import('/metro/audio.js?v=20261218-turn1');
+  const {soundscape}=await import('/metro/audio.js?v=20261219-response1');
   const Real=window.AudioContext,interval=window.setInterval;
   const prefs={level:80,voice:true,broadcast:true,reminders:true};
   const s={places:[{name:'青松家园'},{name:'星湖中心',hub:true},{name:'珠江新城'}],
@@ -203,7 +203,7 @@ def check(browser, base, token, args):
         result=page.evaluate(RENDER,bool(args.output))
         pcm=result.pop("pcm")
         demo=result.pop("demo")
-        assert min(result["calls"])>.05 and len(result["calls"])==9, result
+        assert min(result["calls"])>.05 and len(result["calls"])==10, result
         if args.output:
             with wave.open(str(args.output/"announcements.wav"),"wb") as w:
                 w.setparams((1,2,24000,0,"NONE","NONE"))
@@ -214,7 +214,7 @@ def check(browser, base, token, args):
         assert len(result["voices"])==11 and min(result["voices"])>.05, result
         assert min(result["effects"])>.01 and result["peak"]<1, result
         assert not errors, errors
-        print(args.channel, "11 lessons, 9 announcements, 9 cue samples, switch persistence and replay OK",result["effects"])
+        print(args.channel, "11 lessons, 10 announcements, 9 cue samples, switch persistence and replay OK",result["effects"])
     finally:
         context.close()
 

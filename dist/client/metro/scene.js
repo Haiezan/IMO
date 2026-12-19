@@ -111,6 +111,12 @@ export function scene(host,ui,map){
       for(const a of l.stops){
         if(layer!==2&&floor(l,a)!==layer)continue;
         const p=s.places[a],y=9+32*floor(l,a);
+        if(s.event?.name==="车站关闭"&&a===s.event.stop){
+          block(group,p.x,y,p.y,28,10,25,0x828891,true);
+          block(group,p.x,y+11,p.y,21,15,20,0xc52543,true);
+          block(group,p.x,y+19,p.y,15,2,4,0xffffff,true);
+          continue;
+        }
         block(group,p.x,y,p.y,28,10,25,color,true);
         block(group,p.x,y+6,p.y,22,4,19,0xffffff,true);
         if(p.hub)block(group,p.x,y+13,p.y,9,15,9,0xffb22d,true);
@@ -131,7 +137,7 @@ export function scene(host,ui,map){
       services=new Map(s.lines.map(l=>[l.id,serviceSigns(l,active)]));
       serviceKey=Array.from(services.values()).join("/");
     }
-    const key=[s.version,s.places.length,layer,ghost,serviceKey].join(":");
+    const key=[s.version,s.places.length,s.event?.name==="车站关闭"?s.event.stop:"",layer,ghost,serviceKey].join(":");
     if(stamp!==key){stamp=key;rebuild(s,services);}
     const night=ui.theme===2||(!ui.theme&&s.info.date[2]==="夜间");
     renderer.setClearColor(night?0x122848:0xe1eff3);
@@ -155,9 +161,17 @@ export function scene(host,ui,map){
           train=new T.Group();moving.add(train);trains.set(tag,train);
           block(train,0,0,0,30,10,11,0xffffff,true);
           block(train,0,1,0,24,5,12,0x234661);
-          if(!j)block(train,12,6,0,6,3,8,0xffbc47,true);
+          if(!j){
+            block(train,12,6,0,6,3,8,0xffbc47,true);
+            train.userData.beacon=block(train,0,10,0,9,9,9,0xffd21e,true);
+          }
         }
         train.visible=true;
+        if(!j){
+          const lamp=train.userData.beacon;
+          lamp.visible=!i&&s.event?.name==="列车故障"&&id===s.event.line&&!s.event.relief;
+          if(lamp.visible)lamp.scale.y=ui.reduce?9:9+5*Math.sin(now/250);
+        }
         train.scale.setScalar(size);
         const lateral=lanes.get(id)?Math.max(offset,6*size+1):0;
         train.position.set(p.x-Math.sin(p.angle)*lateral,13+5*size+32*(ha+(hb-ha)*p.fraction),p.y+Math.cos(p.angle)*lateral);

@@ -53,6 +53,7 @@ CITIES = {
 TYPES = ["家园", "中心", "学校", "商场", "公园", "火车站", "医院", "工厂", "体育场", "景区", "机场"]
 PREFIX = "青松星湖南湾东港云杉金桂白沙玉兰新城海棠紫竹"
 GROW = {0: "新住宅落成", 2: "学校开学", 3: "商场开业", 10: "机场启用"}
+MAJOR_EVENTS = {"列车故障","车站关闭","线路维修","临时停运","暴雨限速"}
 EVENTS = ["体育赛事", "演唱会", "节假日", "暴雨限速", "列车故障", "车站关闭", "线路维修", "人口增长", "火车站扩建"]
 ANCHORS = [(210, 285), (714, 235), (395, 165), (606, 450), (320, 485), (840, 380),
            (116, 440), (595, 106), (415, 334), (750, 537), (883, 123)]
@@ -455,6 +456,11 @@ def develop(s):
         if s["mode"]=="daily":
             # A daily event must not depend on line count or edit order.
             k,name,line,stop=None,("演唱会","节假日","暴雨限速")[(s["seed"]+t//60)%3],None,0
+        if not line and name in MAJOR_EVENTS and s["mode"]!="daily":
+            name = "节假日"
+        if name in ("体育赛事","演唱会","火车站扩建"):
+            kind = 5 if name=="火车站扩建" else 8
+            stop = next((i for i,p in enumerate(s["places"]) if p["kind"]==kind),stop)
         s["notice"] = dict(name=name, kind=k, stop=stop, line=line["id"] if line else 1, until=t+38)
     if s["notice"] and t >= s["nextEvent"]:
         e = s["event"] = s["notice"]
@@ -464,6 +470,7 @@ def develop(s):
             anchor=rng.choice(anchors) if anchors else None
             k=3 if anchor and anchor["hub"] else e["kind"]
             if add_place(s,rng,k,(anchor["x"]+128,anchor["y"]+68) if anchor and anchor["x"]<770 and anchor["y"]<470 else None):
+                e["stop"] = len(s["places"])-1
                 s["timeline"].append([t,s["places"][-1]["name"]])
                 s["timeline"]=s["timeline"][-20:]
             s["rate"] += 3

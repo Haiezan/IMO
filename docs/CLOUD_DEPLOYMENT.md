@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 19 日 · 地铁大亨应急调度
+
+家庭站 `/#metro` 版本 `20261219-response1`。更新 `metro.py`、`metro_city.py`、`metro_network.py`、`metro_ops.py`、`metro_sim.py`，以及 `dist/client/metro/` 内的 `main.js`、`style.css`、`map.js`、`scene.js`、`audio.js`、`announcements.js`、`panels.js`。新增 `incidents.js` 与 `closure-zh.mp3`。事件随原存档保存，无需迁表或更改积分。主入口和样式沿用原地址重新验证。[操作方式](games/metro-city.md)与[测试记录](games/metro-city-tests.md)。
+
+目录 `/opt/mathatlas/releases/metro-incident-20261219-01` 保留 `git-commit`、`manifest.json`、`site-change.diff`、`app.before`、`candidate` 及停服后的数据库和画室备份。目录内运行 `/opt/mathatlas/venv/bin/python -B release.py verify` 检查程序摘要、服务、接口、数据库与隔离库测试。仅当仍在运行此版且核验通过时，将 `verify` 换成 `rollback`，空闲检查并备份后恢复原 12 个文件、移除两项新增资源，保留最新用户数据。旧版不提供应急操作，故障按已保存的到期时刻解除。
+
 ## 2026 年 12 月 19 日 · 地铁大亨列车尺寸
 
 家庭站 `/#metro` 版本 `20261219-size1` 只更新 `dist/client/metro/` 下的 `atlas.js`、`coaches.js`、`main.js`、`map.js`、`plan.js`、`scene.js`、`touch.js` 和 `style.css`。入口与样式沿用原地址重新验证。列车尺寸放在本地显示偏好中，不涉及数据库、积分、存档格式或服务重启。见[操作手册](games/metro-city.md)与[验收记录](games/metro-city-tests.md)。

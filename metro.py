@@ -134,6 +134,7 @@ def command(db, uid, grade, d, allowed):
     now = time.time()
     day = datetime.fromtimestamp(now, game_time.ZONE).date().isoformat()
     speed, fraction, frames = 0, 0, []
+    slowed = False
     if action in ("new", "load"):
         require(allowed(), "请先完成今天的入园任务。")
         game_time.visit(db, uid, grade, "metro")
@@ -178,11 +179,17 @@ def command(db, uid, grade, d, allowed):
             fraction=round(fraction,6)
             routes = None
             for _ in range(int(steps)):
+                prior=s["event"]
                 routes = tick(s, routes)
                 frames.append(frame(s))
-                warning = s["notice"] and s["nextEvent"]-s["t"]==15
-                if s["mode"]=="business" and warning:
-                    warning = s["notice"]["name"] in ("列车故障","车站关闭","线路维修")
+                incident=s["event"]
+                if not s["end"] and incident and incident is not prior and incident["name"] in city.MAJOR_EVENTS:
+                    slowed=speed>1 or row[4]>1
+                    speed=min(speed,1)
+                    fraction=0
+                    break
+                warning = (s["notice"] and s["nextEvent"]-s["t"]==15 and
+                           s["notice"]["name"] not in city.MAJOR_EVENTS and s["mode"]!="business")
                 briefing = s["mode"]!="daily" and (warning or s["t"]==60)
                 if s["end"] or briefing or (s["mode"]=="tutorial" and s["lesson"]==3 and not s.get("seenTrain")):
                     s["seenTrain"]=True
@@ -196,6 +203,7 @@ def command(db, uid, grade, d, allowed):
         game_time.pulse(db, uid, client, source=(grade, "metro"))
     result = view(s)
     result["speed"]=speed
+    result["slowed"]=slowed
     result["badges"]=medals(db,uid)
     if s["lines"]:
         result["questions"]=[q for q,_ in ops.questions(s,network)]

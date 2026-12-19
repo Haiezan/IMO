@@ -2,7 +2,7 @@
 from collections import Counter
 from metro_ops import MODES
 from metro_city import calendar, develop, growth_status, settle_business
-from metro_network import Routes, move, capacity, service, ticket, access_plan
+from metro_network import Routes, move, capacity, service, ticket, access_plan, available_fleet, REPAIR_COST
 
 
 def network(s):
@@ -173,8 +173,34 @@ def destinations(riders):
     return [[stop, n] for stop, n in counts.most_common()]
 
 
+def incident_status(s):
+    e = s["event"] or s["notice"]
+    if not e:
+        return None
+    active=bool(s["event"])
+    remaining=(e["until"] if active else s["nextEvent"])-s["t"]
+    line=next((l for l in s["lines"] if l["id"]==e["line"]),None)
+    stop=e["stop"]
+    waiting=aboard=0
+    if e["name"]=="车站关闭":
+        # Count a ticket once even if both its next transfer and final station
+        # are affected. Riders and platform queues are mutually exclusive.
+        waiting=sum(g[2] for g in s["wait"] if stop in (g[0],g[1]))
+        aboard=sum(g[2] for l in s["lines"] for tr in l["trains"]
+                   for g in tr["riders"] if stop in (g[1],g[10]))
+    elif line and e["name"] in ("列车故障","临时停运","暴雨限速","线路维修"):
+        trains=line["trains"][:1] if e["name"]=="列车故障" else line["trains"]
+        aboard=sum(g[2] for tr in trains for g in tr["riders"])
+        stops=set(service(s,line))
+        waiting=sum(g[2] for g in s["wait"] if g[0] in stops)
+    return dict(active=active,remaining=max(0,remaining),waiting=waiting,aboard=aboard,
+                repairCost=REPAIR_COST,affected=waiting+aboard)
+
+
 def view(s):
     result = {k:v for k,v in s.items() if k not in ("wait","lines","undo","redo")}
+    result["incident"]=incident_status(s)
+    result["fleet"]=available_fleet(s)
     result["lines"] = [{k:v for k,v in line.items() if k != "trains"} for line in s["lines"]]
     result["trains"]=[dict(line=l["id"],number=j+1,at=tr["at"],to=tr["to"],direction=tr["direction"],turn=tr.get("turn",False),
                            load=sum(g[2] for g in tr["riders"]),capacity=capacity(l),

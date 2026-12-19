@@ -64,6 +64,11 @@ def modify(s, d, network):
         s.clear()
         s.update(prior)
         return
+    if action in ("relief","repair"):
+        network.respond(s,d)
+        s.pop("undo",None)
+        s.pop("redo",None)
+        return
     if action=="study":
         q=integer(d.get("question"),0,3)
         require(s["lines"] and q not in s["quizzes"],"请先建线，每题每城完成一次。")
@@ -105,6 +110,8 @@ def modify(s, d, network):
         require(not any(wet(s,p["x"],p["y"]) for p in s["places"]),"请绕开站点。")
     elif action=="event":
         require(s["mode"]=="sandbox" and d.get("event") in EVENTS, "请在自由模式选择活动。")
+        require(not s["event"] and not s["notice"],"请等待本次事件结束。")
+        require(s["lines"] or d["event"] not in ("列车故障","车站关闭","暴雨限速","线路维修"),"请先建线。")
         s.update(events=True,nextEvent=s["t"]+16,forced=d["event"],notice=None)
     else:
         require(action!="remove" or s["mode"]!="extreme","极限模式不能拆线。")

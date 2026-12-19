@@ -534,6 +534,44 @@ class Account(unittest.TestCase):
         with self.assertRaises(Rule):
             self.command("load")
 
+    def test_incident_speed_and_interventions_survive_reload(self):
+        now=1800000000
+        with patch("time.time",return_value=now):
+            self.command("new",mode="business",city="广州")
+            self.command("line",stops=[0,2,1,3],count=2,loop=True)
+            state=json.loads(self.db.execute("SELECT state FROM metro_cities").fetchone()[0])
+            state.update(nextEvent=16,forced="列车故障",events=True)
+            with self.db:
+                self.db.execute("UPDATE metro_cities SET state=?",(json.dumps(state),))
+            self.command("clock",speed=8)
+        with patch("time.time",return_value=now+1):
+            notice=self.command("clock",speed=8)["city"]
+            self.assertEqual((notice["incident"]["remaining"],notice["speed"]),(8,8))
+        with patch("time.time",return_value=now+3):
+            fault=self.command("clock",speed=8)["city"]
+            self.assertEqual((fault["t"],fault["speed"],fault["slowed"]),(16,1,True))
+            target=dict(line=fault["event"]["line"],until=fault["event"]["until"])
+            relief=self.command("relief",**target)["city"]
+            self.assertEqual(relief["fleet"],fault["fleet"]-1)
+            self.assertEqual(relief["trains"],fault["trains"])
+            with self.assertRaises(Rule):
+                self.command("relief",**target)
+            fixed=self.command("repair",**target)["city"]
+            self.assertEqual(fixed["cash"],fault["cash"]-90)
+            self.assertEqual(fixed["incident"]["remaining"],8)
+            for end in (target["until"],fixed["event"]["until"]):
+                with self.assertRaises(Rule):
+                    self.command("repair",line=1,until=end)
+            saved=self.command("load")["city"]
+            for key in ("event","incident","fleet","cash","trains"):
+                self.assertEqual(saved[key],fixed[key])
+            self.command("clock",speed=8)
+        for i in (4,5):
+            with patch("time.time",return_value=now+i):
+                recovered=self.command("clock",speed=8)["city"]
+                self.assertIsNone(recovered["event"])
+                self.assertEqual(recovered["fleet"],fault["fleet"])
+
     def test_business_autosave_across_days_and_resume(self):
         now=1800000000
         with patch("time.time",return_value=now):
@@ -696,6 +734,54 @@ class Traffic(unittest.TestCase):
     def headways(line,cycle,sign):
         phase=sorted(cycle.position(tr,sign) for tr in line["trains"] if tr["direction"]==sign)
         return [b-a for a,b in zip(phase,phase[1:]+[phase[0]+cycle.length])]
+
+    def incident_city(self,name):
+        s=city.new_city(dict(mode="business",city="广州"),11)
+        net.edit(s,dict(action="line",stops=[0,2,1,3],loop=True,count=2,directions=[1,-1]))
+        for _ in range(15):
+            sim.tick(s)
+        s["event"]=dict(name=name,line=1,stop=1,until=38,kind=None)
+        return s
+
+    def test_relief_restarts_existing_train_and_reserves_fleet(self):
+        s=self.incident_city("列车故障")
+        pos=sim.frame(s)[0]
+        sim.tick(s)
+        self.assertEqual(sim.frame(s)[0],pos)
+        s.update(fleet=0,cash=89)
+        for action in ("relief","repair"):
+            with self.assertRaises(Rule):
+                net.respond(s,dict(action=action,line=1,until=38))
+        self.assertEqual(s["cash"],89)
+        s.update(fleet=1,cash=500)
+        net.respond(s,dict(action="relief",line=1,until=38))
+        self.assertEqual(net.available_fleet(s),0)
+        sim.tick(s)
+        self.assertNotEqual(sim.frame(s)[0],pos)
+        net.edit(s,dict(action="remove",id=1))
+        self.assertIsNone(s["event"])
+        self.assertEqual(net.available_fleet(s),3)
+
+    def test_closed_station_passengers_and_reopening(self):
+        s=self.incident_city("车站关闭")
+        tr=s["lines"][0]["trains"][0]
+        rider=tr["riders"][0]
+        self.assertEqual((rider[1],rider[10]),(1,1))
+        info=sim.incident_status(s)
+        self.assertEqual(info["waiting"],sum(g[2] for g in s["wait"] if 1 in g[:2]))
+        self.assertEqual(info["aboard"],sum(g[2] for t in s["lines"][0]["trains"]
+                                           for g in t["riders"] if 1 in (g[1],g[10])))
+        for _ in range(tr["left"]):
+            sim.tick(s)
+        self.assertEqual(s["event"]["passed"],s["t"])
+        self.assertEqual(tr["at"],1)
+        self.assertNotEqual(tr["to"],1)
+        self.assertIn(rider,tr["riders"])
+        while s["t"]<38:
+            sim.tick(s)
+        self.assertFalse(net.closed(s,1))
+        self.assertIsNone(sim.incident_status(s))
+        self.assertEqual(s["generated"],s["delivered"]+s["lost"]+sum(g[2] for g in s["wait"])+sum(f[5] for f in sim.frame(s)))
 
     def test_loop_rebalances_after_breakdown_in_each_direction(self):
         for plan in ([1]*4,[-1]*5,[1]*10,[1,-1]*3):

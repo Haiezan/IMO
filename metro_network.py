@@ -28,6 +28,33 @@ def service(s, line):
     return ids
 
 
+REPAIR_COST = 90
+
+
+def available_fleet(s):
+    # The spare substitutes for the disabled motor unit in its existing slot.
+    # A lease lives only on the event, including across saves and rollback.
+    return s["fleet"]-int(bool((s.get("event") or {}).get("relief")) and s["mode"]!="sandbox")
+
+
+def respond(s,d):
+    e = s["event"]
+    require(e and e["name"]=="列车故障" and e["line"]==d.get("line") and
+            e["until"]==d.get("until") and e["until"]>s["t"], "故障状态已变化，请查看最新调度信息。")
+    find_line(s,e["line"])
+    if d["action"]=="relief":
+        require(not e.get("relief"),"备用列车已接班。")
+        require(s["mode"]=="sandbox" or available_fleet(s)>0,"暂无空闲列车，可先从其他线路回收。")
+        e["relief"] = True
+    else:
+        left=e["until"]-s["t"]
+        require(not e.get("expedited") and left>1,"已加急或即将修复。")
+        pay(s,REPAIR_COST)
+        e["expedited"]=True
+        e["until"]=s["t"]+ceil(left/3)
+    s["version"]+=1
+
+
 def pay(s, cost, **resources):
     if s["mode"] != "sandbox":
         require(s["cash"] >= cost, "资金不足，请缩短线路或等待补贴。")
@@ -261,14 +288,14 @@ def build_line(s, d):
                 cost += 45 if 17 in s["research"] else 80 if 7 in s["research"] else 175
     extra = line["count"]-(old["count"] if old else 0)
     if (s["mode"]=="challenge" and s["level"]==8 and not s.get("legacy")) or s["mode"]=="extreme":
-        maximum = 5 if s["mode"]=="challenge" else sum(l["count"] for l in s["lines"])+s["fleet"]
+        maximum = 5 if s["mode"]=="challenge" else sum(l["count"] for l in s["lines"])+available_fleet(s)
         require(sum(l["count"] for l in s["lines"])+extra<=maximum,"本局列车额度不足。")
     cars = (line["cars"]-1)*line["count"]-((old["cars"]-1)*old["count"] if old else 0)
     tech = line["speed"]-(old["speed"] if old else 1)
     cost += max(0, extra)*(80 if 9 in s["research"] else 115) + max(0, cars)*35 + max(0, tech)*95
     cost += 100 if line["express"] and not (old and old["express"]) else 0
     # Fleet is a pool of prepaid vehicles. Extra trains are purchased when the pool is empty.
-    cost += max(0, extra-s["fleet"])*120
+    cost += max(0, extra-available_fleet(s))*120
     # Timetable and dispatch changes leave trains on the same track.
     resize = old and all(old[key] == line[key] for key in
         ("mode", "stops", "heights", "loop", "express", "speed"))
@@ -290,7 +317,7 @@ def build_line(s, d):
         plan = plan[:line["count"]]
     require(len(plan)==line["count"], "方向设置与列车数不符。")
     line["directions"] = plan.copy()
-    pay(s, cost, bridges=bridges, cars=cars, tech=tech, fleet=min(extra, s["fleet"]))
+    pay(s, cost, bridges=bridges, cars=cars, tech=tech, fleet=min(extra, available_fleet(s)))
     if old:
         if s["mode"]!="sandbox":
             # A retained bridge requires the same pair, mode and elevation.
@@ -399,8 +426,8 @@ def reshape(s,d):
         hubs = [a for a in seams if not s["places"][a]["hub"]]
         cars = extra*(first["cars"]-1)
         cost = len(hubs)*(85 if 12 in s["research"] else 135)+100*first["express"]
-        cost += extra*((80 if 9 in s["research"] else 115)+120*(s["fleet"]==0))+35*cars
-        pay(s,cost,cars=cars,fleet=min(extra,s["fleet"]))
+        cost += extra*((80 if 9 in s["research"] else 115)+120*(available_fleet(s)==0))+35*cars
+        pay(s,cost,cars=cars,fleet=min(extra,available_fleet(s)))
         evacuate(s,first)
         s["lines"][s["lines"].index(first)] = line
         s["lines"].append(new)
@@ -429,6 +456,12 @@ def edit(s, d):
         line = find_line(s, d.get("id"))
         evacuate(s, line)
         s["lines"].remove(line)
+        for key in ("event","notice"):
+            e=s[key]
+            if e and e["line"]==line["id"] and e["name"] in ("列车故障","暴雨限速","临时停运","线路维修"):
+                if key=="notice":
+                    s["nextEvent"]+=60
+                s[key]=None
         if s["mode"]!="sandbox":
             s["fleet"] += line["count"]
             s["cars"] += (line["cars"]-1)*line["count"]
@@ -721,7 +754,7 @@ def dispatch(s, line, routes):
     trains, stops = line["trains"], line["stops"]
     plan = directions(line)
     e = s["event"] or {}
-    broken = 0 if e.get("name")=="列车故障" and e["line"]==line["id"] else None
+    broken = 0 if e.get("name")=="列车故障" and e["line"]==line["id"] and not e.get("relief") else None
     groups = {1:[], -1:[]}
     cycles = routes.cycles[line["id"]]
     for i,tr in enumerate(trains):
@@ -774,6 +807,9 @@ def move(s, routes):
                 if tr["left"]:
                     continue
                 tr["at"] = tr["to"]
+                if closed(s,tr["at"]):
+                    # The client may receive several simulation steps together.
+                    s["event"]["passed"]=s["t"]
                 if tr["at"] in routes.served[line["id"]] and not closed(s, tr["at"]):
                     arrive(s, line, tr)
                     if line["loop"] or 15 not in s["research"] or tr["at"] not in (stops[0],stops[-1]):

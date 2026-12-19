@@ -796,13 +796,18 @@ def check_business(browser,base,token,args):
                 with command("clock") as tick:
                     pass
                 city=tick.value.json()["city"]
-                if not city["speed"]:
+                if not city["speed"] or city["t"]>=60:
                     break
             if city["t"]>=60:
                 break
         assert city["t"]==60 and len(city["places"])==5 and city["extent"]>1,city["development"]
         page.wait_for_timeout(400)
         snap("growth")
+        if city["speed"]:
+            with command("clock") as stopped:
+                tap("speed:0")
+            city=stopped.value.json()["city"]
+            assert not city["speed"]
         tap("ledger")
         expect(page.locator(".mc-growth")).to_contain_text("天河公园")
         snap("ledger")

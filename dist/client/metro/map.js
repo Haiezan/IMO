@@ -1,3 +1,4 @@
+import {drawIncident} from "./incidents.js?v=20261219-response1";
 import {navigation} from "./atlas.js?v=20261219-atlas1";
 import {roundedRect} from "./canvas.js?v=20261218-ipad1";
 import {coaches,drawCoach,serviceSigns,railSpacing,arrowFractions,separateTrains,separateShared,spanKey} from "./coaches.js?v=20261219-size1";
@@ -612,6 +613,7 @@ export function createMap(canvas,ui){
         }
       }
     }
+    if(!exporting)drawIncident(c,s,ui.vehicles,scale,portrait,signs,wave);
     if(exporting)text(c,"地铁大亨   /   "+s.title+"   ·   "+s.delivered+" 人次",500,330+304*extent,19*extent,"#153956");
   }
   let signCache;

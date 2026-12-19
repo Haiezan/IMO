@@ -1,5 +1,6 @@
 import {pa,city} from "./pa-clips.js?v=20261218-pa1";
 
+export const closureText="本站临时关闭，列车将不停车通过。";
 export const reminders=["请站稳扶好，注意安全。","请勿倚靠车门。","下车时，请带好随身物品。","请给有需要的乘客让座。","请先下后上，有序乘车。"];
 const digits="零一二三四五六七八九十";
 
@@ -10,12 +11,12 @@ function serves(s,l,i){
     (!l.express||i%2===0||i===l.stops.length-1||p.hub||p.kind===5||p.kind===10);
 }
 function available(s,l){
-  return s.event?.line!==l.id||!(s.event.name==="临时停运"||s.event.name==="列车故障"&&l.count===1);
+  return s.event?.line!==l.id||!(s.event.name==="临时停运"||s.event.name==="列车故障"&&!s.event.relief&&l.count===1);
 }
 export function announcement(s,t){
   if(!t||s.end)return null;
   const l=s.lines.find(v=>v.id===t.line);
-  if(!l||!available(s,l)||s.event?.name==="列车故障"&&s.event.line===l.id&&t.number===1)return null;
+  if(!l||!available(s,l)||s.event?.name==="列车故障"&&!s.event.relief&&s.event.line===l.id&&t.number===1)return null;
   const size=l.stops.length;
   let i=l.stops.indexOf(t.to);
   if(i<0)return null;
@@ -64,7 +65,7 @@ export function stationAudio(ctx){
   const banks=new Map();
   function load(bank){
     if(!banks.has(bank)){
-      const url=new URL("./"+bank+"-zh.mp3?v=20261218-pa1",import.meta.url);
+      const url=new URL("./"+bank+"-zh.mp3?v="+(bank==="closure"?"20261219-response1":"20261218-pa1"),import.meta.url);
       banks.set(bank,fetch(url).then(r=>{
         if(!r.ok)throw Error("voice file");
         return r.arrayBuffer();
@@ -73,6 +74,7 @@ export function stationAudio(ctx){
     return banks.get(bank);
   }
   return async call=>{
+    if(call.closure)return load("closure");
     const sequence=phrases(call).flatMap(group=>group.map((key,i)=>({key,gap:i?0:120})));
     const rate=ctx.sampleRate;
     const parts=await Promise.all(sequence.map(async({key,gap})=>{
