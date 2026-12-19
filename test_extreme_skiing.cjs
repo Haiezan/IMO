@@ -51,13 +51,21 @@ test('tuck, braking, edge force, jump and landing', () => {
 })
 test('trees, rocks, bubble, gate streak, miss penalty and off-piste recovery', () => {
   const r = make('gate')
-  r.collect({ type: 'pine', u: 2 }, 2)
+  // Contacts happen on the approach now, before the collection plane.
+  const approach = (type, s) => {
+    reset(r.c, r.p, s - 3)
+    r.p.vs = 24
+    r.c.cache.set(0, [{ type, s, u: r.p.x - r.c.center(s), size: 1 }])
+    play(r, 0.12)
+  }
+  approach('pine', 12)
   assert.equal(r.p.crashes, 1)
-  r.p.fall = 0
+  assert.ok(r.p.s < 12 && r.p.fall > 0)
   r.p.shield = 1
-  r.collect({ type: 'rock', u: 2 }, 2)
+  approach('rock', 25)
   assert.equal(r.p.shield, 0)
-  r.collect({ type: 'rock', u: 2 }, 2)
+  assert.equal(r.p.crashes, 1)
+  approach('rock', 40)
   assert.equal(r.p.crashes, 2)
   for (const u of [0, 0.4, 7]) r.collect({ type: 'gate', u }, 0)
   assert.equal(r.stats.gates, 2)

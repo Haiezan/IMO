@@ -1,8 +1,130 @@
 import * as T from '../speed-chase/three.module.min.js'
-import { colors } from './rider.js'
-import { batch } from './landscape.js'
+import { colors } from './rider.js?v=20261219-hit1'
+import { batch } from './landscape.js?v=20261219-hit1'
 import { random } from './course.js'
+// Fixed instance buffers, animated by simulation time. A pause freezes the
+// burst, and replaying a contact reproduces its trajectory without a timer.
+function contactEffects(root, seed, q) {
+  const rnd = random(seed + 751),
+    temp = new T.Object3D()
+  const shards = Array.from({ length: 36 + q * 12 }, (_, i) => ({
+    angle: rnd() * Math.PI * 2,
+    v: 1 + rnd() * 5,
+    up: 1 + rnd() * 4,
+    life: 0.34 + rnd() * 0.46,
+    radius: 0.035 + rnd() * 0.114,
+    drop: i % 3 === 0,
+  }))
+  const spray = new T.InstancedMesh(
+    new T.IcosahedronGeometry(1),
+    new T.MeshLambertMaterial({ flatShading: true }),
+    shards.length,
+  )
+  spray.frustumCulled = false
+  const rim = new T.Mesh(
+    new T.SphereGeometry(1, 24, 16),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { fade: { value: 1 } },
+      vertexShader: `varying float edge;
+   void main(){
+     vec4 p=modelViewMatrix*vec4(position,1.);
+     edge=1.-max(0.,dot(normalize(normalMatrix*normal),normalize(-p.xyz)));
+     gl_Position=projectionMatrix*p;
+   }`,
+      fragmentShader: `varying float edge; uniform float fade;
+   void main(){
+     gl_FragColor=vec4(mix(vec3(.02,.76,1.),vec3(.87,1.,1.),smoothstep(.54,.92,edge)),fade*(.06+.92*edge*edge));
+   }`,
+    }),
+  )
+  const star = new T.Shape()
+  for (let j = 0; j < 10; j++) {
+    const a = (j * Math.PI) / 5,
+      r = j % 2 ? 0.5 : 1
+    star[j ? 'lineTo' : 'moveTo'](r * Math.sin(a), r * Math.cos(a))
+  }
+  star.closePath()
+  const stars = batch(
+    root,
+    new T.ShapeGeometry(star),
+    [0xffcf33, 0xffed73, 0xffb92d].map((col) => [0, 0, 0, 1, 1, 1, col]),
+    true,
+  )
+  stars.frustumCulled = false
+  root.add(spray, rim)
+  const tint = new T.Color()
+  let last
+  return (p, firstPerson) => {
+    const hit = p.collision,
+      age = hit ? p.elapsed - hit.time : Infinity
+    const bubble = hit?.kind === 'shield' && age >= 0 && age < 0.38
+    rim.visible = !firstPerson && (!!p.shield || bubble)
+    if (rim.visible) {
+      const r = bubble ? 1.17 + age * 2.6 : 1.16 + 0.025 * Math.sin(p.elapsed * 5)
+      rim.position.set(p.x, p.y + 0.92, -p.s)
+      rim.scale.setScalar(r)
+      rim.material.uniforms.fade.value = bubble ? 1 - age / 0.38 : 0.85
+    }
+    stars.visible = !firstPerson && hit?.kind === 'hit' && p.fall > 0
+    if (stars.visible) {
+      for (let i = 0; i < 3; i++) {
+        const a = age * 7 + i * 2.0944
+        temp.position.set(
+          p.x + Math.cos(a) * 0.64,
+          p.y + 2.02 + Math.sin(a * 2) * 0.095 - 0.53 * Math.sin((Math.PI * p.fall) / p.fallLength),
+          -p.s + Math.sin(a) * 0.42,
+        )
+        temp.rotation.set(-0.42, 0, a * 0.55)
+        temp.scale.setScalar(0.145 * Math.min(1, p.fall * 6, age * 22))
+        temp.updateMatrix()
+        stars.setMatrixAt(i, temp.matrix)
+      }
+      stars.instanceMatrix.needsUpdate = true
+    }
+    spray.visible = age >= 0 && age < 0.8
+    if (!spray.visible) return
+    const shield = hit.kind === 'shield',
+      pole = hit.kind === 'pole',
+      pine = hit.type === 'pine'
+    const amount = Math.ceil(
+      shards.length * (pole ? 0.2 : hit.kind === 'graze' ? 0.45 : 0.58 + 0.42 * hit.power),
+    )
+    if (last !== hit) {
+      for (let i = 0; i < amount; i++) {
+        const color = shield
+          ? [0x36ddff, 0x79ffff, 0xffffff]
+          : pole
+            ? [0xff9034, 0xffed70, 0xffffff]
+            : pine
+              ? [0xc8eaff, 0xffffff, 0xf5feff]
+              : [0x7396bf, 0xd4f2ff, 0xffffff]
+        spray.setColorAt(i, tint.setHex(color[i % 3]))
+      }
+      spray.instanceColor.needsUpdate = true
+      last = hit
+    }
+    spray.count = amount
+    for (let i = 0; i < amount; i++) {
+      const d = shards[i],
+        fall = pine && d.drop && !shield
+      const radius = (0.2 + age * d.v) * (0.55 + hit.power * 0.65)
+      const x = hit.x + Math.cos(d.angle) * radius + hit.side * age
+      const y =
+        hit.y + (fall ? 1.7 + d.up * 0.32 : pole ? 1.45 : 0.56) + (fall ? 0 : d.up * age) - 5.8 * age * age
+      temp.position.set(x, y, -hit.s + Math.sin(d.angle) * radius - age * 1.8)
+      const r = d.radius * Math.max(0, 1 - age / d.life) * (fall ? 1.7 : 1)
+      temp.scale.set(r, pole || shield ? 2.4 * r : r, r)
+      temp.rotation.set(age * 5, d.angle, d.angle + age * 4)
+      temp.updateMatrix()
+      spray.setMatrixAt(i, temp.matrix)
+    }
+    spray.instanceMatrix.needsUpdate = true
+  }
+}
 export function effects(root, c, outfit, q) {
+  const impacts = contactEffects(root, c.seed, q)
   const rnd = random(c.seed),
     temp = new T.Object3D(),
     N = 100 + q * 55
@@ -72,11 +194,16 @@ export function effects(root, c, outfit, q) {
     new T.MeshBasicMaterial({ color: 0x30569a, transparent: true, opacity: 0.36, depthWrite: false }),
   )
   root.add(shadow)
-  function draw(p, t, dt, menu, run) {
+  function draw(p, t, dt, menu, run, firstPerson) {
+    impacts(p, firstPerson)
     confetti.visible = !!run?.won
     if (confetti.visible) {
       for (let i = 0; i < 156; i++) {
-        temp.position.set(p.x + Math.sin(i * 47) * 4, p.y + 6 - ((i + t * 2.4) % 7), -p.s - 1 + Math.cos(i * 89) * 2)
+        temp.position.set(
+          p.x + Math.sin(i * 47) * 4,
+          p.y + 6 - ((i + t * 2.4) % 7),
+          -p.s - 1 + Math.cos(i * 89) * 2,
+        )
         temp.rotation.set(i + t * 5, t + i, Math.sin(i))
         temp.scale.setScalar(1)
         temp.updateMatrix()

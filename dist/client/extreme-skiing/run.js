@@ -1,5 +1,6 @@
 import { clamp, STEP, landmarks, pickups } from './course.js'
-import { athlete, impact, reset, speed, step } from './physics.js'
+import { athlete, reset, speed, step } from './physics.js?v=20261219-hit1'
+import { solid, strike } from './collision.js'
 const { min, max, abs, round, sin } = Math
 export const grades = ['摔倒', '落地不稳', '平稳落地', '优秀落地', '完美落地']
 export function driver(c, p, i, field) {
@@ -90,14 +91,17 @@ export class Run {
   event = (type, data) => {
     const p = this.p,
       a = this.stats
-    this.sound(type)
+    this.sound(type, data)
+    const name = { pine: '雪松', rock: '岩石', boulder: '滚石', rope: '防护网' }[data?.type]
     if (type === 'jump') a.jumps++
     if (type === 'hit') {
-      this.message('调整重心，再出发')
+      this.message(name ? '撞到' + name + ' · 稳住！' : '调整重心，再出发', p.fallLength)
+      this.chain = 0
       this.combo = 0
     }
+    if (type === 'graze') this.message('擦过' + name + ' · 稳住了', 0.76)
     if (type === 'sprint') this.message('疾风冲刺')
-    if (type === 'shield') this.message('气泡保护')
+    if (type === 'shield') this.message(name ? '气泡挡住了' + name : '气泡保护')
     if (type !== 'land') return
     const { time, height, quality: q, spin, flip, pose } = data
     a.air = max(a.air, time)
@@ -134,9 +138,9 @@ export class Run {
     const p = this.p,
       a = this.stats,
       c = this.c,
-      d = abs(x - o.u - (o.type === 'boulder' ? 3 * sin(p.elapsed * 2) : 0))
+      d = abs(x - o.u)
     if (o.type === 'gate') {
-      if (abs(d - 3.55) < 0.48) p.vs *= 0.78
+      const pole = abs(d - 3.55) < 0.48 && p.y - p.g.h < 3.26
       if (d < 3.55) {
         this.combo++
         a.gates++
@@ -144,12 +148,19 @@ export class Run {
         p.energy = min(100, p.energy + 8)
         a.score += round((d < 1 ? 160 : 100) * (1 + min(1, this.combo / 10)))
         this.message((d < 1 ? '正中' : '通过') + ' × ' + this.combo)
-        this.sound('coin')
+        if (!pole) this.sound('coin')
       } else {
         a.miss++
         this.combo = 0
         this.penalty += 3
         this.message('漏门  +3 秒')
+      }
+      if (pole) {
+        const side = x > o.u ? 1 : -1
+        const power = clamp(p.vs / 29, 0.25, 1)
+        p.vs *= 1 - 0.22 * power
+        strike(p, 'gate', o.s, c.center(o.s) + o.u + side * 3.55, side, power, 'pole', this.event)
+        this.message('擦杆 · ' + this.notice)
       }
     } else if (o.type === 'answer') {
       const q = c.questions[o.i % c.questions.length],
@@ -185,10 +196,8 @@ export class Run {
     } else if (o.type === 'land' && d < 5) {
       a.found |= 1 << o.i
       this.message('发现 · ' + landmarks[o.i])
-    } else if (['rock', 'pine', 'boulder'].includes(o.type)) {
-      if (d < (o.type === 'pine' ? 1.05 : 1.62) && p.y - p.g.h < (o.type === 'pine' ? 4 : 1.55))
-        impact(p, this.assist, this.event)
-      else p.energy = min(100, p.energy + 3)
+    } else if (solid(o)) {
+      if (p.contact?.s !== o.s) p.energy = min(100, p.energy + 3)
     } else if (o.type === 'rail' && d < 1.1) {
       a.style += 150
       this.message('滑轨平衡  +150')
@@ -202,23 +211,12 @@ export class Run {
     for (let i = 0; i < this.rivals.length; i++) {
       const o = this.rivals[i]
       if (o.finish) continue
-      const s = o.s
       step(c, o, driver(c, o, i, this.rivals), false, () => {})
-      for (const b of c.objects(Math.floor(o.s / 100)))
-        if (
-          s < b.s &&
-          o.s >= b.s &&
-          ['rock', 'pine'].includes(b.type) &&
-          abs(o.g.u - b.u) < 1.42 &&
-          o.y - o.g.h < 2
-        )
-          impact(o, false, () => {})
       if (o.s >= c.end) o.finish = o.elapsed
     }
     a.distance += Math.max(0, p.s - this.old.s)
     a.drop += max(0, this.old.g.h - p.g.h)
     a.top = max(a.top, speed(p) * 3.6)
-    a.hits = p.crashes
     if (k.brake && !this.braking && !p.air) a.brakes++
     this.braking = k.brake
     if (abs(p.steer) > 0.6 && !(this.direction * p.steer > 0) && !p.air) {
@@ -230,6 +228,7 @@ export class Run {
       for (const o of c.objects(n)) {
         if (this.old.s < o.s && p.s >= o.s && o.s > this.last) this.collect(o, p.g.u)
       }
+    a.hits = p.crashes
     this.last = max(this.last, p.s)
     if (Math.floor(p.s / 500) > this.split.length && this.split.length < 100) this.split.push(this.time)
     if (c.mode === 'escape') {
@@ -246,7 +245,20 @@ export class Run {
     }
     if (p.elapsed >= 3600) this.done = true
     if (this.trace.length < 36000 && (!this.trace.length || p.elapsed - this.trace.at(-1)[0] >= 0.1))
-      this.trace.push([p.elapsed, p.x, p.y, p.s, p.edge, p.steer, p.spin, p.flip, p.air, p.tuck, p.pose])
+      this.trace.push([
+        p.elapsed,
+        p.x,
+        p.y,
+        p.s,
+        p.edge,
+        p.steer,
+        p.spin,
+        p.flip,
+        p.air,
+        p.tuck,
+        p.pose,
+        ...(p.collision ? [p.collision, p.fall, p.fallLength] : []),
+      ])
   }
   recover() {
     reset(this.c, this.p, Math.floor(this.p.s / 250) * 250)

@@ -1,8 +1,8 @@
 import { Course, modes, mountains, weathers, times, clamp } from './course.js'
-import { Clock, speed } from './physics.js'
-import { Run } from './run.js'
-import { view } from './view.js'
-import { keys, controls, audio } from './controls.js?v=20261218-tilt1'
+import { Clock, speed } from './physics.js?v=20261219-hit1'
+import { Run } from './run.js?v=20261219-hit1'
+import { view } from './view.js?v=20261219-hit1'
+import { keys, controls, audio } from './controls.js?v=20261219-hit1'
 import * as ui from './panels.js?v=20261218-tilt1'
 import { motion, ranges, tiltDefaults } from './tilt.js'
 import { tiltPanel, displayTilt } from './tilt-panel.js'
@@ -66,7 +66,11 @@ function traceAt(run, trace, i) {
     tuck,
     pose,
     g: run.c.sample(x, s),
-    fall: 0,
+    collision: trace[i][11] ?? null,
+    fall: trace[i][12] ?? 0,
+    fallLength: trace[i][13] ?? 0,
+    stumble: 0,
+    shield: 0,
     landing: 0,
   }
 }
@@ -379,6 +383,19 @@ window.mountSki = (box, host) => {
         }
       }
     }
+    const hit = p.collision,
+      recent = hit && p.elapsed - hit.time < (hit.kind === 'hit' ? p.fallLength + 0.23 : 0.76)
+    const banner = get('.sk-flash')
+    if (recent && countdown <= 0 && !c.quiz) {
+      const name = { rock: '岩石', pine: '雪松', boulder: '滚石', gate: '旗杆', rope: '防护网' }[hit.type]
+      feedback = {
+        hit: p.fall ? '撞到' + name + ' · 稳住！' : '重新出发！',
+        graze: hit.type === 'rope' ? '防护网 · 回到雪道' : '擦过' + name + ' · 稳住了',
+        shield: '气泡挡住了' + name,
+        pole: run.notice,
+      }[hit.kind]
+      banner.dataset.impact = hit.kind
+    } else if (banner.dataset.impact) delete banner.dataset.impact
     get('.sk-flash').textContent = countdown > 0 ? Math.ceil(countdown) : feedback
     get('.sk-flash').classList.toggle('count', countdown > 0)
   }
@@ -419,7 +436,7 @@ window.mountSki = (box, host) => {
     setLimit(result.clock)
     camera = camera % 4
     if (lift) {
-      const { reset } = await import('./physics.js')
+      const { reset } = await import('./physics.js?v=20261219-hit1')
       reset(run.c, run.p, 0)
       run.last = 0
       countdown = 2
@@ -852,7 +869,17 @@ window.mountSki = (box, host) => {
             ? [
                 p.air ? '腾空' : p.fall ? '摔倒' : '滑行',
                 speed(p).toFixed(1) + ' m/s',
-                '碰撞 ' + p.crashes,
+                '碰撞 ' +
+                  p.crashes +
+                  (p.collision
+                    ? ' ' +
+                      p.collision.type +
+                      ' / ' +
+                      p.collision.kind +
+                      ' ' +
+                      Math.round(p.collision.power * 100) +
+                      '%'
+                    : ''),
                 '坡度 ' + Math.round(p.g.slope * 57.3) + '°',
                 'n ' + [p.g.nx, p.g.ny, p.g.ns].map((x) => x.toFixed(2)).join(' '),
               ].join('　')

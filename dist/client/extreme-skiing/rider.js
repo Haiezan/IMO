@@ -158,7 +158,16 @@ export function rider(outfit = defaults, board = false, simple = false, ghost = 
     const air = p.air > 0,
       lean = idle ? 0 : p.steer,
       stop = idle ? 0 : p.brake
-    const fall = Math.sin(Math.PI * clamp(p.fall / (p.fallLength || 1), 0, 1))
+    const hit = p.collision
+    const sideHit = hit?.side ?? -1
+    const age = hit ? p.elapsed - hit.time : 10
+    const recoil =
+      hit && age >= 0 && age < 0.46 && hit.kind !== 'shield'
+        ? Math.sin(age * 16) * Math.exp(-age * 6) * hit.power * (hit.kind === 'hit' ? 1 : 0.6)
+        : 0
+    const phase = 1 - clamp(p.fall / (p.fallLength || 1), 0, 1)
+    // Fold quickly, skim sideways, then brace with the downhill arm to rise.
+    const fall = p.fall ? Math.sin(Math.PI * Math.sqrt(phase)) : 0
     const tuck = idle
       ? 0.04
       : clamp(
@@ -167,12 +176,18 @@ export function rider(outfit = defaults, board = false, simple = false, ghost = 
           1,
         )
     const height = 0.91 - 0.285 * tuck + 0.018 * Math.sin(t * (idle ? 2.5 : 11)) - 0.31 * fall
-    pivot.rotation.set(p.flip || 0, p.spin || 0, fall * 1.22 + Math.sin(t * 24) * p.stumble * 0.23, 'YXZ')
+    pivot.position.y = 0.9 - 0.32 * fall * fall
+    pivot.rotation.set(
+      (p.flip || 0) + recoil * 0.32,
+      (p.spin || 0) - sideHit * fall * 0.72,
+      -sideHit * (fall * 1.13 + recoil * 0.21) + Math.sin(t * 24) * p.stumble * 0.23,
+      'YXZ',
+    )
     chest.position.set(lean * 0.24, height - 0.9, 0.09 + tuck * 0.127)
     chest.rotation.set(
       -0.13 - tuck * 0.76,
       board ? -1.08 : 0.23 * lean + (idle ? 0.14 * Math.sin(t) : 0),
-      -lean * 0.44,
+      -lean * 0.44 - sideHit * 0.24 * recoil,
       'ZXY',
     )
     head.rotation.set(0.1 + tuck * 0.58, board ? 0.82 : -lean * 0.39 + Math.sin(t * 1.4) * 0.08, lean * 0.17)
@@ -184,7 +199,7 @@ export function rider(outfit = defaults, board = false, simple = false, ghost = 
       )
       foot.rotation.set(
         0,
-        board ? -1.24 : side * (stop * 0.206 + (p.pose & 2 ? 0.52 : 0)),
+        board ? -1.24 : side * (stop * 0.206 + fall * 0.22 + (p.pose & 2 ? 0.52 : 0)),
         air ? 0 : -lean * 0.156,
       )
       if (board) base.position.y = -0.9
@@ -209,6 +224,8 @@ export function rider(outfit = defaults, board = false, simple = false, ghost = 
                 : 1.19
             : 0.26 + 0.25 * tuck + lean * side * 0.23)
       arm.rotation.x = 0.29 + stride * 0.84 + 0.081 * Math.sin(t * 3 + side) - tuck * 0.51 + lean * side * 0.4
+      arm.rotation.z += side * (fall * (side === sideHit ? 0.49 : 1.38) + recoil * 0.85)
+      arm.rotation.x += side * sideHit * fall * 0.66
       hand.rotation.x = air && p.pose & 1 ? 0.32 : 0.72 + tuck * 0.3
       pole.rotation.x = -hand.rotation.x - arm.rotation.x - (idle ? 0.3 : 0.86) - stride * 0.4
       pole.rotation.z = -side * 0.21

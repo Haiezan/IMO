@@ -161,6 +161,7 @@ export function audio(options, volume) {
     wind,
     filter,
     master,
+    noise,
     last = 0,
     index = 0
   function tone(hz, len, vol, type = 'sine') {
@@ -186,8 +187,8 @@ export function audio(options, volume) {
       ctx = new AudioContext()
       master = ctx.createGain()
       master.connect(ctx.destination)
-      const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate),
-        data = noise.getChannelData(0)
+      noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate)
+      const data = noise.getChannelData(0)
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
       const source = ctx.createBufferSource()
       source.buffer = noise
@@ -200,8 +201,39 @@ export function audio(options, volume) {
       wind.connect(master)
       source.start()
     },
-    play(name) {
+    play(name, hit) {
       const v = options.sfx * 0.14
+      if (ctx && v && hit?.kind) {
+        const gain = v * (0.45 + hit.power * 0.55)
+        if (name === 'shield') {
+          tone(784, 0.34, gain)
+          tone(1175, 0.52, gain * 0.65)
+        } else if (name === 'pole') {
+          tone(475, 0.14, gain, 'triangle')
+          tone(265, 0.24, gain * 0.64)
+        } else {
+          const pine = hit.type === 'pine',
+            graze = name === 'graze'
+          const start = ctx.currentTime,
+            duration = graze ? 0.16 : pine ? 0.48 : 0.29
+          const source = ctx.createBufferSource(),
+            band = ctx.createBiquadFilter(),
+            g = ctx.createGain()
+          source.buffer = noise
+          band.type = 'bandpass'
+          band.frequency.setValueAtTime(graze ? 3200 : pine ? 1800 : 850, start)
+          band.frequency.exponentialRampToValueAtTime(pine ? 460 : 155, start + duration)
+          source.connect(band).connect(g).connect(master)
+          g.gain.setValueAtTime(gain * 2, start)
+          g.gain.exponentialRampToValueAtTime(0.0001, start + duration)
+          source.start(start, 0, duration)
+          if (!graze) {
+            tone(pine ? 142 : 84, 0.3, gain * 1.5, 'triangle')
+            tone(pine ? 304 : hit.type === 'boulder' ? 53 : 175, 0.18, gain)
+          }
+        }
+        return
+      }
       tone(
         { jump: 365, land: 104, hit: 61, coin: 1109, shield: 650, sprint: 480, finish: 784 }[name] || 550,
         0.24,

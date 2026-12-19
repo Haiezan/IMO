@@ -1,4 +1,5 @@
 import * as T from '../speed-chase/three.module.min.js'
+import { fenced } from './collision.js'
 import { random, clamp, mix } from './course.js'
 const { sin, cos, PI, abs, min, max } = Math
 export const palettes = [
@@ -276,14 +277,18 @@ export function chunk(c, n, quality) {
   for (let i = 0; i < count; i++) {
     const s = a + rnd() * 100,
       side = rnd() < 0.5 ? -1 : 1
-    const u = side * (c.width(s) + 1 + rnd() ** 1.6 * 53),
+    // Keep purely decorative mountainside props beyond the playable shoulder.
+    const u = side * (c.width(s) + 6 + rnd() ** 1.6 * 48),
       [x, y, z] = point(u, s)
     const h = 2 + rnd() * 7 + (abs(u) > 32 ? 4 : 0)
     if ((theme === 2 || theme === 3) && rnd() < 0.65) {
-      rocks.push([x, y, z, h * 0.66, h * 1.8, h, theme === 2 ? 0x82c5ea : 0x556788, rnd() * 5])
-      rocks.push([x, y + h * 1.24, z, h * 0.51, h * 0.68, h * 0.68, 0xe9f8ff])
+      const rim = c.center(s) + side * Math.max(abs(u), c.width(s) + 5 + h)
+      const ground = c.height(rim, s)
+      rocks.push([rim, ground, z, h * 0.66, h * 1.8, h, theme === 2 ? 0x82c5ea : 0x556788, rnd() * 5])
+      rocks.push([rim, ground + h * 1.24, z, h * 0.51, h * 0.68, h * 0.68, 0xe9f8ff])
     } else pine(x, y, z, h, abs(u) > 29)
   }
+  const ropes = []
   for (let j = 0; j < 10; j++) {
     const s = a + j * 10
     for (const side of [-1, 1]) {
@@ -291,7 +296,8 @@ export function chunk(c, n, quality) {
         [x, y, z] = point(u, s)
       boxes.push([x, y + 0.61, z, 0.085, 1.39, 0.085, side < 0 ? 0x0086c5 : 0xd7422b])
       if (j % 3 === 0) lights.push([x, y + 1.31, z, 0.24, 0.17, 0.22, night ? 0xffffaf : 0xff783f])
-      if (n % 4 === 1 || theme === 3) {
+      if (fenced(c, n)) {
+        ropes.push({ side, s, index: boxes.length })
         const [xx, yy, zz] = point(side * (c.width(s + 10) - 0.25), s + 10)
         const len = Math.hypot(xx - x, 10)
         for (const dy of [0.32, 0.85])
@@ -310,17 +316,23 @@ export function chunk(c, n, quality) {
       }
     }
   }
+  const reactive = []
   for (const ob of c.objects(n)) {
     const { u, s, type, size, i, item } = ob,
       [x, y, z] = point(u, s)
-    if (type === 'pine') pine(x, y, z, 5 * size, false)
+    if (type === 'pine') {
+      reactive.push({ ob, x, y, z, tree: trees[0].length, box: boxes.length })
+      pine(x, y, z, 5 * size, false)
+    }
     if (type === 'rock') {
+      reactive.push({ ob, x, y, z, rock: rocks.length })
       rocks.push([x, y + 0.32, z, 1.44, 1.15, 1.15, 0x495973], [x, y + 1, z, 1.1, 0.55, 0.91, 0xd8f4ff])
     }
     if (type === 'gate') {
       for (const side of [-1, 1]) {
         const [gx, gy] = point(u + 3.55 * side, s),
           col = i % 2 ? 0x0081fb : 0xfc384a
+        reactive.push({ ob, x: gx, y: gy, z, side, box: boxes.length })
         boxes.push(
           [gx, gy + 1.62, z, 0.12, 3.26, 0.12, col],
           [gx + side * 0.62, gy + 2.46, z, 1.25, 0.85, 0.06, col],
@@ -407,9 +419,9 @@ export function chunk(c, n, quality) {
       boxes.push([x, g.h + 0.088, -s, 7, 0.14, 1.04, 0xa96942, 0, 0, Math.atan(g.ds)])
     }
   }
-  batch(root, new T.BoxGeometry(), boxes)
+  const solidBoxes = batch(root, new T.BoxGeometry(), boxes)
   batch(root, new T.BoxGeometry(), lights, true)
-  batch(root, new T.IcosahedronGeometry(1, 0), rocks)
+  const stones = batch(root, new T.IcosahedronGeometry(1, 0), rocks)
   batch(root, new T.OctahedronGeometry(), ice)
   const items = [
     batch(root, new T.SphereGeometry(1, 12, 8), orbs, true),
@@ -432,6 +444,73 @@ export function chunk(c, n, quality) {
     }
   }
   batch(root, new T.SphereGeometry(1, 8, 4), shadows, true)
-  trees.forEach((items, lod) => batch(root, fir(lod, rnd), items, false, true))
+  const firs = trees.map((items, lod) => batch(root, fir(lod, rnd), items, false, true))
+  // Keep obstacle props instanced. Save only the few interactive transforms,
+  // then rotate them around the base instead of the centre of each part.
+  for (const part of reactive) {
+    part.parts = []
+    const save = (mesh, index) => {
+      const initial = new T.Matrix4()
+      mesh.getMatrixAt(index, initial)
+      part.parts.push({ mesh, index, initial })
+    }
+    if (part.ob.type === 'pine') {
+      save(firs[0], part.tree)
+      save(solidBoxes, part.box)
+    } else if (part.ob.type === 'gate') {
+      for (let i = 0; i < 3; i++) save(solidBoxes, part.box + i)
+    } else {
+      save(stones, part.rock)
+      save(stones, part.rock + 1)
+    }
+    part.origin = new T.Matrix4().makeTranslation(-part.x, -part.y, -part.z)
+  }
+  const transform = new T.Object3D(),
+    m = new T.Matrix4()
+  let bent = false
+  root.userData.react = (p, camera) => {
+    const hit = p.collision
+    if (ropes.length && (bent || (hit?.type === 'rope' && hit.s >= a && hit.s < a + 100))) {
+      const age = hit?.type === 'rope' ? p.elapsed - hit.time : Infinity
+      const spring = age >= 0 && age < 0.7 ? hit.power * Math.sin(age * 22) * Math.exp(-age * 6) : 0
+      for (const { side, s, index } of ropes) {
+        const shift = side === -hit?.side && hit?.s >= s && hit.s < s + 10 ? side * spring * 0.48 : 0
+        for (const j of [index, index + 1]) solidBoxes.instanceMatrix.array[j * 16 + 12] = boxes[j][0] + shift
+      }
+      solidBoxes.instanceMatrix.needsUpdate = true
+      bent = age < 0.7
+    }
+    for (const a of reactive) {
+      const { ob, x, y, z, side } = a
+      const age =
+        hit?.s === ob.s && ob.type === hit.type && (!side || side === hit.side)
+          ? p.elapsed - hit.time
+          : Infinity
+      const behind = p.s - ob.s
+      const f = behind / Math.max(0.01, camera.z + p.s)
+      const inView = ob.type === 'pine' && f > 0 && f < 1.12 && abs(x - p.x - (camera.x - p.x) * f) < 1.65
+      if (!a.dirty && !inView && age >= 1) continue
+      const wave = age >= 0 && age < 1 ? hit.power * Math.sin(age * 19) * Math.exp(-age * 4) : 0
+      const hide = inView
+        ? clamp(1 - behind * 2.7, 0.02, 1)
+        : ob.type === 'pine' && age < 1 && behind < 0
+          ? 1 - 0.22 * Math.sin(age * Math.PI)
+          : 1
+      transform.position.set(x, y + (ob.type === 'rock' ? abs(wave) * 0.09 : 0), z)
+      transform.scale.setScalar(hide)
+      transform.rotation.set(
+        side ? -wave * 1.65 : 0,
+        0,
+        wave * (hit?.side ?? 1) * (side ? 0.44 : ob.type === 'pine' ? 0.235 : 0.068),
+      )
+      transform.updateMatrix()
+      transform.matrix.multiply(a.origin)
+      for (const { mesh, index, initial } of a.parts) {
+        mesh.setMatrixAt(index, m.multiplyMatrices(transform.matrix, initial))
+        mesh.instanceMatrix.needsUpdate = true
+      }
+      a.dirty = inView || age < 1
+    }
+  }
   return root
 }

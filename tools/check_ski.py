@@ -82,7 +82,45 @@ def check(browser, base, token, args):
 
     try:
         start()
-        if touch:
+        if args.impacts:
+            # Put a single prop on the start straight in this test page only.
+            # Use the production physics, timing, rendering and sound paths.
+            page.evaluate("""async () => {
+              const {Course}=await import('/extreme-skiing/course.js')
+              const original=Course.prototype.objects
+              Course.prototype.objects=function(n){
+                if(n!==0 || !window.fixture)return original.call(this,n)
+                const {type,offset,shield}=window.fixture
+                const line=[{type,s:25,u:offset-this.center(25),size:1,i:0}]
+                if(shield)line.unshift({type:'item',item:3,u:0,s:9})
+                return line
+              }
+            }""")
+            for prop, offset, kind in [
+                ("pine", 0, "hit"),
+                ("rock", 0, "hit"),
+                ("rock", 1.34, "graze"),
+                ("boulder", 3, "hit"),
+                ("gate", -3.4, "pole"),
+                ("pine", 0, "shield"),
+            ]:
+                page.evaluate(
+                    "cfg=>{window.fixture=cfg}", dict(type=prop, offset=offset, shield=kind == "shield")
+                )
+                click("modes")
+                click("choose:roam")
+                click("go")
+                banner = page.locator('.sk-flash[data-impact="' + kind + '"]')
+                expect(banner).to_be_visible(timeout=11000)
+                print(prop, kind, banner.inner_text(), flush=True)
+                wait(65 if kind in ("shield", "pole") else 120)
+                snap(prop + "-" + kind)
+                wait(1460)
+                expect(banner).to_have_count(0)
+                snap(prop + "-" + kind + "-after")
+                click("pause")
+                click("home")
+        elif touch:
             click("start")
             wait(3700)
             cdp = ctx.new_cdp_session(page)
@@ -143,7 +181,9 @@ def check(browser, base, token, args):
                     wait(300)
                     cdp.send("HeapProfiler.collectGarbage")
                     heap = cdp.send("Runtime.getHeapUsage")["usedSize"]
-                    print("After exit", i, "JS heap bytes", heap, cdp.send("Memory.getDOMCounters"), flush=True)
+                    print(
+                        "After exit", i, "JS heap bytes", heap, cdp.send("Memory.getDOMCounters"), flush=True
+                    )
                 if i < 20:
                     entry.click()
                     expect(page.locator(".sk-home")).to_be_visible()
@@ -381,10 +421,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path)
     parser.add_argument("--channel", default="chrome")
-    for flag in ("touch", "full", "video", "scenes", "limit", "cameras", "lifecycle"):
+    for flag in ("touch", "full", "video", "scenes", "limit", "cameras", "lifecycle", "impacts"):
         parser.add_argument("--" + flag, action="store_true")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as folder, lan.lan_tls.FamilyServer(("127.0.0.1", 0), Handler) as server:
+    with tempfile.TemporaryDirectory() as folder, lan.lan_tls.FamilyServer(
+        ("127.0.0.1", 0), Handler
+    ) as server:
         server.database = Path(folder) / "ski.sqlite3"
         token = seed(lan, server.database)
         if args.limit:

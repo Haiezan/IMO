@@ -1,6 +1,7 @@
 import * as T from '../speed-chase/three.module.min.js'
 import { landmarks } from './course.js'
-import { batch, label } from './landscape.js'
+import { batch, label } from './landscape.js?v=20261219-hit1'
+import { drift } from './collision.js'
 const { sin, cos, PI } = Math
 const white = 0xfffbeb,
   wood = 0x915028,
@@ -98,9 +99,9 @@ export function resort(c, n, root, rnd) {
     if (type === 'boulder') {
       const rock = batch(root, new T.DodecahedronGeometry(1.37), [[0, 0, 0, 1, 1, 1, 0x526078]])
       ticks.push((_, p) => {
-        rock.position.x = x + 3 * sin(p.elapsed * 2)
+        rock.position.x = x + drift(item, p.elapsed)
         rock.position.set(rock.position.x, c.height(rock.position.x, s) + 1, z)
-        rock.rotation.z = 2 * cos(p.elapsed * 2)
+        rock.rotation.z = -drift(item, p.elapsed) / 1.37
       })
     }
     if (type !== 'land') continue

@@ -1,4 +1,5 @@
 import { clamp, mix, STEP } from './course.js'
+import { obstacles } from './collision.js'
 const { abs, min, max, hypot, sin, cos, PI, atan2 } = Math
 const angleError = (x, step) => abs(x - step * Math.round(x / step))
 export const speed = (p) => hypot(p.vx, p.vy, p.vs)
@@ -34,6 +35,10 @@ export function athlete(c, offset = 0) {
     turn: 0,
     lastTurn: 0,
     crashes: 0,
+    ropeUntil: 0,
+    contact: null,
+    collision: null,
+    from: {},
     elapsed: 0,
   }
 }
@@ -47,6 +52,10 @@ export function reset(c, p, s) {
     vx: 0,
     vy: 0,
     vs: 6,
+    ropeUntil: 0,
+    contact: null,
+    collision: null,
+    stumble: 0,
     air: 0,
     spin: 0,
     flip: 0,
@@ -82,7 +91,7 @@ function land(p, g, assist, emit) {
     max(0, hit - 8) * 0.11 +
     p.stumble * 0.3
   const quality = error < 0.32 ? 4 : error < 0.78 ? 3 : error < 1.3 ? 2 : error < 1.95 ? 1 : 0
-  if (p.air > 0.24) {
+  if (p.air > 0.24 && !p.fall) {
     p.landing = min(1, hit * 0.11)
     if (quality === 4) {
       p.energy = min(100, p.energy + 12)
@@ -106,6 +115,10 @@ function land(p, g, assist, emit) {
 }
 // Constrain velocity to the tangent plane. Use local slope and speed to limit edge force.
 export function step(c, p, k, assist, emit, dt = STEP) {
+  const old = p.from
+  old.x = p.x
+  old.y = p.y
+  old.s = p.s
   const g = p.g,
     v = speed(p),
     t = (p.elapsed += dt)
@@ -116,7 +129,7 @@ export function step(c, p, k, assist, emit, dt = STEP) {
   p.tuck = mix(p.tuck, k.tuck && !brake ? 1 : 0, dt * 7)
   p.brake = mix(p.brake, brake ? 1 : 0, dt * 9)
   p.steer = mix(p.steer, p.fall ? 0 : steer, dt * 9)
-  if (k.sprint && p.energy >= 99.99 && !p.boost) {
+  if (!p.fall && k.sprint && p.energy >= 99.99 && !p.boost) {
     p.boost = 3
     p.energy = 0
     emit('sprint')
@@ -215,7 +228,8 @@ export function step(c, p, k, assist, emit, dt = STEP) {
     p.vy = next.dx * p.vx + next.ds * p.vs
   }
   p.g = next
-  if (abs(next.u) > next.width + 4) {
+  obstacles(c, p, old, dt, assist, emit)
+  if (abs(p.g.u) > p.g.width + 4) {
     impact(p, assist, emit)
     reset(c, p, p.s)
     p.stumble = 0.7

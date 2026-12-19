@@ -1,10 +1,10 @@
 import * as T from '../speed-chase/three.module.min.js'
-import { sky, chunk, palettes, batch, label } from './landscape.js'
-import { rider, dispose, defaults } from './rider.js'
-import { resort } from './resort.js'
-import { effects } from './effects.js'
+import { sky, chunk, palettes, batch, label } from './landscape.js?v=20261219-hit1'
+import { rider, dispose, defaults } from './rider.js?v=20261219-hit1'
+import { resort } from './resort.js?v=20261219-hit1'
+import { effects } from './effects.js?v=20261219-hit1'
 import { clamp, mix, Course, random } from './course.js'
-import { athlete } from './physics.js'
+import { athlete } from './physics.js?v=20261219-hit1'
 const { sin, cos, atan, atan2, min, max, PI } = Math
 function relief(levels, index) {
   const root = new T.Group(),
@@ -223,6 +223,7 @@ export function view(canvas) {
         if (i >= n - 1) {
           tile.userData.animate(t, p)
           tile.userData.sweep(p.s)
+          tile.userData.react(p, cam.position)
         }
       scene.fog.far = min(range * 95, [305, 245, 215, 143, 93, 119, 275][c.weather])
       pose(model, p, t, menu && screen !== 'demo', run?.won && !playback)
@@ -242,11 +243,28 @@ export function view(canvas) {
         if (ghost.model.root.visible)
           pose(
             ghost.model,
-            { ...p, x, y, s, edge, steer, spin, flip, air, tuck, pose: poseId, g: c.sample(x, s) },
+            {
+              ...p,
+              x,
+              y,
+              s,
+              edge,
+              steer,
+              spin,
+              flip,
+              air,
+              tuck,
+              pose: poseId,
+              collision: ghost.trace[ghost.index][11],
+              fall: ghost.trace[ghost.index][12] || 0,
+              fallLength: ghost.trace[ghost.index][13],
+              stumble: 0,
+              g: c.sample(x, s),
+            },
             time,
           )
       }
-      fx(p, t, dt, menu, run)
+      fx(p, t, dt, menu, run, camera === 3)
       if (menu) {
         const z = (portrait ? 7.05 : 3.82) * zoom
         cam.position.set(0, p.y + 1.56, z)
@@ -273,11 +291,24 @@ export function view(canvas) {
         const s = p.s - distance * cos(angle),
           x = p.x - distance * sin(angle)
         const h = max(p.y, c.height(x, s))
-        const shake = settings.shake
-          ? (p.landing * 0.035 + p.fall * 0.075 + (run.danger < 22 && c.mode === 'escape' ? 0.052 : 0)) *
-            sin(t * 88)
-          : 0
-        wanted.set(x, h + [2.65, 1.91, 4.38, 1.54][camera] + shake, -s)
+        const age = p.collision ? p.elapsed - p.collision.time : Infinity
+        const kick =
+          settings.shake && screen === 'play' && age >= 0 && age < 0.36 && p.collision.kind !== 'shield'
+            ? p.collision.power *
+              (p.collision.kind === 'hit' ? 1 : 0.32) *
+              Math.exp(-age * 10) *
+              Math.sin(age * 40)
+            : 0
+        const shake =
+          settings.shake && screen === 'play'
+            ? (p.landing * 0.035 + p.fall * 0.075 + (run.danger < 22 && c.mode === 'escape' ? 0.052 : 0)) *
+              sin(t * 88)
+            : 0
+        wanted.set(
+          x + kick * (p.collision?.side || 0) * 0.18,
+          h + [2.65, 1.91, 4.38, 1.54][camera] + shake + kick * 0.14,
+          -s + kick * 0.22,
+        )
         const y = c.base(p.s + ahead) - c.base(p.s)
         focus.set(
           p.x + sin(angle) * ahead,

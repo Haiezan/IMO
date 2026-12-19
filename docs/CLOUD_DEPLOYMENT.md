@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 19 日 · 极限滑雪障碍碰撞
+
+家庭站 `/#extreme-skiing` 版本 `20261219-hit1` 新增 `collision.js`，更新滑雪目录的十个静态文件和加载器、学生入口的版本号。保留站点专有脚本。未改动数据库、权限或学习积分，服务无需重启。见[碰撞规则与测试](games/extreme-skiing.md#2026-年-12-月-19-日障碍碰撞)。
+
+目录 `/opt/mathatlas/releases/ski-impact-20261219-01` 保存 `manifest.json`、`app.before`、`candidate` 和 `git-commit`。在目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 检查文件摘要、HTTPS 资源、登录和受保护接口。仅当此版仍在线且核验通过时，将 `verify` 换为 `rollback` 可恢复原 12 个文件并移除新增模块，保留用户数据。
+
 ## 2026 年 12 月 19 日 · 地铁大亨应急调度
 
 家庭站 `/#metro` 版本 `20261219-response1`。更新 `metro.py`、`metro_city.py`、`metro_network.py`、`metro_ops.py`、`metro_sim.py`，以及 `dist/client/metro/` 内的 `main.js`、`style.css`、`map.js`、`scene.js`、`audio.js`、`announcements.js`、`panels.js`。新增 `incidents.js` 与 `closure-zh.mp3`。事件随原存档保存，无需迁表或更改积分。主入口和样式沿用原地址重新验证。[操作方式](games/metro-city.md)与[测试记录](games/metro-city-tests.md)。

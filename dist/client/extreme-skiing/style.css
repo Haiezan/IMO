@@ -466,6 +466,37 @@ body:has(.ski-game) {
   width: max-content;
   font-size: 21px;
 }
+.sk-hud .sk-flash[data-impact] {
+  font-size: clamp(14px, 2.2vw, 19px);
+  color: #fff;
+  border: 2px solid #fff9;
+  border-radius: 24px;
+  background: linear-gradient(125deg, #cf451b, #992d19);
+  box-shadow: 0 4px 14px #57270f33;
+}
+.sk-hud .sk-flash[data-impact='graze'],
+.sk-hud .sk-flash[data-impact='pole'] {
+  background: #965008ec;
+}
+.sk-hud .sk-flash[data-impact='shield'] {
+  background: linear-gradient(125deg, #058683, #095f99);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sk-hud .sk-flash[data-impact] {
+    animation: sk-impact 0.23s ease-out;
+  }
+  @keyframes sk-impact {
+    from {
+      transform: translate(-50%, -5px) scale(0.88);
+    }
+    70% {
+      transform: translate(-50%, 1px) scale(1.04);
+    }
+    to {
+      transform: translate(-50%, 0);
+    }
+  }
+}
 .sk-flash.count {
   top: 13%;
   font: 900 italic 96px Arial;
