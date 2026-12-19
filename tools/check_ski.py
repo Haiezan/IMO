@@ -85,6 +85,7 @@ def check(browser, base, token, args):
         if args.duel or args.pair:
             snap("duel-home")
             click("duel")
+            click("offline")
             if args.pair:
                 click("duelist:-1")
             else:
@@ -195,6 +196,7 @@ def check(browser, base, token, args):
             wait(300)
             snap("phone")
             click("duel")
+            click("offline")
             click("duelist:-1")
             click("go")
             expect(page.locator("#sk-mission")).to_contain_text("橙队")

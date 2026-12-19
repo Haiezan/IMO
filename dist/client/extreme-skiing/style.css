@@ -131,6 +131,87 @@ body:has(.ski-game) {
   padding: 7px 0;
   border-bottom: 1px solid #c9e4f6;
 }
+
+.sk-net-hero,
+.sk-bots,
+.sk-code-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.sk-net-hero {
+  background: linear-gradient(120deg, #063769 40%, #0767a3 40%, #047675);
+  padding: 16px 18px;
+  border-radius: 16px;
+  color: white;
+  font-size: 14px;
+}
+.sk-net-hero strong {
+  font:
+    900 italic 26px/1.15 Arial,
+    sans-serif;
+  letter-spacing: 1px;
+  color: #fff6c2;
+}
+.sk-code-entry {
+  margin-top: 16px;
+}
+.sk-code-entry input {
+  min-width: 0;
+  flex: 1;
+  border: 2px solid #c2dbf0;
+  border-radius: 12px;
+  padding: 11px;
+  font: inherit;
+  background: white;
+  color: #103354;
+}
+.sk-code-entry button {
+  min-width: 95px;
+}
+.sk-seats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  margin: 12px 0;
+}
+.sk-seats > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #e1f1fc;
+  border-radius: 11px;
+  padding: 10px 9px;
+  font-size: 14px;
+  gap: 5px;
+}
+.sk-seats .is-me {
+  background: #007a72;
+  color: white;
+}
+.sk-seats small {
+  font-size: 11px;
+}
+.sk-bots {
+  justify-content: center;
+}
+.sk-bots > * {
+  min-width: 48px;
+}
+@media (max-width: 440px) {
+  .ski-game .sk-network {
+    padding: 12px;
+  }
+  .sk-seats > div {
+    flex-direction: column;
+    padding: 6px;
+  }
+  .sk-net-hero {
+    padding: 14px 10px;
+    font-size: 12px;
+  }
+}
 .sk-rounds .best {
   color: #00775d;
 }

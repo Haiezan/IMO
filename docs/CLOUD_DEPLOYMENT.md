@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 19 日 · 极限滑雪联网对战
+
+家庭版 `/#extreme-skiing` 版本 `20261219-net1`。新增 `ski_rooms.py` 和 `extreme-skiing/online.js`，更新 `extreme_skiing.py`、滑雪主模块、赛局、渲染、样式和两个入口版本号。沿用家庭服单进程内存房间及现有游戏计时接口，服务重启会关闭房间。未新增数据库表、账号权限或学习积分规则。见[联网对战](games/extreme-skiing.md#联网对战)和[联网验收](games/extreme-skiing.md#2026-年-12-月-19-日联网验收)。
+
+目录 `/opt/mathatlas/releases/ski-online-20261219-01` 保存 `git-commit`、`manifest.json`、`site-change.diff`、`candidate`、`app.before` 和停服后的私有数据库与画室快照。发布前确认空闲，按数据库、附属文件和画室目录体积预留两份备份与 300 MiB 余量。在目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核验正式程序、HTTPS、接口、隔离库测试和主库完整性。仅在该版仍在线且核验通过时，将 `verify` 换为 `rollback` 可空闲检查、停服备份、恢复七个文件并移除新增两项，保留最新数据。
+
 ## 2026 年 12 月 19 日 · 极限滑雪翻滚与对战
 
 家庭站 `/#extreme-skiing` 版本 `20261219-vs1` 新增 `fall.js`、`duel.js`，更新滑雪的九个静态文件和加载器、学生入口版本号。保留正式站专有脚本。沿用速降接口、时限和结算规则，无数据库或权限改动，服务无需重启。[对战规则](games/extreme-skiing.md#玩法与记录)及[验收](games/extreme-skiing.md#2026-年-12-月-19-日摔倒动作和对战)。

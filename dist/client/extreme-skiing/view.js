@@ -190,8 +190,15 @@ export function view(canvas) {
     hero = run ? run.p : athlete(c)
     model = rider(outfit, board)
     scene.add(model.root)
-    avatar = (run?.rivals || []).map((p, i) => {
-      const a = rider([i % 3, 1 + i, 2 + i, 4, 6, 6, 3, 7], false, true)
+    avatar = [...(run?.rivals || []), ...(run?.peers || [])].map((p, i) => {
+      const id = p.seat ?? i
+      const a = rider([id % 3, 1 + (id % 7), (2 + id) % 8, 4, 6, 6, 3, 7], false, true)
+      a.skier = p
+      if (run.peers) {
+        a.tag = label(scene, p.name, 0, 0, 0, 0.79, 0.39, p.seat != null ? '#00766a' : '#344d77')
+        a.tag.material.fog = false
+        a.tagPoint = new T.Vector3()
+      }
       if (run.duel?.opponent === i)
         label(a.root, run.duel.vs + '  VS', 0, 2.3, 0, 2.04, 0.51, '#0b4179', '#ffdf77')
       scene.add(a.root)
@@ -281,10 +288,13 @@ export function view(canvas) {
       pose(model, p, t, menu && screen !== 'demo', run?.won && !playback && !p.fall)
       if (screen === 'demo') model.root.rotation.y = PI + rot + p.steer * 0.38
       model.root.visible = menu || camera !== 3
-      avatar.forEach((a, i) => {
-        const o = run.rivals[i]
+      avatar.forEach((a) => {
+        const o = a.skier
         a.root.visible =
-          !playback && Math.abs(p.s - o.s) < 100 && !(p.s > 1 && o.s < p.s && Math.abs(o.x - p.x) < 1.95)
+          !playback &&
+          !o.out &&
+          Math.abs(p.s - o.s) < 100 &&
+          !(p.s > 1 && o.s < p.s && Math.abs(o.x - p.x) < (run.peers ? 0.8 : 1.95))
         if (a.root.visible) pose(a, o, t)
       })
       if (ghost) {
@@ -362,6 +372,43 @@ export function view(canvas) {
         cam.fov = mix(cam.fov, fov, smoothing)
       }
       cam.updateProjectionMatrix()
+    }
+    if (run?.peers) {
+      cam.updateMatrixWorld()
+      // Keep nearby name plates readable when the pack bunches together.
+      for (let i = 0; i < avatar.length; i++) {
+        const { root, tag, tagPoint: v } = avatar[i]
+        tag.visible = false
+        if (!root.visible) continue
+        tag.quaternion.copy(cam.quaternion)
+        const depth = -v.copy(root.position).applyMatrix4(cam.matrixWorldInverse).z
+        if (depth < 2 || depth > 38) continue
+        const scale = clamp(depth / 7, 0.57, 3.2)
+        tag.scale.setScalar(scale)
+        const w = (0.79 * scale * cam.projectionMatrix.elements[0]) / depth
+        const h = (0.39 * scale * cam.projectionMatrix.elements[5]) / depth
+        tag.position.copy(root.position)
+        tag.position.y += 2.3
+        for (let row = 0; row < 3; row++) {
+          v.copy(tag.position).project(cam)
+          if (v.y > 0.68 || Math.abs(v.x) > 1) break
+          let covered = false
+          for (let j = 0; j < i; j++) {
+            const prev = avatar[j]
+            if (
+              prev.tag.visible &&
+              Math.abs(prev.tagPoint.x - v.x) < w * 1.1 &&
+              Math.abs(prev.tagPoint.y - v.y) < h * 1.15
+            )
+              covered = true
+          }
+          if (!covered) {
+            tag.visible = true
+            break
+          }
+          tag.position.y += 0.5 * scale
+        }
+      }
     }
     dome.position.copy(cam.position)
     dome.position.y -= small ? 135 : 26

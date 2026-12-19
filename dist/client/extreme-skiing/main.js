@@ -1,8 +1,9 @@
+import * as net from './online.js'
 import { Course, modes, mountains, weathers, times, clamp } from './course.js'
 import { Clock, speed } from './physics.js?v=20261219-vs1'
 import { fallPose } from './fall.js'
-import { Run } from './run.js?v=20261219-vs1'
-import { view, traceAt } from './view.js?v=20261219-vs1'
+import { Run } from './run.js?v=20261219-net1'
+import { view, traceAt } from './view.js?v=20261219-net1'
 import { keys, controls, audio } from './controls.js?v=20261219-hit1'
 import * as ui from './panels.js?v=20261219-vs1'
 import { motion, ranges, tiltDefaults } from './tilt.js'
@@ -136,7 +137,134 @@ window.mountSki = (box, host) => {
       menu === 'map' ? levels : null,
     )
   }
+
+  let room = null,
+    wire = null,
+    startAt = 0,
+    roomHtml = '',
+    awaitLoad = false
+  function disconnect() {
+    wire?.close()
+    room = wire = null
+    startAt = 0
+    roomHtml = ''
+    awaitLoad = false
+  }
+  function lobby() {
+    disconnect()
+    playing(false)
+    chooseMode('race')
+    run = null
+    load()
+    show('lobby', net.lobby(levels, level))
+  }
+  function roomElapsed() {
+    return room?.phase === 'results' ? room.clockTime : (performance.now() - startAt) / 1000
+  }
+  function friendlyEnd() {
+    playing(false)
+    el.classList.remove('boost', 'danger')
+    advanceRoom()
+    show('podium', net.results(run, room))
+  }
+  function advanceRoom() {
+    if (startAt && run?.peers) {
+      net.advanceBots(run, roomElapsed())
+      net.interpolatePeers(run, performance.now())
+    }
+  }
+  function acceptRoom(next, latency) {
+    if (signal.aborted || !wire) return
+    room = next
+    level = room.level
+    const me = room.players.find((p) => p.seat === room.me)
+    if (me.out) {
+      home()
+      message('已退出对战，请检查游戏时限或网络。')
+      return
+    }
+    if (room.phase === 'waiting' || room.phase === 'loading') {
+      if (room.phase === 'loading' && !run) {
+        run = new Run(new Course(levels[level], 'race'), options.assist, sound.play, 0)
+        net.buildField(run, room)
+        camera = 0
+        clock = new Clock()
+        engine.load(run.c, profile.outfit, options, run)
+        input.clear()
+        awaitLoad = true
+      } else if (room.phase === 'waiting' && run) {
+        run = null
+        awaitLoad = false
+        load()
+      }
+      const html = net.roomPanel(room, levels[level])
+      if (roomHtml !== html) {
+        roomHtml = html
+        show('room', html)
+      }
+      return
+    }
+    if (!run) return
+    const now = performance.now()
+    net.receiveField(run, room, now, latency)
+    if (!startAt) {
+      startAt = now - (room.clockTime + latency) * 1000
+      countdown = Math.max(0, -roomElapsed())
+      input.clear()
+      playing(true)
+      hud()
+      if (document.hidden || (options.touch === 2 && !sensor.ready)) pause()
+    }
+    if (room.phase === 'results') {
+      // No more progress packets. Release the membership while retaining
+      // the final snapshot on-screen until the player closes the results.
+      wire.close()
+      // With all humans accounted for, finish the deterministic AI field
+      // off-camera. Each tab uses the same course, starting grid and inputs.
+      for (let i = 0; i < 300 && run.rivals.some((o) => !o.finish); i++) net.advanceBots(run, 600)
+    }
+    if (me.finish != null || room.phase === 'results') {
+      if (state !== 'podium') friendlyEnd()
+      else {
+        const html = net.results(run, room)
+        if (html !== roomHtml) {
+          roomHtml = html
+          show('podium', html)
+        }
+      }
+    }
+  }
+  function roomPacket() {
+    if (room.phase === 'results') return null
+    if (room.phase === 'waiting') return { cmd: 'poll', delay: 620 }
+    if (room.phase === 'loading') {
+      return { cmd: awaitLoad ? 'loaded' : 'poll', delay: 180 }
+    }
+    if (state === 'podium') return { cmd: 'poll', delay: 650 }
+    return { cmd: 'sync', frame: net.transmit(run.p), paused: !isLive() && state !== 'crossing', delay: 130 }
+  }
+  async function enterRoom(cmd) {
+    const code = get('.sk-code-entry input').value.trim()
+    if (cmd === 'join' && !/^[0-9]{6}$/.test(code)) return message('请输入六位房间号')
+    sound.enable()
+    disconnect()
+    const connection = (wire = net.channel(api, acceptRoom, (e, expired) => {
+      if (expired) {
+        home()
+        message(e.message)
+      } else message('正在重新连接雪场…')
+    }))
+    try {
+      await connection.send(cmd, cmd === 'join' ? { code } : {})
+      if (wire === connection) connection.poll(roomPacket)
+    } catch (e) {
+      disconnect()
+      throw e
+    }
+  }
+
   function home() {
+    disconnect()
     match = null
     Object.assign(options, preferences(profile, method))
     if (sensor.simulation && options.debug) options.touch = 2
@@ -281,7 +409,7 @@ window.mountSki = (box, host) => {
     show(
       countdown > 0 ? 'count' : 'play',
       `<div class="sk-hud">
-   <div class="sk-race"><b>${run.duel ? '对战 · 第 ' + Math.min(3, run.duel.times.length + 1) + ' 段' : modes[mode] + '　·　' + levels[level].name}</b><div id="sk-mission"></div><small id="sk-limit"></small><progress max="1"></progress></div>
+   <div class="sk-race"><b>${room ? '联网 · ' + room.code : run.duel ? '对战 · 第 ' + Math.min(3, run.duel.times.length + 1) + ' 段' : modes[mode] + '　·　' + levels[level].name}</b><div id="sk-mission"></div><small id="sk-limit"></small><progress max="1"></progress></div>
    <div class="sk-time"></div><div class="sk-tools"><b></b>${tilt ? btn('quickTilt', '校准') : ''}${btn('camera', icon('camera'))}${btn('pause', icon('pause'))}</div>
    <div class="sk-flash"></div><div class="sk-speed"></div><div class="sk-energy"></div>
    ${touch}</div>`,
@@ -313,12 +441,16 @@ window.mountSki = (box, host) => {
     }
     if (run.duel)
       get('.sk-race b').textContent = '对战 · 第 ' + Math.min(3, run.duel.times.length + 1) + ' 段'
-    get('#sk-mission').textContent = run.duel ? run.duel.status(p) : status[mode]
+    get('#sk-mission').textContent = room
+      ? net.status(run, room)
+      : run.duel
+        ? run.duel.status(p)
+        : status[mode]
     get('#sk-limit').textContent = limit <= 120 ? '剩余游戏时间 ' + Math.max(0, Math.ceil(limit)) + ' 秒' : ''
     get('progress').value = c.end === Infinity ? (p.s % 750) / 750 : p.s / c.end
-    const best = profile.best[key()]
+    const best = room ? null : profile.best[key()]
     get('.sk-time').innerHTML =
-      format(run.time) +
+      format(room ? Math.max(0, roomElapsed()) : run.time) +
       '<small>' +
       (Number.isFinite(left) ? Math.max(0, left) + ' m' : '∞') +
       (run.duel
@@ -355,11 +487,13 @@ window.mountSki = (box, host) => {
       p.elapsed < run.until
         ? run.notice
         : p.elapsed < 4
-          ? run.duel
-            ? run.duel.recording
-              ? '橙队先滑 · 留下挑战轨迹'
-              : '三段计时 · 每段快者得一分'
-            : tips[mode]
+          ? room
+            ? '同步竞速 · 率先冲线获胜'
+            : run.duel
+              ? run.duel.recording
+                ? '橙队先滑 · 留下挑战轨迹'
+                : '三段计时 · 每段快者得一分'
+              : tips[mode]
           : ''
     if (options.assist && !feedback) {
       const s = p.s + p.vs * 1.25
@@ -420,8 +554,8 @@ window.mountSki = (box, host) => {
           (mode === 'roam' ? btn('lift', '乘缆车回山顶') : '') +
           btn('quickTilt', '操作方式 · 体感校准') +
           btn('orbit', '自由观察') +
-          btn('again', '重新开始') +
-          (run.p.elapsed >= 5 ? btn('finish', '结束并结算') : '') +
+          (room ? '<p>仅暂停自己，房间计时和其他选手继续。</p>' : btn('again', '重新开始')) +
+          (!room && run.p.elapsed >= 5 ? btn('finish', '结束并结算') : '') +
           btn('home', '放弃并返回') +
           exit,
       ),
@@ -439,6 +573,17 @@ window.mountSki = (box, host) => {
   }
   async function resume(lift = false) {
     if (options.touch === 2 && !sensor.ready) return openTilt(lift ? 'lift' : 'resume')
+    if (room) {
+      const current = wire
+      await current.send('sync', { paused: false })
+      if (wire !== current || state === 'podium') return
+      countdown = Math.max(0, -roomElapsed())
+      camera %= 4
+      playing(true)
+      hud()
+      if (document.hidden) pause()
+      return
+    }
     const result = await api('resume')
     if (signal.aborted) return
     setLimit(result.clock)
@@ -493,6 +638,20 @@ window.mountSki = (box, host) => {
     if (document.hidden || (options.touch === 2 && !sensor.ready)) pause()
   }
   async function finish() {
+    if (room) {
+      if (limit <= 0 || !run.won) {
+        home()
+        message('本场比赛已结束')
+        return
+      }
+      if (state !== 'crossing') {
+        show('crossing', '<div class="sk-flash">正在确认冲线…</div>')
+        input.clear()
+        sound.tick(null)
+        await wire.send('sync', { frame: net.transmit(run.p) }).catch(() => message('正在重试冲线…'))
+      }
+      return
+    }
     playing(false)
     run.done = true
     el.classList.remove('boost', 'danger')
@@ -555,6 +714,24 @@ window.mountSki = (box, host) => {
           await start()
           break
         case 'duel':
+          lobby()
+          break
+        case 'create':
+        case 'join':
+          await enterRoom(name)
+          break
+        case 'moreAI':
+        case 'lessAI':
+          await wire.send('bots', { bots: room.bots + (name === 'moreAI' ? 1 : -1) })
+          break
+        case 'ready':
+          sound.enable()
+          await wire.send('ready', { ready: !room.players.find((p) => p.seat === room.me).ready })
+          break
+        case 'launch':
+          await wire.send('launch')
+          break
+        case 'offline':
           battle()
           break
         case 'duelist':
@@ -789,6 +966,7 @@ window.mountSki = (box, host) => {
     }
     if (state === 'rank') ranking().catch((e) => message(e.message))
     if (state === 'modes') choose()
+    if (state === 'lobby') show('lobby', net.lobby(levels, level))
     if (state === 'duel') show('duel', ui.duelPanel(levels, level, match.opponent))
   })
   el.addEventListener('ski-clock', (e) => {
@@ -796,7 +974,10 @@ window.mountSki = (box, host) => {
     limit = Math.min(limit, e.detail.remainingSeconds ?? Infinity)
   })
   el.addEventListener('park-limit', () => {
-    if (isLive()) finish()
+    if (room) {
+      home()
+      message('今天的游戏时间已用完')
+    } else if (isLive()) finish()
   })
   canvas.addEventListener(
     'webglcontextlost',
@@ -829,6 +1010,7 @@ window.mountSki = (box, host) => {
     let alpha = 1,
       playback = null
     const begin = performance.now()
+    advanceRoom()
     if (isLive()) {
       if (now - lastLease > 16500) {
         pause()
@@ -837,7 +1019,7 @@ window.mountSki = (box, host) => {
       }
       limit -= dt
       if (countdown > 0) {
-        countdown -= dt
+        countdown = room ? -roomElapsed() : countdown - dt
         if (countdown <= 0) {
           state = 'play'
           el.dataset.screen = 'play'
@@ -954,6 +1136,7 @@ window.mountSki = (box, host) => {
     })
     .catch((e) => show('error', panel('无法打开雪场', '<p>' + esc(e.message) + '</p>' + exit)))
   return () => {
+    disconnect()
     controller.abort()
     cancelAnimationFrame(frame)
     playing(false)

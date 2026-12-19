@@ -8,6 +8,7 @@ import time
 from datetime import datetime
 
 import game_time
+import ski_rooms
 from park_rules import require
 
 APP = "extreme-skiing"
@@ -402,6 +403,8 @@ def ranking(db, uid, i, mode, variant, metric, personal):
 
 def command(db, uid, grade, d, allowed):
     now = time.time()
+    if d.get("action") == "room":
+        return ski_rooms.command(db, uid, grade, d, allowed, LEVELS, now)
     p = profile(db, uid)
     action = d.get("action")
     clock = game_time.status(db, uid)

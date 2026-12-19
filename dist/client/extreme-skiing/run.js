@@ -220,7 +220,7 @@ export class Run {
     const { p, c, stats: a } = this
     Object.assign(this.old, p)
     step(c, p, k, this.assist, this.event)
-    this.advanceField(this.rivals)
+    if (!this.peers) this.advanceField(this.rivals)
     this.duel?.tick(this, this.rivals[this.duel.opponent])
     a.distance += Math.max(0, p.s - this.old.s)
     a.drop += max(0, this.old.g.h - p.g.h)
