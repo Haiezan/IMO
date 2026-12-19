@@ -2,6 +2,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {begin,aim,ends,hitTrack,proposal} from "../dist/client/metro/direct.js";
 
+import {routeStatus,lineLegend} from "../dist/client/metro/routes.js";
+
+test("legend distinguishes crowded, closed and disrupted lines and links the shared stop",()=>{
+  const s=setup([0,1],[1,2]),[a,b]=s.lines;
+  s.places.forEach((p,i)=>Object.assign(p,{cap:20,hub:i===1,name:"站"+i}));
+  assert.equal(routeStatus(s,a)[0],"正常");
+  s.info.waiting[1]=15;
+  assert.equal(routeStatus(s,a)[0],"拥挤");
+  s.info.waiting[1]=20;
+  assert.equal(routeStatus(s,b)[0],"拥堵");
+  s.event={name:"列车故障",line:1};
+  assert.equal(routeStatus(s,a)[0],"故障");
+  assert.equal(routeStatus(s,b)[0],"拥堵");
+  s.event={name:"车站关闭",stop:1};
+  assert.equal(routeStatus(s,b)[0],"封站");
+  const html=lineLegend({s,highlight:a.id});
+  assert.match(html,/站1 · 封站/);
+  assert.match(html,/aria-label="换乘 2 号线"/);
+});
+
 const modes={"地铁":[12,0,100,1,1000]};
 function setup(...routes){
   const s={places:Array.from({length:6},(_,i)=>({x:i*100,y:0,built:true})),
@@ -473,18 +493,18 @@ test("through service sorts by alignment, rejects branches and distinguishes a c
   assert.equal(join(arc,...arc.lines),undefined);
 });
 
-test("ring split preview retains every edge and budgets required transfers",()=>{
+test("ring split preview retains every edge and upgrades both transfers for free",()=>{
   const s=setup([0,1,2,3,4,5]),l=s.lines[0];
   l.loop=true;l.count=5;
   const split=splitPreview(s,l,0,3);
   assert.deepEqual(split.left,[0,1,2,3]);
   assert.deepEqual(split.right,[3,4,5,0]);
   assert.equal(split.n,3);
-  assert.equal(split.cost,270);
+  assert.equal(split.cost,0);
   assert.ok(splitPreview(s,l,2,2).error);
 });
 
-test("district drafts preserve heights and price the optional interchange",()=>{
+test("district drafts preserve heights and ignore old interchange fees",()=>{
   const s=setup([1,2]);
   s.lines[0].heights=[-1,0];
   s.development={plan:{id:1,insert:0,stop:0}};
@@ -492,8 +512,8 @@ test("district drafts preserve heights and price the optional interchange",()=>{
   assert.deepEqual(s.lines[0].stops,[1,2]);
   s.development.plan={stops:[1,2,3],hubAt:2};
   const d=accessDraft(s),q=projectCost(s,d,modes);
-  delete d.hubAt;
-  assert.equal(q.cost-projectCost(s,d,modes).cost,135);
+  assert.equal(d.hubAt,undefined);
+  assert.equal(q.cost,projectCost(s,{...d,hubAt:2},modes).cost);
 });
 
 test("train size follows zoom detail and preserves seat counts and dispatch state",()=>{

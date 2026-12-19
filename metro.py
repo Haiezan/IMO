@@ -128,6 +128,15 @@ def service_warning(s):
     return False
 
 
+def load_city(raw):
+    s = ops.migrate(json.loads(raw))
+    if not s["end"]:
+        network.sync_hubs(s)
+        if s["mode"] == "tutorial" and s["lesson"] == 6 and any(p["hub"] for p in s["places"]):
+            s["lesson"] = 7
+    return s
+
+
 def command(db, uid, grade, d, allowed):
     action = d.get("action")
     require(isinstance(action,str), "请选择操作。")
@@ -174,18 +183,19 @@ def command(db, uid, grade, d, allowed):
                 db.execute("UPDATE metro_runs SET result='换城' WHERE id=? AND result=''", (json.loads(row[1])["run"],))
         else:
             require(row, "未找到这座城市。")
-            s = ops.migrate(json.loads(row[1]))
+            s = load_city(row[1])
             if s["mode"] == "business" and not s["end"] and s["happy"] <= 40:
                 s["serviceWarned"] = service_pause = True
         db.execute("UPDATE metro_cities SET speed=0,client='' WHERE owner=?", (uid,))
         game_time.register_source(db, uid, client, (grade, "metro"), int(now))
     else:
         require(row and row[3] == client, "城市已在别处打开，请重新进入。")
-        s = ops.migrate(json.loads(row[1]))
+        s = load_city(row[1])
         if action in ("practice","replay"):
             require(s["end"],"请先结束本局。")
             if action=="practice":
                 s.update(mode="sandbox",end="",reason="",undo=None,redo=None,critical=0)
+                network.sync_hubs(s)
                 s.pop("serviceWarned",None)
                 s.pop("serviceRescue",None)
                 s.pop("serviceLoss",None)

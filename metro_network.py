@@ -1,4 +1,5 @@
 """Construction, routing and train service. Only plans, never balances, come from clients."""
+from collections import Counter
 from heapq import heappop, heappush
 from math import ceil
 import re
@@ -26,6 +27,25 @@ def service(s, line):
         ids = [a for i, a in enumerate(ids) if i%2 == 0 or i == len(ids)-1 or
                s["places"][a]["hub"] or s["places"][a]["kind"] in (5, 10)]
     return ids
+
+
+def sync_hubs(s):
+    """Only shared station IDs connect lines. Preserve paid platforms in older saves."""
+    counts = Counter(a for line in s["lines"] for a in set(line["stops"]))
+    for a,p in enumerate(s["places"]):
+        shared = counts[a] >= 2
+        if shared == p["hub"]:
+            continue
+        p["hub"] = shared
+        if shared:
+            if not p.get("paidHub"):
+                p["cap"] += 16
+                p["autoHub"] = True
+        elif p.pop("autoHub", False):
+            p["cap"] -= 16
+        else:
+            # An old manual upgrade already included the extra 16 places.
+            p["paidHub"] = True
 
 
 REPAIR_COST = 90
@@ -142,13 +162,8 @@ def station(s, d):
         return
     require(p["built"], "请先建站或接入线路。")
     if op == "hub":
-        require(not p["hub"] and sum(a in l["stops"] for l in s["lines"]) >= 2, "请先让两条线路共用此站。")
-        pay(s, 85 if 12 in s["research"] else 135)
-        p["hub"] = True
-        p["cap"] += 16
-        for line in s["lines"]:
-            if line["express"] and a in line["stops"]:
-                evacuate(s, line)
+        # Old clients may still submit this command after the line was built.
+        require(p["hub"], "请先让两条线路共用此站。")
     elif op == "expand":
         require(p["cap"] < 120, "车站已达最大规模。")
         pay(s, 55 if 10 in s["research"] else 90)
@@ -156,6 +171,8 @@ def station(s, d):
     else:
         require(not any(a in l["stops"] for l in s["lines"]), "请先在各线路中移除此站。")
         p.update(built=False, hub=False, jam=0, cap=24)
+        p.pop("paidHub", None)
+        p.pop("autoHub", None)
 
 
 def directions(line):
@@ -226,7 +243,7 @@ def access_plan(s, a):
                 paths.append((score,b,c))
     if paths:
         _,b,c = min(paths)
-        return dict(stops=[c,b,a],hubAt=b if not places[b]["hub"] else None)
+        return dict(stops=[c,b,a])
     return None
 
 
@@ -436,10 +453,9 @@ def reshape(s,d):
             j = ids.index(second)
             i,j = sorted((i,j))
             left,right = ids[i:j+1],ids[j:]+ids[:i+1]
-            seams = [cut,second]
         else:
             require(0<i<len(ids)-1,"请从中间站拆分。")
-            left,right,seams = ids[:i+1],ids[i:],[cut]
+            left,right = ids[:i+1],ids[i:]
         extra = int(first["count"]==1)
         if s["mode"]=="challenge" and s["level"]==8 and not s.get("legacy"):
             require(sum(l["count"] for l in s["lines"])+extra<=5,"本局列车额度不足。")
@@ -448,21 +464,14 @@ def reshape(s,d):
         line = resection(s,[first],left,False,n)
         new = resection(s,[first],right,False,total-n)
         new.update(id=s["nextId"],color=free_color(s["lines"]),name="",speed=1,board=0,full=0,revenue=0)
-        hubs = [a for a in seams if not s["places"][a]["hub"]]
         cars = extra*(first["cars"]-1)
-        cost = len(hubs)*(85 if 12 in s["research"] else 135)+100*first["express"]
+        cost = 100*first["express"]
         cost += extra*((80 if 9 in s["research"] else 115)+120*(available_fleet(s)==0))+35*cars
         pay(s,cost,cars=cars,fleet=min(extra,available_fleet(s)))
         evacuate(s,first)
         s["lines"][s["lines"].index(first)] = line
         s["lines"].append(new)
         s["nextId"] += 1
-        for a in hubs:
-            p = s["places"][a]
-            p.update(hub=True,cap=p["cap"]+16)
-            for l in s["lines"]:
-                if l["express"] and a in l["stops"]:
-                    evacuate(s,l)
 
 
 def edit(s, d):
@@ -471,9 +480,6 @@ def edit(s, d):
     action = d.get("action")
     if action == "line":
         build_line(s, d)
-        if d.get("hubAt") is not None:
-            require(not d.get("id") and d["hubAt"] in d["stops"],"请确认新线换乘站。")
-            station(s,dict(action="hub",stop=d["hubAt"]))
     elif action in ("merge","split"):
         reshape(s,d)
     elif action == "turn":
@@ -500,6 +506,7 @@ def edit(s, d):
     if action in ("line", "remove", "merge", "split") and s["mode"]!="sandbox":
         require(len(s["lines"])<=s["maxLines"],"线路额度不足。")
     if action in ("line", "remove", "merge", "split"):
+        sync_hubs(s)
         ids = {l["id"] for l in s["lines"]}
         for g in s["wait"]:
             if g[7] not in ids or not any(l["id"]==g[7] and g[0] in service(s,l) for l in s["lines"]):
@@ -639,7 +646,8 @@ def arrive(s, line, tr):
             s["income"] += n*6
             s["cash"] += n*6
         else:
-            g[0], g[4], g[7], g[8] = a, s["t"], line["id"], s["t"]+(1 if 2 in s["research"] else 3)
+            previous = line["id"] if s["places"][a]["hub"] else 0
+            g[0], g[4], g[7], g[8] = a, s["t"], previous, s["t"]+(1 if 2 in s["research"] else 3)
             s["wait"].append(g[:10])
     tr["riders"] = keep
 
@@ -836,7 +844,8 @@ def move(s, routes):
                 if closed(s,tr["at"]):
                     # The client may receive several simulation steps together.
                     s["event"]["passed"]=s["t"]
-                if tr["at"] in routes.served[line["id"]] and not closed(s, tr["at"]):
+                # Honour onboard tickets even if an express lost a transfer stop en route.
+                if (tr["at"] in routes.served[line["id"]] or any(g[10]==tr["at"] for g in tr["riders"])) and not closed(s, tr["at"]):
                     arrive(s, line, tr)
                     if line["loop"] or 15 not in s["research"] or tr["at"] not in (stops[0],stops[-1]):
                         continue

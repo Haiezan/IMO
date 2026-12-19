@@ -58,6 +58,11 @@ const intersects=(a,b)=>Math.abs(a.x-b.x)<a.w+b.w+2&&Math.abs(a.y-b.y)<a.h+b.h+2
 // Text is optional at overview scale. All collision checks use CSS pixels.
 export function layoutSigns(s,ui,{project,scale,caps,w,h,mode,exporting,blocked,detail=2}){
   const points=s.places.map(project);
+  const routes=new Map();
+  for(const l of s.lines)for(const a of l.stops)if(s.places[a].hub){
+    if(!routes.has(a))routes.set(a,[]);
+    routes.get(a).push(l.id);
+  }
   const nominal=Math.min(1.9*scale,Math.max(.85*scale,1))*(ui.largeSigns?1.18:1);
   const occupied=blocked.slice();
   const visible=points.filter(p=>p.x>=-140&&p.x<=w+140&&p.y>=-140&&p.y<=h+140);
@@ -110,11 +115,17 @@ export function layoutSigns(s,ui,{project,scale,caps,w,h,mode,exporting,blocked,
     const landmark=s.waterName&&!exporting&&ui.labels===0&&rows.length<=35&&
       (i===1||i===5||i===9||i===10)&&z>=.52;
     if(!sel&&!exporting&&!landmark&&(detail<2||ui.labels===2||z<.8||ui.labels!==1&&scale<=.64&&rows.length>=12))continue;
-    const value=(ui.labels===1&&!sel&&!exporting?names[p.kind]||"自建站":p.name)+(p.hub?" ⇄":"");
+    const title=ui.labels===1&&!sel&&!exporting?names[p.kind]||"自建站":p.name;
+    const ids=routes.get(i);
+    const labels=ids?[title+" ⇄ "+ids.join("·"),title+" ⇄"]:[title];
     const font=landmark?Math.max(13,11/z):13;
-    const width=value.length*(font+1)+12,dy=r+font+3,dx=r+width/2+5;
-    const spot=fit(row,width,font+8,[[0,dy],[-10,dy],[10,dy],[dx,0],[-dx,0]]);
-    if(spot)row.label={...spot,width,value,font};
+    for(const value of labels){
+      const width=value.length*(font+1)+12,dy=r+font+3,dx=r+width/2+5;
+      const options=[[0,dy],[-10,dy],[10,dy],[dx,0],[-dx,0]];
+      if(ids)options.push([0,-dy],[0,dy+18],[0,-dy-18],[dx,dy],[-dx,dy],[dx,-dy],[-dx,-dy]);
+      const spot=fit(row,width,font+8,options);
+      if(spot){row.label={...spot,width,value,font};break;}
+    }
   }
   return rows;
 }

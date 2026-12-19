@@ -27,8 +27,7 @@ def connect(s,a):
     else:
         b=min((i for i,p in enumerate(s["places"]) if p["built"]),key=lambda i:city.dist(s["places"][i],s["places"][a]))
         net.edit(s,dict(action="line",stops=[b,a],bridge=s["bridges"]>=2))
-        if not s["places"][b]["hub"]:
-            net.edit(s,dict(action="hub",stop=b))
+        assert s["places"][b]["hub"]
 
 
 def operate():

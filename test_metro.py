@@ -11,6 +11,7 @@ import lan
 import metro
 import metro_city as city
 import metro_network as net
+import metro_ops as ops
 import metro_sim as sim
 from park_rules import Rule
 
@@ -34,8 +35,6 @@ def plan(s):
     for i, group in enumerate(groups):
         net.edit(s, dict(action="line", stops=group, loop=lv==7 and i==0, speed=1+int(lv>=8 and i!=2),
                          peak=lv>=8, express=i==2, count=1+int(lv>=5 and (lv!=8 or i==0)), bridge=i==0, cars=1+int(lv>=6)))
-    for a in [2,0,3] if lv>=9 else [2] if lv>=3 else []:
-        net.edit(s, dict(action="hub",stop=a))
     if lv >= 8:
         for i,p in enumerate(s["places"]):
             if lv==10 and i==8:
@@ -190,19 +189,87 @@ class Simulation(unittest.TestCase):
                 self.assertEqual(s["end"], "通关")
                 self.assertGreater(sim.view(s)["stars"], 0)
 
-    def test_hub_required_and_replanning(self):
+    def test_free_hub_and_replanning(self):
         s = city.new_city(dict(mode="tutorial"),42)
         s["wait"] = [[0,3,6,0,0,0,0,0,0]]
+        cap = s["places"][1]["cap"]
         for group in [[0,1],[1,3]]:
             net.edit(s,dict(action="line", stops=group))
-        self.assertIsNone(net.Routes(s).plan(0,3))
-        net.edit(s,dict(action="hub",stop=1))
+        self.assertEqual(s["places"][1]["cap"],cap+16)
+        cash = s["cash"]
+        net.edit(s,dict(action="hub",stop=1))  # Old client command is harmless.
+        self.assertEqual((s["cash"],s["places"][1]["cap"]),(cash,cap+16))
         self.assertEqual(net.Routes(s).plan(0,3), (0,1,1,1,False))
         for _ in range(55):
             sim.tick(s)
         self.assertGreaterEqual(s["transfers"],6)
         net.edit(s,dict(action="remove",id=1))
         self.assertIsNone(net.Routes(s).plan(0,3))
+        self.assertFalse(s["places"][1]["hub"])
+        self.assertEqual(s["places"][1]["cap"],cap)
+
+    def test_crossing_tracks_and_multiple_shared_platforms(self):
+        s = city.new_city(dict(mode="sandbox",size=10,terrain="plain"),11)
+        for p,(x,y) in zip(s["places"],[(200,200),(500,500),(200,500),(500,200)]):
+            p.update(x=x,y=y)
+        for stops in ([0,1],[2,3]):
+            net.edit(s,dict(action="line",stops=stops))
+        self.assertFalse(any(p["hub"] for p in s["places"]))
+        self.assertIsNone(net.Routes(s).plan(0,3))
+        cap = s["places"][1]["cap"]
+        net.edit(s,dict(action="line",stops=[0,1,2]))
+        net.edit(s,dict(action="line",stops=[1,3]))
+        self.assertTrue(all(p["hub"] for p in s["places"][:4]))
+        self.assertEqual(s["places"][1]["cap"], cap+16)
+        net.edit(s,dict(action="remove",id=3))
+        self.assertEqual([p["hub"] for p in s["places"][:4]],[False,True,False,True])
+        self.assertEqual(s["places"][1]["cap"], cap+16)
+
+    def test_legacy_interchange_load_and_undo(self):
+        s = city.new_city(dict(mode="business",city="广州"),11)
+        net.edit(s,dict(action="line",stops=[0,2,1]))
+        cap = s["places"][1]["cap"]
+        net.edit(s,dict(action="line",stops=[1,3],hubAt=1))
+        s["places"][1].update(hub=False,cap=cap)
+        s["places"][1].pop("autoHub")
+        old = json.dumps(s)
+        loaded = metro.load_city(old)
+        self.assertEqual(loaded["places"][1]["cap"],cap+16)
+        self.assertEqual(loaded,metro.load_city(json.dumps(loaded)))
+        for k in ("cash","wait","t","lines","delivered","happy","growth"):
+            self.assertEqual(loaded[k],json.loads(old)[k])
+        loaded["undo"]=json.loads(old)
+        ops.modify(loaded,dict(action="undo"),net)
+        self.assertTrue(loaded["places"][1]["hub"])
+        ops.modify(loaded,dict(action="redo"),net)
+        self.assertEqual(loaded["places"][1]["cap"],cap+16)
+        # Old paid conversion and expansion both survive a route removal.
+        loaded["places"][1].pop("autoHub")
+        net.edit(loaded,dict(action="expand",stop=1))
+        net.edit(loaded,dict(action="remove",id=2))
+        self.assertFalse(loaded["places"][1]["hub"])
+        self.assertEqual(loaded["places"][1]["cap"],cap+32)
+        loaded=metro.load_city(json.dumps(loaded))
+        net.edit(loaded,dict(action="line",stops=[1,3]))
+        self.assertTrue(loaded["places"][1]["hub"])
+        self.assertEqual(loaded["places"][1]["cap"],cap+32)
+
+    def test_express_honours_onboard_tickets_after_hub_loss(self):
+        s = city.new_city(dict(mode="tutorial"),42)
+        s["wait"]=[[0,1,3,0,0,0,0,0,0]]
+        net.edit(s,dict(action="line",stops=[0,1,2],express=True))
+        line=s["lines"][0]
+        self.assertNotIn(1,net.service(s,line))
+        net.edit(s,dict(action="line",stops=[1,3]))
+        self.assertIn(1,net.service(s,line))
+        net.move(s,net.Routes(s))
+        self.assertEqual(line["trains"][0]["riders"][0][2],3)
+        net.edit(s,dict(action="remove",id=2))
+        self.assertNotIn(1,net.service(s,line))
+        for _ in range(30):
+            s["t"]+=1
+            net.move(s,net.Routes(s))
+        self.assertEqual(s["delivered"],3)
 
     def test_train_capacity_and_rerouting(self):
         s = city.new_city(dict(mode="tutorial"),47)
@@ -275,7 +342,6 @@ class Simulation(unittest.TestCase):
         s["places"][3]["kind"] = s["places"][1]["kind"]
         for stops in ([0,1],[1,3]):
             net.edit(s,dict(action="line",stops=stops))
-        net.edit(s,dict(action="hub",stop=1))
         routes = net.Routes(s)
         net.move(s,routes)
         first = sim.view(s)["trains"][0]
@@ -377,8 +443,6 @@ class Simulation(unittest.TestCase):
                     b=min((i for i,q in enumerate(s["places"]) if q["built"]),
                           key=lambda i:city.dist(s["places"][i],p)-160*s["places"][i]["hub"])
                     net.edit(s,dict(action="line",stops=[b,a],bridge=bool(s["bridges"])))
-                    if not s["places"][b]["hub"]:
-                        net.edit(s,dict(action="hub",stop=b))
             paths=sim.tick(s,paths)
             self.assertFalse(s["end"])
         self.assertEqual(s["growth"]["stage"],4)
@@ -548,7 +612,7 @@ class Corridors(unittest.TestCase):
         net.edit(s,dict(action="split",id=1,stop=2,second=0))
         self.assertEqual([l["stops"] for l in s["lines"]],[[0,1,2],[2,3,0]])
         self.assertTrue(all(s["places"][a]["hub"] for a in (0,2)))
-        self.assertEqual((self.resources(s),s["cash"]+270),before)
+        self.assertEqual((self.resources(s),s["cash"]),before)
         self.assertIsNotNone(net.Routes(s).plan(1,3))
         net.edit(s,dict(action="merge",id=1,other=2))
         l,=s["lines"]
@@ -567,7 +631,7 @@ class Corridors(unittest.TestCase):
         before=self.resources(s),s["cash"]
         board=s["lines"][0]["board"]
         net.edit(s,dict(action="split",id=1,stop=1))
-        self.assertEqual((self.resources(s),s["cash"]+135+115+35),before)
+        self.assertEqual((self.resources(s),s["cash"]+115+35),before)
         self.assertEqual(sum(g[2] for g in s["wait"])+s["delivered"]+s["lost"],s["generated"])
         for _ in range(30):
             sim.tick(s)
@@ -762,8 +826,6 @@ class Account(unittest.TestCase):
             else:
                 stops = [0,2,1,3]
             result = self.command("line",stops=stops)
-            if level==3:
-                result=self.command("hub",stop=2)
             self.assertEqual(result["city"]["end"],"通关")
             self.assertEqual(result["paid"],int(i in (0,2)))
             with self.assertRaises(Rule):
@@ -979,8 +1041,6 @@ class Traffic(unittest.TestCase):
         s.update(rate=0,generated=1,wait=[[0,3,1,0,0,0,0,0,0]])
         for i in range(3):
             net.edit(s,dict(action="line",stops=[i,i+1]))
-        for i in (1,2):
-            net.edit(s,dict(action="hub",stop=i))
         paths=net.Routes(s)
         self.assertIsNotNone(paths.plan(0,3))
         net.edit(s,dict(action="remove",id=2))

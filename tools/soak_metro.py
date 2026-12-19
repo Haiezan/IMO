@@ -14,7 +14,7 @@ if __name__=="__main__":
     city=metro_city.new_city(dict(mode="sandbox",size=12,rate=54,events=False),20261217)
     for stops in ([0,1,2,3,4,5],[5,6,7,8,9,10,11,0]):
         metro_network.edit(city,dict(action="line",stops=list(stops),count=2))
-    metro_network.edit(city,dict(action="hub",stop=5))
+    assert all(city["places"][i]["hub"] for i in (0,5))
     tracemalloc.start()
     routes=None
     for t in range(1,10801):

@@ -4,16 +4,7 @@ import {proposal} from "./direct.js?v=20261219-geo1";
 const ends=l=>[l.stops[0],l.stops.at(-1)];
 const chip=l=>`<b class="mc-chip" style="background:${ink(l.color)}">${l.id}</b>`;
 const station=(s,i)=>s.places[i].name;
-const hubFee=s=>s.research.includes(12)?85:135;
-export function quote(s,d,modes){
-  const q=trackQuote(s,d,modes);
-  if(d.hubAt!=null){
-    q.cost+=hubFee(s);
-    if(s.mode!=="sandbox"&&q.cost>s.cash)q.error="预算不足";
-    if(!d.stops.includes(d.hubAt))q.error="请保留换乘站或取消换乘改造";
-  }
-  return q;
-}
+export {trackQuote as quote};
 
 export function accessDraft(s){
   const plan=s.development?.plan;
@@ -24,7 +15,7 @@ export function accessDraft(s){
     d.stops.splice(plan.insert,0,plan.stop);
     d.heights.splice(plan.insert,0,0);
   }else{
-    d.stops=plan.stops.slice();d.heights=d.stops.map(()=>0);d.hubAt=plan.hubAt;
+    d.stops=plan.stops.slice();d.heights=d.stops.map(()=>0);
   }
   return d;
 }
@@ -130,14 +121,14 @@ export function splitPreview(s,l,a,b){
   const extra=+(l.count===1),total=l.count+extra;
   const n=Math.max(1,Math.min(total-1,Math.floor(total*(left.length-1)/(left.length+right.length-2)+.5)));
   const hubs=seams.filter(i=>!s.places[i].hub).length;
-  const cost=hubs*hubFee(s)+100*l.express+extra*((s.research.includes(9)?80:115)+120*(s.fleet===0)+35*(l.cars-1));
+  const cost=100*l.express+extra*((s.research.includes(9)?80:115)+120*(s.fleet===0)+35*(l.cars-1));
   if(s.lines.length>=(s.mode==="sandbox"?40:s.maxLines))return {error:"线路额度已满，请先合并或等待补给"};
   if(l.mode==="机场快线"&&[left,right].some(ids=>!ids.some(i=>s.places[i].kind===10)))return {error:"每段机场快线都需要机场"};
   if(s.mode!=="sandbox"&&(s.cash<cost||s.cars<extra*(l.cars-1)))return {error:`需要 ${cost} 资金、${extra*(l.cars-1)} 节备用车厢`};
   return {left,right,n,cost,html:[left,right].map((ids,i)=>{
     const route=i?{id:s.nextId,color:freeColor(s)}:l;
     return `<p>${chip(route)} ${ids.length} 站 · ${i?total-n:n} 列 · ${i?"普通速度":"原速度"}</p>`+strip(s,ids,route.color,seams);
-  }).join("")+`<p>共用站可换乘 · 改造 ${hubs} 站${extra?" · 增投 1 列车":""} · ${s.mode==="sandbox"?"免费":"合计 "+cost+" 资金"}</p>`+caution};
+  }).join("")+`<p>共用站免费换乘 · 新增 ${hubs} 站${extra?" · 增投 1 列车":""} · ${s.mode==="sandbox"?"免费":"合计 "+cost+" 资金"}</p>`+caution};
 }
 
 export function reorder(s,d,button){

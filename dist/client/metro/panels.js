@@ -1,7 +1,7 @@
 import {announcement} from "./announcements.js?v=20261219-places1";
-import {quote,accessLabel} from "./reshape.js?v=20261219-geo1";
+import {quote,accessLabel} from "./reshape.js?v=20261219-hub1";
 import {ink,colors,colorNames,names} from "./plan.js?v=20261219-geo1";
-import {symbol,legend} from "./icons.js?v=20261219-places1";
+import {symbol,legend} from "./icons.js?v=20261219-hub1";
 import {seatPlan,trainKey,waitingFor} from "./riders.js?v=20261218-seat1";
 export const button=(id,label,cls="",disabled=false)=>`<button type="button" data-m="${id}" class="${cls}" ${disabled?"disabled":""}>${label}</button>`;
 export const escape=value=>String(value).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
@@ -69,7 +69,7 @@ export function library(key,d){
     <h3>经典挑战 · 家庭前十</h3>${d.board.map((x,i)=>`<p>${i+1}　${escape(x.name)}${x.me?"（我）":""}　${x.score} 分 · ${x.delivered} 人 · ${x.elapsed} 秒 · ${x.size} 个街区</p>`).join("")||"收官后自动上榜。"}
     <h3>个人最佳</h3>${Object.entries(d.best).map(([k,v])=>modes[k]+" "+v+" 分").join(" · ")||"暂无"}
     <h3>近 20 局</h3>${d.history.map(x=>`<p>${x.day}　${x.title}　${x.result}　${x.score} 分　${x.stars?star(x.stars):""}</p>`).join("")}`;
-  return `<p>从居民区拉线到学校和办公区，确认后按 ▶ 发车。两线共站后点车站，开通换乘。点线路可增车、改道或开快车。</p>
+  return `<p>从居民区拉线到学校和办公区，确认后按 ▶ 发车。两线共用一站就能免费换乘。点线路可增车、改道或开快车。</p>
     ${legend()}
     <h3>称号 · 集齐 0 / 2 / 4 / 6 / 8 / 10 枚章</h3><p>${d.titles.map(t=>(d.badges.includes(t)?"✓ ":"")+t).join(" → ")}</p>
     <h3>地铁成就 · 累计送达 ${d.total} 人 · 已获 ${d.catalog.filter(t=>d.badges.includes(t)).length}/${d.catalog.length} 枚</h3><div class="mc-levels">${d.catalog.map((t,i)=>`<div><b>${d.badges.includes(t)?"✓":"○"} ${t}</b><small>${["首条线路","连接 10 站","5 座换乘站","跨水域建线","开通环线","疏解拥堵并送达 15 人","累计送达 100 万人","低负载运营 90 秒","连接超过 100 站","完成第 7 至 12 关","送达百人且每百元运送 6 人、覆盖 80%","通过高难关卡且预算非负","完成实习","累计 100 人","累计 1000 人","累计 1 万人","穿山或修水下隧道","枢纽容量达 72","完成每日挑战并送达乘客","获得三星","完成规划题","首次送达换乘乘客","超过同模式同关历史成绩"][i]}</small></div>`).join("")}</div>`;
@@ -79,7 +79,7 @@ export function mission(ui){
   const s=ui.s,i=s.info;
   if(s.mode==="tutorial"){
     const step=ui.draft&&!s.lesson?1:s.lesson;
-    return `<b>实习 ${Math.min(step+1,10)}/10</b>　${["点青松家园，看有多少人要去星湖中心",`从 ${symbol(0)}家园拖到 ${symbol(1)}中心，松手通车`,"按 ▶ 发车，等第一批乘客到站","从中心的 ＋ 拖到南湾学校","把底部「列车」拖到彩色线路上","从中心拖过商场、公园，在火车站松手","点两线共用的站，开通换乘","点家园扩容，让队伍不再拥挤","按 ▶ 运营，早高峰送达 6 人","连接六站，送达 12 人，完成评价","实习完成"][step]}`;
+    return `<b>实习 ${Math.min(step+1,10)}/10</b>　${["点青松家园，看有多少人要去星湖中心",`从 ${symbol(0)}家园拖到 ${symbol(1)}中心，松手通车`,"按 ▶ 发车，等第一批乘客到站","从中心的 ＋ 拖到南湾学校","把底部「列车」拖到彩色线路上","从中心拖过商场、公园，在火车站松手","让两条线路共用一站，自动开通换乘","点家园扩容，让队伍不再拥挤","按 ▶ 运营，早高峰送达 6 人","连接六站，送达 12 人，完成评价","实习完成"][step]}`;
   }
   if(s.mode==="daily")return `今日快线 · 还剩 ${180-s.t} 秒 · ${i.score} 分`;
   if(s.mode==="extreme")return "极限挑战 · 不能拆线或删站，列车限购，留意临时停运";
@@ -177,7 +177,6 @@ export function inspector(ui){
     return `<h3 style="color:${ink(d.color)}">${id} 号线 · ${d.stops.length} 站</h3><p>${button("details","‹ 回地图加站")}　点击站名移除。</p>
     <div class="mc-stops">${d.stops.length>1?button("reverse","倒排站序"):""}${d.stops.map((a,j)=>button("drop:"+j,s.places[a].name+" ×")).join("")}</div>
     ${d.stops.length>2?button("order","快速调整站序","row"):""}
-    ${d.hubAt!=null?button("detach","同步设换乘站 · "+s.places[d.hubAt].name+" ×","row"):""}
     ${d.loop?dispatchControls(s,d):""}
     <div class="mc-form">
     <label>名称<input data-field="name" maxlength="12" placeholder="${id} 号线" value="${escape(d.name||"").replaceAll('"',"&quot;")}"></label>
@@ -193,7 +192,7 @@ export function inspector(ui){
     <details><summary>纵断面 · 逐站高度</summary>${d.stops.map((a,j)=>`<label>${s.places[a].name}<select data-height="${j}">${["地下二层","地下一层","地面","高架"].map((v,k)=>`<option value="${k-2}" ${d.heights[j]===k-2?"selected":""}>${v}</option>`).join("")}</select></label>`).join("")}</details>
     <small>快车隔站停，必停首末站、枢纽、机场和火车站。跨水不用桥时修隧道。</small>
     <p>每列 ${q.capacity} 人 · 约 ${q.time} 秒/圈<br>跨水 ${q.waterworks} · 穿山 ${q.hills} · 交叉 ${q.intersections}</p>
-    <p>${q.len} km · ${q.demand} 人候车 · ${q.transfer} 处共站<br>用桥 ${q.bridges}/${s.mode==="sandbox"?"∞":s.bridges} · 车厢 ${Math.max(0,q.cars)}/${s.mode==="sandbox"?"∞":s.cars} · 技术 ${Math.max(0,q.tech)}/${s.mode==="sandbox"?"∞":s.tech}</p>
+    <p>${q.len} km · ${q.demand} 人候车 · ${q.transfer} 处免费换乘<br>用桥 ${q.bridges}/${s.mode==="sandbox"?"∞":s.bridges} · 车厢 ${Math.max(0,q.cars)}/${s.mode==="sandbox"?"∞":s.cars} · 技术 ${Math.max(0,q.tech)}/${s.mode==="sandbox"?"∞":s.tech}</p>
     ${q.error?`<small class="danger">${q.error}</small>`:""}
     <div class="mc-commit">${button("commit","确认通车 · "+q.cost,"primary",!!q.error)}${button("cancel","取消")}</div>
     ${d.id?button("remove","拆除线路","danger"):""}`;
@@ -213,14 +212,14 @@ export function inspector(ui){
   }
   if(ui.stop!==null){
     const a=ui.stop,p=s.places[a],list=s.lines.filter(l=>l.stops.includes(a)),n=i.waiting[a];
-    return `<h3>${symbol(p.kind)} ${p.name}</h3><small>${names[p.kind]||"自建站"} · ${p.hub?"换乘站":p.built?"普通站":"待建站"}</small>
+    return `<h3>${symbol(p.kind)} ${p.name}</h3><small>${names[p.kind]||"自建站"} · ${p.hub?"换乘站 · 免费换乘":p.built?"普通站":"待建站"}</small>
       <p>片区人口 ${p.residents??9000} · 平均已等 ${i.delay[a]} 秒 · 换乘中 ${i.changing[a]} 人</p><h2>${n} / ${p.cap} 人</h2><p>${p.jam>28?"交通瘫痪":n>=p.cap?"严重拥堵":n>=p.cap*.75?"拥挤":n>=p.cap*.5?"繁忙":"正常"} · ${list.map(l=>l.id+" 号线").join(" / ")||"暂无线路"}</p>
       ${n?"<h3>候车乘客目的站</h3>"+breakdown(s,waitingFor(s,a)):"<p>当前无人候车</p>"}
       ${s.event?.name==="车站关闭"&&s.event.stop===a?button("incident","临时关闭 · 查看应急调度","row danger"):""}
       ${s.development?.plan&&s.growth.latest===a?button("access",accessLabel(s)+" · 预览","row primary"):""}
       ${button("from","从这里画线","row primary")}
       ${s.mode!=="extreme"?list.map(l=>button("organize:"+l.id,l.id+" 号线 · 改线","row")).join(""):""}
-      ${p.built?button("expand","扩容 16 人 · "+(s.research.includes(10)?55:90),"row",p.cap>=120)+(!p.hub?button("hub","设换乘站 · "+(s.research.includes(12)?85:135),"row",list.length<2):"")+button("demolish","拆站","danger",list.length>0):button("build","建设车站 · 60","row")}
+      ${p.built?button("expand","扩容 16 人 · "+(s.research.includes(10)?55:90),"row",p.cap>=120)+button("demolish","拆站","danger",list.length>0):button("build","建设车站 · 60","row")}
       ${button("close","返回")}`;
   }
   return `<h3>运营概览</h3><div class="mc-numbers"><span>候车人数<b>${i.queue}</b></span><span>覆盖率<b>${i.cover}%</b></span><span>平均候车<b>${i.avgWait}s</b></span><span>载客率<b>${i.load}%</b></span></div>
@@ -233,11 +232,10 @@ export function inspector(ui){
 }
 export function advisor(s){
   const i=s.info,hot=i.waiting.reduce((h,n,a)=>n/s.places[a].cap>i.waiting[h]/s.places[h].cap?a:h,0);
-  const lines=s.lines,shared=s.places.findIndex((p,a)=>!p.hub&&lines.filter(l=>l.stops.includes(a)).length>1);
+  const lines=s.lines;
   if(i.waiting[hot]>=s.places[hot].cap*.75)return s.places[hot].name+"已有 "+i.waiting[hot]+" 人等车，试试扩容或增车。";
   const full=lines.find(l=>l.full>=3);
   if(full)return full.id+" 号线连续 "+full.full+" 站满载，可以加车厢吗？";
-  if(shared>=0)return s.places[shared].name+" 是多线共站，试着开通换乘。";
   const missing=s.places.find((p,a)=>!lines.some(l=>l.stops.includes(a)));
   if(missing)return missing.name+" 还没接入线路，看看客流方向。";
   const long=lines.find(l=>l.stops.length>=8);

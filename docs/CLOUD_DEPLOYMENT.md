@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 19 日 · 地铁大亨免费换乘与线路图例
+
+家庭站 `/#metro` 版本 `20261219-hub1` 更新 `metro.py`、`metro_network.py`、`metro_ops.py` 及地铁前端，新增 `dist/client/metro/routes.js`。未结束的城市在正常读档时识别共用站。发布期间不批量改写存档，不迁表，不调整学习积分。已打开的页面刷新后生效。[图例和换乘规则](games/metro-city.md#线路图例与免费换乘) · [验收记录](games/metro-city-tests.md)
+
+目录 `/opt/mathatlas/releases/metro-hub-20261219-01` 保存 `git-commit`、`manifest.json`、`site-change.diff`、`candidate`、`app.before` 和停服后的数据库、画室快照。在该目录运行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核对资源、接口、隔离测试及数据库。若需回退，确认本版仍在线后把 `verify` 换成 `rollback`。程序检查空闲并备份后，恢复 11 个原文件、撤下图例模块，保留最新用户数据。
+
 ## 2026 年 12 月 19 日 · 地铁大亨服务预警
 
 家庭站 `/#metro` 版本 `20261219-alert1` 更新 `metro.py`、`metro_sim.py`、`dist/client/metro/main.js` 和 `style.css`，新增同目录的 `service.js`。经营模式由服务端按模拟秒暂停，最近扣分明细和预警状态随原有存档保存。无批量存档改写、迁表或积分规则变更。已打开的页面刷新后可看到新提示。[预警与处理](games/metro-city.md#服务预警与自动暂停) · [验收记录](games/metro-city-tests.md)

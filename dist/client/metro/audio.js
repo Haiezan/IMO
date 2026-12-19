@@ -10,7 +10,7 @@ export const lessons=[
   [19.9443,5.7279,"找到星湖中心旁的加号，按住它，拖到南湾学校。"],
   [25.6722,4.8985,"把下方的列车拖到彩色线路上，再加一列车。"],
   [30.5707,7.5843,"从星湖中心出发，拖过东港商场和云杉公园，在金桂火车站松手。"],
-  [38.1551,4.7281,"点两条线路共用的车站，选择设换乘站。"],
+  [38.1551,4.7281,"让两条线路共用一个车站，就能自动换乘。"],
   [42.8832,6.565,"点青松家园，再点扩容。给等车的人多留一点空间。"],
   [49.4482,6.1351,"点播放键，继续运营。在早高峰送达六名乘客。"],
   [55.5834,5.9373,"连通六座车站，累计送达十二人，就能完成实习。"],
@@ -91,8 +91,15 @@ export function soundscape(host,prefs,notify){
       if(current())pending?.();
     };
     const failed=()=>{done();if(current()&&key==="voice")notify("语音暂不可用，按任务提示操作即可。");};
+    const narrate=()=>{
+      if(!current())return done();
+      speaking=true;mix();
+      if(typeof narration==="undefined")return failed();
+      narration.play("metro",[{lang:"zh-CN",text}],{rate:()=>.94,done,error:failed});
+    };
+    // The recorded lesson still describes manually upgrading an interchange.
+    if(!ctx||key==="voice"&&item===6)return narrate();
     try{
-      if(!ctx)throw Error("audio");
       let clip,offset=0,duration;
       if(key==="voice"){
         [offset,duration]=lessons[item];
@@ -110,12 +117,7 @@ export function soundscape(host,prefs,notify){
       if(key==="reminders")cue("step");
       voice=ctx.createBufferSource();voice.buffer=clip;voice.connect(bus.voice);
       voice.onended=done;voice.start(ctx.currentTime,offset,duration);
-    }catch{
-      if(!current())return done();
-      speaking=true;mix();
-      if(typeof narration==="undefined")return failed();
-      narration.play("metro",[{lang:"zh-CN",text}],{rate:()=>.94,done,error:failed});
-    }
+    }catch{narrate();}
   }
   function speak(index){
     if(!lessons[index]||!prefs.voice)return;

@@ -413,3 +413,34 @@ body:has(.mc-game){overflow:hidden}
  .mc-service-summary b{font-size:15px}
  .mc-service-actions{gap:5px}
 }
+/* The line list shares the existing tools drawer on smaller screens. */
+@media(min-width:1100px) and (min-height:550px){
+ #park .mc-stage:not(.mc-folded):not(.focus) .mc-space{grid-template-columns:clamp(234px,19vw,280px) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+ #park .mc-stage:not(.mc-folded):not(.focus) .mc-world{grid-column:2;grid-row:1}
+ #park .mc-stage:not(.mc-folded):not(.focus) .mc-space .mc-tools{display:block;position:relative;inset:auto;width:auto;grid-area:1/1;min-height:0;border-right:1px solid var(--edge);box-shadow:none}
+}
+#park .mc-space .mc-tools{padding:0 10px 14px}
+.mc-line-head,.mc-line-entry>div:first-child,.mc-platform{display:flex;align-items:center;gap:5px}
+.mc-line-head{position:sticky;top:0;background:white;z-index:1;justify-content:space-between;padding:6px 2px}
+.mc-line-entry{border:1px solid var(--edge);border-radius:13px;margin-bottom:7px;overflow:hidden}
+.mc-line-entry.traced{background:#edf8f7;border-color:#36a196}
+#park .mc-game .mc-line-list button{min-width:0;min-height:36px;font-size:13px;padding:5px 7px;box-shadow:none}
+#park .mc-game .mc-line-list .mc-route{grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:0 6px;flex:1;padding:9px 0 9px 7px;background:transparent;border:0}
+.mc-line-list .mc-route i{width:29px;height:32px;border-radius:9px}
+.mc-line-list .mc-route b{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.mc-line-list .mc-route small{grid-column:2;white-space:nowrap;color:#526b80;font-size:11px}
+.mc-line-list .mc-route span{grid-area:1/3/3/4;font-size:12px;color:#157257}
+.mc-line-list .mc-route .busy{color:#995208}
+.mc-line-list .mc-route .fault{color:#bd3131}
+#park .mc-game .mc-line-list .mc-adjust{margin-right:4px;padding-inline:5px;font-size:12px}
+.mc-itinerary{padding:0 7px 2px}
+.mc-platform{position:relative;padding-left:23px;flex-wrap:wrap}
+.mc-platform:before,.mc-platform:after{content:"";position:absolute}
+.mc-platform:before{inset:0 auto 0 13px;width:3px;background:var(--route)}
+.mc-platform:first-child:before{top:50%}
+.mc-platform:nth-last-child(2):before{bottom:50%}
+.mc-platform:after{left:9px;width:7px;height:7px;border:2px solid var(--route);border-radius:50%;background:white}
+.mc-platform.interchange:after{box-shadow:0 0 0 2px white,0 0 0 4px #cc8d17}
+#park .mc-game .mc-platform button:first-child{flex:1;justify-content:flex-start;background:transparent;border:0;text-align:left}
+#park .mc-game .mc-platform button.mc-transfer{background:var(--link);color:white;min-width:32px;min-height:32px;border:0}
+#park .mc-game .mc-line-list button:hover{box-shadow:inset 0 0 0 2px #258d9966}

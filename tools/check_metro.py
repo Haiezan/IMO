@@ -375,10 +375,6 @@ def check(browser, base, token, args, width, height):
             click("redo")
             click("details")
             click("commit")
-            expect(page.locator(".mc-task")).to_contain_text("7/10")
-            station(1)
-            click("hub")
-            click("ok")
             expect(page.locator(".mc-task")).to_contain_text("10/10")
             click("speed:8")
             expect(page.locator(".mc-dialog[open]")).to_contain_text("城市运营报告", timeout=25000)
@@ -707,6 +703,19 @@ def check_reshape(browser,base,token,args):
     try:
         page.goto(base+"/#metro")
         old=action("load","load:1")
+        assert old["places"][2]["hub"] and old["places"][2]["cap"]==40
+        page.set_viewport_size(dict(width=1366,height=820))
+        expect(page.locator(".mc-route")).to_have_count(2)
+        tap("trace:1")
+        expect(page.locator(".mc-platform")).to_have_count(3)
+        expect(page.locator(".mc-platform.interchange")).to_contain_text(old["places"][2]["name"])
+        snap("legend")
+        page.locator('.mc-platform [data-m="trace:2"]').tap()
+        expect(page.locator(".mc-platform")).to_have_count(2)
+        tap("routeStop:2")
+        expect(page.locator(".mc-info")).to_contain_text("换乘")
+        tap("closeTools")
+        expect(page.locator(".mc-tools")).to_be_hidden()
         tap("tools")
         tap("organize")
         snap("short")
@@ -728,6 +737,11 @@ def check_reshape(browser,base,token,args):
         split=action("split","ok")
         assert [l["stops"] for l in split["lines"]]==[[0,1],[1,2,3]]
         assert split["places"][1]["hub"]
+        tap("tools")
+        tap("trace:1")
+        snap("legend-mobile")
+        tap("showTrace:1")
+        expect(page.locator(".mc-tools")).to_be_hidden()
         tap("tools")
         tap("organize")
         tap("organize:3")
@@ -1052,6 +1066,9 @@ if __name__=="__main__":
                     state.update(run="split",day="2026-12-19")
                     for ids in ([0,1,2],[3,2]):
                         metro_network.edit(state,dict(action="line",stops=ids,count=2))
+                    # Simulate a legacy save with a shared station still awaiting conversion.
+                    state["places"][2].update(hub=False,cap=24)
+                    state["places"][2].pop("autoHub")
                     with closing(lan.connect(rearrange)) as db,db:
                         db.execute("INSERT INTO metro_cities VALUES(?,?,?,?,?,?,?,?)",
                                    ("benchmark",1,1,json.dumps(state),time.time(),"",0,0))

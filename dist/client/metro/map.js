@@ -7,7 +7,7 @@ import {ink,pairs,same,curve,onCurve,water} from "./plan.js?v=20261219-geo1";
 
 import {ends} from "./direct.js?v=20261219-geo1";
 
-import {pictogram,passenger,layoutSigns} from "./icons.js?v=20261219-places1";
+import {pictogram,passenger,layoutSigns} from "./icons.js?v=20261219-hub1";
 
 function dot(c,x,y,r,color){
   c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.fill();

@@ -1,4 +1,4 @@
-import {button,escape} from "./panels.js?v=20261219-geo1";
+import {button,escape} from "./panels.js?v=20261219-hub1";
 
 export function serviceMeter(s){
   if(!s.serviceRisks||s.end)return `<span>服务 <b>${s.happy}%</b></span>`;
@@ -45,7 +45,7 @@ export function servicePanel(s,automatic){
   const suggestions=[];
   if(risks.noLines||risks.checks.cover!=null)suggestions.push(`连接未通车街区，把覆盖率从 ${s.info.cover}% 提升至至少 40%。`);
   if(risks.loss)suggestions.push("离队率按全局累计。先疏散久候乘客，减少新增离队，比例回落需要时间。");
-  if(risks.checks.delivery)suggestions.push("查看乘客目的地，补齐断开的线路，在共用站开通换乘。");
+  if(risks.checks.delivery)suggestions.push("查看乘客目的地，补齐断开的线路，让线路共用车站即可免费换乘。");
   if(risks.checks.wait!=null&&s.lines.length)suggestions.push("优先给久候站点加车，检查快线是否跳过该站。");
   const targets=new Set(full);
   if(!full.length&&risks.points){
