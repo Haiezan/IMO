@@ -414,7 +414,11 @@ body:has(.mc-game){overflow:hidden}
  .mc-service-actions{gap:5px}
 }
 /* The line list shares the existing tools drawer on smaller screens. */
+#park .mc-game .mc-reopen{position:absolute;left:0;top:50%;translate:0 -50%;z-index:1;min-width:40px;min-height:64px;padding:8px 6px;gap:3px;border-left:0;border-radius:0 14px 14px 0;color:var(--teal);box-shadow:1px 2px 9px #12364e29}
+.mc-reopen span{writing-mode:vertical-rl;letter-spacing:2px}
+#park .mc-stage:is(.focus,[data-drawer=tools],[data-haul]) .mc-reopen{display:none}
 @media(min-width:1100px) and (min-height:550px){
+ #park .mc-stage:not(.mc-folded) .mc-reopen{display:none}
  #park .mc-stage:not(.mc-folded):not(.focus) .mc-space{grid-template-columns:clamp(234px,19vw,280px) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
  #park .mc-stage:not(.mc-folded):not(.focus) .mc-world{grid-column:2;grid-row:1}
  #park .mc-stage:not(.mc-folded):not(.focus) .mc-space .mc-tools{display:block;position:relative;inset:auto;width:auto;grid-area:1/1;min-height:0;border-right:1px solid var(--edge);box-shadow:none}

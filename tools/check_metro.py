@@ -352,14 +352,11 @@ def check(browser, base, token, args, width, height):
         snap("report")
         click("dismiss")
         if width == 1366:
-            click("tools")
             click("edit:1")
             page.locator('[data-field="gap"]').select_option("5")
             click("commit")
             expect(page.locator(".mc-task")).to_contain_text("实习")
-            click("tools")
             expect(page.locator(".mc-route small")).to_contain_text("2 列")
-            click("tools")
             station(0)
             click("expand")
             # Expansion can leave the tutorial at 6/10. Wait for the new balance
@@ -453,7 +450,6 @@ def check(browser, base, token, args, width, height):
             page.fill("#mc-q0","3")
             click("answer:0")
             expect(page.locator(".mc-toast")).to_contain_text("回答正确")
-            click("tools")
             click("edit:1")
             page.locator('[data-field="loop"]').uncheck()
             click("drop:1")
@@ -694,6 +690,17 @@ def check_reshape(browser,base,token,args):
         assert page.locator(".mc-dialog").evaluate("e=>!e.open||e.scrollWidth<=e.clientWidth+1")
     def tap(key):
         page.locator(f'[data-m="{key}"]:visible').first.tap()
+    def legend(opened):
+        panel=page.locator(".mc-tools")
+        tab=page.get_by_role("button",name="展开线路图例")
+        if opened:
+            expect(panel).to_be_visible()
+            expect(tab).to_be_hidden()
+        else:
+            expect(panel).to_be_hidden()
+            expect(tab).to_be_visible()
+            box=tab.bounding_box()
+            assert box["x"]==0 and box["width"]>=40
     def action(name,key):
         with page.expect_response(lambda r:r.url.endswith("/api/game") and r.request.post_data_json.get("action")==name) as response:
             tap(key)
@@ -706,8 +713,22 @@ def check_reshape(browser,base,token,args):
         assert old["places"][2]["hub"] and old["places"][2]["cap"]==40
         page.set_viewport_size(dict(width=1366,height=820))
         expect(page.locator(".mc-route")).to_have_count(2)
+        legend(True)
+        tap("tools")
+        legend(False)
+        snap("legend-folded")
+        tap("openTools")
+        legend(True)
+        tap("tools")
+        legend(False)
+        tap("tools")
+        legend(True)
         tap("trace:1")
         expect(page.locator(".mc-platform")).to_have_count(3)
+        tap("trace:1")
+        expect(page.locator(".mc-platform")).to_have_count(0)
+        legend(True)
+        tap("trace:1")
         expect(page.locator(".mc-platform.interchange")).to_contain_text(old["places"][2]["name"])
         snap("legend")
         page.locator('.mc-platform [data-m="trace:2"]').tap()
@@ -715,8 +736,10 @@ def check_reshape(browser,base,token,args):
         tap("routeStop:2")
         expect(page.locator(".mc-info")).to_contain_text("换乘")
         tap("closeTools")
-        expect(page.locator(".mc-tools")).to_be_hidden()
-        tap("tools")
+        legend(False)
+        tap("openTools")
+        legend(True)
+        expect(page.locator(".mc-platform")).to_have_count(2)
         tap("organize")
         snap("short")
         tap("join:1-2")
@@ -727,6 +750,16 @@ def check_reshape(browser,base,token,args):
         assert action("undo","undoBuild")["lines"]==old["lines"]
         assert action("redo","redoBuild")["lines"]==merged["lines"]
         page.set_viewport_size(dict(width=390,height=844))
+        legend(False)
+        tap("openTools")
+        legend(True)
+        tap("closeTools")
+        legend(False)
+        snap("legend-folded-mobile")
+        tap("tools")
+        legend(True)
+        tap("tools")
+        legend(False)
         tap("tools")
         tap("organize")
         tap("organize:1")

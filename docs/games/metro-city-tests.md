@@ -1,5 +1,12 @@
 # 地铁大亨 · 验收与性能记录
 
+## 2026-12-19 · 线路图例开关
+
+版本 `20261219-legend1`。独立预览库提供广州双线换乘和单线地图，自动化测试另用临时库。
+
+- `tools/check_metro.py` 在 Chrome、WebKit 通过 1366×820、1024×768、768×1024、390×844 的回归，另通过 WebKit 的 iPad 兼容性检查。宽屏和手机验证底部「线路」双向切换、左侧按钮展开、图例标题收起。检查线路展开与收起站序、换乘切线、查看站点后关闭再打开保留选中线路。
+- `node --test tools/test_metro_direct.mjs tools/test_metro_sound.mjs` 共 48 项通过。Chrome 通过 `tools/check_metro_service.py` 和 `tools/check_metro_incidents.py` 的预警、故障与恢复回归。
+
 ## 2026-12-19 · 共站自动换乘与线路图例
 
 版本 `20261219-hub1`。预览库提供广州旧档共站与单线接入两个示例。以下测试使用独立数据。

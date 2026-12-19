@@ -266,6 +266,7 @@ window.mountMetro=function(box,host){
         ${button("scene","3D")}${button("save","存档")}${button("more","更多")}</div>
       <div class="mc-space" data-view="map">
         <aside class="mc-tools" aria-label="线路图例"><div class="mc-line-list"></div><div class="mc-construction"></div></aside>
+        <button type="button" class="mc-reopen" data-m="openTools" aria-label="展开线路图例"><span>线路</span><svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true"><path d="m2 2 6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></button>
         <div class="mc-world"><canvas aria-label="地铁规划地图"></canvas>
           <div class="mc-allocated"></div><div class="mc-task"></div><div class="mc-hint" hidden></div>
           <div class="mc-views"><select aria-label="地图图层">${layers.map((l,i)=>`<option value="${i}">${l}</option>`).join("")}</select>
@@ -570,7 +571,14 @@ window.mountMetro=function(box,host){
       const d=proposal(ui.s,line);d[arg]++;
       direct({d,q:quote(ui.s,d,libraryData.modes)});return;
     }
-    if(id==="closeTools"){$(".mc-stage").classList.add("mc-folded");drawer("");return;}
+    if(id==="tools"||id==="openTools"||id==="closeTools"){
+      // On wide screens the legend can be pinned with no drawer open.
+      const close=id==="closeTools"||id==="tools"&&$(".mc-tools").getClientRects().length>0;
+      $(".mc-stage").classList.toggle("mc-folded",close);
+      if(!close&&ui.train){ui.train=null;refresh();}
+      drawer(close?"":"tools");
+      return;
+    }
     if(id==="trace"||id==="showTrace"){
       const l=ui.s.lines.find(l=>l.id===n);
       if(!l||d)return;
@@ -648,11 +656,10 @@ window.mountMetro=function(box,host){
     <p>人形旁是候车总数。车厢内每个图标代表一名乘客的最终目的站，浅色空框表示空位。点环线选「方向」，可设顺时针、逆时针或双向交替。点单列车可在停靠站换向。点车厢看人数和空位，也能听这列车报站。点「重听报站」再听一遍，返回地图停止跟听。可在「更多 → 声音设置」分别开关报站和乘车提醒。「列车载客」图层会放大座位。红环持续 12 秒会损失满意度。两条线路共用车站时，自动免费开通换乘。点左侧线路图例定位全线，点站名查看详情，点彩色编号切换线路。高峰加密会缩短始发间隔，编组决定容量。</p>
     <p>每送达一人收入 6，每 60 秒发补贴和工程资源。双线交叉没有站台，不能换乘。建站 60，隧道 175，列车投运 115，库存用尽后加购 120。</p>`+library("medals",libraryData));return;}
     if(id==="report"){pause();showReport();return;}
-    if(id==="tools"||id==="details"){
-      if(id==="tools")$(".mc-stage").classList.remove("mc-folded");
-      const a=$(".mc-stage"),side=id==="tools"?"tools":"info";
-      if(ui.train&&(a.dataset.drawer===side||id==="tools")){ui.train=null;refresh();}
-      drawer(a.dataset.drawer===side?"":side);return;
+    if(id==="details"){
+      const close=$(".mc-stage").dataset.drawer==="info";
+      if(close&&ui.train){ui.train=null;refresh();}
+      drawer(close?"":"info");return;
     }
     if(ui.s.end){showReport();return;}
     if(id==="finish"){confirm("结束运营并记录成绩？结算后可进入自由建设。",()=>send("finish"));return;}

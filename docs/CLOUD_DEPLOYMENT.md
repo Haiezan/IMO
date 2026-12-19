@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 19 日 · 地铁大亨线路图例开关
+
+家庭站 `/#metro` 版本 `20261219-legend1` 仅替换 `dist/client/metro/main.js` 和 `style.css`。底部「线路」可以展开或收起图例，收起后在地图左侧保留展开按钮。无需重启服务或改写存档，已打开的页面刷新后生效。[操作说明](games/metro-city.md#线路图例与免费换乘) · [验收记录](games/metro-city-tests.md)
+
+目录 `/opt/mathatlas/releases/metro-legend-20261219-01` 保存候选文件、原文件、摘要、差异和对应 Git 提交号。在该目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 检查文件、HTTPS 资源、登录页和受保护接口。确认本版仍在线后，可将 `verify` 换成 `rollback` 恢复两个原文件。
+
 ## 2026 年 12 月 19 日 · 地铁大亨免费换乘与线路图例
 
 家庭站 `/#metro` 版本 `20261219-hub1` 更新 `metro.py`、`metro_network.py`、`metro_ops.py` 及地铁前端，新增 `dist/client/metro/routes.js`。未结束的城市在正常读档时识别共用站。发布期间不批量改写存档，不迁表，不调整学习积分。已打开的页面刷新后生效。[图例和换乘规则](games/metro-city.md#线路图例与免费换乘) · [验收记录](games/metro-city-tests.md)
