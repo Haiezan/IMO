@@ -97,6 +97,32 @@ def clear_resolved_jams(s):
             p["jam"] = 0
 
 
+def service_penalties(s, waiting, check_network):
+    """Describe the same penalties used to score a tick. Network checks share a cap."""
+    jams = [[i, 3 if p["jam"] >= 28 else 1] for i,p in enumerate(s["places"])
+            if p["jam"] > 12 and waiting[i] >= p["cap"]]
+    reasons = dict(jams=jams)
+    if s["t"] > 75 and not s["lines"]:
+        reasons["noLines"] = True
+    if s["t"] > 75 and s["lost"] > s["generated"]*.34:
+        reasons["loss"] = [s["lost"], s["generated"]]
+    checks = {}
+    if check_network and s["t"] > 30:
+        served = network(s)["cover"]
+        queue = sum(waiting)
+        mean = sum((s["t"]-g[4])*g[2] for g in s["wait"])/max(1,queue)
+        if mean > 46:
+            checks["wait"] = round(mean, 2)
+        if served < 40:
+            checks["cover"] = served
+        if s["delivered"] < (s["generated"]-queue)*.4:
+            checks["delivery"] = [s["delivered"], s["generated"]-queue]
+    reasons["checks"] = checks
+    reasons["points"] = (sum(cost for _,cost in jams) + int("noLines" in reasons)
+                         + int("loss" in reasons) + 2*bool(checks))
+    return reasons
+
+
 def tick(s, routes=None):
     s.pop("undo",None)
     s.pop("redo",None)
@@ -136,7 +162,7 @@ def tick(s, routes=None):
         s["accounts"]=(s["accounts"]+[[day,s["income"],s["expenses"],s["subsidy"],s["spent"],s["cash"]]])[-30:]
         s["startDay"]=s["delivered"]
     # Tickets keep individual waiting times, including after a train is withdrawn.
-    groups, waiting = [], Counter()
+    groups, waiting = [], [0]*len(s["places"])
     for g in s["wait"]:
         if s["t"]-g[3] > ticket(g)["patience"]:
             s["lost"] += g[2]
@@ -144,36 +170,29 @@ def tick(s, routes=None):
         groups.append(g)
         waiting[g[0]] += g[2]
     s["wait"] = groups
-    worst, damage = 0, 0
+    worst = 0
     for i, p in enumerate(s["places"]):
         n = waiting[i]
         worst = max(worst, n/p["cap"])
         # Only consecutive seconds at capacity count toward overcrowding.
         p["jam"] = p["jam"]+1 if n >= p["cap"] else 0
-        if p["jam"] > 12:
-            damage += 1 if p["jam"] < 28 else 3
     if worst >= 1:
         s["rush"] = True
     if s["rush"] and worst < .6 and s["delivered"] >= 15:
         s["cleared"] = True
     s["calm"] = s["calm"]+1 if worst < .5 and s["lines"] and s["delivered"] else 0
-    if s["t"] > 75 and not s["lines"]:
-        damage += 1
-    if s["t"] > 75 and s["lost"] > s["generated"]*.34:
-        damage += 1
-    if s["t"]%5 == 0 and s["t"]>30:
-        served = network(s)["cover"]
-        mean = sum((s["t"]-g[4])*g[2] for g in groups)/max(1,sum(waiting.values()))
-        if mean > 46 or served < 40 or s["delivered"] < (s["generated"]-sum(waiting.values()))*.4:
-            damage += 2
+    penalties = service_penalties(s, waiting, s["t"]%5 == 0)
+    damage = penalties["points"]
     recovering = s["mode"] == "business" and worst < 1 and s["happy"] < 55
     if damage:
+        if s["mode"] == "business" and s["happy"]:
+            s["serviceLoss"] = dict(penalties, t=s["t"], points=min(s["happy"], damage))
         s["happy"] = max(0, s["happy"]-damage)
     elif recovering or s["t"]%3 == 0:
         s["happy"] = min(100, s["happy"]+1)
     s["critical"] = s.get("critical",0)+1 if s["happy"]<20 else 0
     if s["t"]%8 == 0:
-        s["history"] = (s["history"]+[[s["generated"], s["delivered"], sum(waiting.values())]])[-40:]
+        s["history"] = (s["history"]+[[s["generated"], s["delivered"], sum(waiting)]])[-40:]
     assess(s)
     return routes
 
@@ -247,6 +266,11 @@ def view(s):
     result.update(canUndo=bool(s.get("undo")),canRedo=bool(s.get("redo")))
     result["info"] = info = stats(s, all_flows=True)
     if s["mode"]=="business":
+        result["serviceRisks"] = service_penalties(s, info["waiting"], True)
+        if info["cover"] < 40:
+            served = {a for line in s["lines"] for a in service(s,line)}
+            result["serviceRisks"]["unserved"] = [a for a,p in enumerate(s["places"])
+                                                   if p["kind"] >= 0 and a not in served]
         result["development"] = growth_status(s,info)
         site=next_region(s)
         if site:

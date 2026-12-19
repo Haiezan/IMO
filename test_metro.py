@@ -46,6 +46,33 @@ def plan(s):
 
 
 class Simulation(unittest.TestCase):
+    def test_service_breakdown_caps_shared_check_and_preserves_actual_loss(self):
+        s=city.new_city(dict(mode="business",city="广州"),11)
+        s.update(t=79,happy=46,lost=45,generated=105,wait=[[0,1,30,10,10,0,0,0,0],[1,0,25,10,10,0,0,0,0]])
+        s["places"][0]["jam"],s["places"][1]["jam"]=27,12
+        with patch.object(sim,"develop"):
+            sim.tick(s)
+            loss=s["serviceLoss"]
+            self.assertEqual(loss,dict(t=80,points=8,jams=[[0,3],[1,1]],noLines=True,loss=[45,105],
+                                       checks=dict(wait=70,cover=0,delivery=[0,50])))
+            self.assertEqual(s["happy"],38)
+            sim.tick(s)
+            self.assertEqual(s["serviceLoss"]["checks"],{})
+            self.assertEqual(s["happy"],32)
+            self.assertEqual(sim.view(s)["serviceRisks"]["checks"]["wait"],71)
+
+    def test_service_alert_rearms_and_excludes_other_modes(self):
+        s=dict(mode="business",happy=40,end="",critical=0)
+        self.assertTrue(metro.service_warning(s))
+        for value in (39,42,49,40,50):
+            s["happy"]=value
+            self.assertFalse(metro.service_warning(s))
+        s["happy"]=38
+        self.assertTrue(metro.service_warning(s))
+        for mode in ("daily","endless","sandbox","city","tutorial","challenge","extreme"):
+            self.assertFalse(metro.service_warning(dict(mode=mode,happy=18,critical=1,end="")))
+        self.assertFalse(metro.service_warning(dict(mode="business",happy=18,critical=1,end="停运")))
+
     def test_business_clearing_resets_streak_before_critical_check(self):
         s = city.new_city(dict(mode="business", city="广州"), 11)
         p = s["places"][0]
@@ -607,6 +634,65 @@ class Account(unittest.TestCase):
         r = games.command(self.db, ("kid","Metro",False,3), d, lan.account_snapshot)
         self.rev = r.get("rev", self.rev)
         return r
+
+    def test_business_warning_stops_fast_clock_before_incident_and_survives_load(self):
+        now=1800000000
+        with patch("time.time",return_value=now):
+            self.command("new",mode="business",city="广州")
+            self.command("line",stops=[0,2,1,3])
+            s=json.loads(self.db.execute("SELECT state FROM metro_cities").fetchone()[0])
+            s.update(t=16,happy=42,generated=35,wait=[[0,1,35,1,1,0,0,0,100]],
+                     notice=dict(name="车站关闭",stop=1,line=1,kind=None,until=41),nextEvent=18)
+            s["places"][0]["jam"]=14
+            with self.db:
+                self.db.execute("UPDATE metro_cities SET state=?",(json.dumps(s),))
+            self.command("clock",speed=8)
+        with patch("time.time",return_value=now+1.1):
+            result=self.command("clock",speed=8)
+            v=result["city"]
+            self.assertEqual((v["t"],v["happy"],v["speed"],len(result["frames"])),(18,40,0,2))
+            self.assertTrue(v["servicePause"] and v["event"])
+            self.assertEqual(self.db.execute("SELECT speed,fraction FROM metro_cities").fetchone(),(0,0))
+        with patch("time.time",return_value=now+20):
+            v=self.command("load")["city"]
+            self.assertEqual((v["servicePause"],v["t"],v["serviceLoss"]["jams"]),(True,18,[[0,1]]))
+            v=self.command("expand",stop=0)["city"]
+            self.assertEqual((v["servicePause"],v["t"],v["serviceRisks"]["jams"]),(False,18,[]))
+            self.assertEqual(v["serviceLoss"]["jams"],[[0,1]])
+            self.command("clock",speed=1)
+        with patch("time.time",return_value=now+21):
+            v=self.command("clock",speed=1)["city"]
+            self.assertEqual((v["t"],v["happy"],v["speed"]),(19,41,1))
+
+    def test_red_alert_and_final_warning_enforce_time_to_act(self):
+        now=1800000000
+        def clock(at,speed=8):
+            with patch("time.time",return_value=now+at):
+                return self.command("clock",speed=speed)["city"]
+        with patch("time.time",return_value=now):
+            self.command("new",mode="business",city="广州")
+            s=json.loads(self.db.execute("SELECT state FROM metro_cities").fetchone()[0])
+            s.update(t=10,happy=21,generated=30,wait=[[0,1,30,0,0,0,0,0,0]])
+            s["places"][0]["jam"]=28
+            with self.db:
+                self.db.execute("UPDATE metro_cities SET state=?",(json.dumps(s),))
+            self.assertTrue(self.command("load")["city"]["servicePause"])
+        clock(0)
+        v=clock(2)
+        self.assertEqual((v["t"],v["critical"],v["speed"],v["servicePause"]),(11,1,0,True))
+        self.assertEqual(clock(4)["speed"],1)
+        v=clock(6)
+        self.assertEqual((v["critical"],v["happy"],v["speed"],v["serviceRescue"]),(2,15,0,12))
+        self.assertTrue(v["servicePause"])
+        self.assertEqual(clock(7)["speed"],1)
+        for at in (9,11):
+            self.assertFalse(clock(at)["servicePause"])
+        v=clock(12)
+        self.assertEqual((v["critical"],v["speed"],v["servicePause"],v["end"]),(7,0,True,""))
+        self.assertEqual(clock(14)["t"],17)
+        self.assertEqual(clock(16)["critical"],9)
+        v=clock(17)
+        self.assertEqual((v["end"],v["servicePause"]),("停运",False))
 
     def test_load_and_paused_expansion_clear_only_resolved_alerts(self):
         self.command("new",mode="business",city="广州")

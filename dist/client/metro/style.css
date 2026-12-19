@@ -386,3 +386,30 @@ body:has(.mc-game){overflow:hidden}
  .mc-response{padding:7px 10px}
  #park .mc-game .mc-response p{margin:4px 0;font-size:12px}
 }
+
+#park .mc-game .mc-service{font:inherit;min-height:32px;padding:4px 8px;background:#e3f6f1;color:#00685f;border-color:#c4e6de;gap:3px;white-space:nowrap}
+#park .mc-game .mc-service b{color:inherit}
+#park .mc-game .mc-service.warn{background:#fff2d5;color:#894000;border-color:#f3d18c}
+#park .mc-game .mc-service.urgent{color:white;background:#ad3128;border-color:#ad3128}
+.mc-service-panel{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.mc-service-summary{display:flex;align-items:center;gap:18px;padding:14px 16px;border-radius:14px;background:#fff4dc;color:#813e00;font-size:14px}
+.urgent .mc-service-summary{background:#ffebe7;color:#932b23}
+.mc-service-summary strong{font-size:36px;line-height:1;text-align:center;flex:none}
+#park .mc-game .mc-service-summary small{color:inherit;font-weight:600}
+.mc-service-summary b{font-size:16px}
+.mc-service-panel ul{padding-left:20px;margin:6px 0 14px;font-size:14px}
+.mc-service-panel li::marker{color:#be562f}
+#park .mc-game .mc-service-stop{justify-content:space-between;text-align:left;min-height:54px;background:#f6fafb;padding:10px 12px}
+#park .mc-game .mc-service-stop:hover{background:#e9f6f2}
+.mc-service-stop small{font-weight:400}
+.mc-service-stop span+span{flex:none;color:var(--teal)}
+.mc-service-stop.penalty span+span{color:#ad3128}
+.mc-service-actions{position:sticky;bottom:-1px;display:flex;align-items:center;gap:10px;background:white;border-top:1px solid var(--edge);margin-top:14px;padding-top:10px}
+.mc-service-actions button{flex:none}
+@media(max-width:680px),(max-height:530px){
+ #park .mc-game .mc-service{min-height:26px;margin-block:-4px;padding:2px 5px}
+ .mc-service-summary{padding:12px;gap:12px}
+ .mc-service-summary strong{font-size:30px}
+ .mc-service-summary b{font-size:15px}
+ .mc-service-actions{gap:5px}
+}

@@ -106,6 +106,28 @@ def record(db, uid, grade, s, result, day, now):
     return paid, unlocked
 
 
+def service_warning(s):
+    """Interrupt fast-forward before the remaining recovery time runs out."""
+    if s["mode"] != "business" or s["end"]:
+        return False
+    if s["happy"] >= 50:
+        s.pop("serviceWarned", None)
+    critical = s.get("critical", 0)
+    if not critical:
+        s.pop("serviceRescue", None)
+    if s["happy"] <= 40 and (not s.get("serviceWarned") or critical in (1, 7)):
+        s["serviceWarned"] = True
+        return True
+    if 1 < critical < 7 and not s.get("serviceRescue"):
+        # If the latest loss repeats, can +1 per second still reach 20 in time?
+        loss = s.get("serviceLoss", {})
+        margin = s["happy"] + (10-critical) - 20
+        if loss.get("t") == s["t"] and 0 <= margin <= loss["points"]:
+            s["serviceRescue"] = s["t"]
+            return True
+    return False
+
+
 def command(db, uid, grade, d, allowed):
     action = d.get("action")
     require(isinstance(action,str), "请选择操作。")
@@ -135,6 +157,7 @@ def command(db, uid, grade, d, allowed):
     day = datetime.fromtimestamp(now, game_time.ZONE).date().isoformat()
     speed, fraction, frames = 0, 0, []
     slowed = False
+    service_pause = False
     if action in ("new", "load"):
         require(allowed(), "请先完成今天的入园任务。")
         game_time.visit(db, uid, grade, "metro")
@@ -152,6 +175,8 @@ def command(db, uid, grade, d, allowed):
         else:
             require(row, "未找到这座城市。")
             s = ops.migrate(json.loads(row[1]))
+            if s["mode"] == "business" and not s["end"] and s["happy"] <= 40:
+                s["serviceWarned"] = service_pause = True
         db.execute("UPDATE metro_cities SET speed=0,client='' WHERE owner=?", (uid,))
         game_time.register_source(db, uid, client, (grade, "metro"), int(now))
     else:
@@ -161,6 +186,9 @@ def command(db, uid, grade, d, allowed):
             require(s["end"],"请先结束本局。")
             if action=="practice":
                 s.update(mode="sandbox",end="",reason="",undo=None,redo=None,critical=0)
+                s.pop("serviceWarned",None)
+                s.pop("serviceRescue",None)
+                s.pop("serviceLoss",None)
                 s.pop("options",None)
             else:
                 require("options" in s,"此存档不支持重开。")
@@ -174,6 +202,8 @@ def command(db, uid, grade, d, allowed):
         if action == "clock":
             speed = city.integer(d.get("speed"), 0, 8)
             require(speed in (0, 1, 2, 4, 8), "请选择运行速度。")
+            if s["mode"] == "business" and s["happy"] < 20:
+                speed = min(speed, 1)
             elapsed = min(2, max(0, now-row[2])) if now-row[2] < 5 else 0
             steps, fraction = divmod(round(elapsed*row[4]+row[5],6), 1)
             fraction=round(fraction,6)
@@ -182,6 +212,10 @@ def command(db, uid, grade, d, allowed):
                 prior=s["event"]
                 routes = tick(s, routes)
                 frames.append(frame(s))
+                if service_warning(s):
+                    service_pause = True
+                    speed = fraction = 0
+                    break
                 incident=s["event"]
                 if not s["end"] and incident and incident is not prior and incident["name"] in city.MAJOR_EVENTS:
                     slowed=speed>1 or row[4]>1
@@ -205,6 +239,7 @@ def command(db, uid, grade, d, allowed):
         clear_resolved_jams(s)
     result = view(s)
     result["speed"]=speed
+    result["servicePause"]=service_pause
     result["slowed"]=slowed
     result["badges"]=medals(db,uid)
     if s["lines"]:

@@ -1,4 +1,5 @@
 import {incidentMarkup,displayIncident,locateIncident,recovery} from "./incidents.js?v=20261219-geo1";
+import {serviceMeter,servicePanel} from "./service.js?v=20261219-alert1";
 import {soundscape} from "./audio.js?v=20261219-places1";
 import {quote,accessLabel,accessDraft,organize,join,mergePreview,splitPreview,reorder} from "./reshape.js?v=20261219-geo1";
 import {freeColor,ink,names} from "./plan.js?v=20261219-geo1";
@@ -151,6 +152,10 @@ window.mountMetro=function(box,host){
         return;
       }
       ui.s=result.city;
+      if(ui.s.servicePause){
+        // An in-flight fast-forward must never restart the city behind the warning.
+        queued=null;ui.speed=0;ui.serviceAlert=true;ui.cancelStroke?.();
+      }
       if(ui.s.development&&dialog.open&&dialog.querySelector(".mc-growth")&&prior.t!==ui.s.t)show(ui.s.title+" · 城市经营",cityLedger(ui.s));
       if(dialog.open&&dialog.querySelector(".mc-manifest"))show("全城乘客去向",passengerBoard(ui.s));
       if(instant)ui.pendingLine=null;
@@ -159,7 +164,7 @@ window.mountMetro=function(box,host){
         ui.speed=ui.s.speed;
         if(queued?.speed)queued=null;
       }
-      if(action==="clock"&&!ui.s.speed&&!queued){
+      if(action==="clock"&&!ui.s.speed&&!queued&&!ui.s.servicePause){
         if(ui.speed&&!ui.s.end)toast(ui.s.notice?"预告 · "+ui.s.notice.name+"，调整后按 ▶ 继续":ui.s.t===60?"补给送达，按 ▶ 继续":"首批乘客已到达，试试延长线路");
         ui.speed=0;
       }
@@ -211,6 +216,9 @@ window.mountMetro=function(box,host){
         if(result.paid)host.settled();
       }
       refresh();
+      if(action==="clock"&&dialog.open&&dialog.querySelector(".mc-service-panel")&&!ui.s.end&&!ui.serviceAlert){
+        showService(false);
+      }
     }catch(e){
       ui.speed=0;sound.reset();queued=null;ui.response=null;ui.pendingLine=null;ui.pendingTurn=null;
       if(!alive)return;
@@ -225,8 +233,13 @@ window.mountMetro=function(box,host){
       else if(ui.response&&alive&&!ui.s.end){
         const {action,args}=ui.response;ui.response=null;
         send(action,args);
+      }else if(ui.serviceAlert&&alive&&!ui.s.end){
+        queued=null;ui.serviceAlert=false;showService(true);
       }else if(queued&&ui.s&&!ui.s.end&&alive){const q=queued;queued=null;send("clock",q);}
     }
+  }
+  function showService(automatic){
+    show(automatic?"服务指数预警":"服务诊断",servicePanel(ui.s,automatic));
   }
   function showReport(note=""){
     const s=ui.s;
@@ -272,7 +285,7 @@ window.mountMetro=function(box,host){
     if(!ui.train)sound.unfollow();
     const s=ui.s,i=s.info,d=ui.draft;
     if(d||ui.cachedDraft){cachePlan();ui.cachedDraft=!!d;}
-    update(".mc-hud",`<b>第 ${i.date[0]} 天 ${i.date[1]} · ${i.date[2]}</b><span>资金 <b>${s.mode==="sandbox"?"∞":s.cash}</b></span><span>送达 <b>${s.delivered}</b></span><span>服务 <b>${s.happy}%</b></span>`);
+    update(".mc-hud",`<b>第 ${i.date[0]} 天 ${i.date[1]} · ${i.date[2]}</b><span>资金 <b>${s.mode==="sandbox"?"∞":s.cash}</b></span><span>送达 <b>${s.delivered}</b></span>${serviceMeter(s)}`);
     const selected=s.lines.find(l=>l.id===ui.selected);
     const task=d?(d.stops.length<2?"依次点选车站，或拖过多个站点":(quote(s,d,libraryData.modes).error||d.stops.length+" 站 · "+(d.hubAt!=null?"含换乘改造 · "+s.places[d.hubAt].name:"点首站闭环，拖动站点可替换"))):
       selected?"拖动 ＋ 延长，拖起线段插站 · 点空白退出":mission(ui);
@@ -291,7 +304,7 @@ window.mountMetro=function(box,host){
       <p>${d?"编辑期间暂停运营。":s.lines.length?"点线路调整运力或改线。":"按需求画线，未建站的街区将自动设站。"}</p>
       ${button("guide","玩法说明","row")}${button("closeTools","收起","row")}`);
     if(s.places.length<45||$(".mc-stage").dataset.drawer==="info")update(".mc-info",inspector(ui));
-    update(".mc-time",[0,1,2,4,8].map(n=>button("speed:"+n,n?n===1?"▶ 1×":n+"×":"Ⅱ",ui.speed===n?"active":"",!!s.end)).join(""));
+    update(".mc-time",[0,1,2,4,8].map(n=>button("speed:"+n,n?n===1?"▶ 1×":n+"×":"Ⅱ",ui.speed===n?"active":"",!!s.end||s.mode==="business"&&s.happy<20&&n>1)).join(""));
     displayIncident($(".mc-incident"),s);
     $(".mc-event").textContent=s.end?"本局已结束":s.incident?"点右上角事件定位":
       s.places.some(p=>p.jam>0)?"拥堵警报 · 查看站点负荷":ui.speed?"运营中 · "+(60-s.t%60)+" 秒后补贴":!s.lines.length?"拖过车站，松手建线":"拖车上线路 · 拖回底部回收";
@@ -437,6 +450,15 @@ window.mountMetro=function(box,host){
     const [id,arg]=target.dataset.m.split(":"),n=Number(arg),d=ui.draft;
     if((ui.pendingLine||ui.pendingTurn)&&id!=="speed"){toast("正在施工，请稍候");return;}
     if(id==="dismiss"){dialog.close();return;}
+    if(id==="service"){
+      pause();showService(false);return;
+    }
+    if(id==="serviceStop"){
+      dialog.close();
+      if(d||ui.placing){toast("请先确认或取消建设，再点服务指数定位。");return;}
+      hide3d();$(".mc-response").hidden=true;
+      map.focus(ui.s.places[n]);gesture("select",n);$(".mc-info").scrollTop=0;return;
+    }
     if(id==="incident"&&ui.s.incident&&!ui.s.end){
       const panel=$(".mc-response");
       panel.hidden=target.matches(".mc-signal")&&!panel.hidden;

@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 19 日 · 地铁大亨服务预警
+
+家庭站 `/#metro` 版本 `20261219-alert1` 更新 `metro.py`、`metro_sim.py`、`dist/client/metro/main.js` 和 `style.css`，新增同目录的 `service.js`。经营模式由服务端按模拟秒暂停，最近扣分明细和预警状态随原有存档保存。无批量存档改写、迁表或积分规则变更。已打开的页面刷新后可看到新提示。[预警与处理](games/metro-city.md#服务预警与自动暂停) · [验收记录](games/metro-city-tests.md)
+
+目录 `/opt/mathatlas/releases/metro-alert-20261219-01` 保存 `git-commit`、`manifest.json`、`site-change.diff`、`candidate`、`app.before` 及停服后的数据库和画室快照。在目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核对程序、资源、登录、受保护接口、隔离库测试及数据库。仅在此版仍在线且核验通过时，将 `verify` 换为 `rollback`，空闲检查并备份后恢复四个文件、撤下预警模块，保留最新用户数据。
+
 ## 2026 年 12 月 19 日 · 地铁大亨服务恢复
 
 家庭站 `/#metro` 服务端版本 `20261219-service1` 更新 `metro.py` 和 `metro_sim.py`。站台疏通后立即清除本次拥堵计时，经营模式在符合条件时加快服务恢复。沿用地图资源 `20261219-geo1`，无表结构、权限或学习积分规则变更。见[经营说明](games/metro-city.md#无尽经营)与[验收记录](games/metro-city-tests.md)。
