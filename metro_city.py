@@ -4,6 +4,7 @@ import random
 import metro_geography as geo
 from metro_places import ATLAS, CITIES, choose
 from park_rules import require
+from metro_research import value
 
 # name, districts, terrain, passengers, coverage, demand/minute, funds, objective
 LEGACY = [
@@ -129,7 +130,7 @@ def place_name(s, p, kind, fallback):
 
 
 def platform_capacity(s):
-    return 24 + 12 * (3 in s["research"])
+    return 24 + value(s, 3)
 
 
 def add_place(s, rng, kind, anchor=None, name=None):
@@ -527,7 +528,7 @@ def demand(s, rng):
     if s["mode"]=="challenge" and s["level"]==10 and event=="体育赛事":
         a,b=8,rng.choice([0,1,2,3])
     # [origin/current stop, destination, size, created, queue entry, prior wait, transfers, previous line, ready, ticket]
-    ticket = dict(origin=a, number=s["generated"]+1, ride=0, patience=110+rng.randrange(31)+25*(11 in s["research"]))
+    ticket = dict(origin=a, number=s["generated"]+1, ride=0, patience=110+rng.randrange(31)+value(s,11))
     s["wait"].append([a, b, 1, s["t"], s["t"], 0, 0, 0, s["t"]+int(s["t"]>0), ticket])
     s["generated"] += 1
 

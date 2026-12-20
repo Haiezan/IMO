@@ -25,7 +25,9 @@ test("legend distinguishes crowded, closed and disrupted lines and links the sha
 const modes={"地铁":[12,0,100,1,1000]};
 function setup(...routes){
   const s={places:Array.from({length:6},(_,i)=>({x:i*100,y:0,built:true})),
-    info:{waiting:Array(6).fill(0)},nextId:1,mode:"sandbox",water:[],hills:[],research:[],fleet:4};
+    info:{waiting:Array(6).fill(0)},nextId:1,mode:"sandbox",water:[],hills:[],research:[],fleet:4,
+    rates:{station:60,rail:65,slope:55,mountain:150,elevated:35,underground:35,tunnel:175,
+      launch:115,car:35,seats:0,expressSeats:0,speed:0,shuttle:0}};
   s.lines=routes.map(stops=>({...proposal(s),id:s.nextId++,stops,heights:stops.map(()=>0)}));
   return s;
 }
@@ -462,6 +464,19 @@ test("paired arrows and trains share travel direction and separate before meetin
 });
 
 import {join,joins,splitPreview,accessDraft,quote as projectCost} from "../dist/client/metro/reshape.js";
+
+test("ranked construction and split quotes agree with the host's upgraded prices",()=>{
+  const s=setup();
+  Object.assign(s.rates,{station:30,rail:50,slope:40,elevated:10,launch:50,car:16,expressSeats:10});
+  s.places.forEach(p=>p.built=false);
+  s.places[1].x=40;s.places[2].x=140;
+  const l={...proposal(s),id:1,stops:[0,1,2],heights:[0,1,0],cars:2,express:true};
+  const q=projectCost(s,l,{"地铁":[8,0,100,1,1200]});
+  assert.deepEqual([q.error,q.cost,q.capacity],["",346,32]);
+  assert.equal(splitPreview(s,l,1).cost,166);
+  s.places[1].x=39;
+  assert.equal(projectCost(s,l,modes).error,"坡度太陡");
+});
 
 test("backward business drag extends only unambiguous aligned approaches",()=>{
   const s=setup([2,1]);

@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 20 日 · 地铁大亨多级研发
+
+家庭站 `/#metro` 版本 `20261220-tiers1` 增加 8 项技术，28 项均可升到 3 级。新增 `metro_research.py`，更新地铁服务、模拟、城市、路网、操作和七个地铁前端文件。已打开的页面刷新后生效。旧档已学技术视为 1 级，首次升级后按城市存储等级。无批量存档改写、迁表或学习积分变更。[玩法](games/metro-city.md#技术研发) · [验收](games/metro-city-tests.md)
+
+发布目录 `/opt/mathatlas/releases/metro-tiers-20261220-01` 保存 `git-commit`、`git-files.json`、`manifest.json`、`site-change.diff`、候选程序、原文件和停服后的数据库与画室联合快照。在该目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核对服务、资源摘要、接口访问限制、隔离库测试和主库完整性。如需回退，先确认本版仍在线，再将 `verify` 换成 `rollback`。程序检查空闲并再次备份，恢复原有 12 个文件、撤下新模块，保留最新数据。上版只识别前 20 项技术的 1 级规则。
+
 ## 2026 年 12 月 20 日 · 地铁大亨技术研发
 
 家庭版 `/#metro` 版本 `20261220-lab1` 更新 `metro.py`、`metro_city.py`、`metro_network.py`、`metro_ops.py`、地铁入口和样式，新增 `dist/client/metro/research.js`。刷新页面即可查看四类研发路线和城市建议。旧档保留技术编号，换乘优先上车和新建站台加成随模拟生效，不迁表、不批量改写城市，不调整学习积分。[研发操作](games/metro-city.md#技术研发) · [验收记录](games/metro-city-tests.md)

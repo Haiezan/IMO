@@ -1,5 +1,14 @@
 # 地铁大亨 · 验收与性能记录
 
+## 2026-12-20 · 多级研发
+
+版本 `20261220-tiers1`。在独立家庭预览库准备广州经营、沙盒及模拟旧档，以下验收使用其他临时库。见[等级费用与技术效果](metro-city.md#技术研发)。
+
+- `python -B -m unittest test_metro test_games test_game_time -q` 通过 122 项，其中地铁 71 项。新增按级收费、旧指令重放、跳级、库存不足、跨设备续研、满级、撤回恢复、站台按增量升级、换乘站接入与断开、应急调度、限速、临时增座、运营费、耐心和工程优惠测试。
+- `node --test tools/test_metro_direct.mjs tools/test_metro_sound.mjs` 通过 49 项。用同样的快车路线对照主机与浏览器，检查满级造价 346、每列 32 席、拆线费用 166 和最短坡道距离。
+- `python -B tools/check_metro_research.py` 和追加 `--channel webkit` 均通过。模拟触摸操作，在 390×844、1024×768、1366×820、375×667 验证缺口提示、连续升级、撤回、全树 84 级和满级读档。并发运行时 Chrome 曾在账号连接阶段超时，单独重跑研发和事件场景均通过。
+- Chrome 通过 `tools/check_metro.py` 四种尺寸回归和 `tools/check_metro_incidents.py` 故障处置。`tools/check_metro_business.py` 模拟至第 51 天，124 个街区、29 条线路，次日跨设备续玩通过。
+
 ## 2026-12-20 · 技术研发
 
 版本 `20261220-lab1`。[玩法与费用](metro-city.md#技术研发)。用户预览和自动化分别使用独立家庭库。

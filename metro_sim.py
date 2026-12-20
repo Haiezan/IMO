@@ -1,10 +1,11 @@
 """One simulated second per tick. The browser receives only aggregate statistics."""
 from collections import Counter
 from metro_ops import MODES
+from metro_research import value, quote_rates
 from metro_city import calendar, develop, growth_status, settle_business, local_names
 from metro_places import ATLAS
 from metro_geography import next_region, area
-from metro_network import Routes, move, capacity, service, ticket, access_plan, available_fleet, REPAIR_COST, line_colors
+from metro_network import Routes, move, capacity, service, ticket, access_plan, available_fleet, line_colors
 
 
 def network(s):
@@ -133,7 +134,7 @@ def tick(s, routes=None):
     if s["t"]%6 == 0:
         for line in s["lines"]:
             if 13 in s["research"]:
-                line["busyStart"]=sum(g[2] for g in s["wait"] if g[0]==line["stops"][0])>=6
+                line["busyStart"]=sum(g[2] for g in s["wait"] if g[0]==line["stops"][0])>=value(s,13)
             line["crowd"] = sum(g[2] for tr in line["trains"] for g in tr["riders"])/(line["count"]*capacity(line))
     if not routes or period!=calendar(s)[2] or routes.version != s.get("version",0) or event != s["event"] or len(s["places"]) != size or s["t"]%6 == 0:
         routes = Routes(s)
@@ -154,7 +155,7 @@ def tick(s, routes=None):
             s["cash"]+=rent
             s["income"]+=rent
         if 5 in s["research"]:
-            cost=round(.75*cost)
+            cost=round((100-value(s,5))*cost/100)
         s["cash"] -= cost
         s["expenses"] += cost
     s["dailyBest"]=max(s["dailyBest"],s["delivered"]-s["startDay"])
@@ -163,8 +164,9 @@ def tick(s, routes=None):
         s["startDay"]=s["delivered"]
     # Tickets keep individual waiting times, including after a train is withdrawn.
     groups, waiting = [], [0]*len(s["places"])
+    grace = value(s,2)
     for g in s["wait"]:
-        if s["t"]-g[3] > ticket(g)["patience"]:
+        if s["t"]-g[3] > ticket(g)["patience"] + (grace if g[7] or g[6] else 0):
             s["lost"] += g[2]
             continue
         groups.append(g)
@@ -232,7 +234,7 @@ def incident_status(s):
         stops=set(service(s,line))
         waiting=sum(g[2] for g in s["wait"] if g[0] in stops)
     return dict(active=active,remaining=max(0,remaining),waiting=waiting,aboard=aboard,
-                repairCost=REPAIR_COST,affected=waiting+aboard)
+                repairCost=value(s,24),speedPercent=value(s,25),affected=waiting+aboard)
 
 
 def view(s):
@@ -265,6 +267,7 @@ def view(s):
                        for l in s["lines"] for j,tr in enumerate(l["trains"])]
     result.update(canUndo=bool(s.get("undo")),canRedo=bool(s.get("redo")))
     result["info"] = info = stats(s, all_flows=True)
+    result["rates"] = quote_rates(s, info["date"][2] in ("早高峰","晚高峰"))
     if s["mode"]=="business":
         result["serviceRisks"] = service_penalties(s, info["waiting"], True)
         if info["cover"] < 40:

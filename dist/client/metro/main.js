@@ -14,7 +14,7 @@ import {proposal} from "./direct.js?v=20261219-geo1";
 import {depotMarkup,syncDepot} from "./depot.js?v=20261219-geo1";
 
 import {legend} from "./icons.js?v=20261219-places1";
-import {researchPanel} from "./research.js?v=20261220-lab1";
+import {researchPanel} from "./research.js?v=20261220-tiers1";
 
 const layers=["城市地图","简约线路","客流热力","客流方向","车站拥堵","交通覆盖","列车载客","平均等待","人口密度","换乘压力"];
 const titles={business:"无尽经营 · 选择起点",challenge:"关卡挑战",city:"城市挑战",sandbox:"自由沙盒",archive:"城市存档",medals:"规划师手册",board:"运营榜单"};
@@ -93,8 +93,10 @@ window.mountMetro=function(box,host){
     if(!dialog.open)dialog.showModal();dialog.scrollTop=0;
   }
   function showResearch(key,focus){
+    const scroll=dialog.open&&dialog.querySelector(".mc-lab")?dialog.scrollTop:0;
     ui.researchKey=key;
     show("技术研发",researchPanel(ui.s,libraryData,key,!!busy,button,ui.lastResearch));
+    dialog.scrollTop=scroll;
     if(focus)dialog.querySelector(focus)?.focus({preventScroll:true});
   }
   function confirm(text,run){
@@ -337,7 +339,7 @@ window.mountMetro=function(box,host){
     }
     const q=d&&quote(s,d,libraryData.modes);
     build._markup=null;
-    build.innerHTML=d?button("undo","撤销","",!undo.length)+button("redo","重做","",!redo.length)+button("details","方案")+button("quickCommit","通车"+(s.mode==="sandbox"?"":" · "+q.cost),"primary",!!q.error)+button("cancel","取消"):ui.placing?"点空地设站 · 60 "+button("cancel","取消"):ui.river?"拖动画河 "+button("cancel","取消"):"";
+    build.innerHTML=d?button("undo","撤销","",!undo.length)+button("redo","重做","",!redo.length)+button("details","方案")+button("quickCommit","通车"+(s.mode==="sandbox"?"":" · "+q.cost),"primary",!!q.error)+button("cancel","取消"):ui.placing?"点空地设站 · "+s.rates.station+" "+button("cancel","取消"):ui.river?"拖动画河 "+button("cancel","取消"):"";
   }
   function draft(old,first){
     if(ui.draft||ui.s.end)return;
@@ -393,7 +395,7 @@ window.mountMetro=function(box,host){
     });
     if(action==="ring")change(d=>d.loop=true);
     if(action==="replace")change(d=>d.stops[d.stops.indexOf(value[0])]=value[1]);
-    if(action==="place")confirm("在此处建设独立车站，花费 60。"+(ui.s.mode==="sandbox"?'<select id="mc-kind">'+names.map((n,i)=>'<option value="'+i+'">'+n+'</option>').join("")+'</select>':""),()=>send("station",{kind:+($("#mc-kind")?.value??-1),x:Math.round(value.x),y:Math.round(value.y)}));
+    if(action==="place")confirm("在此处建设独立车站，花费 "+ui.s.rates.station+"。"+(ui.s.mode==="sandbox"?'<select id="mc-kind">'+names.map((n,i)=>'<option value="'+i+'">'+n+'</option>').join("")+'</select>':""),()=>send("station",{kind:+($("#mc-kind")?.value??-1),x:Math.round(value.x),y:Math.round(value.y)}));
   }
   async function share(download){
     const a=document.createElement("a");a.href=map.export();a.download=ui.s.title+"-地铁线路图.png";
@@ -657,7 +659,7 @@ window.mountMetro=function(box,host){
       if(busy||d||ui.s.end)return;
       ui.researchKey=n;
       target.disabled=true;
-      send("research",{key:n});return;
+      send("research",{key:n,level:Number(target.dataset.level)});return;
     }
     if(id==="undoResearch"&&!busy&&ui.s.canUndo&&ui.lastResearch===n){
       target.disabled=true;
@@ -674,9 +676,9 @@ window.mountMetro=function(box,host){
       (ui.s.mode==="sandbox"&&!d?button("river","绘制河流","",!!ui.s.lines.length)+'<select id="mc-event">'+libraryData.events.map(e=>'<option>'+e+'</option>').join("")+'</select>'+button("event","安排事件"):"")+
       button("guide","怎么玩")+button("full","全屏切换")+button("export","导出线路图")+button("share","分享网络")+button("finish","结束本局","danger"));return;}
     if(id==="passengers"){pause();show("全城乘客去向",passengerBoard(ui.s));return;}
-    if(id==="guide"){pause();show("调度手册",`<p>点右上角事件定位并查看影响。重大事件开始时降到 1×。故障可派空闲列车接班，或花 90 城市资金加急。封站期间列车不停站，开启列车播报可听通过提示。点事件标题收起。</p><p>新区开放后点经营账本或新区站点，预览延长、插站或跨区接入。从新区拖到唯一顺向的地铁端站可延长原线。要另开线路请先点「画线」。点线路上的「改线」可合并共用端站的往返线、从中间站拆分或调整站序。环线选两个换乘站拆分。「线路 → 整合短线」集中查找可贯通的两站线。</p><p>点右下角「车身」可随时调节列车大小，点「默认」恢复 100%。点「查找」定位站点、线路、最新街区或候车压力最高的站。点地图图标展开小地图，点按或拖动切换区域。缩小查看路网，放大查看座位，点「定位」回到全城。</p><p>从站点拖过多个站，松手建线。拖线头的 ＋ 延长，拖回相邻站缩短，接到另一端闭环。拖彩色线段到站点可插站，点线可加车。空白处松手取消，空白起拖平移，双指缩放。</p><p>底部列车和车厢可拖到线路上。将车头或车厢拖回底部回收，也可把线段拖到对应库存。发车前或点选线路后，线旁还有回收图标。每条线至少一列，每列至少一节。全线统一编组，加挂一次每列用一节。回收返还车辆，不退施工费。满载缩编时超出座位的乘客返回上一站。</p><p>从已有端点另开线路，可先点「画线」，依次点站后点「通车」。点「方案」调整细节，拖动草案节点到另一站可替换。改线会让列车上的乘客回到上一站等车。</p>
+    if(id==="guide"){pause();show("调度手册",`<p>点右上角事件定位并查看影响。重大事件开始时降到 1×。故障可派空闲列车接班，或花 ${ui.s.rates.repair} 城市资金加急。封站期间列车不停站，开启列车播报可听通过提示。点事件标题收起。</p><p>新区开放后点经营账本或新区站点，预览延长、插站或跨区接入。从新区拖到唯一顺向的地铁端站可延长原线。要另开线路请先点「画线」。点线路上的「改线」可合并共用端站的往返线、从中间站拆分或调整站序。环线选两个换乘站拆分。「线路 → 整合短线」集中查找可贯通的两站线。</p><p>点右下角「车身」可随时调节列车大小，点「默认」恢复 100%。点「查找」定位站点、线路、最新街区或候车压力最高的站。点地图图标展开小地图，点按或拖动切换区域。缩小查看路网，放大查看座位，点「定位」回到全城。</p><p>从站点拖过多个站，松手建线。拖线头的 ＋ 延长，拖回相邻站缩短，接到另一端闭环。拖彩色线段到站点可插站，点线可加车。空白处松手取消，空白起拖平移，双指缩放。</p><p>底部列车和车厢可拖到线路上。将车头或车厢拖回底部回收，也可把线段拖到对应库存。发车前或点选线路后，线旁还有回收图标。每条线至少一列，每列至少一节。全线统一编组，加挂一次每列用一节。回收返还车辆，不退施工费。满载缩编时超出座位的乘客返回上一站。</p><p>从已有端点另开线路，可先点「画线」，依次点站后点「通车」。点「方案」调整细节，拖动草案节点到另一站可替换。改线会让列车上的乘客回到上一站等车。</p>
     <p>人形旁是候车总数。车厢内每个图标代表一名乘客的最终目的站，浅色空框表示空位。点环线选「方向」，可设顺时针、逆时针或双向交替。点单列车可在停靠站换向。点车厢看人数和空位，也能听这列车报站。点「重听报站」再听一遍，返回地图停止跟听。可在「更多 → 声音设置」分别开关报站和乘车提醒。「列车载客」图层会放大座位。红环持续 12 秒会损失满意度。两条线路共用车站时，自动免费开通换乘。点左侧线路图例定位全线，点站名查看详情，点彩色编号切换线路。高峰加密会缩短始发间隔，编组决定容量。</p>
-    <p>每送达一人收入 6，每 60 秒发补贴和工程资源。双线交叉没有站台，不能换乘。建站 60，隧道 175，列车投运 115，库存用尽后加购 120。</p>`+library("medals",libraryData));return;}
+    <p>每送达一人收入 6，每 60 秒发补贴和工程资源。双线交叉没有站台，不能换乘。建站 ${ui.s.rates.station}，涉水隧道 ${ui.s.rates.tunnel}，列车投运 ${ui.s.rates.launch}，库存用尽后加购 120。</p>`+library("medals",libraryData));return;}
     if(id==="report"){pause();showReport();return;}
     if(id==="details"){
       const close=$(".mc-stage").dataset.drawer==="info";

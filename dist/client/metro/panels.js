@@ -219,7 +219,7 @@ export function inspector(ui){
       ${s.development?.plan&&s.growth.latest===a?button("access",accessLabel(s)+" · 预览","row primary"):""}
       ${button("from","从这里画线","row primary")}
       ${s.mode!=="extreme"?list.map(l=>button("organize:"+l.id,l.id+" 号线 · 改线","row")).join(""):""}
-      ${p.built?button("expand","扩容 16 人 · "+(s.research.includes(10)?55:90),"row",p.cap>=120)+button("demolish","拆站","danger",list.length>0):button("build","建设车站 · 60","row")}
+      ${p.built?button("expand","扩容 "+s.rates.space+" 人 · "+s.rates.expansion,"row",p.cap>=120)+button("demolish","拆站","danger",list.length>0):button("build","建设车站 · "+s.rates.station,"row")}
       ${button("close","返回")}`;
   }
   return `<h3>运营概览</h3><div class="mc-numbers"><span>候车人数<b>${i.queue}</b></span><span>覆盖率<b>${i.cover}%</b></span><span>平均候车<b>${i.avgWait}s</b></span><span>载客率<b>${i.load}%</b></span></div>

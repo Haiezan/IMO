@@ -445,7 +445,7 @@ def check(browser, base, token, args, width, height):
             click("research")
             click("tech:0")
             click("develop:0")
-            expect(page.locator(".mc-lab-action")).to_contain_text("已生效")
+            expect(page.locator(".mc-lab-title")).to_contain_text("1 级已生效")
             click("dismiss")
             click("more")
             click("study")

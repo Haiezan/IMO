@@ -121,7 +121,7 @@ export function splitPreview(s,l,a,b){
   const extra=+(l.count===1),total=l.count+extra;
   const n=Math.max(1,Math.min(total-1,Math.floor(total*(left.length-1)/(left.length+right.length-2)+.5)));
   const hubs=seams.filter(i=>!s.places[i].hub).length;
-  const cost=100*l.express+extra*((s.research.includes(9)?80:115)+120*(s.fleet===0)+35*(l.cars-1));
+  const cost=100*l.express+extra*(s.rates.launch+120*(s.fleet===0)+s.rates.car*(l.cars-1));
   if(s.lines.length>=(s.mode==="sandbox"?40:s.maxLines))return {error:"线路额度已满，请先合并或等待补给"};
   if(l.mode==="机场快线"&&[left,right].some(ids=>!ids.some(i=>s.places[i].kind===10)))return {error:"每段机场快线都需要机场"};
   if(s.mode!=="sandbox"&&(s.cash<cost||s.cars<extra*(l.cars-1)))return {error:`需要 ${cost} 资金、${extra*(l.cars-1)} 节备用车厢`};

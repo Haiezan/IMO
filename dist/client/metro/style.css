@@ -455,7 +455,8 @@ body:has(.mc-game){overflow:hidden}
 .mc-lab{font-variant-numeric:tabular-nums}
 .mc-lab-total{display:grid;grid-template-columns:1fr auto;align-items:center;gap:9px;padding:14px 18px;background:#12364e;color:white;border-radius:15px;font-size:14px}
 .mc-lab-total b{font-size:19px;color:#8cebd5}
-.mc-lab-total progress{grid-column:1/-1;width:100%;height:6px;border:0;border-radius:5px;background:#426278;overflow:hidden}
+.mc-lab-progress{grid-column:1/-1;display:flex;align-items:center;gap:12px;font-size:12px;color:#adf3e5}
+.mc-lab-total progress{flex:1;min-width:0;height:6px;border:0;border-radius:5px;background:#426278;overflow:hidden}
 .mc-lab-total progress::-webkit-progress-bar{background:#426278}
 .mc-lab-total progress::-webkit-progress-value{background:#69e2c5}
 .mc-lab-total progress::-moz-progress-bar{background:#69e2c5}
@@ -468,19 +469,27 @@ body:has(.mc-game){overflow:hidden}
 .mc-branch{display:grid;grid-template-columns:1fr 36px 1fr;align-items:center}
 .mc-branch svg{width:100%;fill:none;stroke:#a3b9c4;stroke-width:2.5;stroke-dasharray:4 2}
 .mc-branch.open svg{stroke:var(--teal);stroke-dasharray:none}
-#park .mc-game .mc-branch button{display:grid;grid-template-columns:auto 1fr auto;text-align:left;min-height:55px;border-radius:14px;padding:9px 12px;gap:8px}
+#park .mc-game .mc-branch button{display:grid;grid-template-columns:auto 1fr auto;text-align:left;min-height:46px;border-radius:14px;padding:7px 12px;gap:8px}
 .mc-branch button:before{content:"";width:14px;height:14px;border:3px solid currentColor;border-radius:50%;box-sizing:border-box;background:white;color:var(--teal)}
 .mc-branch span{color:var(--teal)}
 #park .mc-game .mc-branch .locked{background:#f7f9fa;color:#53697b;border-style:dashed}
 .mc-branch .locked:before,.mc-branch .locked span{color:#64788a}
 .mc-branch .learned:before{background:var(--teal);box-shadow:inset 0 0 0 2px white}
 #park .mc-game .mc-branch button[aria-pressed=true]{background:#e5f8f3;border:1px solid var(--teal);box-shadow:inset 0 0 0 1px var(--teal);color:#00574d}
+.mc-lab-title,.mc-tiers>div{display:flex;align-items:center;gap:8px}
+.mc-lab-title{min-height:34px;color:var(--teal);font-size:13px}
+.mc-lab-title h3{color:var(--navy)}
+.mc-tiers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:7px 0}
+.mc-tiers>div{justify-content:center;padding:7px 4px;background:#e8eef1;color:#526b7c;border-radius:9px;font-size:12px}
+.mc-tiers b{font-size:15px}
+.mc-tiers .earned{background:#d6f2ea;color:#00574d}
+.mc-tiers .next{background:#fff1cb;color:#774800;box-shadow:inset 0 0 0 1px #e8b458}
 .mc-lab section{border:1px solid #d7e5e9;background:#f5f9fa;padding:14px 16px;border-radius:15px;margin-top:14px;font-size:14px}
 #park .mc-game .mc-lab h3{margin:0 0 3px;font-size:18px}
 #park .mc-game .mc-lab small{margin:4px 0 10px}
 .mc-lab-action{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:10px;border-top:1px solid #dce7ec;min-height:54px;font-size:13px;color:var(--teal)}
 #park .mc-game .mc-lab-action button{flex:none}
-#park .mc-game .mc-lab-action .mc-lab-undo{color:var(--teal);background:transparent;border:0;text-decoration:underline;text-underline-offset:3px}
+#park .mc-game .mc-lab .mc-lab-undo{margin-left:auto;padding:3px;min-height:34px;font-size:13px;color:var(--teal);background:transparent;border:0;text-decoration:underline;text-underline-offset:3px}
 .mc-lab-tip{text-align:center;font-size:14px;color:#865000;padding-top:10px}
 #park .mc-game .mc-suggestion{border:0;background:#fff4d9;color:#794600;width:100%;font-size:13px}
 @media(max-width:560px){
@@ -491,6 +500,11 @@ body:has(.mc-game){overflow:hidden}
  .mc-branch{grid-template-columns:1fr 22px 1fr}
  #park .mc-game .mc-branch button{grid-template-columns:auto 1fr;gap:2px 6px;padding:7px 8px}
  .mc-branch button:before{grid-row:span 2}
- .mc-lab section{padding:10px;margin-top:10px}
+ .mc-lab section{padding:9px;margin-top:8px}
+ .mc-lab-title{gap:5px;flex-wrap:wrap}
+ #park .mc-game .mc-lab h3{font-size:16px}
+ .mc-branches{gap:5px}
+ .mc-tiers>div{flex-direction:column;gap:0;padding:3px 0}
+ .mc-lab-tip{padding-top:6px}
  .mc-lab-action{flex-direction:column;align-items:stretch;text-align:center;gap:6px}
 }

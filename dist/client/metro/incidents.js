@@ -3,8 +3,8 @@ import {curve,onCurve} from "./plan.js?v=20261219-geo1";
 const lineEvents=new Set(["线路维修","临时停运","暴雨限速","列车故障"]);
 const guidance={
   车站关闭:"列车不停站通过，暂停上下客和换乘。可在邻站加车，分流绕行乘客。",
-  线路维修:"本线限速至 53%。可增派列车，或用平行线路分流。",
-  暴雨限速:"本线限速至 53%。留意沿线积压，优先保障换乘站。",
+  线路维修:"可增派列车，或用平行线路分流。",
+  暴雨限速:"留意沿线积压，优先保障换乘站。",
   临时停运:"本线暂停载客运营。可用其他线路接驳受影响街区。",
   人口增长:"城市客流基数升高。检查住宅区到商业区的运力。",
   节假日:"休闲出行增加。检查热门目的地的候车人数。",
@@ -39,6 +39,7 @@ export function displayIncident(box,s){
   counts.textContent=(closed?"受影响 "+i.affected+" 人 · 候车 ": "沿线候车 ")+i.waiting+" · "+(fault?"1 号车":"车上")+" "+i.aboard+" 人";
   advice.textContent=fault?(e.relief?"备用车正在接班，维修结束自动归还。":i.active?
     "1 号车停驶。派备用车立即接班，或付费将剩余维修时间缩至约三分之一。":"1 号车将停驶。预留 1 列备用车，或备好 "+i.repairCost+" 资金加急维修。"):
+    (e.name==="暴雨限速"||e.name==="线路维修")?"本线限速至 "+i.speedPercent+"%。"+guidance[e.name]:
     guidance[e.name]||"新区带来新的出行需求。可延长邻近线路接入。";
   actions.hidden=!fault||!i.active;
   if(actions.hidden)return;

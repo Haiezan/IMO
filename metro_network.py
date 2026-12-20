@@ -6,6 +6,7 @@ import re
 from metro_city import dist, wet, integer, calendar, alignment, place_name, platform_capacity
 from park_rules import require
 from metro_ops import MODES, mountain
+from metro_research import value, seats, speed_bonus, tunnel_cost
 
 
 def edge(s, a, b):
@@ -37,6 +38,7 @@ def sync_hubs(s):
         if shared == p["hub"]:
             continue
         p["hub"] = shared
+        p["cap"] += value(s,12) * (1 if shared else -1)
         if shared:
             if not p.get("paidHub"):
                 p["cap"] += 16
@@ -46,9 +48,6 @@ def sync_hubs(s):
         else:
             # An old manual upgrade already included the extra 16 places.
             p["paidHub"] = True
-
-
-REPAIR_COST = 90
 
 
 def available_fleet(s):
@@ -69,7 +68,7 @@ def respond(s,d):
     else:
         left=e["until"]-s["t"]
         require(not e.get("expedited") and left>1,"已加急或即将修复。")
-        pay(s,REPAIR_COST)
+        pay(s,value(s,24))
         e["expedited"]=True
         e["until"]=s["t"]+ceil(left/3)
     s["version"]+=1
@@ -149,7 +148,7 @@ def station(s, d):
                  born=s["t"], hub=False, built=True, jam=0)
         require(s["mode"]=="business" or len(s["places"])<300, "最多 300 个地点。")
         require(not wet(s,x,y) and all(dist(p,q)>=36 for q in s["places"]), "请在空旷陆地建站。")
-        pay(s, 60)
+        pay(s, value(s,22))
         p["name"] = place_name(s,p,p["kind"],p["name"])
         s["places"].append(p)
         return
@@ -157,7 +156,7 @@ def station(s, d):
     p = s["places"][a]
     if op == "build":
         require(not p["built"], "车站已经建成。")
-        pay(s, 60)
+        pay(s, value(s,22))
         p["built"] = True
         return
     require(p["built"], "请先建站或接入线路。")
@@ -166,8 +165,8 @@ def station(s, d):
         require(p["hub"], "请先让两条线路共用此站。")
     elif op == "expand":
         require(p["cap"] < 120, "车站已达最大规模。")
-        pay(s, 55 if 10 in s["research"] else 90)
-        p["cap"] += 16
+        pay(s, value(s,10))
+        p["cap"] += value(s,23)
     else:
         require(not any(a in l["stops"] for l in s["lines"]), "请先在各线路中移除此站。")
         p.update(built=False, hub=False, jam=0, cap=platform_capacity(s))
@@ -201,6 +200,7 @@ def access_plan(s, a):
     p = places[a]
     served = {b for l in s["lines"] for b in service(s,l)}
     near = sorted(served,key=lambda b:(dist(p,places[b]),b))
+    slope = value(s,27)
     reach = min(510,dist(p,places[near[0]])+185)
     options = []
     for l in s["lines"]:
@@ -211,13 +211,13 @@ def access_plan(s, a):
             for b,c,j in ((ids[0],ids[1],0),(ids[-1],ids[-2],len(ids))):
                 d = dist(p,places[b])
                 turn = alignment(places[c],places[b],p)
-                if 55*abs(l["heights"][ids.index(b)])<=d<=reach and turn>=-.24:
+                if slope*abs(l["heights"][ids.index(b)])<=d<=reach and turn>=-.24:
                     options.append((d+145*(1-turn)+9*len(ids)-85*(len(ids)==2),l["id"],j))
         for j,(b,c) in enumerate(pairs(l),1):
             u,v = places[b],places[c]
             d,e,length = dist(p,u),dist(p,v),dist(u,v)
             if (d+e<=length*1.22 and max(d,e)<=1200 and
-                    min(d-55*abs(l["heights"][j-1]),e-55*abs(l["heights"][j%len(ids)]))>=0):
+                    min(d-slope*abs(l["heights"][j-1]),e-slope*abs(l["heights"][j%len(ids)]))>=0):
                 options.append((65+2*(d+e-length),l["id"],j))
     if options:
         _,lid,j = min(options)
@@ -298,18 +298,18 @@ def build_line(s, d):
     preferred=integer(d["color"],1,max(40,s["nextId"])) if "color" in d else old and old["color"]
     line.update(name=name.strip(), color=free_color(others,preferred),
                 revenue=old.get("revenue",0) if old else 0, full=old.get("full",0) if old else 0)
-    line.update(mode=mode,heights=heights,research=list(s["research"]),mountains=0)
+    line.update(mode=mode,heights=heights,research=list(s["research"]),seatBonus=seats(s,line["express"]),mountains=0)
     depth=dict(zip(stops,heights))
     prev=dict(zip(old["stops"],old.get("heights",[0]*len(old["stops"])))) if old else {}
     original = {tuple(sorted(k)) for k in pairs(old)} if old and old.get("mode","地铁")==mode else set()
-    cost = sum(60 for a in stops if not s["places"][a]["built"])
+    cost = sum(value(s,22) for a in stops if not s["places"][a]["built"])
     bridges = 0
     for a, b in pairs(line):
         key = tuple(sorted((a, b)))
         length, water = edge(s, a, b)
         line["water"] += int(water)
         require(length<=MODES[mode][4], "区间超出服务范围，请增设中间站。")
-        require(abs(depth[a]-depth[b])*55<=length,"坡度太陡，请调整站点高度或拉长区间。")
+        require(abs(depth[a]-depth[b])*value(s,27)<=length,"坡度太陡，请调整站点高度或拉长区间。")
         require(mode!="轮渡" or water, "轮渡的每个区间都须跨水。")
         hill=mountain(s,s["places"][a],s["places"][b]) and mode!="缆车"
         line["mountains"]+=int(hill)
@@ -317,24 +317,24 @@ def build_line(s, d):
             if list(key) in old["bridges"]:
                 line["bridges"].append(list(key))
             continue
-        cost += ceil(length*65*MODES[mode][2]/10000)
+        cost += ceil(length*value(s,26)*MODES[mode][2]/10000)
         for h in (depth[a],depth[b]):
-            cost += abs(h)*(18 if (16 if h>0 else 18) in s["research"] else 35)
+            cost += abs(h)*value(s,16 if h>0 else 18)
         if hill:
-            cost += 60 if 6 in s["research"] else 150
+            cost += value(s,6)
         if water and mode not in ("轮渡","缆车"):
             if d.get("bridge") is True and min(depth[a],depth[b])>=0:
                 line["bridges"].append(list(key))
                 bridges += 1
             else:
-                cost += 45 if 17 in s["research"] else 80 if 7 in s["research"] else 175
+                cost += tunnel_cost(s)
     extra = line["count"]-(old["count"] if old else 0)
     if (s["mode"]=="challenge" and s["level"]==8 and not s.get("legacy")) or s["mode"]=="extreme":
         maximum = 5 if s["mode"]=="challenge" else sum(l["count"] for l in s["lines"])+available_fleet(s)
         require(sum(l["count"] for l in s["lines"])+extra<=maximum,"本局列车额度不足。")
     cars = (line["cars"]-1)*line["count"]-((old["cars"]-1)*old["count"] if old else 0)
     tech = line["speed"]-(old["speed"] if old else 1)
-    cost += max(0, extra)*(80 if 9 in s["research"] else 115) + max(0, cars)*35 + max(0, tech)*95
+    cost += max(0, extra)*value(s,9) + max(0, cars)*value(s,20) + max(0, tech)*95
     cost += 100 if line["express"] and not (old and old["express"]) else 0
     # Fleet is a pool of prepaid vehicles. Extra trains are purchased when the pool is empty.
     cost += max(0, extra-available_fleet(s))*120
@@ -391,7 +391,7 @@ def resection(s, sources, stops, loop, count):
     require(first["mode"]!="机场快线" or any(s["places"][a]["kind"]==10 for a in stops),"两段机场快线都须经过机场。")
     l = {k:first[k] for k in ("id","name","color","mode","speed","gap","cars","peak","express")}
     l.update(stops=stops, heights=[height[i] for i in stops], loop=loop, count=count,
-             trains=[], bridges=[], water=0, mountains=0, research=list(s["research"]),
+             trains=[], bridges=[], water=0, mountains=0, research=list(s["research"]), seatBonus=seats(s,l["express"]),
              directions=[1 if i%2==0 else -1 for i in range(count)])
     for k in ("board","full","revenue"):
         l[k] = sum(r.get(k,0) for r in sources)
@@ -466,7 +466,7 @@ def reshape(s,d):
         new.update(id=s["nextId"],color=free_color(s["lines"]),name="",speed=1,board=0,full=0,revenue=0)
         cars = extra*(first["cars"]-1)
         cost = 100*first["express"]
-        cost += extra*((80 if 9 in s["research"] else 115)+120*(available_fleet(s)==0))+35*cars
+        cost += extra*(value(s,9)+120*(available_fleet(s)==0))+value(s,20)*cars
         pay(s,cost,cars=cars,fleet=min(extra,available_fleet(s)))
         evacuate(s,first)
         s["lines"][s["lines"].index(first)] = line
@@ -516,18 +516,23 @@ def edit(s, d):
 def running(s, line):
     e = s["event"] or {}
     limited = e.get("line") == line["id"] and e["name"] in ("暴雨限速", "线路维修")
-    return (49+15*line["speed"]+23*line["express"]+MODES[line.get("mode","地铁")][1]+30*(1 in s["research"])+15*(8 in s["research"]))*(.53 if limited else 1)
+    rush = 14 in s["research"] and calendar(s)[2] in ("早高峰","晚高峰")
+    speed = 49+15*line["speed"]+23*line["express"]+MODES[line.get("mode","地铁")][1]
+    speed += speed_bonus(s,rush) + (0 if line["loop"] else value(s,15))
+    return speed*(value(s,25)/100 if limited else 1)
 
 
 def interval(s, line):
     if 13 in s["research"] and line.get("busyStart"):
         return 2
     rush = (line["peak"] or 14 in s["research"]) and calendar(s)[2] in ("早高峰", "晚高峰")
-    return max(2, line["gap"]//2 if rush or 4 in s["research"] else line["gap"])
+    percent = min(50 if rush else 100, value(s,4))
+    return max(2, line["gap"]*percent//100)
 
 
 def capacity(line):
-    return (MODES[line.get("mode","地铁")][0]-2*line["express"]+3*(0 in line.get("research",())))*line["cars"]+line.get("reserve",0)
+    bonus = line.get("seatBonus", 3*(0 in line.get("research",())))
+    return (MODES[line.get("mode","地铁")][0]-2*line["express"]+bonus)*line["cars"]+line.get("reserve",0)
 
 
 def closed(s, a):
@@ -832,8 +837,8 @@ def move(s, routes):
         trains, stops = line["trains"], line["stops"]
         if 19 in s["research"]:
             if line.get("crowd",0)>.7:
-                line["reserve"]=2
-            elif not any(sum(g[2] for g in tr["riders"])>capacity(line)-2 for tr in trains):
+                line["reserve"]=value(s,19)
+            elif not any(sum(g[2] for g in tr["riders"])>capacity(line)-line.get("reserve",0) for tr in trains):
                 line["reserve"]=0
         held = dispatch(s,line,routes)
         for i, tr in enumerate(trains):

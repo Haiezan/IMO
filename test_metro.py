@@ -13,6 +13,7 @@ import metro
 import metro_city as city
 import metro_network as net
 import metro_ops as ops
+import metro_research as research
 import metro_sim as sim
 from park_rules import Rule
 
@@ -43,6 +44,118 @@ def plan(s):
                     net.edit(s,dict(action="expand",stop=i))
             if p["kind"] == 0:
                 net.edit(s, dict(action="expand",stop=i))
+
+
+class Research(unittest.TestCase):
+    def setUp(self):
+        self.s=city.new_city(dict(mode="sandbox",terrain="plain",size=10),11)
+
+    def learn(self,*keys,level=3):
+        for k in keys:
+            for n in range(research.rank(self.s,k)+1,level+1):
+                ops.modify(self.s,dict(action="research",key=k,level=n),net)
+
+    def test_all_ranks_and_replay(self):
+        s=self.s
+        ids=[k for _,roots in research.BRANCHES for root in roots for k in (root,root+1)]
+        self.assertEqual(sorted(ids),list(range(28)))
+        for n in (1,2,3):
+            self.learn(*ids,level=n)
+            self.assertEqual(s["research"],ids)
+            self.assertTrue(all(research.rank(s,k)==n for k in ids))
+        self.assertEqual(s["cash"],0)
+        self.assertEqual(s["places"][0]["cap"],52)
+        with self.assertRaises(Rule):
+            ops.modify(s,dict(action="research",key=0,level=4),net)
+
+    def test_hub_levels_stack_once_and_detach(self):
+        s=self.s
+        net.edit(s,dict(action="line",stops=[0,1]))
+        net.edit(s,dict(action="line",stops=[1,2]))
+        self.learn(2,3,12)
+        self.assertEqual([p["cap"] for p in s["places"][:3]],[52,80,52])
+        net.sync_hubs(s)
+        net.edit(s,dict(action="remove",id=2))
+        self.assertEqual(s["places"][1]["cap"],52)
+        net.edit(s,dict(action="line",stops=[1,2]))
+        self.assertEqual(s["places"][1]["cap"],80)
+        self.learn(10,22,23)
+        before=s["spent"]
+        net.edit(s,dict(action="build",stop=3))
+        net.edit(s,dict(action="expand",stop=3))
+        self.assertEqual((s["spent"]-before,s["places"][3]["cap"]),(60,80))
+
+    def test_construction_fares_seats_and_split(self):
+        s=self.s
+        self.learn(0,8,9,16,20,21,22,26,27)
+        for i,x in enumerate([100,140,240]):
+            s["places"][i].update(x=x,y=100)
+        before=s["spent"]
+        net.edit(s,dict(action="line",stops=[0,1,2],heights=[0,1,0],cars=2,express=True))
+        # Three stations, 1.4 km, two elevations, launch, extra car and express.
+        self.assertEqual(s["spent"]-before,90+70+20+50+16+100)
+        self.assertEqual(net.capacity(s["lines"][0]),32)
+        before=s["spent"]
+        net.edit(s,dict(action="split",id=1,stop=1))
+        self.assertEqual(s["spent"]-before,166)
+        self.assertEqual([net.capacity(l) for l in s["lines"]],[32,32])
+        s["places"][1]["x"]=139
+        with self.assertRaisesRegex(Rule,"坡度"):
+            net.edit(s,dict(action="line",stops=[0,1],heights=[0,1]))
+
+    def test_tunnel_rates_and_combination(self):
+        s=self.s
+        self.learn(6,7,16,17,18,level=1)
+        self.assertEqual(research.tunnel_cost(s),45)
+        self.learn(7,level=2)
+        self.assertEqual(research.tunnel_cost(s),40)
+        self.learn(6,7,16,17,18)
+        rates=sim.view(s)["rates"]
+        self.assertEqual([rates[k] for k in ("tunnel","mountain","underground","elevated")],[15,30,10,10])
+        before=s["spent"]
+        with patch.object(net,"edge",return_value=(100,True)),patch.object(net,"mountain",return_value=True):
+            net.edit(s,dict(action="line",stops=[0,1],heights=[-1,-1]))
+        self.assertEqual(s["spent"]-before,120+65+15+30+20+115)
+
+    def test_dispatch_speed_fault_repair_and_reserve(self):
+        s=self.s
+        net.edit(s,dict(action="line",stops=[0,1],gap=16))
+        line=s["lines"][0]
+        self.learn(0,1,4,8,12,13,14,15,18,19,24,25)
+        normal=64+54+33+16
+        self.assertEqual(net.running(s,line),normal+20)
+        self.assertEqual(net.interval(s,line),4)
+        s["t"]=30
+        self.assertEqual(net.running(s,line),normal)
+        s["event"]=dict(name="暴雨限速",line=1)
+        self.assertAlmostEqual(net.running(s,line),normal*.85)
+        s["event"]=dict(name="列车故障",line=1,stop=0,until=60)
+        self.assertEqual(sim.incident_status(s)["repairCost"],30)
+        before=s["spent"]
+        net.respond(s,dict(action="repair",line=1,until=60))
+        self.assertEqual((s["spent"]-before,s["event"]["until"]),(30,40))
+        s.update(event=None,wait=[[0,1,2,30,30,0,0,0,99]],t=35)
+        with patch.object(sim,"develop"):
+            sim.tick(s)
+        self.assertEqual(net.interval(s,line),2)
+        line["crowd"]=.9
+        net.move(s,net.Routes(s))
+        self.assertEqual(net.capacity(line),21)
+        line["crowd"]=0
+        net.move(s,net.Routes(s))
+        self.assertEqual(net.capacity(line),15)
+
+    def test_passenger_and_expense_ranks(self):
+        s=self.s
+        self.learn(2,4,5,10,11)
+        city.demand(s,random.Random(41))
+        self.assertGreaterEqual(s["wait"][-1][9]["patience"],165)
+        net.edit(s,dict(action="line",stops=[0,1],count=5,cars=3))
+        s.update(t=129,wait=[[0,1,1,0,0,0,0,previous,200] for previous in (0,1)])
+        with patch.object(sim,"develop"):
+            sim.tick(s)
+        self.assertEqual(s["expenses"],12)
+        self.assertEqual([g[7] for g in s["wait"]],[1])
 
 
 class Simulation(unittest.TestCase):
@@ -990,10 +1103,11 @@ class Account(unittest.TestCase):
 
     def test_research_budget_prerequisites_undo_and_persistence(self):
         rules=self.command("status")["researchRules"]
-        self.assertEqual(rules,dict(cash=150,tech=1,requires={k:k-1 for k in range(1,20,2)}))
+        self.assertEqual(rules["costs"],[(150,1),(260,1),(400,2)])
+        self.assertEqual(rules["requires"],{k:k-1 for k in range(1,28,2)})
         self.command("new",mode="business")
         before=self.command("line",stops=[0,1])["city"]
-        for k in (True,-1,20,"1",1):
+        for k in (True,-1,28,"1",1):
             with self.assertRaises(Rule):
                 self.command("research",key=k)
         after=self.command("research",key=0,cash=0,tech=0)["city"]
@@ -1016,6 +1130,51 @@ class Account(unittest.TestCase):
             self.command("research",key=1)
         loaded=self.command("load")["city"]
         self.assertEqual((loaded["cash"],loaded["tech"],loaded["research"]),(149,1,[0]))
+
+    def test_upgrade_old_save_undo_redo_and_no_duplicate_charge(self):
+        self.command("new",mode="business")
+        self.command("line",stops=[0,1])
+        self.command("research",key=0)
+        s=json.loads(self.db.execute("SELECT state FROM metro_cities").fetchone()[0])
+        s.update(cash=660,tech=3)
+        s["lines"][0].pop("seatBonus")
+        self.assertNotIn("researchLevels",s)
+        with self.db:
+            self.db.execute("UPDATE metro_cities SET state=?",(json.dumps(s),))
+        old=self.command("load")["city"]
+        self.assertEqual(net.capacity(old["lines"][0]),11)
+        for level in (0,1,3,False,2.0,"2",None):
+            with self.assertRaises(Rule):
+                self.command("research",key=0,level=level)
+        second=self.command("research",key=0,level=2,cash=0,tech=0)["city"]
+        self.assertEqual((second["cash"],second["tech"],second["researchLevels"]),(400,2,{"0":2}))
+        for args in ({},{"level":2},{"level":4}):
+            with self.assertRaises(Rule):
+                self.command("research",key=0,**args)
+        self.assertEqual(self.command("undo")["city"]["lines"],old["lines"])
+        self.assertEqual(self.command("redo")["city"]["cash"],400)
+        self.command("research",key=0,level=3)
+        with self.assertRaises(Rule):
+            self.command("research",key=0,level=3)
+        final=self.command("load",parkClient="phone")["city"]
+        self.assertEqual((final["cash"],final["tech"],final["research"]),(0,0,[0]))
+        self.assertEqual(net.capacity(final["lines"][0]),15)
+        self.assertEqual(final["rates"]["seats"],7)
+
+    def test_upgrade_shortfall_and_advanced_technology_prerequisite(self):
+        self.command("new",mode="business")
+        with self.assertRaises(Rule):
+            self.command("research",key=27,level=1)
+        self.command("research",key=26)
+        with self.db:
+            self.db.execute("UPDATE metro_cities SET state=json_set(state,'$.cash',810,'$.tech',3)")
+        self.command("research",key=27)
+        self.command("research",key=27,level=2)
+        with self.assertRaises(Rule):
+            self.command("research",key=27,level=3)
+        state=self.command("load")["city"]
+        self.assertEqual((state["cash"],state["tech"],state["rates"]["slope"]),(400,1,45))
+        self.assertEqual(state["rates"]["rail"],60)
 
     def test_all_research_effects_and_authority(self):
         self.command("new",mode="sandbox",terrain="river",size=12)

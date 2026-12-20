@@ -4,6 +4,7 @@ from math import hypot
 
 from metro_city import integer, wet, EVENTS
 from park_rules import require
+from metro_research import COSTS, RESEARCH, PREREQ, rank, value, seats
 
 # Ticket capacity per car, speed offset, construction percentage, operating cost, section limit.
 MODES = {
@@ -12,21 +13,6 @@ MODES = {
     "高铁": (16, 65, 215, 6, 1200), "轮渡": (10, -32, 48, 2, 850),
     "缆车": (3, -20, 55, 1, 450), "机场快线": (9, 45, 155, 4, 1200),
 }
-RESEARCH_COST = 150
-RESEARCH_TECH = 1
-RESEARCH = [
-    ("大容量车辆", "每节多载 3 人"), ("磁悬浮", "运行速度增加 30"),
-    ("快速换乘", "换乘由 3 秒缩至 1 秒"), ("综合枢纽", "每座站台多容纳 12 人，含新站"),
-    ("精准调度", "发车间隔减半，最短 2 秒"), ("智能节电", "运营费打七五折，按次取整"),
-    ("山岭隧道", "穿山附加费从 150 降至 60"), ("水下隧道", "涉水隧道从 175 降至 80"),
-    ("高速列车", "运行速度增加 15"), ("全自动驾驶", "每列车的投运费减少 35"),
-    ("模块化站台", "每次扩容仅需 55"), ("智能疏导", "新乘客耐心延长 25 秒"),
-    ("多层换乘站", "共站换乘的乘客优先上车"), ("智能发车", "首站候车达 6 人时最短间隔降到 2 秒"),
-    ("高峰调度", "所有线路高峰自动加密"), ("快速折返", "终点站下客后立即再发车"),
-    ("轻型高架", "高架每层附加费从 35 降至 18"), ("海底隧道", "水下隧道降至 45"),
-    ("多层地下线", "地下每层附加费从 35 降至 18"), ("弹性编组", "忙线每列临时增加两席，空闲后回收"),
-]
-PREREQ = {k:k-1 for k in range(1,len(RESEARCH),2)}
 
 
 def mountain(s, p, q):
@@ -86,19 +72,31 @@ def modify(s, d, network):
         return
     if action=="research":
         k=integer(d.get("key"),0,len(RESEARCH)-1)
-        require(k not in s["research"], "这项技术已生效。")
+        current=rank(s,k)
+        require(current<len(COSTS), "这项技术已满级。")
+        # Old clients only buy rank one. A repeated request never buys another rank.
+        target=integer(d.get("level",1),1,len(COSTS))
+        require(target==current+1, "请按顺序逐级研发。")
+        cost,tech=COSTS[current]
         if k in PREREQ:
             require(PREREQ[k] in s["research"], f"请先研发「{RESEARCH[PREREQ[k]][0]}」。")
     s["undo"]=snapshot(s)
     s.pop("redo",None)
     if action=="research":
-        network.pay(s,RESEARCH_COST,tech=RESEARCH_TECH)
-        s["research"].append(k)
-        if k==3:
+        network.pay(s,cost,tech=tech)
+        before=value(s,k)
+        if current:
+            s.setdefault("researchLevels",{})[str(k)]=target
+        else:
+            s["research"].append(k)
+        if k in (3,12):
+            delta=value(s,k)-before
             for p in s["places"]:
-                p["cap"]+=12
+                if k==3 or p["hub"]:
+                    p["cap"]+=delta
         for line in s["lines"]:
             line["research"]=list(s["research"])
+            line["seatBonus"]=seats(s,line["express"])
     elif action=="river":
         require(s["mode"]=="sandbox" and not s["lines"] and len(s["water"])<16,"请在自由模式铺轨前画河。")
         pts=d.get("points")
