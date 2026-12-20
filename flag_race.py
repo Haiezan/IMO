@@ -27,7 +27,12 @@ def settings(data):
     require(isinstance(subjects, dict) and 1 <= len(subjects) <= 4 and all(
         s in questions.SUBJECTS and isinstance(t, str) and len(t) <= 40 for s, t in subjects.items()
     ), "请选择至少一门有效科目。")
-    return dict(game=game, mode=mode, subjects=subjects, difficulty=level, pace=pace)
+    config = dict(game=game, mode=mode, subjects=subjects, difficulty=level, pace=pace)
+    if game == "town":
+        theme = data.get("theme", "meadow")
+        require(isinstance(theme, str) and theme in flag_town.THEMES, "请选择有效的主题地图。")
+        config["theme"] = theme
+    return config
 
 
 class Race:
@@ -114,7 +119,7 @@ class Race:
         self.flags, self.line = [None] * 9, []
         self.hearts = 3
         if self.game == "town":
-            self.town = flag_town.Town(self.players)
+            self.town = flag_town.Town(self.players, self.config["theme"])
         if self.game == "treasure":
             self.chests = [0] + random.sample([1, 1, 2, 2, 2, 3, 3, 4], 8) + [4]
         self.playing = list(range(len(grades)))
@@ -217,7 +222,7 @@ class Race:
             self.report.append(row)
             player["history"].append(row)
         if one:
-            self.phase("roll" if self.report[0]["ok"] else "miss", now, 25 if self.local else 12)
+            self.phase("roll" if self.report[0]["ok"] else "miss", now, 25 if self.local else 20)
             return
         # Everyone reaching a chest in this round gets its full contents.
         for cell in opened:
@@ -262,7 +267,7 @@ class Race:
         if self.queue:
             if self.rush:
                 self.current = self.queue[0]
-                self.phase("roll", now, 25 if self.local else 12)
+                self.phase("roll", now, 25 if self.local else 20)
             else:
                 self.handoff(now)
         elif self.round < self.limit:
@@ -278,14 +283,17 @@ class Race:
                 self.reason = "本局还没人答对，再试一次吧！"
             self.phase("done")
 
-    def town_action(self, cmd, now, cell=None):
+    def town_action(self, cmd, now, cell=None, card=None):
+        require(card is None or cmd in ("roll", "buy", "build"), "此时不能使用该道具。")
         if self.stage == "roll" and cmd == "roll":
-            self.phase("moving", now, self.town.roll(self.current))
-        elif self.stage == "land" and cmd in ("buy", "build"):
+            self.phase("moving", now, self.town.roll(self.current, card, cell))
+        elif self.stage == "land" and cmd in ("buy", "build", "market"):
             if cmd == "buy":
-                self.town.buy(self.current)
+                self.town.buy(self.current, card)
+            elif cmd == "market":
+                self.town.market(self.current)
             else:
-                self.town.build(self.current, cell)
+                self.town.build(self.current, cell, card)
             # Reject delayed duplicate purchases without extending the turn.
             self.token = secrets.token_hex(8)
         elif self.stage in ("land", "miss") and cmd == "finish":
@@ -403,7 +411,7 @@ class Race:
         seat = self.members[uid]["seat"]
         if self.stage in flag_town.STAGES:
             require(self.local or seat == self.current, "还没轮到你经营。")
-            self.town_action(cmd, now, d.get("cell"))
+            self.town_action(cmd, now, d.get("cell"), d.get("card"))
         elif cmd == "loaded" and self.stage == "sync":
             self.loaded.add(seat)
         elif cmd == "claim" and self.stage == "claim":
@@ -458,6 +466,8 @@ class Race:
         data["players"] = [{k: v for k, v in p.items() if k != "history"} for p in self.players]
         if self.game == "town" and self.players:
             data["town"] = self.town.view()
+            if self.stage in flag_town.STAGES and (self.local or me == self.current):
+                data["town"]["hand"] = list(self.town.hands[self.current])
             for i, p in enumerate(data["players"]):
                 p["worth"] = self.town.worth(i)
         elif self.game == "grid":
@@ -502,7 +512,8 @@ def command(db, uid, grade, d, allowed):
     cmd, client = d.get("cmd"), d.get("tab")
     require(isinstance(client, str) and 1 <= len(client) <= 80, "请重新进入夺旗赛。")
     if cmd == "catalog":
-        return dict(topics=questions.catalog(db, uid, grade), clock=game_time.status(db, uid), townBoard=flag_town.board())
+        return dict(topics=questions.catalog(db, uid, grade), clock=game_time.status(db, uid), townBoard=flag_town.board(),
+                    townMaps=flag_town.catalog(), townCards=flag_town.CARDS)
     path = db.execute("PRAGMA database_list").fetchone()[2]
     with LOCK:
         now = time.monotonic()

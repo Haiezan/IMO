@@ -1,5 +1,5 @@
 import * as T from "../speed-chase/three.module.min.js"
-import { group,modelKit,colors } from "./mountain.js?v=20261220-town1"
+import { group,modelKit,colors } from "./mountain.js?v=20261220-maps1"
 
 const route=[[0,3],[1,3],[2,3],[3,3],[3,2],[3,1],[3,0],[2,0],[1,0],[0,0],[0,1],[0,2]]
 const point=i=>new T.Vector3((route[i][0]-1.5)*2.62,.22,(route[i][1]-1.5)*2.76)
@@ -41,7 +41,7 @@ function sign(parent,cam){
   const tex=new T.CanvasTexture(c),ctx=c.getContext("2d")
   tex.colorSpace=T.SRGBColorSpace
   const plate=new T.Mesh(new T.PlaneGeometry(2.34,.575),new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false}))
-  plate.position.set(0,.35,.89)
+  plate.position.set(0,.35,parent.position.z < -4?.63:.89)
   plate.quaternion.copy(cam.quaternion)
   parent.add(plate)
   let last=""
@@ -61,7 +61,17 @@ function sign(parent,cam){
   }
 }
 
-export function townScene(container,reduced){
+const palettes={
+  meadow:[0x66cfea,0x96cc68,0x9fcf67,0x52974c,0xfff1cb,0xffcf78,0x355e57],
+  coral: [0x16bfca,0xffce79,0xffe69c,0xff8465,0xfff3d9,0xffaa95,0x086776],
+  snow:  [0x709fd7,0xcce4fa,0xf8feff,0x93c4e9,0xeefcff,0x99ede7,0x35558b],
+  orbit: [0x1b1a48,0x6152a4,0x302866,0x9477e4,0xc5c1fc,0xf49fdf,0x48327f]
+}
+
+export function townScene(container,reduced,theme,tiles){
+  const [sky,ground,shore,hedge,paving,special,ink]=palettes[theme]
+  const snow=theme==="snow",coral=theme==="coral",orbit=theme==="orbit"
+  const events=tiles.flatMap((lot,i)=>i&&!lot.price?[i]:[])
   const gl=new T.WebGLRenderer({antialias:true,powerPreference:"low-power"})
   gl.setPixelRatio(Math.min(devicePixelRatio,1.8))
   container.append(gl.domElement)
@@ -69,7 +79,7 @@ export function townScene(container,reduced){
   cam.position.set(0,18.4,13.6)
   cam.lookAt(0,.36,0)
   const {shape,fox,batch,mats}=modelKit(scene)
-  scene.background=new T.Color(0x66cfea)
+  scene.background=new T.Color(sky)
   scene.add(new T.HemisphereLight(0xfff7dc,0xb6e4f4,1.84))
   const sun=new T.DirectionalLight(0xfff3d0,2.12)
   sun.position.set(-8,15,5);scene.add(sun)
@@ -88,18 +98,43 @@ export function townScene(container,reduced){
   function tree(x,y,z,k){
     const g=group(base,x,y,z)
     g.scale.setScalar(k)
+    if(orbit){
+      for(let j=-1;j<=1;j++){
+        const crystal=shape(g,"gem",j?0xe890ec:0x67e8fc,j*.24,.55,0,.204,j?.51:.86,.21)
+        crystal.rotation.z=-j*.45
+      }
+      return
+    }
+    if(coral){
+      cyl(g,0xae6a38,0,.6,0,.088,1.24,.088)
+      for(let i=0;i<6;i++){
+        const leaf=group(g,0,1.18,0)
+        leaf.rotation.y=i*tau/6
+        ball(leaf,i%2?0x4dbc67:0x129465,.31,0,0,.49,.1,.174).rotation.z=i%2?.38:-.21
+      }
+      ball(g,0x874f32,.1,.98,.08,.13)
+      return
+    }
+    if(snow){
+      for(let j=0;j<3;j++){
+        const r=.54-.1*j
+        shape(g,"pine",0x267790,0,.5+j*.38,0,r,.91,r)
+        shape(g,"pine",0xf5ffff,0,.61+j*.38,0,r*.93,.84,r*.93)
+      }
+      return
+    }
     cyl(g,0x9b5a2f,0,.38,0,.09,.72,.09)
     ball(g,0x2a965d,0,.88,0,.45,.57,.43)
     ball(g,0x62ba5a,.13,1.12,.07,.35,.38,.38)
     ball(g,0x88cb50,-.15,.91,.14,.34,.33,.31)
   }
   // Station pier and woodland on either side of the canal.
-  box(base,0x219ab1,0,-.62,0,11.25,.45,11.88)
-  box(base,0xcc8542,0,-.34,0,10.87,.4,11.45)
-  box(base,0x96cc68,0,-.15,0,10.74,.22,11.33)
+  box(base,orbit?0x78e5ff:0x219ab1,0,-.62,0,11.25,.45,11.88)
+  box(base,orbit?0x3d327e:snow?0x588db4:0xcc8542,0,-.34,0,10.87,.4,11.45)
+  box(base,ground,0,-.15,0,10.74,.22,11.33)
   for(const side of [-1,1]){
-    box(base,0xf7d38b,side*9.14,-.45,0,5.05,.32,13.2)
-    box(base,0x9fcf67,side*9.28,-.29,0,5,.3,13.1)
+    box(base,orbit?0x695ab6:0xf7d38b,side*9.14,-.45,0,5.05,.32,13.2)
+    box(base,shore,side*9.28,-.29,0,5,.3,13.1)
     for(let i=0;i<12;i++){
       tree(side*(7.12+.49*Math.sin(i*4.3)),-.17,i*1.17-6.6,.64+.42*Math.cos(i)**2)
       box(base,0xa5eaf0,side*(6+.32*Math.sin(i)),-.23,i-5.64,.33,.045,.055)
@@ -109,6 +144,17 @@ export function townScene(container,reduced){
   const boats=[]
   for(const side of [1,-1]){
     const boat=group(scene,side*6.04,-.16,-2)
+    if(orbit||snow){
+      const ship=group(boat)
+      ship.rotation.x=side*1.57
+      cyl(ship,0xfff8da,0,0,0,.21,.8,.21)
+      shape(ship,"pine",orbit?0xff467a:0xe3442b,0,.58,0,.22,.44,.22)
+      ball(ship,0x328acc,0,.14,-side*.19,.104,.1,.04)
+      box(ship,0x458ce7,0,-.31,0,.79,.18,.14)
+      ball(ship,0xffb126,0,-.54,0,.09,.24,.09)
+      boats.push(boat)
+      continue
+    }
     ball(boat,0x1b89aa,0,-.104,0,.342,.08,.696)
     ball(boat,0xff6541,0,0,0,.276,.173,.651)
     box(boat,0xffebc9,0,.15,.052,.42,.19,.608)
@@ -118,34 +164,83 @@ export function townScene(container,reduced){
   }
   for(let i=0;i<30;i++){
     const a=tau*i/30
-    ball(base,0x52974c,2.18*Math.cos(a),.09,2.3*Math.sin(a),.33,.28,.37)
+    ball(base,hedge,2.18*Math.cos(a),.09,2.3*Math.sin(a),.33,.28,.37)
     if(i%3===0)ball(base,0xffbe35,2.18*Math.cos(a)+.06,.34,2.3*Math.sin(a),.09)
   }
-  cyl(base,0xebbd68,0,.07,0,1.99,.25,1.99)
-  cyl(base,0xffeeb7,0,.19,0,1.76,.15,1.76)
+  cyl(base,orbit?0xa684fe:snow?0x568ab3:0xebbd68,0,.07,0,1.99,.25,1.99)
+  cyl(base,orbit?0x8370c2:snow?0xf8ffff:0xffeeb7,0,.19,0,1.76,.15,1.76)
   for(let i=0;i<16;i++)cyl(base,0xe0a555,1.54*Math.sin(tau*i/16),.275,1.54*Math.cos(tau*i/16),.057,.035,.057)
   for(const x of [-1.84,1.84]){
     tree(x,.07,-1.2,.99)
     tree(x,.07,1.11,.7)
   }
-  const blades=group(scene,0,1.32,-1.55)
-  cyl(base,0xffe4b2,0,.72,-1.92,.38,1.33,.38)
-  shape(base,"pine",0xff6440,0,1.6,-1.92,.58,.74,.58)
-  for(let i=0;i<4;i++){
-    const blade=group(blades)
-    blade.rotation.z=tau*i/4
-    box(blade,0x9e5628,0,.63,0,.065,1.16,.065)
-    box(blade,0xfff4dc,.11,.81,0,.253,.77,.044)
-    box(blade,0xffa24b,.11,1.07,.045,.254,.095,.035)
+  let animate
+  if(orbit){
+    const planet=group(scene,0,1.18,-1.68)
+    planet.rotation.z=.36
+    planet.scale.setScalar(.85)
+    ball(planet,0xff9662,0,0,0,.711)
+    cyl(planet,0xffc586,0,.13,0,.72,.154,.72)
+    const ring=new T.Mesh(new T.TorusGeometry(1.08,.065,8,64),new T.MeshStandardMaterial({color:0xffde66}))
+    ring.rotation.x=Math.PI/2
+    planet.add(ring)
+    const moon=group(planet)
+    ball(moon,0x8fffff,1.12,0,0,.176)
+    animate=t=>moon.rotation.y=t
+  }else if(coral){
+    for(let j=0;j<4;j++)cyl(base,j%2?0xfff5cf:0xf5573e,0,.24+j*.35,-1.69,.39-j*.03,.36,.39-j*.03)
+    cyl(base,0x294b73,0,1.48,-1.69,.47,.12,.47)
+    cyl(base,0xffd448,0,1.7,-1.69,.287,.39,.287)
+    shape(base,"pine",0xe74336,0,2,-1.69,.486,.41,.486)
+    const beacon=group(scene,0,1.71,-1.69)
+    const cone=shape(beacon,"pine",0xfff392,.9,0,0,.32,1.42,.32)
+    cone.rotation.z=Math.PI/2
+    cone.material=new T.MeshBasicMaterial({color:0xfff5a2,transparent:true,opacity:.64,depthWrite:false})
+    animate=t=>beacon.rotation.y=t*1.8
+  }else if(snow){
+    const snowman=group(scene,0,0,-1.72)
+    ball(snowman,0xffffff,0,.54,0,.61)
+    ball(snowman,0xffffff,0,1.26,0,.47)
+    cyl(snowman,0xe34c41,0,1,0,.441,.162,.441)
+    cyl(snowman,0x304481,0,1.67,0,.5,.098,.5)
+    cyl(snowman,0x304481,0,1.84,0,.331,.36,.331)
+    for(const j of [-1,1]){
+      ball(snowman,0x233654,.16*j,1.438,.405,.057)
+      box(snowman,0x734937,.68*j,.84,0,.54,.068,.071).rotation.z=.49*j
+    }
+    shape(snowman,"pine",0xff751a,0,1.34,.55,.083,.356,.083).rotation.x=1.27
+    snowman.rotation.x=-.28
+    snowman.scale.setScalar(.9)
+    animate=t=>snowman.rotation.y=Math.sin(t)*.37
+  }else{
+    const blades=group(scene,0,1.32,-1.55)
+    cyl(base,0xffe4b2,0,.72,-1.92,.38,1.33,.38)
+    shape(base,"pine",0xff6440,0,1.6,-1.92,.58,.74,.58)
+    for(let i=0;i<4;i++){
+      const blade=group(blades)
+      blade.rotation.z=tau*i/4
+      box(blade,0x9e5628,0,.63,0,.065,1.16,.065)
+      box(blade,0xfff4dc,.11,.81,0,.253,.77,.044)
+      box(blade,0xffa24b,.11,1.07,.045,.254,.095,.035)
+    }
+    ball(blades,0xfbb126,0,0,.12,.185)
+    animate=t=>blades.rotation.z=t*.63
   }
-  ball(blades,0xfbb126,0,0,.12,.185)
+  const flakes=[]
+  if(snow||orbit){
+    for(let i=0;i<85;i++){
+      const x=(i*5.731%17)-8.5,z=(i*7.45%13)-6.5
+      if(orbit&&Math.abs(x)<5.4&&Math.abs(z)<5.6)continue
+      flakes.push(ball(scene,0xffffff,x,0,z,.027+(i%3)*.011))
+    }
+  }
   const pieces=colors.map((_,i)=>fox(i))
   const labels=[],lots=[]
   const homes=[]
   for(let i=0;i<12;i++){
     const p=point(i),tile=group(base,p.x,0,p.z),deco=group(scene,p.x,0,p.z)
     box(tile,0xac753b,0,.01,0,2.51,.28,2.64)
-    const shade=i===0?0x7bd5b1:i%3?0xfff1cb:0xffcf78
+    const shade=i===0?0x7bd5b1:events.includes(i)?special:paving
     box(tile,shade,0,.143,0,2.51,.126,2.64)
     const edge=box(deco,0xf6c46e,0,.221,-1.137,2.35,.057,.12)
     labels.push(sign(deco,cam))
@@ -153,7 +248,7 @@ export function townScene(container,reduced){
       box(tile,0x138970,.06,.225,-.36,1.3,.05,.24)
       for(const side of [-1,1])box(tile,0x138970,.58,.23,-.36+side*.22,.79,.055,.2).rotation.y=side*.65
     }
-    if(i%3===0){
+    if(!i||events.includes(i)){
       lots.push({edge})
       continue
     }
@@ -192,7 +287,7 @@ export function townScene(container,reduced){
   }
   batch(base)
   const cards=[]
-  for(const i of [3,6,9]){
+  for(const i of events){
     const p=point(i),g=group(scene,p.x-.62,.77,p.z-.56)
     box(g,0xe76529,0,0,0,.708,.912,.144)
     box(g,0xfff3ca,0,0,.08,.581,.771,.052)
@@ -211,7 +306,7 @@ export function townScene(container,reduced){
     win=winners
     for(const [i,lot] of tiles.entries()){
       const mark=lots[i],owned=lot.owner!=null
-      const g=owned?["#a13d1c","#195aa5","#6635a5","#0c7563"][lot.owner]:i===0?"#146d5b":i%3?"#355e57":"#a04818"
+      const g=owned?["#a13d1c","#195aa5","#6635a5","#0c7563"][lot.owner]:i===0?"#146d5b":lot.price?"#"+ink.toString(16).padStart(6,"0"):"#a04818"
       labels[i](lot.name+(lot.price?(owned?" 租"+lot.rent:" "+lot.price):i===0?" +120":" ?"),g)
       if(!mark.g)continue
       const color=owned?mats.get(colors[lot.owner]):mats.get(0xf6c46e)
@@ -239,7 +334,7 @@ export function townScene(container,reduced){
     const moving=phase==="moving"&&town.die
     if(moving){
       start=now-(town.duration-remaining)
-      motion={seat:turn,origin:town.origin}
+      motion={seat:turn,origin:town.origin,steps:town.steps}
     }else motion=null
     face=town?.die||5
     final.setFromUnitVectors(new T.Vector3(...axes[face-1]),new T.Vector3(0,1,0))
@@ -252,7 +347,11 @@ export function townScene(container,reduced){
     if(document.hidden||!container.clientHeight||t-last<(reduced?180:motion||win.length?22:50))return
     last=t
     const clock=reduced?0:t/1000,age=motion&&!reduced?(t-start)/1000:10
-    blades.rotation.z=clock*.63
+    animate(clock)
+    flakes.forEach((m,i)=>{
+      if(snow)m.position.y=5-(clock*1.26+i*.77)%5
+      else m.scale.setScalar(.045+.027*Math.sin(i+clock*2))
+    })
     boats.forEach((m,i)=>{
       m.position.z=(i===0?-1:1)*(3.4+1.42*Math.sin(clock*.5+i))
       m.rotation.z=.072*Math.sin(clock*3+i)
@@ -283,7 +382,7 @@ export function townScene(container,reduced){
       const q=s.q.clone(),moving=motion?.seat===i
       let hop=0,walk=0
       if(moving){
-        walk=clamp((age-1.53)/(.32*face))*face
+        walk=clamp((age-1.53)/(.32*motion.steps))*motion.steps
         const step=Math.floor(walk),part=walk-step
         const a=(motion.origin+step)%12
         q.lerpVectors(step?point(a):s.q,point((a+1)%12),part)

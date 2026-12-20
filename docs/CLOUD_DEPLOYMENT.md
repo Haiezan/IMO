@@ -1,5 +1,13 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 20 日 · 小镇大亨主题地图与道具卡
+
+家庭版 `/#flag-race` 版本 `20261220-maps1` 为[小镇大亨](games/flag-race.md#小镇大亨)增加四张主题地图、五种主动卡和主题奇遇。支持同屏与联网的轮答和抢答。房主选图，服务器统一结算抽卡、出牌、步数与交易。重新启动服务会关闭内存中的游戏房间，不涉及数据库迁移、权限或学习积分变更。
+
+以 `20261220-town1` 为基线，更新 `flag_race.py`、`flag_town.py`、`dist/client/flag-race/` 中的 `main.js`、`town.js`、`style.css`，以及首页和游戏加载脚本的资源版本。保留正式站专有内容。运行 `python -B tools/check_flag_race.py --themes` 用临时家庭库验证地图和道具，增加 `--channel webkit` 可复测 WebKit。
+
+发布目录 `/opt/mathatlas/releases/flag-maps-20261220-01` 保存 `git-commit`、`git-files.json`、`manifest.json`、`site-change.diff`、候选程序、原程序和停服时的数据库与画室联合快照。在该目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核对服务、HTTPS、资源、接口访问限制、题库、隔离库测试与主库完整性。确认仍在运行本版后，将 `verify` 改为 `rollback`，通过空闲检查和重新备份后恢复原有 7 个文件，保留最新用户数据。
+
 ## 2026 年 12 月 20 日 · 知识夺旗赛「小镇大亨」
 
 家庭版 `/#flag-race` 版本 `20261220-town1`。[小镇大亨](games/flag-race.md#小镇大亨)支持 2–4 人同屏或联网。答对后掷骰前进，可以买地、建房、收过路费或触发奇遇。主机统一结算，房间和小镇币只保留到本局结束或服务重启，不改变学习积分、教材权限及数据库结构。

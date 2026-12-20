@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import flag_questions as questions
 import flag_race
+import flag_town
 import games
 import lan
 from park_rules import Rule
@@ -51,8 +52,8 @@ class FlagRace(unittest.TestCase):
         self.clock.return_value += seconds
         return self.send(i, "poll")
 
-    def start(self, mode="turn", ids=(0, 1), game="summit"):
-        self.code = self.send(0, "create", mode=mode, game=game)["code"]
+    def start(self, mode="turn", ids=(0, 1), game="summit", **settings):
+        self.code = self.send(0, "create", mode=mode, game=game, **settings)["code"]
         for i in ids[1:]:
             self.send(i, "join")
         for i in ids:
@@ -413,6 +414,115 @@ class FlagRace(unittest.TestCase):
             s = self.send(seat, "roll", die=7)
         self.assertEqual((s["phase"],s["town"]["die"]),("moving",die))
         return self.after(4,seat)
+
+    def test_town_maps_and_events(self):
+        maps = self.send(0, "catalog")["townMaps"]
+        self.assertEqual(set(maps), {"meadow", "coral", "snow", "orbit"})
+        for bad in ("", [], None, "unknown"):
+            with self.assertRaises(Rule):
+                self.send(0, "local", game="town", theme=bad)
+        patterns = set()
+        for key, data in maps.items():
+            players = [dict(name=str(i), out=i==2, pos=0) for i in range(3)]
+            t = flag_town.Town(players, key)
+            self.assertEqual(t.tiles, data["tiles"])
+            self.assertEqual(len(t.tiles), 12)
+            events = tuple(j for j, l in enumerate(t.tiles) if j and not l["price"])
+            self.assertEqual(len(events), 3)
+            patterns.add(events)
+            lot = next(j for j, l in enumerate(t.tiles) if l["price"])
+            p = players[0]
+            p["pos"] = lot
+            t.buy(0)
+            t.build(0, lot)
+            for kind in range(16):
+                t.hands[0].clear()
+                p["cash"] = 10
+                with patch("flag_town.secrets.randbelow", return_value=kind):
+                    title, text = t.surprise(p)
+                self.assertTrue(title and text)
+                self.assertGreaterEqual(p["cash"], 0)
+                if 6 <= kind <= 10:
+                    self.assertEqual(t.hands[0], [tuple(flag_town.CARDS)[kind-6]])
+                if kind >= 14:
+                    self.assertEqual(title, data["events"][kind-14])
+                if kind == 12:
+                    self.assertEqual(p["cash"], 80)
+                if kind == 13:
+                    self.assertEqual(p["cash"], 0)
+            self.assertEqual([q["cash"] for q in players[1:]], [550, 500])
+            t.release(0)
+            self.assertEqual(t.tiles, data["tiles"])
+        self.assertEqual(len(patterns), 4)
+
+    def test_town_card_privacy_validation_and_catchup(self):
+        s = self.start(game="town", theme="coral")
+        self.assertEqual(s["config"]["theme"], "coral")
+        self.send(0, "open")
+        s = self.answer(0)
+        self.assertEqual(len(s["town"]["hand"]), 5)
+        other = self.send(1, "poll")
+        self.assertNotIn("hand", other["town"])
+        self.assertNotIn("hand", other["players"][0])
+        with self.assertRaises(Rule):
+            self.send(1, "roll", card="aim", cell=2)
+        for val in (True, None, 1.5, 0, 7):
+            with self.assertRaises(Rule):
+                self.send(0, "roll", card="aim", cell=val)
+        with self.assertRaises(Rule):
+            self.send(0, "roll", card="coupon")
+        s = self.send(0, "roll", card="aim", cell=1)
+        self.assertEqual((s["town"]["steps"], len(s["town"]["hand"])), (1, 4))
+        self.assertEqual(self.send(1, "resume")["town"]["used"], "aim")
+        self.after(3)
+        with self.assertRaises(Rule):
+            self.send(0, "buy", card="coupon")
+        s = self.send(0, "buy")
+        self.assertEqual(s["players"][0]["cash"], 430)
+        with self.assertRaises(Rule):
+            self.send(0, "market")
+        self.send(0, "finish")
+        self.send(1, "open")
+        self.assertEqual(len(self.answer(1)["town"]["hand"]), 5)
+        with patch("flag_town.secrets.randbelow",return_value=5):
+            s = self.send(1, "roll", card="boost")
+        self.assertEqual((s["town"]["die"], s["town"]["steps"]), (6, 9))
+        self.assertEqual(self.after(4)["phase"], "moving")
+        self.assertEqual(self.after(1)["players"][1]["pos"], 9)
+
+    def test_town_economy_cards_and_hand_limit(self):
+        self.send(0,"local",game="town",theme="snow")
+        self.after(3)
+        self.send(0,"open")
+        self.answer(0)
+        s = self.town_throw(0, 1)
+        token = s["token"]
+        with self.assertRaises(Rule):
+            self.send(0, "market")
+        with self.assertRaises(Rule):
+            self.send(0, "buy", card="build")
+        s = self.send(0, "buy", card="coupon")
+        self.assertEqual((s["players"][0]["cash"], s["players"][0]["worth"]), (490,610))
+        self.assertEqual(self.send(0, "buy", card="coupon", token=token)["town"], s["town"])
+        t = self.room.town
+        with self.assertRaises(Rule):
+            t.build(0, 1, "build")
+        t.reset_move()
+        t.build(0, 1, "build")
+        self.assertEqual(t.players[0]["cash"], 490)
+        self.assertEqual(t.tiles[1]["rent"], 90)
+        t.reset_move()
+        t.market(0)
+        self.assertEqual(t.players[0]["cash"], 530)
+        t.reset_move()
+        with self.assertRaises(Rule):
+            t.market(0)
+        while len(t.hands[0]) < flag_town.HAND_LIMIT:
+            t.draw(0, "aim")
+        t.origin, t.die = 11, 1
+        t.land(0)
+        self.assertEqual(len(t.hands[0]), flag_town.HAND_LIMIT)
+        self.assertEqual(t.players[0]["cash"], 530 + 120 + 50)
 
     def test_town_local_economy_and_replay(self):
         s = self.send(0, "local", game="town")

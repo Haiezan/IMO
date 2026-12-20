@@ -1,5 +1,5 @@
-import { mountain } from "./mountain.js?v=20261220-town1"
-import { townScene,townFlat } from "./town.js?v=20261220-town1"
+import { mountain } from "./mountain.js?v=20261220-maps1"
+import { townScene,townFlat } from "./town.js?v=20261220-maps1"
 
 const names = ["小橘","小蓝","小紫","小青"]
 const colors = ["#f3622b","#3479df","#9352d9","#008776"]
@@ -57,8 +57,8 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
   const tab=sessionStorage.getItem(key)||crypto.getRandomValues(new Uint32Array(4)).join("-")
   sessionStorage.setItem(key,tab)
   const prefers=matchMedia("(prefers-reduced-motion: reduce)").matches
-  let preset="local",count=2,stride=1,config={game:"summit",subjects:{math:"",en:"",zh:""},mode:"turn",difficulty:"normal",pace:grade<3?35:20}
-  let townBoard=[],topics=null,room=null,map,dead=false,poll,expires=0,latest="",audio,quiet=prefers,flat=false
+  let preset="local",count=2,stride=1,config={game:"summit",theme:"meadow",subjects:{math:"",en:"",zh:""},mode:"turn",difficulty:"normal",pace:grade<3?35:20}
+  let townMaps={},cardNames={},topics=null,room=null,map,dead=false,poll,expires=0,latest="",audio,quiet=prefers,flat=false
   let chain=Promise.resolve(),busy=false,choices=false,errCount=0
   box.innerHTML=`<section class="fr-game" aria-label="知识夺旗赛">
     <div class="fr-wrap">
@@ -69,7 +69,7 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
       </div>
       <div class="fr-games" role="group" aria-label="选择玩法"></div>
       <div class="fr-main">
-        <section class="fr-left"><div class="fr-frame">
+        <section class="fr-left"><div class="fr-themes" role="group" aria-label="主题地图" hidden></div><div class="fr-frame">
           <div class="fr-world" role="img" aria-label="九格山路与立体棋子，位置见下方"></div>
           <div class="fr-tag"></div><div class="fr-status"></div>
         </div><div class="fr-scores"></div></section>
@@ -84,12 +84,15 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
   const world=$(".fr-world"),panel=$(".fr-panel"),dialog=$(".fr-dialog")
   dialog.addEventListener("close",()=>{if(!dialog.open)dialog.replaceChildren()})
   const warn=s=>{$(".fr-alert").textContent=s}
-  let sceneGame
+  const themeKey=()=>room?.config.theme||config.theme||"meadow"
+  const tiles=()=>room?.town?.tiles||townMaps[themeKey()]?.tiles||[]
+  let sceneGame,sceneTheme
   function createMap(){
     sceneGame=room?.config.game||config.game
+    sceneTheme=themeKey()
     map?.stop()
     if(!flat){
-      try{map=sceneGame==="town"?townScene(world,prefers):mountain(world,prefers,sceneGame)}
+      try{map=sceneGame==="town"?townScene(world,prefers,sceneTheme,tiles()):mountain(world,prefers,sceneGame)}
       catch{flat=true}
     }
     if(flat)map=flatMap(world)
@@ -103,9 +106,10 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
     const seats=players(),r=room
     const list=seats.map(p=>({pos:p.pos||0,out:p.out}))
     const game=r?.config.game||config.game,flags=r?.flags||Array(9).fill(null)
-    if(sceneGame!==game)return createMap()
+    if(sceneGame!==game||game==="town"&&sceneTheme!==themeKey())return createMap()
+    root.dataset.theme=game==="town"?themeKey():""
     root.dataset.game=game
-    map.update(list,r?.winners,r?.report,!!r,{game,flags,town:r?.town||{tiles:townBoard},phase:r?.phase,turn:r?.turn,remaining:r?.remaining,line:r?.line||[],hearts:r?.hearts??3,chests:r?.chests||previewChests})
+    map.update(list,r?.winners,r?.report,!!r,{game,flags,town:r?.town||{tiles:tiles()},phase:r?.phase,turn:r?.turn,remaining:r?.remaining,line:r?.line||[],hearts:r?.hearts??3,chests:r?.chests||previewChests})
     world.setAttribute("aria-label",games[game][0]+"棋盘 · "+games[game][2])
     $(".fr-heading small").textContent=games[game][0]+" · "+(r?.local?"同屏":r?"联网":"云顶山")
     const scores=$(".fr-scores")
@@ -131,7 +135,7 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
       }
       return `<div class="fr-person ${turn||r?.winners?.includes(i)?"fr-on":""}">${face(i)}<div><b>${e(p.name)}${me?" · 我":""}</b><small>${info}</small></div></div>`
     }).join("")
-    $(".fr-tag").textContent=(r?.code?"房间 "+r.code+" · ":"")+(game==="storm"?hearts(r?.hearts??3):games[game][2])
+    $(".fr-tag").textContent=(r?.code?"房间 "+r.code+" · ":"")+(game==="storm"?hearts(r?.hearts??3):game==="town"?townMaps[themeKey()]?.name||"小镇大亨":games[game][2])
     $(".fr-status").textContent=!r?games[game][0]+" · "+games[game][1]:r.phase==="done"?(r.winners.length?"旗手 · "+r.winners.map(i=>names[i]).join("、"):"一起再挑战"):r.phase==="waiting"?"等待伙伴加入":r.extra?"金旗挑战 · "+r.extra+" / 2":(r.config.mode==="turn"?"轮流答":"抢答")+" · "+r.round+" / "+r.limit
   }
   function setup(){
@@ -143,7 +147,8 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
     }
     const picks=Object.keys(labels).map(s=>select("sub",(s in subs?"✓ ":"")+labels[s],s,s in subs,!Object.keys(topics[s]).length))
     const unavailable=Object.keys(labels).filter(s=>!Object.keys(topics[s]).length)
-    const desc=rule(config.game,rush),town=config.game==="town"
+    const town=config.game==="town",theme=townMaps[themeKey()]
+    const desc=town&&theme?`专属奇遇 · ${theme.events.join(" / ")}。答对后可用道具、掷骰经营，总资产最高获胜。`:rule(config.game,rush)
     const more=Object.keys(subs).map(s=>{
       const rows=Object.entries(topics[s])
       const hasBasic=rows.some(([k])=>!k.startsWith("教材"))
@@ -191,17 +196,61 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
       return `<div>${face(p.i)}<span>${p.name} · ${count} 块地<small>现金 ${p.cash} ＋ 地产 ${p.worth-p.cash}</small></span><b>${p.worth} 币</b></div>`
     }).join("")+"</div>"
   }
+  const badges={
+    meadow:'<path fill="#ffce79" d="M12 36h18L25 14H17Z"/><path fill="#df6336" d="M10 17 21 6l11 11Z"/><path stroke="#82472b" stroke-width="3" d="m8 6 26 22M34 6 8 28"/><circle cx="21" cy="17" r="4" fill="white"/>',
+    coral:'<path fill="#f05443" d="M12 32 16 7h11l4 25Z"/><path stroke="white" stroke-width="5" d="M15 15h13m-14 9h15"/><path fill="#214c77" d="M10 9 21 1l12 8Z"/><path stroke="#14a9ba" fill="none" stroke-width="4" d="M2 32q5 6 10 0t10 0t10 0t10 0"/>',
+    snow:'<path fill="#3874a0" d="M0 35 18 5l10 15 6-6 8 21Z"/><path fill="white" d="M8 22 18 5l10 15-6-2-4 6-4-5Z"/><circle cx="32" cy="7" r="4" fill="#78c4e0"/>',
+    orbit:'<circle fill="#8b64ce" cx="21" cy="21" r="14"/><ellipse cx="21" cy="21" rx="21" ry="6" transform="rotate(-28 21 21)" fill="none" stroke="#f9b441" stroke-width="3"/><circle cx="9" cy="6" r="3" fill="#8061d0"/>'
+  }
+  function themeMenu(){
+    const picker=$(".fr-themes")
+    picker.hidden=!!room||config.game!=="town"||preset==="join"
+    if(!picker.hidden)picker.innerHTML=Object.entries(townMaps).map(([key,m])=>
+      select("theme",`<svg viewBox="0 0 42 42" aria-hidden="true">${badges[key]}</svg>${e(m.name)}`,key,key===themeKey())).join("")
+  }
+  const cardArt={
+    aim:'<rect x="4" y="4" width="28" height="28" rx="7" fill="white"/><path d="M11 11h.1M25 11h.1M18 18h.1M11 25h.1M25 25h.1" stroke-width="5"/>',
+    boost:'<path fill="#ffcd58" d="M20 2 5 21h11l-2 13 17-21H19Z"/>',
+    coupon:'<path fill="#fff" d="M6 4h23v28l-6-4-5 4-6-4-6 4Z"/><path d="M12 10h11m-11 6h7"/><circle cx="26" cy="23" r="6" fill="#ffcf4e"/>',
+    build:'<path fill="#fff" d="M6 16 18 6l12 10v15H6Z"/><path fill="#ffb278" d="M2 17 18 3l16 14-4 3-12-10-12 10Z"/><path d="M14 30V20h8v10"/>',
+    market:'<path fill="#fff" d="M5 14h11L31 6v22l-15-7H5ZM9 21h6l4 11h-7Z"/><path d="M17 14v7"/>'
+  }
+  function townHand(t,p,i,phase){
+    if(!t.hand)return ""
+    const hand=t.hand.map(k=>cardNames[k]).join("、")||"已用完"
+    if(t.used)return note("本次已用 · "+e(cardNames[t.used])+"<br>手牌 · "+hand)
+    if(!t.hand.length)return note("手牌已用完，经过车站或遇到道具补给可抽卡。")
+    const roll=phase==="roll",lot=t.tiles[p.pos],owned=t.tiles.filter(l=>l.owner===i)
+    const counts=k=>t.hand.filter(c=>c===k).length
+    const label=(key,detail)=>`<svg aria-hidden="true" viewBox="0 0 36 36" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">${cardArt[key]}</svg>
+      <span>${cardNames[key]}${counts(key)>1?" ×"+counts(key):""}<small>${detail}</small></span>`
+    const play=(key,detail,disabled=false)=>counts(key)?
+      button("card",label(key,detail),key,"",disabled?"disabled":""):""
+    const options=(key,list)=>counts(key)?`<details><summary data-val="${key}">${label(key,key==="aim"?"选点数 ▾":"免费建一层 ▾")}</summary>
+      <div>${list.join("")}</div></details>`:""
+    const lots=t.tiles.map((l,j)=>l.owner===i&&l.nextRent?button("construct",l.name+" ＋1层",j):"").filter(Boolean)
+    const actions=roll?play("boost","掷骰多走 3 格")+options("aim",Array.from({length:6},(_,j)=>{
+      const dest=t.tiles[(p.pos+j+1)%t.tiles.length]
+      return button("aim",(j+1)+" · "+dest.name,j+1)
+    })):
+      (lot.price&&lot.owner==null?play("coupon","省 60 · "+(lot.price-60)+" 币买地",p.cash<lot.price-60):"")+
+      (owned.length?play("market","立即收 "+owned.length*40+" 币"):"")+
+      (lots.length&&!t.built?options("build",lots):"")
+    return `<div class="fr-hand"><b>手牌 ${t.hand.length} · 每次移动限用一张</b>
+      ${actions?'<div class="fr-plays">'+actions+'</div>':""}
+      <small>持有 · ${hand}</small></div>`
+  }
   function townPanel(r){
     const {town:t,turn:i,phase}=r,p=r.players[i],mine=r.local||i===r.me,lot=t.tiles[p.pos]
     const head=`<div class="fr-kicker"><b>第 ${r.round} / ${r.limit} 轮 · 小镇大亨</b><span class="fr-time"></span></div>
       <div class="fr-who">${face(i)}${p.name} · 现金 ${p.cash} 币${p.passCard?" · 免租券":""}</div>`
-    if(phase==="moving")return head+title("骰子出发！")+note("沿环道前进，经过车站可领 120 币。")
+    if(phase==="moving")return head+title(t.used?cardNames[t.used]+" · 前进 "+t.steps+" 格":"骰子出发！")+note("经过车站可领 120 币并抽一张道具卡。")
     if(phase==="miss"||phase==="roll"){
       const row=r.report.find(a=>a.seat===i)
       const miss=phase==="miss"
       return head+title(miss?"这次停留在原地":"答对了！＋"+row.income+" 币")+
         (r.config.mode==="turn"?note(e(row.text)+"<br><b>答案　"+e(row.answer)+"</b><br>"+e(row.why)):"")+
-        (mine?(miss?action("finish","结束回合"):button("roll","掷骰子","","fr-gold")):
+        (mine?(miss?action("finish","结束回合"):townHand(t,p,i,phase)+button("roll","掷骰子","","fr-gold")):
           note("等待"+p.name+(miss?"结束回合":"掷骰子")+"…"))+
         (miss?"":"<small>倒计时结束后自动掷骰。</small>")
     }
@@ -209,7 +258,8 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
     const rent=lot.price?`<b>${sale?"地价 "+lot.price:names[lot.owner]+" · "+lot.level+" 层"}　过路费 ${lot.rent} 币</b>`:""
     const build=t.tiles.map((l,k)=>l.owner===i&&l.nextRent?
       button("build",`${l.name} · 建第 ${l.level+1} 层　租 ${l.rent} → ${l.nextRent}`,k,"",p.cash<t.cost?"disabled":""):"").join("")
-    return head+title(`掷出 ${t.die} 点 · ${e(t.event||lot.name)}`)+note(e(t.message)+(rent?"<br>"+rent:""))+
+    return head+title(`掷出 ${t.die} 点${t.used==="boost"?" ＋3":""} · ${t.event?`<span class="fr-event">${e(t.event)}</span>`:e(lot.name)}`)+note(e(t.message)+(rent?"<br>"+rent:""))+
+      (mine?townHand(t,p,i,phase):"")+
       (mine&&sale?action("buy",p.cash<lot.price?"小镇币不足":"买下"+lot.name+" · "+lot.price+" 币",p.cash<lot.price):"")+
       (mine&&build&&!t.built?`<div class="fr-build"><b>建房 · 每层 ${t.cost} 币</b><small>每回合可在自己的一块地上盖一层</small>${build}</div>`:"")+
       (mine?button("finish","结束回合 →","","fr-gold"):note("等待"+p.name+"经营…"))+
@@ -308,6 +358,7 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
     const menu=$(".fr-games")
     menu.hidden=!!r||preset==="join"
     if(!menu.hidden)menu.innerHTML=gameMenu(config.game)
+    themeMenu()
     latest=stamp
     panel.dataset.token=r?.token||""
     root.dataset.phase=r?.phase||"setup"
@@ -366,14 +417,16 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
       }
       if(value.topics){
         topics=value.topics
-        townBoard=value.townBoard||[]
+        townMaps=value.townMaps||{}
+        cardNames=value.townCards||{}
         for(const s in config.subjects){
           const list=Object.keys(topics[s])
           if(!list.length)delete config.subjects[s]
           else if(!list.includes(config.subjects[s]))config.subjects[s]=list.every(k=>k.startsWith("教材"))?list[0]:""
         }
         if(!Object.keys(config.subjects).length)config.subjects.math=""
-        if(!room)render(true)
+        if(room?.phase==="waiting"&&room.config.game==="town")createMap()
+        render(true)
       }
       if(value.room){
         room=value.room
@@ -399,7 +452,7 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
     dialog.innerHTML=exit?
       title("要离开本局吗？")+note("离开后不能中途加入。剩下不足两人时比赛中止。")+action("close","继续比赛")+button("leave","确认离开"):
       title("怎样夺到金旗？")+Object.entries(games).map(([k,[name]])=>note("<b>"+name+"</b>　"+rule(k,(room?.config||config).mode==="rush")+
-        ({town:"每人 500 币。轮答 8 轮，抢答 10 题。答对得 50 币，抢对得 80 币。经过车站得 120 币。踩到他人地产自动付租，最多扣完现金。每次移动可花 100 币加盖一层，最高两层，租金每层加 50。总资产为现金、原地价和每层 120 币的房产价值之和，同资产比答对数，仍相同则并列。",treasure:"同轮到达，每人拿满。箱子随后清空。宝石相同比答对数。",storm:"三颗心，每人轮答有一支火把，翻题就消耗。每轮最多额外走一格，未达半数时不加步。爱心或轮数用尽前须登顶。",grid:"每人每轮最多落一旗，先连线即胜。超时随机落旗，棋盘满或轮数用尽比旗数。",summit:"先比位置，同格比答对数。"}[k]))).join("")+
+        ({town:"每人 500 币。轮答 8 轮，抢答 10 题。答对得 50 币，抢对得 80 币。每人开局有五张道具，每次移动限用一张。掷骰前用定点骰选点数或用加速卡多走三格。落地后地契卡购地省 60，施工卡免费建一层，招商卡每处地产赚 40。经过车站得 120 币并抽卡，奇遇也能抽卡，满六张后新卡换 50 币。免租券自动生效。踩到他人地产自动付租，最多扣完现金。每次移动可花 100 币加盖一层，最高两层，租金每层加 50。总资产为现金、原地价和每层 120 币的房产价值之和，同资产比答对数，仍相同则并列。",treasure:"同轮到达，每人拿满。箱子随后清空。宝石相同比答对数。",storm:"三颗心，每人轮答有一支火把，翻题就消耗。每轮最多额外走一格，未达半数时不加步。爱心或轮数用尽前须登顶。",grid:"每人每轮最多落一旗，先连线即胜。超时随机落旗，棋盘满或轮数用尽比旗数。",summit:"先比位置，同格比答对数。"}[k]))).join("")+
       note("<b>轮流答</b>　每人每轮一题，每轮轮换先手。")+
       note("<b>抢答</b>　亮灯后点抢答，抢错下题只能跟答。同屏点自己的名字，再传递设备答题。")+
       note("<b>决胜</b>　除小镇大亨外，个人赛平手就加赛，最多两题后共同举旗。全场零正确不判胜。")+
@@ -428,11 +481,12 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
       questionReader.play(parts,()=>warn("暂时无法朗读，可以直接看题作答。"))
       return
     }
-    if(["preset","size","mode","sub","game"].includes(a)){
+    if(["preset","size","mode","sub","game","theme"].includes(a)){
       warn("")
       choices=$(".fr-filters")?.open||false
       if(a==="preset")preset=v
       if(a==="game")config.game=v
+      if(a==="theme")config.theme=v
       if(a==="size")count=Number(v)
       if(a==="mode")config.mode=v
       if(a==="sub"){
@@ -456,6 +510,12 @@ window.mountFlagRace = function(box,{request,grade,key,showClock,volume}){
     else if(a==="ready")send(a,{ready:!room.players[room.me].ready})
     else if(a==="open"||a==="ticket")send("open",{ticket:a==="ticket"})
     else if(a==="stride"){stride=Number(v);render(true)}
+    else if(a==="aim")send("roll",{card:"aim",cell:Number(v)})
+    else if(a==="construct")send("build",{card:"build",cell:Number(v)})
+    else if(a==="card"){
+      if(v==="market")send("market")
+      else send(v==="coupon"?"buy":"roll",{card:v})
+    }
     else if(a==="claim"||a==="build")send(a,{cell:Number(v)})
     else if(a==="answer")send(a,{choice:Number(v),stride})
     else if(a==="buzz")send(a,{seat:Number(v)})
