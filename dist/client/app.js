@@ -217,6 +217,7 @@ function go(next, fromHistory = false, nextSession = null, subjectRequest = unde
   }
   checkpointMathTime();
   if ($("dialog").open) $("dialog").close();
+  if(lan) globalThis.StudyRun?.leave();
   pageScroll.set(page, window.scrollY);
   if (page === "games" && next !== page) window.leaveGamePark?.();
   if (!fromHistory && location.hash !== "#" + next) history.pushState(null,"","#" + next);
@@ -475,6 +476,7 @@ function answerForm(q) {
 function practice() {
   leaveMathQuestion();
   const s = session;
+  if(lan) globalThis.StudyRun?.math(s);
   const math = navSection(page) === "math";
   const ids = math ? mathSheetIds(s) : s.ids;
   const n = ids.length;
@@ -625,6 +627,7 @@ function practice() {
   else attemptClock.start(nextTry === 1 ? s.key : s.key + ":try" + nextTry, q.id, (math ? mathResponse(s,q.id) : s).times?.[q.id]);
   if (a)
     $("next").onclick = () => {
+      if(lan && globalThis.StudyRun?.stopAt(s))return;
       s.index++;
       practice();
     };
@@ -982,6 +985,11 @@ if (lan && ["#flag-race","#extreme-skiing","#metro","#flight","#skyline","#guess
   return;
 }
 const entry = location.hash.slice(1) || location.pathname.slice(1);
+if(lan && globalThis.StudyRun?.resume() && sessionStorage.getItem(cacheKey+":run-page")===entry){
+  sessionStorage.removeItem(cacheKey+":run-page");
+  go("overview",true);
+  return;
+}
 if (lan && ["oral","english"].includes(entry)) {
   go(entry, true);
   return;

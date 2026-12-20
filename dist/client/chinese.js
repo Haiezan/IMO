@@ -150,6 +150,10 @@ const chinesePractice = (() => {
     let inputToken;
     function renderSession(s, feedback=null) {
       current=s;inputToken=null;
+      if(entry?.run && root.isConnected && StudyRun.subject(entry,s,feedback) && !feedback && s.question){
+        draw(title("本次语文练习已结束","完整题单仍可在语文练习中继续。"));
+        return;
+      }
       if(feedback) {
         draw(title(feedback.correct?"答对了":"再看一看",s.title)+'<section class="card"><p>参考答案：'+esc(feedback.expected)+'</p><p>'+esc(feedback.explanation)+'</p><p>本题获得 '+feedback.points+' 积分</p>'+
           button(s.cursor===s.total?"查看本次完成情况":"下一题","next","",true)+'</section>');
@@ -203,7 +207,7 @@ const chinesePractice = (() => {
       const signature=JSON.stringify([book.id,book.revision,scope]);
       if(startRequest?.signature!==signature) {
         const token=Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16)).join("-");
-        startRequest={signature,token};
+        startRequest={signature,token:entry?.run&&StudyRun.matches(entry)?entry.run:token};
       }
       const s=await call("start",{book:book.id,revision:book.revision,request:startRequest.token,...scope});
       startRequest=null;renderSession(s);
@@ -347,7 +351,7 @@ const chinesePractice = (() => {
         if(zh==="dictatePage")return guided({page:Number(key),direct:true});
         if(zh==="dictateLesson")return guided({lessonOnly:lesson});
         if(zh==="guidedPage")return guided({page:Number(key)});
-        if(zh==="home") return loadHome();
+        if(zh==="home") return entry?.run&&StudyRun.matches(entry)?go("overview"):loadHome();
         if(zh==="shelf"){root.querySelector("[data-shelf] h2").focus();return;}
         if(zh==="autoBook"||zh==="pinBook"){await call("selectBook",{book:zh==="autoBook"?null:book.id});return loadHome();}
         if(zh==="bookmark"){book=home.books.find(b=>b.id===home.bookmark.book);return readLesson(home.bookmark.lesson,home.bookmark.page);}
@@ -455,7 +459,17 @@ const chinesePractice = (() => {
       });
     };
     draw(title("语文练习")+"<p>正在读取教材…</p>");
-    run(async()=>{await loadHome();if(entry?.session)return renderSession(await call("resume",{session:entry.session}));if(entry==="review")return showReviews();if(sessionStorage.getItem("zh-open-games")==="yes"){sessionStorage.removeItem("zh-open-games");queueMicrotask(()=>setTimeout(()=>root.querySelector('[data-zh="games"]')?.click(),0));}});
+    run(async()=>{
+      await loadHome();
+      if(entry?.run){
+        if(!root.isConnected||!StudyRun.matches(entry))return;
+        if(!book||(entry.book&&entry.book!==book.id))return StudyRun.unavailable("教材范围已变化");
+        if(entry.sid)return renderSession(await call("resume",{session:entry.sid}));
+        if(entry.mode==="due")return start({lessons:allLessons(),mode:"到期",kind:"综合",count:entry.count});
+        if(!home.daily?.total||home.daily.complete)return StudyRun.unavailable("今日题单已经更新");
+        return start({lessons:allLessons(),mode:"每日",kind:home.report.learning.settings.goal,count:home.report.learning.settings.count});
+      }
+      if(entry?.session)return renderSession(await call("resume",{session:entry.session}));if(entry==="review")return showReviews();if(sessionStorage.getItem("zh-open-games")==="yes"){sessionStorage.removeItem("zh-open-games");queueMicrotask(()=>setTimeout(()=>root.querySelector('[data-zh="games"]')?.click(),0));}});
   }
   return {open};
 })();

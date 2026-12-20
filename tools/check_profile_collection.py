@@ -110,7 +110,7 @@ def check(browser,base,path,password):
             expect(selected).to_have_attribute("data-"+target,"orbit" if target=="background" else "ocean")
             expect(dialog.get_by_role("status")).to_have_text("已保存")
         page.goto(base+"/#overview")
-        expect(page.locator(".atlas-hero button")).to_have_attribute("data-go","english")
+        expect(page.locator(".run-direct button")).to_have_attribute("data-go","english")
         expect(page.locator("[data-study-reminder]")).to_be_visible()
         page.get_by_role("button",name="今天知道了").click()
         page.reload()

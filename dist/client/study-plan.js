@@ -100,11 +100,15 @@ globalThis.StudyPlan = (() => {
         pending:today.filter(t=>t.status==="pending").length,goal:today.length});
     }
     const local=localGroups(plan,entries), first=math.preferred==="math"?"daily":math.preferred;
+    globalThis.StudyRun?.mount(main.querySelector("[data-run-panel]"),{
+      daily:math.daily, preferred:math.preferred, reviews:local, data, tasks
+    });
     const unfinished=goals.filter(g=>g.done<g.goal);
     const next=unfinished.find(g=>g.route===first)||unfinished.find(g=>g.done+(g.pending||0)<g.goal);
     const todayNotes=[data?.chinese?.todayWords?"语文已练 "+data.chinese.todayWords+" 个字词":"",
       data?.english?.reviewed?"英语已复习 "+data.english.reviewed+" 项":""].filter(Boolean);
-    host.innerHTML=`<div class="atlas-section"><h2>今日学习计划</h2>
+    const expanded=host.querySelector("details")?.open ?? host.dataset.expanded==="1";
+    host.innerHTML=`<details ${expanded?"open":""}><summary>今日学习计划 · 各科进度与智能复习</summary><div class="atlas-section"><h2>今日学习计划</h2>
       <small>已完成 ${goals.length-unfinished.length} / ${goals.length} 项</small></div>
       <div class="study-goals">${goals.map(g=>`<button type="button" data-study-go="${g.route}">
         <span>${titles[g.route]}</span><b>${g.done} / ${g.goal} ${g.route==="tasks"?"项":"题"}</b>
@@ -113,7 +117,7 @@ globalThis.StudyPlan = (() => {
       ${!data?'<p class="meta">教材计划暂时无法读取。<button type="button" class="textbtn" data-study-retry>重新读取</button></p>':""}
       <div class="study-review"><div class="atlas-section"><h3>智能复习</h3>
         <label>可用时间 <select data-study-time>${[5,10,20].map(m=>`<option value="${m}" ${minutes===m?"selected":""}>${m} 分钟</option>`).join("")}</select></label></div>
-        <div data-study-list aria-live="polite"></div></div>`;
+        <div data-study-list aria-live="polite"></div></div></details>`;
     const list=host.querySelector("[data-study-list]"), select=host.querySelector("[data-study-time]");
     function draw() {
       const rows=batches(local,data,minutes);

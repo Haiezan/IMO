@@ -1,5 +1,13 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 20 日 · AI 私人学习管家 V1.1
+
+家庭版 `/#overview` 版本 `20261220-planner1` 支持按可用时间组题、换科、暂停和本机续练。家长原有任务、审核和奖励设置继续生效。[使用和测试说明](DAILY_LEARNING.md#ai-私人学习管家-v11)
+
+正式站沿用完整题库、原页面脚本加载方式和原进度同步协议。相对上次正式版，补入学习计划摘要、学习教练学生入口、语文题单和复习依赖。站点版 `lan.py`、`dist/client/index.html`、`app.js` 和 `sync.js` 保留线上差异。重复部署时按 `site-change.diff` 核对差异，避免整份替换。程序切换涉及 18 个原文件和 7 个新增文件，不需要数据库迁移。
+
+正式机发布目录 `/opt/mathatlas/releases/study-planner-20261220-01` 保存 `git-commit`、`git-files.json`、`manifest.json`、`site-change.diff`、候选文件、原程序备份和数据库与画室的联合快照。进入发布目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 复核服务、资源摘要、HTTPS、受保护接口、隔离库学习计划与主库完整性。仅当站点仍为该版本时，将 `verify` 换成 `rollback`，在空闲检查和重新备份后恢复原文件并撤回新增文件，保留最新业务数据。
+
 ## 2026 年 12 月 20 日 · 知识夺旗赛四种玩法
 
 家庭版 `/#flag-race` 版本 `20261220-flag2` 新增宝箱探险、连线占旗和风暴救援，默认仍是登顶夺旗。四种玩法都支持同屏、联网和两种答题方式。[玩法和验收方法](games/flag-race.md#选一种玩法)

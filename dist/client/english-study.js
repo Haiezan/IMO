@@ -85,6 +85,10 @@ function englishStudy(ui) {
     $("[data-en=next]").focus({preventScroll:true});
   }
   function study(s,after) {
+    if(ui.entry?.run && !after && StudyRun.subject(ui.entry,s) && s.question){
+      screen(head("本次英语练习已结束")+'<p>完整题单仍可在英语练习中继续。</p>');
+      return;
+    }
     if(s.paper) return dictation.paper(s);
     if(!s.question) return result(s);
     const q=s.question,x=q.item,m=q.mode;
@@ -138,6 +142,7 @@ function englishStudy(ui) {
       if(m==="dictation")media.stop();
       elapsed??=attemptClock.finish();
       const r=await api("answer",{id:s.id,index:s.index,answer,ms:Math.min(300000,elapsed)});
+      if(!after && ui.entry?.run)StudyRun.subject(ui.entry,r);
       if(after) {
         if(r.feedback?.skipped) return study(after);
         feedback(q,r,answer);

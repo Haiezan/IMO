@@ -57,6 +57,8 @@ const AtlasCenter = (function () {
   function home() {
     // A sync redraw must keep the open coach, its result and any in-flight request.
     const previousCoach=lan && main.querySelector("[data-daily-coach]");
+    const previousPlan=lan && main.querySelector("[data-study-plan]");
+    const expanded=previousPlan?.querySelector?.("details")?.open ?? previousPlan?.dataset?.expanded==="1";
     const d=daily(), s=stats(), done=d.ids.filter(id=>answered(d,id)).length;
     const entries=mistakeBook(), plan=reviewPlan("",entries), due=plan.ids.length;
     const today=new Date(), date=today.toLocaleDateString("zh-CN",{month:"long",day:"numeric",weekday:"long"});
@@ -69,7 +71,9 @@ const AtlasCenter = (function () {
     const preferred=lan && studentProfile.preferences?.subject;
     const firstSubject=({english:"英语",chinese:"语文"})[preferred];
     main.innerHTML = `<div class="atlas-intro"><div><p>${esc(date)} <span>·</span> ${cn[grade]}年级</p><h1 data-profile-greeting>${student?esc(student)+"，你好！":"我的成长中心"}</h1></div></div>
-      <section class="atlas-hero"><div><p>${icon("compass")} 今日探索</p><h2>${firstSubject?"教材"+firstSubject:"每日奥数挑战"}</h2><p>${firstSubject?"进入教材学习与复习":"今天已完成 "+done+" / "+d.ids.length+" 道精选真题"}</p><button class="atlas-start" data-go="${firstSubject?preferred:"daily"}">${firstSubject?"进入"+firstSubject+"练习":done===d.ids.length?"查看今日成果":done?"继续练习":"开始今日练习"} <span aria-hidden="true">→</span></button></div></section>
+      ${lan?`<section class="atlas-hero" data-run-hero><div><p>${icon("compass")} AI 私人学习管家</p><h2>正在整理今天的练习…</h2></div></section>
+      <section class="atlas-panel run-panel" data-run-panel aria-label="本次学习"></section>`:""}
+      <section class="${lan?"run-direct":"atlas-hero"}"><div><p>${icon("compass")} 今日探索</p><h2>${firstSubject?"教材"+firstSubject:"每日奥数挑战"}</h2><p>${firstSubject?"进入教材学习与复习":"今天已完成 "+done+" / "+d.ids.length+" 道精选真题"}</p><button class="atlas-start" data-go="${firstSubject?preferred:"daily"}">${firstSubject?"进入"+firstSubject+"练习":done===d.ids.length?"查看今日成果":done?"继续练习":"开始今日练习"} <span aria-hidden="true">→</span></button></div></section>
       ${lan?`<section class="atlas-panel study-plan" data-study-plan aria-label="今日学习计划" aria-busy="true" ${due?"data-review-queued":""}><p class="meta">正在整理今日学习计划…</p></section><div data-daily-coach></div>`:""}
       <div data-study-reminder class="atlas-panel" hidden></div><div class="atlas-homegrid"><section class="atlas-panel">${sectionHead("今天的安排",editTarget)}
       ${routeRow("shape","奥数练习",`每日任务已完成 ${done} / ${d.ids.length} 题`,"math")}
@@ -87,7 +91,7 @@ const AtlasCenter = (function () {
     const journey = document.createElement("section");
     journey.id = "growth-journey";
     main.append(journey);
-    const hero=main.querySelector(".atlas-hero"),originalHero=hero.innerHTML;
+    const hero=main.querySelector(".run-direct"),originalHero=hero.innerHTML;
     globalThis.GrowthJourney?.mount(journey,owner,false,(data,open)=>{
       const g=data.goal,trial=data.trial && document.documentElement.dataset.familyGrowth==="1";
       hero.innerHTML=originalHero;
@@ -101,7 +105,9 @@ const AtlasCenter = (function () {
     });
     const host=$("atlas-family-today"), summary=$("atlas-summary");
     const family=getData();
-    globalThis.StudyPlan?.mount(main.querySelector("[data-study-plan]"),{done,goal:d.ids.length,preferred},family,plan,entries);
+    const planHost=main.querySelector("[data-study-plan]");
+    if(expanded)planHost.dataset.expanded="1";
+    globalThis.StudyPlan?.mount(planHost,{done,goal:d.ids.length,preferred,daily:{key:d.key,ids:d.ids.filter(id=>!answered(d,id))}},family,plan,entries);
     const coach=main.querySelector("[data-daily-coach]");
     const scope=JSON.stringify([owner,grade,dayKey()]);
     if(previousCoach?.coachScope===scope) coach.replaceWith(previousCoach);
@@ -144,6 +150,8 @@ const AtlasCenter = (function () {
   function taskRows(data) {
     if (!data.tasks.length) return '<p class="atlas-empty">这个时段暂无家庭任务。家长可以在管理后台分配任务。</p>';
     let list=data.tasks.filter(t=>!taskCategory||taskCategory===t.category);
+    const focus=globalThis.StudyRun?.task();
+    if(focus)list.sort((a,b)=>Number(b.id===focus)-Number(a.id===focus));
     if(taskOrder==="minutes")list.sort((a,b)=>a.minutes-b.minutes || a.day.localeCompare(b.day));
     const pages=Math.max(1,Math.ceil(list.length/taskPageSize));
     taskPage=Math.min(taskPage,pages);
@@ -211,6 +219,7 @@ const AtlasCenter = (function () {
     return `<div class="atlas-section"><p>已解锁 ${data.achievements.filter(a=>a.unlockedOn).length} / ${data.achievements.length} 枚</p><label>分类 <select id="atlas-badge-filter"><option value="">全部</option>${groups.map(g=>`<option value="${esc(g)}"${g===badgeGroup?" selected":""}>${esc(category[g]||g)}</option>`).join("")}</select></label></div><div class="atlas-badges">${shown.map(a=>`<article class="atlas-panel"><span class="atlas-medal ${a.unlockedOn?"earned":""}">${icon("award")}</span><h2>${esc(a.title)}</h2><p>${esc(a.condition)}</p>${track(a.title,a.progress,a.target)}<small>${a.unlockedOn?"获得于 "+esc(a.unlockedOn):`${Math.min(a.progress,a.target)} / ${a.target}`}</small></article>`).join("")}</div>`;
   }
   async function familyPage() {
+    if(page==="tasks"&&globalThis.StudyRun?.task()){period="today";taskPage=1;taskCategory="";taskOrder="date";}
     const current=page==="tasks"?"tasks":rewardView.section==="奖励商店"?"shop":"badges";
     const parent=current==="tasks"?main:$("family-reward-section");
     if (!parent) return;
@@ -223,6 +232,7 @@ const AtlasCenter = (function () {
       if(!host.isConnected) return;
       visibleData=JSON.stringify(data);
       host.innerHTML= current==="tasks"?tasks(data):current==="shop"?shop(data):badges(data);
+      if(current==="tasks")globalThis.StudyRun?.family(data,host);
       host.onclick=e=>handleAction(e,data,host);
       if($("atlas-task-category")) $("atlas-task-category").onchange=e=>{taskCategory=e.target.value;taskPage=1;familyPage();};
       if($("atlas-task-order")) $("atlas-task-order").onchange=e=>{taskOrder=e.target.value;taskPage=1;familyPage();};

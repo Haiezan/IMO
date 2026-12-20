@@ -1,4 +1,40 @@
 .study-plan {margin-top:var(--gap);min-height:194px}
+.study-plan:has(details:not([open])) {min-height:0}
+.study-plan summary {font-weight:650;color:var(--brand);padding:5px 0}
+.study-plan details[open] summary {margin-bottom:15px}
+.run-panel {margin-top:var(--gap)}
+.run-panel h3 {font-size:1rem;margin-top:10px}
+.run-panel .atlas-section {flex-wrap:wrap;gap:10px;margin-bottom:8px}
+.run-times,.run-actions,.run-direct>div {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.run-actions {justify-content:space-between;margin-top:6px;font-size:.91rem}
+.run-actions label {display:flex;align-items:center;gap:6px;min-height:44px}
+.run-actions input {width:17px;height:17px;accent-color:var(--brand)}
+.run-times button {background:var(--surface-2);color:var(--ink);border:1px solid var(--line);padding:8px 16px;min-height:44px;border-radius:10px}
+.run-times [aria-pressed=true] {background:var(--brand);color:var(--brand-on);font-weight:700}
+.run-note:not(:empty) {padding:8px 0;color:var(--warning)}
+.run-list {margin-top:6px}
+.run-row {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.run-row b {color:var(--brand);font-size:.9rem;max-width:13em;text-align:right}
+.run-row small,#run-strip small {display:block;color:var(--muted);margin-top:4px}
+.run-num {display:grid;place-items:center;width:34px;height:34px;background:var(--surface-2);color:var(--brand);font-weight:bold;border-radius:50%}
+.run-list .run-row:first-child .run-num {background:var(--accent);color:#243729}
+.run-direct {margin-top:10px}
+.run-direct>div {justify-content:flex-end}
+.run-direct h2,.run-direct p:first-child {display:none}
+.run-direct p {color:var(--muted);font-size:.88rem}
+.run-direct .atlas-start {margin:0;padding:7px;color:var(--brand);background:transparent;font-size:.9rem}
+#run-strip {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:var(--surface);border-bottom:1px solid var(--line);padding:12px clamp(16px,3.1vw,52px);overflow-wrap:anywhere}
+#run-strip .run-actions {margin:0;justify-content:flex-start}
+.atlas-task.run-task {border:2px solid var(--brand)}
+[data-run-hero] h2 {overflow-wrap:anywhere}
+@media(max-width:640px){
+  .run-times {width:100%;gap:5px}
+  .run-times button {padding:6px 2px;flex:1;font-size:.88rem}
+  .run-row {gap:8px;font-size:.92rem}
+  .run-row b {max-width:6em;font-size:.82rem}
+  .run-num {width:26px;height:26px}
+  #run-strip button,.run-actions button {padding:7px 9px;min-height:44px}
+}
 .study-plan[aria-busy] {min-height:268px}
 .study-plan[aria-busy][data-review-queued] {min-height:340px}
 .study-plan button,[data-daily-coach] :is(button,summary) {scroll-margin-block:12px calc(72px + env(safe-area-inset-bottom))}

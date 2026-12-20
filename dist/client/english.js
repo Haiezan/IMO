@@ -126,12 +126,12 @@ const englishPractice = (() => {
     async function start(config) {
       const data = {book:home.book.id,units:home.rangeMode==="all"?[]:home.units,lessons:home.lessons,minutes:minutes(),...config}, key = JSON.stringify(data);
       if(retry?.key!==key) retry = {key,id:uniqueId()};
-      const result = await api("start",{requestId:retry.id,...data});
+      const result = await api("start",{requestId:config.requestId||retry.id,...data});
       retry = null;
       study(result);
       return result.id;
     }
-    const ui={root,$,on,api,screen,status,media,task,btn,esc,head,track,date,duration,accuracy,badges,modes,games,enabled,
+    const ui={root,$,on,entry,api,screen,status,media,task,btn,esc,head,track,date,duration,accuracy,badges,modes,games,enabled,
       kinds,available,selected,scope,rangeButton,start,signal:controller.signal};
     const dictation=englishDictation(ui);
     const study=englishStudy({...ui,dictation});
@@ -141,6 +141,7 @@ const englishPractice = (() => {
       return dictation.show(home);
     };
     on.home = async () => {
+      if(home && entry?.run && StudyRun.matches(entry)) return go("overview");
       on.stopPaper?.();
       media.stop();
       drawHome(await api("home"));
@@ -561,6 +562,15 @@ const englishPractice = (() => {
       await on.home();
       if(!live()) return;
       if(reserved) return on.resume(reserved);
+      if(entry?.run) {
+        if(!StudyRun.matches(entry))return;
+        if(!home.book || (entry.book && entry.book!==home.book.id) || !available("mixed"))
+          return StudyRun.unavailable("教材范围已变化");
+        if(entry.sid)return on.resume(entry.sid);
+        const n=entry.mode==="due"?home.today.due:home.today.recommended;
+        if(!n)return StudyRun.unavailable("这组练习已经更新");
+        return start({filter:entry.mode,count:Math.min(n,entry.count),requestId:entry.run});
+      }
       if(reviewCount && home.book && home.today.due && available("mixed")) {
         await start({filter:"due",count:reviewCount});
       }

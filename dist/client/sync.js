@@ -392,6 +392,7 @@ async function synchronize() {
           try {
             const response = await fetch("/api/logout",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
             if (response.ok || response.status === 401) {
+              globalThis.StudyRun?.clear();
               leaveMathQuestion();
               location.replace("/");
             } else statusText("退出失败，请重试");
