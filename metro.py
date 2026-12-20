@@ -61,6 +61,7 @@ def status(db, owner):
              JOIN users u ON u.id=r.owner WHERE pos=1 ORDER BY r.score DESC LIMIT 10""")]
     best = dict(db.execute("SELECT mode,max(score) FROM metro_runs WHERE owner=? AND result!='' GROUP BY mode", (owner,)))
     return dict(saves=saves, daily=daily, today=today, total=total, modes=ops.MODES, research=ops.RESEARCH, events=city.EVENTS, stars=stars, history=history, board=board, best=best,
+                researchRules=dict(cash=ops.RESEARCH_COST,tech=ops.RESEARCH_TECH,requires=ops.PREREQ),
                 levels=city.LEVELS, cities=list(city.CITIES), businessMaps=city.business_maps(), badges=medals(db, owner), catalog=BADGES, titles=TITLES)
 
 

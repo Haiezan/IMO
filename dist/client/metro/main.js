@@ -14,6 +14,7 @@ import {proposal} from "./direct.js?v=20261219-geo1";
 import {depotMarkup,syncDepot} from "./depot.js?v=20261219-geo1";
 
 import {legend} from "./icons.js?v=20261219-places1";
+import {researchPanel} from "./research.js?v=20261220-lab1";
 
 const layers=["城市地图","简约线路","客流热力","客流方向","车站拥堵","交通覆盖","列车载客","平均等待","人口密度","换乘压力"];
 const titles={business:"无尽经营 · 选择起点",challenge:"关卡挑战",city:"城市挑战",sandbox:"自由沙盒",archive:"城市存档",medals:"规划师手册",board:"运营榜单"};
@@ -90,6 +91,11 @@ window.mountMetro=function(box,host){
   function show(name,content){
     dialog.innerHTML=`<div class="mc-head"><h2>${name}</h2>${button("dismiss","关闭")}</div>${content}`;
     if(!dialog.open)dialog.showModal();dialog.scrollTop=0;
+  }
+  function showResearch(key,focus){
+    ui.researchKey=key;
+    show("技术研发",researchPanel(ui.s,libraryData,key,!!busy,button,ui.lastResearch));
+    if(focus)dialog.querySelector(focus)?.focus({preventScroll:true});
   }
   function confirm(text,run){
     pending=run;show("确认操作",`<div>${text}</div>${button("ok","确认","primary")} ${button("dismiss","取消")}`);
@@ -177,7 +183,10 @@ window.mountMetro=function(box,host){
         toast("已更新列车调度");
       }else if(action!=="clock"&&action!=="inspect"){
         ui.river=false;ui.path=null;
-        if(dialog.open)dialog.close();
+        const inLab=dialog.open&&dialog.querySelector(".mc-lab");
+        if(inLab&&action==="research")ui.lastResearch=args.key;
+        if(inLab&&action==="undo")ui.lastResearch=null;
+        if(dialog.open&&!(inLab&&["research","undo"].includes(action)))dialog.close();
         if(instant&&ui.speed&&!document.hidden&&!dialog.open)queued={speed:ui.speed};
         else ui.speed=0;
         ui.train=null;ui.highlight=null;ui.selected=null;ui.stop=null;ui.draft=null;ui.placing=false;drawer("");
@@ -202,7 +211,7 @@ window.mountMetro=function(box,host){
         if(added.length)toast((added.length===1?added[0].name:added.length+" 座共用站")+" · 已免费开通换乘");
       }
       if(action==="study")toast("回答正确 · 城市资金 +65");
-      if(action==="research")toast("研发成功，技术已生效");
+      if(action==="research"&&!dialog.open)toast(libraryData.research[args.key][0]+" · 研发成功");
       sound.update(prior,ui.s,action,result,entry,ui.speed,ui.train);
       if(action==="save")toast("城市已保存到 "+slot+" 号存档");
       if(result.unlocked.length)toast("获得 · "+result.unlocked.join("、"));
@@ -240,6 +249,7 @@ window.mountMetro=function(box,host){
       }else if(ui.serviceAlert&&alive&&!ui.s.end){
         queued=null;ui.serviceAlert=false;showService(true);
       }else if(queued&&ui.s&&!ui.s.end&&alive){const q=queued;queued=null;send("clock",q);}
+      else if(alive&&dialog.open&&dialog.querySelector(".mc-lab"))showResearch(ui.researchKey,'.mc-branch [aria-pressed=true]');
     }
   }
   function showService(automatic){
@@ -635,12 +645,24 @@ window.mountMetro=function(box,host){
     if(id==="event"){send("event",{event:$("#mc-event").value});return;}
     if(id==="undoBuild"||id==="redoBuild"){send(id.slice(0,4));return;}
     if(id==="research"){
+      if(d||ui.placing||ui.river){toast("请先确认或取消建设。");return;}
       pause();
-      const s=ui.s;
-      show("技术研究",'<p>每项需要 150 资金和 1 技术。每两项为一组，先学第一项。</p><div class="mc-levels">'+libraryData.research.map(([title,label],j)=>
-        button("tech:"+j,"<b>"+(s.research.includes(j)?"✓ ":"")+title+"</b><small>"+label+"</small>","",!!d||s.research.includes(j)||(j%2===1&&!s.research.includes(j-1)))).join("")+"</div>");return;
+      ui.lastResearch=null;
+      showResearch();return;
     }
-    if(id==="tech"){dialog.close();send("research",{key:n});return;}
+    if(id==="tech"||id==="topic"){
+      showResearch(n,id==="topic"?'.mc-topics [aria-pressed=true]':'.mc-branch [aria-pressed=true]');return;
+    }
+    if(id==="develop"){
+      if(busy||d||ui.s.end)return;
+      ui.researchKey=n;
+      target.disabled=true;
+      send("research",{key:n});return;
+    }
+    if(id==="undoResearch"&&!busy&&ui.s.canUndo&&ui.lastResearch===n){
+      target.disabled=true;
+      send("undo");return;
+    }
     if(id==="study"){
       const s=ui.s;
       show("规划小课堂",s.questions?'<p>用第一条线路来算一算。每题首次答对增加 65 城市资金。</p>'+s.questions.map((text,j)=>

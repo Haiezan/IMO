@@ -3,7 +3,7 @@ from collections import Counter
 from heapq import heappop, heappush
 from math import ceil
 import re
-from metro_city import dist, wet, integer, calendar, alignment, place_name
+from metro_city import dist, wet, integer, calendar, alignment, place_name, platform_capacity
 from park_rules import require
 from metro_ops import MODES, mountain
 
@@ -145,7 +145,7 @@ def station(s, d):
         dx,dy = round(500*extent),round(330*extent)
         x = integer(d.get("x"),520-dx,480+dx)
         y = integer(d.get("y"),355-dy,305+dy)
-        p = dict(x=x, y=y, cap=24, kind=integer(d.get("kind",-1),-1,10) if s["mode"]=="sandbox" else -1, name="新站"+str(len(s["places"])+1),
+        p = dict(x=x, y=y, cap=platform_capacity(s), kind=integer(d.get("kind",-1),-1,10) if s["mode"]=="sandbox" else -1, name="新站"+str(len(s["places"])+1),
                  born=s["t"], hub=False, built=True, jam=0)
         require(s["mode"]=="business" or len(s["places"])<300, "最多 300 个地点。")
         require(not wet(s,x,y) and all(dist(p,q)>=36 for q in s["places"]), "请在空旷陆地建站。")
@@ -170,7 +170,7 @@ def station(s, d):
         p["cap"] += 16
     else:
         require(not any(a in l["stops"] for l in s["lines"]), "请先在各线路中移除此站。")
-        p.update(built=False, hub=False, jam=0, cap=24)
+        p.update(built=False, hub=False, jam=0, cap=platform_capacity(s))
         p.pop("paidHub", None)
         p.pop("autoHub", None)
 
@@ -663,6 +663,11 @@ def board(s, line, tr, routes, queues):
                 for a,_ in routes.nearby(g[0]) if not g[7] else ((g[0],0),):
                     if a in queues:
                         queues[a].append(g)
+        if 12 in s["research"]:
+            # Stable priority within the departure wave, preserving FIFO in each lane.
+            for a, groups in queues.items():
+                if s["places"][a]["hub"]:
+                    groups.sort(key=lambda g: not g[7])
     for g in queues.get(tr["at"],()):
         if room <= 0:
             break

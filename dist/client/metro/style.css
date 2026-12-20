@@ -448,3 +448,49 @@ body:has(.mc-game){overflow:hidden}
 #park .mc-game .mc-platform button:first-child{flex:1;justify-content:flex-start;background:transparent;border:0;text-align:left}
 #park .mc-game .mc-platform button.mc-transfer{background:var(--link);color:white;min-width:32px;min-height:32px;border:0}
 #park .mc-game .mc-line-list button:hover{box-shadow:inset 0 0 0 2px #258d9966}
+
+/* Research branches share the map's station and line motif. */
+.mc-dialog:has(.mc-lab){width:min(650px,95vw)}
+.mc-dialog:has(.mc-lab) .mc-head{margin-bottom:10px}
+.mc-lab{font-variant-numeric:tabular-nums}
+.mc-lab-total{display:grid;grid-template-columns:1fr auto;align-items:center;gap:9px;padding:14px 18px;background:#12364e;color:white;border-radius:15px;font-size:14px}
+.mc-lab-total b{font-size:19px;color:#8cebd5}
+.mc-lab-total progress{grid-column:1/-1;width:100%;height:6px;border:0;border-radius:5px;background:#426278;overflow:hidden}
+.mc-lab-total progress::-webkit-progress-bar{background:#426278}
+.mc-lab-total progress::-webkit-progress-value{background:#69e2c5}
+.mc-lab-total progress::-moz-progress-bar{background:#69e2c5}
+.mc-topics{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:4px;background:#edf3f5;border-radius:14px;margin:12px 0}
+#park .mc-game .mc-lab button{margin:0}
+#park .mc-game .mc-topics button{border:none;background:transparent;min-height:40px;padding:5px;color:#455f72}
+#park .mc-game .mc-topics button[aria-pressed=true]{background:white;color:var(--teal);box-shadow:0 2px 6px #12364e1a}
+.mc-topics span,.mc-branch span{font-size:12px}
+.mc-branches{display:grid;gap:8px}
+.mc-branch{display:grid;grid-template-columns:1fr 36px 1fr;align-items:center}
+.mc-branch svg{width:100%;fill:none;stroke:#a3b9c4;stroke-width:2.5;stroke-dasharray:4 2}
+.mc-branch.open svg{stroke:var(--teal);stroke-dasharray:none}
+#park .mc-game .mc-branch button{display:grid;grid-template-columns:auto 1fr auto;text-align:left;min-height:55px;border-radius:14px;padding:9px 12px;gap:8px}
+.mc-branch button:before{content:"";width:14px;height:14px;border:3px solid currentColor;border-radius:50%;box-sizing:border-box;background:white;color:var(--teal)}
+.mc-branch span{color:var(--teal)}
+#park .mc-game .mc-branch .locked{background:#f7f9fa;color:#53697b;border-style:dashed}
+.mc-branch .locked:before,.mc-branch .locked span{color:#64788a}
+.mc-branch .learned:before{background:var(--teal);box-shadow:inset 0 0 0 2px white}
+#park .mc-game .mc-branch button[aria-pressed=true]{background:#e5f8f3;border:1px solid var(--teal);box-shadow:inset 0 0 0 1px var(--teal);color:#00574d}
+.mc-lab section{border:1px solid #d7e5e9;background:#f5f9fa;padding:14px 16px;border-radius:15px;margin-top:14px;font-size:14px}
+#park .mc-game .mc-lab h3{margin:0 0 3px;font-size:18px}
+#park .mc-game .mc-lab small{margin:4px 0 10px}
+.mc-lab-action{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:10px;border-top:1px solid #dce7ec;min-height:54px;font-size:13px;color:var(--teal)}
+#park .mc-game .mc-lab-action button{flex:none}
+#park .mc-game .mc-lab-action .mc-lab-undo{color:var(--teal);background:transparent;border:0;text-decoration:underline;text-underline-offset:3px}
+.mc-lab-tip{text-align:center;font-size:14px;color:#865000;padding-top:10px}
+#park .mc-game .mc-suggestion{border:0;background:#fff4d9;color:#794600;width:100%;font-size:13px}
+@media(max-width:560px){
+ .mc-lab-total{padding:10px;font-size:13px}
+ .mc-lab-total b{font-size:16px}
+ .mc-topics{gap:0;margin:9px 0}
+ #park .mc-game .mc-topics button{flex-direction:column;gap:2px}
+ .mc-branch{grid-template-columns:1fr 22px 1fr}
+ #park .mc-game .mc-branch button{grid-template-columns:auto 1fr;gap:2px 6px;padding:7px 8px}
+ .mc-branch button:before{grid-row:span 2}
+ .mc-lab section{padding:10px;margin-top:10px}
+ .mc-lab-action{flex-direction:column;align-items:stretch;text-align:center;gap:6px}
+}

@@ -128,6 +128,10 @@ def place_name(s, p, kind, fallback):
     return choose(s["title"], kind, p["x"], p["y"], used)
 
 
+def platform_capacity(s):
+    return 24 + 12 * (3 in s["research"])
+
+
 def add_place(s, rng, kind, anchor=None, name=None):
     places = s["places"]
     fixed = name and anchor and s.get("geography") and s["mode"]=="city"
@@ -153,7 +157,7 @@ def add_place(s, rng, kind, anchor=None, name=None):
         bank=12 if fixed else 16
         if any(wet(s, x+dx, y+dy) for dx, dy in ((0,0),(bank,0),(-bank,0),(0,bank),(0,-bank))):
             continue
-        p = dict(x=x, y=y, kind=kind, cap=24, hub=False, built=False, jam=0, born=s["t"])
+        p = dict(x=x, y=y, kind=kind, cap=platform_capacity(s), hub=False, built=False, jam=0, born=s["t"])
         spacing = 122 if i<90 else 72 if i<300 else 48
         if fixed:
             spacing=64
@@ -338,7 +342,7 @@ def district(s, rng, served, index, population):
         name = place_name(s,p,kind,PREFIX[index%11*2:index%11*2+2]+TYPES[kind])
     if any(q["name"]==name for q in places):
         name += str(index+1)
-    p.update(name=name, residents=population, kind=kind, cap=24, built=False, hub=False,
+    p.update(name=name, residents=population, kind=kind, cap=platform_capacity(s), built=False, hub=False,
              jam=0, born=s["t"])
     places.append(p)
     s["population"] += population

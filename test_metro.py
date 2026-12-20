@@ -1,5 +1,6 @@
 """Deterministic operations, route and account contract checks."""
 import json
+import random
 from pathlib import Path
 import tempfile
 import unittest
@@ -45,6 +46,37 @@ def plan(s):
 
 
 class Simulation(unittest.TestCase):
+    def test_research_capacity_applies_to_future_platforms_and_rebuilds(self):
+        s=city.new_city(dict(mode="business",city="广州"),11)
+        s.update(tech=2,cash=3000)
+        for k in (2,3):
+            ops.modify(s,dict(action="research",key=k),net)
+        self.assertTrue(city.district(s,random.Random(70),{0,1,2,3},0,3500))
+        self.assertTrue(city.add_place(s,random.Random(42),0))
+        s["water"]=[]
+        net.edit(s,dict(action="station",x=30,y=30))
+        a=len(s["places"])-1
+        self.assertTrue(all(p["cap"]==36 for p in s["places"]))
+        for action in ("expand","demolish","build"):
+            net.edit(s,dict(action=action,stop=a))
+        self.assertEqual(s["places"][a]["cap"],36)
+
+    def test_multilevel_transfer_priority_respects_ready_time_and_capacity(self):
+        s=city.new_city(dict(mode="sandbox",terrain="plain"),11)
+        for stops in ([0,1],[1,3]):
+            net.edit(s,dict(action="line",stops=stops))
+        def boarded():
+            s["wait"]=[[1,3,8,0,0,0,0,0,0],[1,3,5,0,0,0,0,1,1],[1,3,3,0,0,0,0,1,0]]
+            tr=dict(at=1,to=3,riders=[])
+            net.board(s,s["lines"][1],tr,net.Routes(s),{})
+            self.assertEqual(sum(g[2] for g in s["wait"]),8)
+            return [(g[7],g[2]) for g in tr["riders"]]
+        self.assertEqual(boarded(),[(0,8)])
+        ops.modify(s,dict(action="research",key=12),net)
+        self.assertEqual(boarded(),[(1,3),(0,5)])
+        ops.modify(s,dict(action="undo"),net)
+        self.assertEqual(boarded(),[(0,8)])
+
     def test_service_breakdown_caps_shared_check_and_preserves_actual_loss(self):
         s=city.new_city(dict(mode="business",city="广州"),11)
         s.update(t=79,happy=46,lost=45,generated=105,wait=[[0,1,30,10,10,0,0,0,0],[1,0,25,10,10,0,0,0,0]])
@@ -955,6 +987,35 @@ class Account(unittest.TestCase):
         self.assertEqual(self.command("load")["city"]["research"],[0])
         with self.assertRaises(Rule):
             self.command("research",key=0)
+
+    def test_research_budget_prerequisites_undo_and_persistence(self):
+        rules=self.command("status")["researchRules"]
+        self.assertEqual(rules,dict(cash=150,tech=1,requires={k:k-1 for k in range(1,20,2)}))
+        self.command("new",mode="business")
+        before=self.command("line",stops=[0,1])["city"]
+        for k in (True,-1,20,"1",1):
+            with self.assertRaises(Rule):
+                self.command("research",key=k)
+        after=self.command("research",key=0,cash=0,tech=0)["city"]
+        self.assertEqual(after["cash"],before["cash"]-150)
+        self.assertEqual(after["tech"],0)
+        self.assertEqual(after["lines"][0]["research"],[0])
+        for k in (0,1,2):
+            with self.assertRaises(Rule):
+                self.command("research",key=k)
+        undone=self.command("undo")["city"]
+        for name in ("cash","tech","spent","research","lines"):
+            self.assertEqual(undone[name],before[name])
+        self.command("redo")
+        loaded=self.command("load")["city"]
+        for name in ("cash","tech","spent","research","lines"):
+            self.assertEqual(loaded[name],after[name])
+        with self.db:
+            self.db.execute("UPDATE metro_cities SET state=json_set(state,'$.cash',149,'$.tech',1)")
+        with self.assertRaises(Rule):
+            self.command("research",key=1)
+        loaded=self.command("load")["city"]
+        self.assertEqual((loaded["cash"],loaded["tech"],loaded["research"]),(149,1,[0]))
 
     def test_all_research_effects_and_authority(self):
         self.command("new",mode="sandbox",terrain="river",size=12)

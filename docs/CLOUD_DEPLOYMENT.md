@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 20 日 · 地铁大亨技术研发
+
+家庭版 `/#metro` 版本 `20261220-lab1` 更新 `metro.py`、`metro_city.py`、`metro_network.py`、`metro_ops.py`、地铁入口和样式，新增 `dist/client/metro/research.js`。刷新页面即可查看四类研发路线和城市建议。旧档保留技术编号，换乘优先上车和新建站台加成随模拟生效，不迁表、不批量改写城市，不调整学习积分。[研发操作](games/metro-city.md#技术研发) · [验收记录](games/metro-city-tests.md)
+
+发布目录 `/opt/mathatlas/releases/metro-lab-20261220-01` 保存 `git-commit`、`git-files.json`、`manifest.json`、`site-change.diff`、候选文件、原程序和停服后的数据库与画室联合快照。在此目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核对服务、接口、资源摘要、隔离库测试和数据库完整性。确认仍运行本版后，将 `verify` 换为 `rollback`，通过空闲检查并再次备份后恢复 6 个原文件、移除新增模块，保留最新数据。
+
 ## 2026 年 12 月 20 日 · 小镇大亨主题地图与道具卡
 
 家庭版 `/#flag-race` 版本 `20261220-maps1` 为[小镇大亨](games/flag-race.md#小镇大亨)增加四张主题地图、五种主动卡和主题奇遇。支持同屏与联网的轮答和抢答。房主选图，服务器统一结算抽卡、出牌、步数与交易。重新启动服务会关闭内存中的游戏房间，不涉及数据库迁移、权限或学习积分变更。

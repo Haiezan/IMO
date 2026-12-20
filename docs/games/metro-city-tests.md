@@ -1,5 +1,14 @@
 # 地铁大亨 · 验收与性能记录
 
+## 2026-12-20 · 技术研发
+
+版本 `20261220-lab1`。[玩法与费用](metro-city.md#技术研发)。用户预览和自动化分别使用独立家庭库。
+
+- `python -B -m unittest test_metro -q` 通过 63 项。覆盖研发编号、前置条件、重复购买、资源不足、费用由服务端决定、撤回与恢复、存读档、后建站台加成以及换乘队列的等候时间和载客上限。`python -B -m unittest test_games test_game_time -q` 通过 51 项。
+- `python -B tools/check_metro_research.py` 和追加 `--channel webkit` 的运行均通过。在 390×844、1024×768、1366×820 下检查效果预览、补给提示、暂停、连续研发、撤回、恢复和重新读档。沙盒按四个分类逐项解锁 20 项。
+- `tools/check_metro.py` 在 Chrome 和 WebKit 通过四种尺寸的地图、调度、施工与存档回归，另通过 WebKit iPad 兼容检查。`tools/check_metro_service.py` 的 Chrome 服务预警场景通过。`node --test tools/test_metro_direct.mjs tools/test_metro_sound.mjs` 通过 48 项。
+- `python -B tools/check_metro_business.py` 模拟 7,200 秒进入第 51 天，共 124 个街区、29 条线路，次日跨设备续玩通过。
+
 ## 2026-12-19 · 线路图例开关
 
 版本 `20261219-legend1`。独立预览库提供广州双线换乘和单线地图，自动化测试另用临时库。
