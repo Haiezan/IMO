@@ -183,13 +183,18 @@ def weight(q):
     return len(q["text"]) + sum(map(len, q["options"])) // 2
 
 
+def round_limit(settings):
+    return (8 if settings["mode"] == "rush" else 6) + (2 if settings.get("game") == "town" else 0)
+
+
 def deck(db, players, grades, settings):
     selected, rush = settings["subjects"], settings["mode"] == "rush"
     require(not rush or len(set(grades)) == 1, "抢答需要同一年级，不同年级可以轮流答题。")
     order = list(selected)
     random.shuffle(order)
-    n = 8 if rush else 6
-    needed = [order[i % len(order)] for i in range(n + 2)]
+    n = round_limit(settings)
+    playoffs = 0 if settings.get("game") == "town" else 2
+    needed = [order[i % len(order)] for i in range(n + playoffs)]
     used, result, prepared = set(), [], {}
     for grade in set(grades):
         for subject, topic in selected.items():

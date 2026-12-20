@@ -1,5 +1,13 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 20 日 · 知识夺旗赛「小镇大亨」
+
+家庭版 `/#flag-race` 版本 `20261220-town1`。[小镇大亨](games/flag-race.md#小镇大亨)支持 2–4 人同屏或联网。答对后掷骰前进，可以买地、建房、收过路费或触发奇遇。主机统一结算，房间和小镇币只保留到本局结束或服务重启，不改变学习积分、教材权限及数据库结构。
+
+在学习管家 V1.1 的正式站基础上更新 7 个文件，新增 `flag_town.py` 和 `dist/client/flag-race/town.js`。保留正式站首页及游戏加载脚本的专有内容，只更新夺旗赛资源版本。沿用已核验的 1–8 年级题库。浏览器验收使用临时家庭库，运行 `python -B tools/check_flag_race.py --town`，另加 `--channel webkit` 可在 WebKit 复测。
+
+发布目录 `/opt/mathatlas/releases/flag-town-20261220-01` 保存 `git-commit`、`git-files.json`、`manifest.json`、`site-change.diff`、原程序、候选程序和停服后的数据库、画室快照。进入该目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify`，复核程序、HTTPS、资源摘要、接口访问限制、题库、隔离库对战测试及主库完整性。确认仍运行本版后，将 `verify` 换成 `rollback` 可在空闲检查和重新备份后恢复 7 个原文件、移除 2 个新增文件，保留最新数据。
+
 ## 2026 年 12 月 20 日 · AI 私人学习管家 V1.1
 
 家庭版 `/#overview` 版本 `20261220-planner1` 支持按可用时间组题、换科、暂停和本机续练。家长原有任务、审核和奖励设置继续生效。[使用和测试说明](DAILY_LEARNING.md#ai-私人学习管家-v11)

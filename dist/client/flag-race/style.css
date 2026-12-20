@@ -68,11 +68,28 @@ body:has(.fr-game){overflow:hidden}
 .fr-flat{display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(3,1fr);gap:5%;height:100%;padding:12% 6%;background:linear-gradient(#a7dfee 5%,#91c658 35%,#4f9c69)}
 .fr-flat>div{border-radius:50%;background:#fff6ce;display:grid;align-content:center;justify-content:center;text-align:center;box-shadow:0 5px #936548}
 .fr-flat .fr-face{width:clamp(15px,1.9vw,28px);height:auto}
-.fr-games:not([hidden]){display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:0 0 16px}
+.fr-games:not([hidden]){display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:0 0 16px}
 #park .fr-games button{position:relative;background:#fffefb;justify-content:flex-start;padding:11px 16px;gap:14px;font-size:17px;text-align:left;border-radius:18px}
 #park .fr-games button span,#park .fr-paths small{display:grid;gap:1px}
 #park .fr-games button svg{width:45px;height:45px;flex:none}
 #park .fr-games button[aria-pressed=true]::after{content:"✓";position:absolute;top:9px;right:10px;background:var(--green);color:white;font-size:13px;border-radius:50%;width:20px;height:20px;line-height:20px;text-align:center}
+.fr-ledger,.fr-build,.fr-news{display:grid;gap:6px}
+.fr-ledger>div{display:flex;align-items:center;gap:10px;padding:9px 6px;border-bottom:1px solid var(--line)}
+.fr-ledger b{margin-left:auto;color:var(--green)}
+.fr-ledger small{display:block}
+.fr-build{max-height:196px;overflow:auto;background:#fdf3d6;padding:12px;border-radius:14px}
+#park .fr-game .fr-build button{font-size:14px;min-height:40px;padding:7px;background:#fffdf8;border-color:#e9cf8d}
+#park .fr-game .fr-news small{padding-left:9px;border-left:3px solid #d2e4da}
+#park .fr-game .fr-news small:first-child{color:#126650;border-color:#259269;font-weight:700}
+#park .fr-game[data-game=town] .fr-tag{top:6px;left:7px;font-size:12px;padding:4px 10px}
+#park .fr-game[data-game=town] .fr-status{bottom:6px;right:7px;font-size:12px;padding:4px 10px}
+.fr-flat.fr-town-flat{grid-template-rows:repeat(4,1fr);gap:2%;background:linear-gradient(#70d0e6,#87ca92);padding:10% 4%}
+.fr-town-flat>div{border:3px solid;border-radius:9px;box-shadow:0 3px #ab773f;position:relative}
+.fr-town-flat>strong{grid-column:2 / 4;grid-row:2 / 4;align-self:center;text-align:center;font-size:28px}
+.fr-town-flat>div span{display:flex;justify-content:center}
+.fr-game[data-game=town] .fr-person{padding:10px 6px;gap:5px}
+.fr-game[data-game=town] .fr-person .fr-face{width:32px}
+.fr-game[data-game=town] .fr-person small{font-variant-numeric:tabular-nums}
 .fr-game[data-game=storm] .fr-tag{color:#ab3035;letter-spacing:2px}
 .fr-game[data-game=storm] .fr-flat{background:linear-gradient(#a9b8e2,#45838b)}
 .fr-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
@@ -95,6 +112,11 @@ body:has(.fr-game){overflow:hidden}
 #park .fr-games button{padding:7px 10px;gap:9px}
 .fr-games:not([hidden]){margin-bottom:11px}
 }
+@media(min-width:791px) and (max-width:1050px){
+#park .fr-games button{font-size:15px;gap:5px;padding:7px 5px}
+#park .fr-games button svg{width:31px;height:31px}
+#park .fr-games button[aria-pressed=true]::after{width:15px;height:15px;line-height:15px;right:5px;top:4px}
+}
 @media(max-width:1030px){
 .fr-main{gap:13px;grid-template-columns:minmax(0,1.25fr) minmax(340px,1fr)}
 .fr-person{padding:8px 3px;flex-wrap:wrap;justify-content:center;gap:4px;text-align:center;font-size:14px}
@@ -105,6 +127,13 @@ body:has(.fr-game){overflow:hidden}
 }
 @media(max-width:790px){
 .fr-games:not([hidden]){grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}
+#park .fr-games button[data-val=town]{grid-column:span 2;order:-1;justify-content:center}
+#park .fr-games button[data-val=town] span{display:flex;align-items:center;gap:10px}
+#park .fr-game[data-game=town] :is(.fr-tag,.fr-status){font-size:10px;padding:2px 6px}
+.fr-game[data-game=town] .fr-person{padding:4px}
+#park .fr-game .fr-town-flat :is(b,small){font-size:10px}
+.fr-town-flat>div span{position:absolute;top:-5px;left:0;right:0}
+.fr-town-flat>strong{font-size:19px}
 #park .fr-games button{font-size:15px;padding:7px 4px;gap:6px;border-radius:13px}
 #park .fr-games button svg{width:32px;height:32px}
 #park .fr-games button[aria-pressed=true]::after{width:16px;height:16px;line-height:16px;top:5px;right:5px;font-size:11px}

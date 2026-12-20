@@ -1,6 +1,6 @@
 import * as T from "../speed-chase/three.module.min.js"
 
-const colors = [0xf86424,0x347af5,0x9e54df,0x009b87]
+export const colors = [0xf86424,0x347af5,0x9e54df,0x009b87]
 const trail = [[-3.9,4.9],[-1.43,4.65],[1.03,4.4],[3.43,3.96],[3.57,1.68],[1,.96],[-1.58,.7],[-3.72,-.65],[-1.26,-2.08],[1.24,-3.63]]
 const height=(x,z)=>.04-.33*z+.15*Math.cos(x*.72)
 const ground=(x,z)=>new T.Vector3(x,height(x,z),z)
@@ -11,7 +11,7 @@ function randomSource(){
   let n=21811
   return ()=>{n=Math.imul(n,1664525)+1013904223|0;return (n>>>0)/4294967296}
 }
-function group(parent,x=0,y=0,z=0){
+export function group(parent,x=0,y=0,z=0){
   const g=new T.Group()
   parent.add(g)
   g.position.set(x,y,z)
@@ -33,20 +33,8 @@ function label(n) {
   return tex
 }
 
-export function mountain(container,reduced,game){
-  const route=game==="grid"?gridRoute:trail
-  const points=route.map(([x,z])=>ground(x,z).add(new T.Vector3(0,.33,0)))
-  const gl=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:"low-power"})
-  gl.setPixelRatio(Math.min(devicePixelRatio,1.65))
-  container.append(gl.domElement)
-  const scene=new T.Scene(),cam=new T.OrthographicCamera(-8,8,7,-7,.1,100)
-  const rand=randomSource()
-  scene.background=new T.Color(0xabe3ef)
-  scene.add(new T.HemisphereLight(0xfff8ed,0xc1d4e4,1.82))
-  const sun=new T.DirectionalLight(0xfff2d4,2.04)
-  sun.position.set(-5,11,4)
-  scene.add(sun)
-  const land=group(scene), mats=new Map(), geo=new Map()
+export function modelKit(scene){
+  const mats=new Map(), geo=new Map()
   function shape(parent,kind,color,x,y,z,w,h=w,d=w){
     if(!geo.has(kind)){
       const geometry=kind==="ball"?new T.SphereGeometry(1,16,12):
@@ -70,6 +58,73 @@ export function mountain(container,reduced,game){
     m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),delta.normalize())
     return m
   }
+  // Batch repeated terrain pieces; moving characters remain articulated.
+  function batch(root){
+    root.updateMatrixWorld(true)
+    const groups=new Map()
+    root.traverse(m=>{
+      if(!m.isMesh||m.material.map)return
+      const key=m.geometry.uuid+m.material.uuid
+      if(!groups.has(key))groups.set(key,[])
+      groups.get(key).push(m)
+    })
+    for(const meshes of groups.values()){
+      if(meshes.length<2)continue
+      const first=meshes[0],inst=new T.InstancedMesh(first.geometry,first.material,meshes.length)
+      meshes.forEach((m,i)=>{inst.setMatrixAt(i,m.matrixWorld);m.removeFromParent()})
+      root.add(inst)
+    }
+  }
+  function fox(i){
+    const body=group(scene), fur=colors[i],ivory=0xfff4d8,ink=0x25222d
+    const head=group(body,0,.84,.055),limbs=[]
+    shape(body,"ball",fur,0,.43,0,.29,.38,.27)
+    shape(body,"ball",ivory,0,.39,.166,.211,.254,.145)
+    shape(body,"cyl",0xffc437,0,.586,0,.32,.13,.32)
+    const tail=group(body,.075,.21,-.13)
+    shape(tail,"ball",fur,.19,.24,-.22,.157,.18,.39).rotation.x=.82
+    shape(tail,"ball",ivory,.21,.47,-.44,.145,.14,.165)
+    shape(head,"ball",fur,0,.1,0,.454,.395,.394)
+    for(const side of [-1,1]){
+      const arm=group(body,side*.24,.526,0)
+      shape(arm,"ball",fur,side*.04,-.103,.01,.11,.203,.112)
+      shape(arm,"ball",ink,side*.04,-.245,.01,.087)
+      const leg=group(body,side*.145,.24,0)
+      shape(leg,"ball",ink,0,-.13,.051,.115,.122,.15)
+      limbs.push({arm,leg,side})
+      shape(head,"pine",fur,side*.292,.425,0,.179,.47,.162).rotation.z=-side*.29
+      shape(head,"pine",0xffb1a1,side*.306,.446,.083,.108,.29,.105).rotation.z=-side*.29
+      shape(head,"ball",ivory,side*.145,-.02,.283,.233,.149,.12)
+      shape(head,"ball",ink,side*.166,.13,.366,.054,.073,.05)
+      shape(head,"ball",0xffffff,side*.166-.01,.16,.407,.017)
+      shape(head,"ball",0xff9675,side*.276,.038,.374,.055,.025,.024)
+    }
+    shape(head,"ball",ink,0,.023,.412,.066,.046,.052)
+    const shadow=shape(scene,"ball",0x926336,0,0,0,.4,.019,.25)
+    const trophy=group(body,.49,.55,.25)
+    shape(trophy,"cyl",0x71432c,0,.58,0,.028,1.3,.028)
+    shape(trophy,"ball",0xffc52d,0,1.24,0,.07)
+    shape(trophy,"box",0xffb321,.315,1,0,.63,.36,.04)
+    shape(trophy,"box",0xfffae1,.25,1,.034,.16,.16,.03).rotation.z=.785
+    return {body,head,limbs,tail,shadow,trophy}
+  }
+  return {shape,beam,fox,batch,mats}
+}
+
+export function mountain(container,reduced,game){
+  const route=game==="grid"?gridRoute:trail
+  const points=route.map(([x,z])=>ground(x,z).add(new T.Vector3(0,.33,0)))
+  const gl=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:"low-power"})
+  gl.setPixelRatio(Math.min(devicePixelRatio,1.65))
+  container.append(gl.domElement)
+  const scene=new T.Scene(),cam=new T.OrthographicCamera(-8,8,7,-7,.1,100)
+  const rand=randomSource()
+  scene.background=new T.Color(0xabe3ef)
+  scene.add(new T.HemisphereLight(0xfff8ed,0xc1d4e4,1.82))
+  const sun=new T.DirectionalLight(0xfff2d4,2.04)
+  sun.position.set(-5,11,4)
+  scene.add(sun)
+  const land=group(scene),{shape,beam,fox,batch,mats}=modelKit(scene)
   function terrain(){
     // Hand-shaped banks leave a real gap under the wooden footbridge.
     const plane=new T.PlaneGeometry(22,17,64,60)
@@ -171,23 +226,6 @@ export function mountain(container,reduced,game){
     disk.position.set(0,.132,.49)
     tile.add(disk)
   })
-  // Batch repeated terrain pieces; moving characters remain articulated.
-  function batch(root){
-    root.updateMatrixWorld(true)
-    const groups=new Map()
-    root.traverse(m=>{
-      if(!m.isMesh||m.material.map)return
-      const key=m.geometry.uuid+m.material.uuid
-      if(!groups.has(key))groups.set(key,[])
-      groups.get(key).push(m)
-    })
-    for(const meshes of groups.values()){
-      if(meshes.length<2)continue
-      const first=meshes[0],inst=new T.InstancedMesh(first.geometry,first.material,meshes.length)
-      meshes.forEach((m,i)=>{inst.setMatrixAt(i,m.matrixWorld);m.removeFromParent()})
-      root.add(inst)
-    }
-  }
   batch(land)
   const flag=group(scene,1.38,points[9].y,-4.12)
   shape(flag,"cyl",0x804832,0,.93,0,.04,1.92,.04)
@@ -271,39 +309,6 @@ export function mountain(container,reduced,game){
         stones.forEach((s,i)=>{s.visible=i<n;s.position.x=(i-(n-1)/2)*.33})
       }
     })
-  }
-  function fox(i){
-    const body=group(scene), fur=colors[i],ivory=0xfff4d8,ink=0x25222d
-    const head=group(body,0,.84,.055),limbs=[]
-    shape(body,"ball",fur,0,.43,0,.29,.38,.27)
-    shape(body,"ball",ivory,0,.39,.166,.211,.254,.145)
-    shape(body,"cyl",0xffc437,0,.586,0,.32,.13,.32)
-    const tail=group(body,.075,.21,-.13)
-    shape(tail,"ball",fur,.19,.24,-.22,.157,.18,.39).rotation.x=.82
-    shape(tail,"ball",ivory,.21,.47,-.44,.145,.14,.165)
-    shape(head,"ball",fur,0,.1,0,.454,.395,.394)
-    for(const side of [-1,1]){
-      const arm=group(body,side*.24,.526,0)
-      shape(arm,"ball",fur,side*.04,-.103,.01,.11,.203,.112)
-      shape(arm,"ball",ink,side*.04,-.245,.01,.087)
-      const leg=group(body,side*.145,.24,0)
-      shape(leg,"ball",ink,0,-.13,.051,.115,.122,.15)
-      limbs.push({arm,leg,side})
-      shape(head,"pine",fur,side*.292,.425,0,.179,.47,.162).rotation.z=-side*.29
-      shape(head,"pine",0xffb1a1,side*.306,.446,.083,.108,.29,.105).rotation.z=-side*.29
-      shape(head,"ball",ivory,side*.145,-.02,.283,.233,.149,.12)
-      shape(head,"ball",ink,side*.166,.13,.366,.054,.073,.05)
-      shape(head,"ball",0xffffff,side*.166-.01,.16,.407,.017)
-      shape(head,"ball",0xff9675,side*.276,.038,.374,.055,.025,.024)
-    }
-    shape(head,"ball",ink,0,.023,.412,.066,.046,.052)
-    const shadow=shape(scene,"ball",0x926336,0,0,0,.4,.019,.25)
-    const trophy=group(body,.49,.55,.25)
-    shape(trophy,"cyl",0x71432c,0,.58,0,.028,1.3,.028)
-    shape(trophy,"ball",0xffc52d,0,1.24,0,.07)
-    shape(trophy,"box",0xffb321,.315,1,0,.63,.36,.04)
-    shape(trophy,"box",0xfffae1,.25,1,.034,.16,.16,.03).rotation.z=.785
-    return {body,head,limbs,tail,shadow,trophy}
   }
   const models=colors.map((_,i)=>fox(i))
   const confetti=Array.from({length:48},(_,i)=>{

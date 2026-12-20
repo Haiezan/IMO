@@ -408,6 +408,152 @@ class FlagRace(unittest.TestCase):
             self.send(1,"leave")
             self.send(0,"leave")
 
+    def town_throw(self, seat, die):
+        with patch("flag_town.secrets.randbelow",return_value=die-1):
+            s = self.send(seat, "roll", die=7)
+        self.assertEqual((s["phase"],s["town"]["die"]),("moving",die))
+        return self.after(4,seat)
+
+    def test_town_local_economy_and_replay(self):
+        s = self.send(0, "local", game="town")
+        self.assertEqual(s["limit"], 8)
+        self.assertEqual(len(self.room.deck), 8)
+        self.after(3)
+        self.send(0, "open")
+        self.assertEqual(self.answer(0)["players"][0]["cash"],550)
+        s = self.town_throw(0, 1)
+        token = s["token"]
+        s = self.send(0,"buy",cell=7,price=0)
+        self.assertEqual(s["players"][0]["cash"],430)
+        self.assertNotIn("尚未出售",s["town"]["message"])
+        self.assertEqual(s["town"]["tiles"][1]["owner"],0)
+        self.assertIsNone(s["town"]["tiles"][7]["owner"])
+        self.send(0,"buy",token=token)
+        for invalid in (True,-1,0,99,2):
+            with self.assertRaises(Rule):
+                self.send(0,"build",cell=invalid)
+        s = self.send(0,"build",cell=1)
+        self.assertEqual(s["town"]["tiles"][1]["rent"],90)
+        self.assertEqual(s["players"][0]["worth"],570)
+        with self.assertRaises(Rule):
+            self.send(0,"build",cell=1)
+        self.send(0,"finish")
+        self.send(0,"open")
+        self.answer(0)
+        s = self.town_throw(0,1)
+        self.assertEqual([p["cash"] for p in s["players"]],[420,460])
+        with self.assertRaises(Rule):
+            self.send(0,"buy")
+        self.send(0,"finish")
+        for _ in range(14):
+            self.send(0,"open")
+            self.assertEqual(self.answer(0,False)["phase"],"miss")
+            with self.assertRaises(Rule):
+                self.send(0,"roll")
+            s = self.send(0,"finish")
+        self.assertEqual(s["winners"],[0])
+        self.assertEqual(s["phase"],"done")
+        s = self.send(0,"again")
+        self.assertTrue(all(p["worth"]==p["cash"]==500 for p in s["players"]))
+        self.assertTrue(all(lot["owner"] is None for lot in s["town"]["tiles"]))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM progress").fetchone()[0],0)
+
+    def test_town_lap_and_surprises(self):
+        self.send(0,"local",game="town")
+        t = self.room.town
+        player = self.room.players[0]
+        t.origin,t.die = 10,5
+        with patch("flag_town.secrets.randbelow",return_value=0):
+            t.land(0)
+        self.assertTrue(player["passCard"])
+        self.assertEqual((player["pos"], player["cash"]),(3,620))
+        self.room.players[1]["pos"] = 4
+        t.buy(1)
+        t.reset_move()
+        t.origin,t.die = 3,1
+        t.land(0)
+        self.assertFalse(player["passCard"])
+        self.assertEqual(player["cash"],620)
+        player["cash"] = 2
+        t.land(0)
+        self.assertEqual(player["cash"],0)
+        self.assertEqual(self.room.players[1]["cash"],322)
+        for event in range(6):
+            with patch("flag_town.secrets.randbelow",return_value=event):
+                title, message = t.surprise(player)
+            self.assertTrue(title and message)
+            self.assertGreaterEqual(player["cash"],0)
+
+    def test_town_network_reconnect_and_leave(self):
+        self.start(ids=(0,1,4),game="town")
+        self.send(0,"open")
+        self.answer(0)
+        with self.assertRaises(Rule):
+            self.send(4,"roll")
+        s = self.send(0,"roll")
+        self.assertEqual(self.send(0,"resume")["town"], s["town"])
+        self.assertEqual(self.send(4,"poll")["town"]["die"],s["town"]["die"])
+        self.after(4)
+        self.send(0,"leave")
+        self.assertEqual(self.send(1,"poll")["turn"],1)
+        self.assertEqual(self.send(1,"poll")["phase"],"choose")
+
+    def test_town_last_to_answer_disconnect(self):
+        self.start(ids=(0,1,2),game="town")
+        for i in (0,1):
+            self.send(i,"open")
+            self.answer(i,False)
+            self.send(i,"finish")
+        self.send(2,"leave")
+        s = self.send(0,"poll")
+        self.assertEqual((s["phase"],s["round"],s["turn"]),("choose",2,1))
+
+    def test_town_rush_buzz_priority_and_ownership(self):
+        s = self.start("rush",ids=(0,1,2),game="town")
+        self.assertEqual(s["limit"],10)
+        for i in (0,1,2):
+            self.send(i,"loaded")
+        self.after(3.2)
+        self.send(1,"buzz")
+        self.after(.2)
+        for i in (0,1,2):
+            self.answer(i, i!=2)
+        for i in (0,1,2):
+            s=self.send(i,"next")
+        self.assertEqual([p["cash"] for p in s["players"]],[550,580,500])
+        self.assertEqual((s["turn"],s["phase"]),(1,"roll"))
+        self.town_throw(1,2)
+        for cmd in ("buy","build","finish"):
+            with self.assertRaises(Rule):
+                self.send(0,cmd,cell=2)
+        self.send(1,"buy")
+        self.send(1,"build",cell=2)
+        self.send(1,"leave")
+        s = self.send(0,"poll")
+        self.assertIsNone(s["town"]["tiles"][2]["owner"])
+        self.assertEqual((s["phase"],s["turn"]),("roll",0))
+        self.town_throw(0,2)
+        self.assertEqual(self.send(0,"finish")["phase"],"sync")
+
+    def test_town_timeouts_and_correct_only(self):
+        self.send(0,"local",mode="rush",game="town")
+        self.after(3)
+        self.after(4)
+        self.send(0,"skip")
+        self.send(0,"open")
+        self.answer(0,False)
+        self.send(0,"open")
+        self.answer(0)
+        s = self.send(0,"next")
+        self.assertEqual(s["turn"],1)
+        self.assertEqual(self.after(26)["phase"],"moving")
+        s = self.after(4)
+        self.assertEqual(s["phase"],"land")
+        self.assertIn(s["players"][1]["pos"],range(1,7))
+        s = self.after(36)
+        self.assertEqual((s["round"],s["phase"]),(2,"read"))
+        self.assertTrue(all(t["owner"] is None for t in s["town"]["tiles"]))
+
     def test_all_incorrect_no_champion(self):
         self.send(0,"local")
         self.after(3)

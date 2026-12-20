@@ -76,6 +76,144 @@ def check(browser, url, tokens, args):
     click(a,"view")
     expect(a.locator(".fr-flat")).to_be_visible()
     click(a,"view")
+    if args.town:
+        from unittest.mock import patch
+        def roll(n, clients, p):
+            phase(p,"roll")
+            with patch("flag_town.secrets.randbelow",return_value=n-1):
+                click(p,"roll")
+                phase(p,"moving")
+                for client in clients:
+                    phase(client,"moving")
+            if n==1:
+                p.wait_for_timeout(450)
+                snap(p,"dice")
+            if n==3:
+                with patch("flag_town.secrets.randbelow",return_value=1):
+                    phase(p,"land")
+            for client in clients:
+                phase(client,"land")
+                expect(client.locator(".fr-panel h2")).to_contain_text(f"掷出 {n} 点")
+        click(a,"game","town")
+        click(a,"view")
+        expect(a.locator(".fr-town-flat")).to_be_visible()
+        click(a,"view")
+        snap(a,"town-setup")
+        click(a,"local")
+        for k in range(8):
+            for seat in (k%2,1-k%2):
+                phase(a,"choose")
+                assert room().turn==seat
+                click(a,"open")
+                play(a,seat==0 and k<2 or k==0)
+                if k==0:
+                    roll(1,[a],a)
+                    if seat==0:
+                        click(a,"buy")
+                        click(a,"build",1)
+                        expect(a.locator(".fr-news")).to_contain_text("建到 1 层")
+                        a.wait_for_timeout(700)
+                        snap(a,"house")
+                    else:
+                        expect(a.locator(".fr-panel")).to_contain_text("支付过路费")
+                        snap(a,"rent")
+                elif seat==0 and k==1:
+                    roll(2,[a],a)
+                    click(a,"build",1)
+                    expect(a.locator(".fr-news")).to_contain_text("建到 2 层")
+                    snap(a,"event")
+                else:
+                    phase(a,"miss")
+                    expect(button(a,"roll")).to_have_count(0)
+                click(a,"finish")
+        phase(a,"done")
+        expect(a.locator(".fr-ledger>div")).to_have_count(2)
+        expect(a.locator(".fr-panel h2")).to_contain_text("小橘")
+        snap(a,"town-winner")
+        click(a,"leave")
+        phase(a,"setup")
+        print("Local town: walk, buy, build twice, pay rent, event, misses and results OK",flush=True)
+        click(a,"size",4)
+        click(a,"mode","rush")
+        click(a,"local")
+        phase(a,"buzz",18000)
+        click(a,"buzz",1)
+        for _ in range(4):
+            phase(a,"pass")
+            click(a,"open")
+            play(a,room().turn in (0,1))
+        phase(a,"review")
+        click(a,"next")
+        phase(a,"roll")
+        assert room().turn==1
+        roll(1,[a],a)
+        click(a,"buy")
+        expect(button(a,"build",1)).to_be_visible()
+        click(a,"finish")
+        phase(a,"roll")
+        assert room().turn==0
+        roll(1,[a],a)
+        expect(a.locator(".fr-panel")).to_contain_text("支付过路费")
+        click(a,"back")
+        click(a,"leave")
+        phase(a,"setup")
+        print("Local four-player rush: priority, successive rolls and rent OK",flush=True)
+        for rush in (False,True):
+            click(a,"mode","rush" if rush else "turn")
+            click(a,"preset","create")
+            click(a,"create")
+            phase(a,"waiting")
+            expect(a.locator(".fr-game")).to_have_attribute("data-game","town")
+            click(b,"preset","join")
+            b.locator(".fr-code").fill(a.locator(".fr-invite b").inner_text())
+            click(b,"join")
+            phase(b,"waiting")
+            expect(a.locator(".fr-person")).to_have_count(2)
+            for p in pages:
+                click(p,"ready")
+            click(a,"start")
+            if rush:
+                phase(b,"buzz",18000)
+                click(b,"buzz")
+                for p in pages:
+                    play(p)
+                for p in pages:
+                    phase(p,"review")
+                    click(p,"next")
+                leader,other=b,a
+            else:
+                phase(a,"choose")
+                click(a,"open")
+                play(a)
+                leader,other=a,b
+            phase(other,"roll")
+            expect(button(other,"roll")).to_have_count(0)
+            roll(1,pages,leader)
+            click(leader,"buy")
+            expect(button(leader,"build",1)).to_be_visible()
+            leader.reload()
+            phase(leader,"land")
+            click(leader,"build",1)
+            expect(other.locator(".fr-news")).to_contain_text("建到 1 层")
+            snap(b,"town-phone")
+            click(leader,"finish")
+            if not rush:
+                phase(other,"choose")
+                click(other,"open")
+                play(other)
+            roll(3,pages,other)
+            expect(other.locator(".fr-panel")).to_contain_text("灯会义卖")
+            click(other,"finish")
+            phase(other,"read" if rush else "choose")
+            click(other,"back")
+            click(other,"leave")
+            phase(leader,"closed")
+            click(leader,"leave")
+            phase(leader,"setup")
+            phase(other,"setup")
+            print("Online town","rush" if rush else "turn","synchronized dice, resume, buildings and events OK",flush=True)
+        assert not errors,errors
+        return
     if args.variants:
         for game in ("treasure","grid","storm"):
             click(a,"game",game)
@@ -255,6 +393,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--channel",choices=("chrome","webkit"),default="chrome")
     parser.add_argument("--output",type=Path)
+    parser.add_argument("--town", action="store_true", help="Town dice, events, property and online turns")
     parser.add_argument("--variants",choices=("standard","reverse"),help="New games in local turn + online rush, or the reverse")
     args=parser.parse_args()
     with tempfile.TemporaryDirectory() as folder, lan.lan_tls.FamilyServer(("127.0.0.1",0), Quiet) as server:

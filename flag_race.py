@@ -5,6 +5,7 @@ import threading
 import time
 
 import flag_questions as questions
+import flag_town
 import game_time
 from park_rules import Rule, require
 
@@ -19,7 +20,7 @@ LINES = ((1,2,3), (4,5,6), (7,8,9), (1,4,7), (2,5,8), (3,6,9), (1,5,9), (3,5,7))
 def settings(data):
     mode, subjects = data.get("mode"), data.get("subjects")
     game = data.get("game", "summit")
-    require(game in ("summit", "treasure", "grid", "storm"), "请选择有效的玩法。")
+    require(game in ("summit", "treasure", "grid", "storm", "town"), "请选择有效的玩法。")
     level, pace = data.get("difficulty", "normal"), data.get("pace", 20)
     require(mode in ("turn", "rush") and level in ("easy", "normal", "hard"), "请选择赛制和难度。")
     require(type(pace) is int and pace in (20, 35), "请选择答题时间。")
@@ -38,7 +39,7 @@ class Race:
         self.created = now
         self.rush = config["mode"] == "rush"
         self.game = config["game"]
-        self.limit = 8 if self.rush else 6
+        self.limit = questions.round_limit(config)
         self.first = 0
         self.wait()
 
@@ -84,10 +85,14 @@ class Race:
             else:
                 self.playing = [i for i in self.playing if i != seat]
                 self.queue = [i for i in self.queue if i != seat]
+                if self.game == "town":
+                    self.town.release(seat)
                 if self.game == "grid":
                     self.flags = [None if i == seat else i for i in self.flags]
                 if self.extra and len(self.playing) <= 1:
                     self.close("加赛选手离场，本局中止。")
+                elif self.stage in flag_town.STAGES and seat == self.current:
+                    self.town_continue(now)
                 elif self.stage == "claim" and seat == self.current:
                     self.next_claim(now)
                 elif self.stage in ("choose", "answer", "pass"):
@@ -108,6 +113,8 @@ class Race:
                              history=[]) for i in range(len(grades))]
         self.flags, self.line = [None] * 9, []
         self.hearts = 3
+        if self.game == "town":
+            self.town = flag_town.Town(self.players)
         if self.game == "treasure":
             self.chests = [0] + random.sample([1, 1, 2, 2, 2, 3, 3, 4], 8) + [4]
         self.playing = list(range(len(grades)))
@@ -157,25 +164,32 @@ class Race:
 
     def continue_turn(self, now):
         if not self.queue:
-            self.settle(now)
+            if self.game == "town" and not self.rush:
+                self.town_continue(now)
+            else:
+                self.settle(now)
         elif not self.simultaneous and self.turn != self.queue[0]:
             self.handoff(now)
 
     @property
     def turn(self):
-        if self.stage == "claim":
+        if self.stage == "claim" or self.stage in flag_town.STAGES:
             return self.current
         return self.current if self.stage in ("answer", "choose", "pass") and not self.simultaneous else None
 
     def submit(self, seat, choice, now):
         self.answers[seat] = choice
+        if self.game == "town" and not self.rush:
+            self.settle(now)
+            return
         self.queue.remove(seat)
         self.continue_turn(now)
 
     def settle(self, now):
         self.report = []
         opened = set()
-        for seat in self.playing:
+        one = self.game == "town" and not self.rush
+        for seat in ([self.current] if one else self.playing):
             player, q = self.players[seat], self.question(seat)
             chosen = self.answers.get(seat)
             answer = q["options"][chosen] if chosen is not None else ""
@@ -198,8 +212,13 @@ class Race:
             if self.game == "treasure" and not self.extra:
                 row["gems"] = self.chests[player["pos"]] + int(row["buzz"]) if ok else 0
                 player["gems"] += row["gems"]
+            if self.game == "town":
+                row["income"] = self.town.reward(seat, row["buzz"]) if ok else 0
             self.report.append(row)
             player["history"].append(row)
+        if one:
+            self.phase("roll" if self.report[0]["ok"] else "miss", now, 25 if self.local else 12)
+            return
         # Everyone reaching a chest in this round gets its full contents.
         for cell in opened:
             self.chests[cell] = 0
@@ -238,13 +257,53 @@ class Race:
                 return
         self.next_claim(now)
 
+    def town_continue(self, now):
+        self.town.reset_move()
+        if self.queue:
+            if self.rush:
+                self.current = self.queue[0]
+                self.phase("roll", now, 25 if self.local else 12)
+            else:
+                self.handoff(now)
+        elif self.round < self.limit:
+            self.round += 1
+            self.begin(now)
+        else:
+            ranking = {i: (self.town.worth(i), self.players[i]["hits"]) for i in self.playing}
+            best = max(ranking.values())
+            if any(score[1] for score in ranking.values()):
+                self.winners = [i for i, score in ranking.items() if score == best]
+                self.reason = f"最高总资产 {best[0]} 币，同资产比答对数。"
+            else:
+                self.reason = "本局还没人答对，再试一次吧！"
+            self.phase("done")
+
+    def town_action(self, cmd, now, cell=None):
+        if self.stage == "roll" and cmd == "roll":
+            self.phase("moving", now, self.town.roll(self.current))
+        elif self.stage == "land" and cmd in ("buy", "build"):
+            if cmd == "buy":
+                self.town.buy(self.current)
+            else:
+                self.town.build(self.current, cell)
+            # Reject delayed duplicate purchases without extending the turn.
+            self.token = secrets.token_hex(8)
+        elif self.stage in ("land", "miss") and cmd == "finish":
+            self.queue.pop(0)
+            self.town_continue(now)
+        else:
+            raise Rule("本轮操作已经结束。")
+
     def advance(self, now):
-        if not self.extra and self.game == "grid":
+        if not self.extra and self.game in ("grid","town"):
             shift = (self.first + self.round - 1) % len(self.playing)
             order = self.playing[shift:] + self.playing[:shift]
             right = {r["seat"] for r in self.report if r["ok"]}
             self.queue = sorted((i for i in order if i in right), key=lambda i: i not in self.buzz)
-            self.next_claim(now)
+            if self.game == "town":
+                self.town_continue(now)
+            else:
+                self.next_claim(now)
         else:
             self.rank(now)
 
@@ -317,6 +376,11 @@ class Race:
             self.after_buzz(now)
         elif self.stage == "choose":
             self.open_card(now)
+        elif self.stage == "moving":
+            self.town.land(self.current)
+            self.phase("land", now, 35 if self.local else 22)
+        elif self.stage in ("roll", "land", "miss"):
+            self.town_action("roll" if self.stage == "roll" else "finish", now)
         elif self.stage == "claim":
             self.claim(random.choice([i for i,v in enumerate(self.flags,1) if v is None]), now)
         elif self.stage in ("answer", "pass"):
@@ -337,7 +401,10 @@ class Race:
     def action(self, uid, d, now):
         cmd = d["cmd"]
         seat = self.members[uid]["seat"]
-        if cmd == "loaded" and self.stage == "sync":
+        if self.stage in flag_town.STAGES:
+            require(self.local or seat == self.current, "还没轮到你经营。")
+            self.town_action(cmd, now, d.get("cell"))
+        elif cmd == "loaded" and self.stage == "sync":
             self.loaded.add(seat)
         elif cmd == "claim" and self.stage == "claim":
             require(self.local or seat == self.turn, "请等待轮到自己落旗。")
@@ -389,7 +456,11 @@ class Race:
                                for k, m in self.members.items()]
             return data
         data["players"] = [{k: v for k, v in p.items() if k != "history"} for p in self.players]
-        if self.game == "grid":
+        if self.game == "town" and self.players:
+            data["town"] = self.town.view()
+            for i, p in enumerate(data["players"]):
+                p["worth"] = self.town.worth(i)
+        elif self.game == "grid":
             data.update(flags=list(self.flags), line=self.line)
         elif self.game == "treasure" and self.players:
             data["chests"] = list(self.chests)
@@ -403,7 +474,7 @@ class Race:
         data.update(turn=self.turn, playing=self.playing, buzz=sorted(self.buzz),
                     boosted=sorted(self.boost), answered=sorted(self.answers),
                     loaded=me in self.loaded, confirmed=me in self.confirmed)
-        if self.stage == "review":
+        if self.stage in ("review", "miss", "roll"):
             data["report"] = [dict(r, choice=r["choice"] if self.local or r["seat"] == me else None)
                               for r in self.report]
         elif self.stage in ("choose", "pass", "read", "buzz", "answer"):
@@ -431,7 +502,7 @@ def command(db, uid, grade, d, allowed):
     cmd, client = d.get("cmd"), d.get("tab")
     require(isinstance(client, str) and 1 <= len(client) <= 80, "请重新进入夺旗赛。")
     if cmd == "catalog":
-        return dict(topics=questions.catalog(db, uid, grade), clock=game_time.status(db, uid))
+        return dict(topics=questions.catalog(db, uid, grade), clock=game_time.status(db, uid), townBoard=flag_town.board())
     path = db.execute("PRAGMA database_list").fetchone()[2]
     with LOCK:
         now = time.monotonic()
