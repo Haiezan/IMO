@@ -1,3 +1,4 @@
+import { receiveContacts } from './pack.js?v=20261220-radar1'
 import { mix, clamp, STEP, mountains } from './course.js'
 import { athlete } from './physics.js?v=20261219-vs1'
 import { btn, panel, select, icon } from './panels.js?v=20261219-vs1'
@@ -17,7 +18,7 @@ export function lobby(levels, level) {
       '<div class="sk-code-entry"><input aria-label="房间号" placeholder="输入六位房间号" maxlength="6" inputmode="numeric" autocomplete="off">' +
       btn('join', '加入房间', 'active') +
       '</div>' +
-      '<p>友谊赛按冲线用时排名，计入游戏时长，不发放积分或改写个人纪录。</p>' +
+      '<p>前车可挡线，侧碰会弹开。点小地图切换全程。友谊赛按冲线用时排名，计入游戏时长，不发放积分或改写个人纪录。</p>' +
       btn('offline', '单机挑战 · 人机 / 轮流滑行'),
     'home',
     'sk-network',
@@ -140,7 +141,8 @@ export function advanceBots(run, seconds) {
   }
 }
 
-export function receiveField(run, r, now, latency = 0) {
+export function receiveField(run, r, now, latency = 0, active = true) {
+  receiveContacts(run, r, active)
   for (const o of run.peers) {
     const p = r.players.find((p) => p.seat === o.seat)
     o.out = p.out
@@ -156,6 +158,7 @@ export function receiveField(run, r, now, latency = 0) {
 export function interpolatePeers(run, now) {
   for (const p of run.peers) {
     if (!p.target) continue
+    p.stale = p.age + (now - p.stamp) / 1000 > 0.55
     const b = p.target,
       a = p.source
     const f = b[0] < a[0] - 5 ? 1 : clamp((now - p.stamp) / 145, 0, 1)
@@ -199,6 +202,7 @@ export function standings(run, r) {
   return [
     ...r.players.map((p) => ({
       ...p,
+      x: p.seat === r.me ? run.p.x : run.peers.find((o) => o.seat === p.seat).x,
       s:
         p.out || p.finish
           ? p.frame?.[0] || 0

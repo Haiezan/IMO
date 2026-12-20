@@ -1,6 +1,7 @@
 import { clamp, STEP, landmarks, pickups } from './course.js'
 import { athlete, reset, speed, step } from './physics.js?v=20261219-vs1'
 import { solid, strike } from './collision.js?v=20261219-vs1'
+import { raceTraffic } from './pack.js?v=20261220-radar1'
 import { Duel } from './duel.js'
 const silent = () => {}
 const { min, max, abs, round, sin } = Math
@@ -70,6 +71,7 @@ export class Run {
     }
     this.combo = this.chain = this.penalty = this.bonus = this.last = this.until = 0
     this.split = []
+    this.contacts = new WeakMap()
     this.seen = new Map()
     this.trace = []
     this.front = -92
@@ -95,7 +97,7 @@ export class Run {
     const p = this.p,
       a = this.stats
     this.sound(type, data)
-    const name = { pine: '雪松', rock: '岩石', boulder: '滚石', rope: '防护网' }[data?.type]
+    const name = { pine: '雪松', rock: '岩石', boulder: '滚石', rope: '防护网', racer: '选手' }[data?.type]
     if (type === 'jump') a.jumps++
     if (type === 'hit') {
       this.message(name ? '撞到' + name + ' · 稳住！' : '调整重心，再出发', p.fallLength)
@@ -219,6 +221,7 @@ export class Run {
     if (this.done) return
     const { p, c, stats: a } = this
     Object.assign(this.old, p)
+    if (c.mode === 'race') raceTraffic(this)
     step(c, p, k, this.assist, this.event)
     if (!this.peers) this.advanceField(this.rivals)
     this.duel?.tick(this, this.rivals[this.duel.opponent])

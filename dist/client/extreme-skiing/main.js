@@ -1,8 +1,9 @@
-import * as net from './online.js'
+import { radarHUD, updateRadar } from './radar.js?v=20261220-radar1'
+import * as net from './online.js?v=20261220-radar1'
 import { Course, modes, mountains, weathers, times, clamp } from './course.js'
 import { Clock, speed } from './physics.js?v=20261219-vs1'
 import { fallPose } from './fall.js'
-import { Run } from './run.js?v=20261219-net1'
+import { Run } from './run.js?v=20261220-radar1'
 import { view, traceAt } from './view.js?v=20261219-net1'
 import { keys, controls, audio } from './controls.js?v=20261219-hit1'
 import * as ui from './panels.js?v=20261219-vs1'
@@ -206,7 +207,7 @@ window.mountSki = (box, host) => {
     }
     if (!run) return
     const now = performance.now()
-    net.receiveField(run, room, now, latency)
+    net.receiveField(run, room, now, latency, isLive() && !me.paused)
     if (!startAt) {
       startAt = now - (room.clockTime + latency) * 1000
       countdown = Math.max(0, -roomElapsed())
@@ -409,7 +410,8 @@ window.mountSki = (box, host) => {
     show(
       countdown > 0 ? 'count' : 'play',
       `<div class="sk-hud">
-   <div class="sk-race"><b>${room ? '联网 · ' + room.code : run.duel ? '对战 · 第 ' + Math.min(3, run.duel.times.length + 1) + ' 段' : modes[mode] + '　·　' + levels[level].name}</b><div id="sk-mission"></div><small id="sk-limit"></small><progress max="1"></progress></div>
+   <div class="sk-race"><b>${room ? '联网 · ' + room.code : run.duel ? '对战 · 第 ' + Math.min(3, run.duel.times.length + 1) + ' 段' : modes[mode] + '　·　' + levels[level].name}</b><div id="sk-mission"></div><small id="sk-limit"></small><progress max="1"></progress>${run.c.mode === 'race' ? '<section class="sk-order" aria-label="实时排名"></section>' : ''}</div>
+   ${run.c.mode === 'race' ? radarHUD : ''}
    <div class="sk-time"></div><div class="sk-tools"><b></b>${tilt ? btn('quickTilt', '校准') : ''}${btn('camera', icon('camera'))}${btn('pause', icon('pause'))}</div>
    <div class="sk-flash"></div><div class="sk-speed"></div><div class="sk-energy"></div>
    ${touch}</div>`,
@@ -421,6 +423,7 @@ window.mountSki = (box, host) => {
       a = run.stats,
       c = run.c,
       left = Math.ceil(c.end - p.s)
+    updateRadar(get, run, room)
     const rank = run.rank
     const status = {
       race:
@@ -526,12 +529,26 @@ window.mountSki = (box, host) => {
       recent = hit && p.elapsed - hit.time < (hit.kind === 'hit' ? p.fallLength + 0.23 : 0.76)
     const banner = get('.sk-flash')
     if (recent && countdown <= 0 && !c.quiz) {
-      const name = { rock: '岩石', pine: '雪松', boulder: '滚石', gate: '旗杆', rope: '防护网' }[hit.type]
+      const name = {
+        rock: '岩石',
+        pine: '雪松',
+        boulder: '滚石',
+        gate: '旗杆',
+        rope: '防护网',
+        racer: '选手',
+      }[hit.type]
       feedback = {
         hit: p.fall
           ? '撞到' + name + ' · ' + (fallPose(p).phase === '起身' ? '重新站稳' : '稳住！')
           : '重新出发！',
-        graze: hit.type === 'rope' ? '防护网 · 回到雪道' : '擦过' + name + ' · 稳住了',
+        graze:
+          hit.type === 'racer'
+            ? { rear: '前方被挡 · 从侧面超越', side: '侧向擦碰 · 稳住！', front: '后方碰撞 · 保持路线' }[
+                hit.role
+              ]
+            : hit.type === 'rope'
+              ? '防护网 · 回到雪道'
+              : '擦过' + name + ' · 稳住了',
         shield: '气泡挡住了' + name,
         pole: run.notice,
       }[hit.kind]
@@ -692,6 +709,10 @@ window.mountSki = (box, host) => {
       v = Number(param)
     try {
       switch (name) {
+        case 'radar':
+          run.fullMap = !run.fullMap
+          updateRadar(get, run, room)
+          break
         case 'home':
           options.board = !!profile.settings.board
           home()

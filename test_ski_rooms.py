@@ -58,6 +58,70 @@ class SkiRooms(unittest.TestCase):
         self.assertEqual(self.send(0, "loaded")["clockTime"], -4)
         self.now.return_value += 4
 
+    def test_swept_contact_shared_once_and_rearmed_after_separation(self):
+        self.launch()
+        self.now.return_value += 2
+
+        def pair(x):
+            self.now.return_value += 0.2
+            for i in range(2):
+                f = frame(30)
+                f[1] = x if i else -x
+                f[13] = 10 if not i else -10
+                result = self.send(i, "sync", frame=f)
+            return result["contacts"]
+
+        self.assertFalse(pair(1.5))
+        hits = pair(-1.5)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits, self.send(0, "poll")["contacts"])
+        e = hits[0]
+        self.assertEqual(e["power"], 1)
+        self.assertIsNone(e["rear"])
+        self.assertEqual(e["side"], 1 if e["a"] == 1 else -1)
+        self.assertEqual(pair(0), hits)
+        for _ in range(6):
+            self.assertLessEqual(len(pair(0)), 1)
+        self.assertFalse(pair(0))
+        pair(1.5)
+        self.assertGreater(pair(0)[0]["id"], e["id"])
+
+    def test_block_and_exclusions(self):
+        self.launch()
+        self.now.return_value += 2
+        for i in range(2):
+            self.send(i, "sync", frame=frame(20 + 3 * i))
+        self.now.return_value += 0.2
+        self.send(0, "sync", frame=frame(24))
+        hit = self.send(1, "sync", frame=frame(25))["contacts"][0]
+        self.assertEqual(hit["rear"], 0)
+        self.assertEqual({hit["a"], hit["b"]}, {0, 1})
+
+    def test_air_pause_recovery_and_stale_positions_cannot_block(self):
+        self.launch()
+        self.now.return_value += 2
+        for i in range(5):
+            self.now.return_value += 0.2
+            f = frame(20)
+            f[2] = 2
+            self.send(0, "sync", frame=f)
+            self.assertFalse(self.send(1, "sync", frame=frame(20))["contacts"])
+        self.send(0, "sync", paused=True)
+        self.now.return_value += 0.2
+        self.send(1, "sync", frame=frame(20))
+        self.assertFalse(self.send(0, "sync", frame=frame(20))["contacts"])
+        self.now.return_value += 0.2
+        self.send(1, "sync", frame=frame(20))
+        self.assertFalse(self.send(0, "sync", frame=frame(0))["contacts"])
+        self.now.return_value += 1
+        self.send(1, "sync", frame=frame(20))
+        self.assertFalse(self.send(0, "sync", frame=frame(20))["contacts"])
+        self.now.return_value += 0.2
+        f = frame(20)
+        f[8] = 1
+        self.send(0, "sync", frame=f)
+        self.assertFalse(self.send(1, "sync", frame=frame(20))["contacts"])
+
     def test_capacity_membership_and_host(self):
         self.assertRegex(self.code, r"^[0-9]{6}$")
         with self.assertRaises(Rule):

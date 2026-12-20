@@ -70,6 +70,79 @@ def maintain(now):
                 room.update(phase="results", end=now)
 
 
+# Compare only the common time interval of two fresh segments. In
+# particular, never sweep across a respawn, disconnect or pause.
+def segment(p, now):
+    if p["paused"] or p["out"] or p["finish"] is not None or not p.get("previous") or now - p["last"] > 0.5:
+        return None
+    start, a = p["previous"]
+    b = p["frame"]
+    dt = p["last"] - start
+    if (
+        not 0 < dt <= 0.55
+        or a[8]
+        or b[8]
+        or not -0.1 <= b[0] - a[0] <= 46 * dt + 3
+        or abs(b[1] - a[1]) > 32 * dt + 2
+    ):
+        return None
+
+    def position(t):
+        f = (t - start) / dt
+        return tuple(a[i] + (b[i] - a[i]) * f for i in (0, 1, 2))
+
+    return start, p["last"], position
+
+
+def contact(room, p, q, first, second, now):
+    start, end = max(first[0], second[0]), min(first[1], second[1])
+    if start >= end:
+        return
+
+    def delta(t):
+        return tuple(x - y for x, y in zip(first[2](t), second[2](t)))
+
+    s, x, h = delta(start)
+    s1, x1, h1 = delta(end)
+    a, b = p["seat"], q["seat"]
+    pair = tuple(sorted((a, b)))
+    locked = room["pairs"].get(pair)
+    if locked is not None:
+        if now - locked >= 0.85 and (abs(s1) > 2.1 or abs(x1) > 1.17 or abs(h1) > 1.6):
+            del room["pairs"][pair]
+        return
+    # Scale for ski length vs shoulder width. Include contacts that begin and
+    # end between reports, e.g. two racers carving across one another.
+    ds, dx = s1 - s, x1 - x
+    scale = (0.91 / 1.65) ** 2
+    t = min(1, max(0, -(s * ds * scale + x * dx) / max(1e-9, ds * ds * scale + dx * dx)))
+    if (s + t * ds) ** 2 * scale + (x + t * dx) ** 2 > 0.91**2 or abs(h + t * (h1 - h)) > 1.18:
+        return
+    rear = (a if s < 0 else b) if abs(s) > 0.72 and abs(x) < 0.86 else None
+    side = (1 if x > 0 else -1) if abs(x) > 0.04 else (1 if a > b else -1)
+    # The follower may have braked against the predicted leader already.
+    # Include the pre-contact velocity when estimating the closing speed.
+    closing = 0
+    for left, right in ((p["previous"][1], q["previous"][1]), (p["frame"], q["frame"])):
+        closing = max(closing, -(left[13] - right[13]) * side)
+        if rear is not None:
+            closing = max(closing, (left[11] - right[11]) * (1 if rear == a else -1))
+    room["pairs"][pair] = now
+    room["serial"] += 1
+    room["contacts"].append(
+        dict(
+            id=room["serial"],
+            at=round(now - room["go"], 3),
+            a=a,
+            b=b,
+            side=side,
+            rear=rear,
+            power=round(min(1, 0.23 + closing / 16), 3),
+        )
+    )
+    del room["contacts"][:-32]
+
+
 def receive(room, p, data, now):
     if p["finish"] is not None or p["out"]:
         return
@@ -86,14 +159,20 @@ def receive(room, p, data, now):
     budget = min(p["budget"] + 46 * (now - p.get("last", room["go"])), 46 * 21)
     travelled = max(0, frame[0] - (p["frame"] or [0])[0])
     require(travelled <= budget and frame[0] <= elapsed * 46 + 2, "滑行进度异常。")
+    p["previous"] = (p["last"], p["frame"]) if p["frame"] and not p["paused"] else None
     p.update(frame=frame, last=now, budget=min(15, budget - travelled))
     if frame[0] >= length:
         p["finish"] = round(elapsed, 3)
+    elif elapsed >= 1 and (first := segment(p, now)):
+        for q in room["players"].values():
+            if q is not p and (second := segment(q, now)):
+                contact(room, p, q, first, second, now)
 
 
 def snapshot(r, me, now):
     return dict(
         code=r["code"],
+        contacts=[e for e in r["contacts"] if me["seat"] in (e["a"], e["b"]) and now - r["go"] - e["at"] < 1],
         level=r["level"],
         bots=r["bots"],
         phase=r["phase"],
@@ -161,6 +240,9 @@ def command(db, uid, grade, d, allowed, levels, now):
                     bots=0,
                     host=uid,
                     players={},
+                    serial=0,
+                    contacts=[],
+                    pairs={},
                 )
             r = ROOMS.get((scope, code))
             require(r and r["phase"] == "waiting", "房间不存在或已开赛。")

@@ -42,11 +42,21 @@ def run(browser, url, cookie, token, idle_only):
         game = page.locator('[data-park="open-flight"]')
         expect(game).to_be_visible()
         if not idle_only:
+            entries = page.locator(".park-entry")
+            catalog = entries.evaluate_all("els => els.map(e => e.dataset.park)")
+            # Drawing entries depend on family settings. The base library is always available.
+            required = {"flag-race", "extreme-skiing", "metro", "skyline", "flight",
+                        "chase", "pairs", "maze", "duel", "expedition"}
+            assert {"open-" + key for key in required} <= set(catalog)
+            assert len(set(catalog)) == len(catalog)
             page.get_by_role("button",name="策略",exact=True).click()
-            expect(page.locator(".park-entry")).to_have_count(3)
+            expect(entries).to_have_count(4)
+            expect(page.locator('[data-park="open-flag-race"]')).to_be_visible()
+            expect(page.locator('[data-park="open-extreme-skiing"]')).to_have_count(0)
             expect(page.locator('[data-park="open-metro"]')).to_be_visible()
             page.get_by_role("button",name="全部",exact=True).click()
-            expect(page.locator(".park-entry")).to_have_count(9)
+            expect(entries).to_have_count(len(catalog))
+            assert entries.evaluate_all("els => els.map(e => e.dataset.park)") == catalog
             expect(page.locator('[data-park="open-extreme-skiing"]')).to_be_visible()
             expect(page.locator('[data-park="open-chase"]')).to_be_visible()
             for width,height in [(1366,900),(768,1024),(390,844)]:

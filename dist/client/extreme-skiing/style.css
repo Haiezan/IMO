@@ -1237,3 +1237,138 @@ body:has(.ski-game) {
     gap: 8px;
   }
 }
+
+/* Race overlays keep the central downhill sightline and both thumbs clear. */
+.sk-order,
+.ski-game button.sk-radar {
+  position: absolute;
+  color: #fff;
+  border-radius: 14px;
+  background: linear-gradient(140deg, #052c50ea, #0b4167ca);
+  border: 1px solid #c8f8ff5c;
+  box-shadow: 0 4px 15px #072a5024;
+  font-variant-numeric: tabular-nums;
+}
+.sk-order {
+  left: 0;
+  top: calc(100% + 7px);
+  padding: 5px;
+  font-size: 14px;
+  width: 162px;
+}
+.sk-order > div {
+  display: grid;
+  grid-template-columns: 1.35em 1fr auto;
+  align-items: center;
+  gap: 0.45em;
+  border-radius: 8px;
+  padding: 0 0.35em;
+  height: 1.93em;
+  white-space: nowrap;
+}
+.sk-order .mine {
+  background: #ddfcff2b;
+  box-shadow: inset 2px 0 white;
+}
+.sk-order i {
+  background: var(--marker);
+  border-radius: 50%;
+  text-shadow: none;
+  color: #082847;
+  text-align: center;
+  font:
+    bold 0.9em/1.45 Arial,
+    sans-serif;
+}
+.sk-order em {
+  color: #c3eaff;
+  font-size: 0.92em;
+  font-style: normal;
+}
+.sk-order .mine em {
+  color: white;
+}
+.ski-game button.sk-radar {
+  top: calc(var(--top) + 61px);
+  right: var(--safe);
+  width: 144px;
+  min-width: 0;
+  padding: 0;
+  display: block;
+  overflow: hidden;
+  font-size: 12px;
+}
+.ski-game .sk-radar canvas {
+  position: static;
+  height: auto;
+}
+.sk-radar span {
+  display: block;
+  line-height: 1.75;
+  background: #0627458c;
+  word-spacing: 0.6em;
+  letter-spacing: 0.07em;
+}
+@media (max-width: 650px), (max-height: 525px) {
+  .sk-order {
+    font-size: 11px;
+    width: 117px;
+    padding: 3px;
+    border-radius: 10px;
+  }
+  .sk-order > div {
+    height: 1.6em;
+    gap: 0.2em;
+  }
+  .ski-game button.sk-radar {
+    width: 100px;
+    font-size: 10px;
+  }
+}
+@media (orientation: portrait) and (max-width: 650px) {
+  .sk-race:has(.sk-order) {
+    max-width: 44vw;
+  }
+  .sk-hud:has(.sk-order) .sk-tools b {
+    display: none;
+  }
+  .sk-hud:has(.sk-order) .sk-time {
+    top: calc(var(--top) + 89px);
+    max-width: 31vw;
+    font-size: 15px;
+  }
+  .sk-hud:has(.sk-order) .sk-flash {
+    top: 36%;
+    font-size: 14px;
+  }
+  .ski-game button.sk-radar {
+    width: min(25vw, 110px);
+  }
+  .sk-order {
+    width: min(30vw, 122px);
+  }
+}
+@media (orientation: landscape) and (max-height: 420px) {
+  .sk-order {
+    top: calc(100% + 4px);
+  }
+  .sk-order > div {
+    height: clamp(14px, 4.3vh, 18px);
+  }
+  .ski-game button.sk-radar {
+    width: clamp(81px, 26vh, 110px);
+  }
+}
+@media (orientation: landscape) and (max-height: 358px) {
+  .sk-order {
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    width: max-content;
+  }
+  .sk-order > div {
+    min-width: 75px;
+  }
+  .sk-order em {
+    display: none;
+  }
+}

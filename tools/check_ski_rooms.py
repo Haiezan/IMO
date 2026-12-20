@@ -1,4 +1,4 @@
-"""Simultaneous family logins in independent Chromium contexts on an empty test DB."""
+"""Simultaneous family logins in independent browser contexts on an empty test DB."""
 
 import argparse
 from contextlib import closing
@@ -69,15 +69,39 @@ def check(browser, base, tokens, args):
         for p in pages:
             expect(p.locator(".sk-hud")).to_be_visible()
             expect(p.locator("#sk-mission")).to_contain_text("/ " + str(len(tokens) + args.bots))
+            expect(p.locator(".sk-order>div")).to_have_count(len(tokens) + args.bots)
+            expect(p.locator(".sk-order>.mine")).to_have_count(1)
+            expect(p.locator(".sk-radar")).to_have_attribute("aria-pressed", "false")
+            if len(tokens) == 2 and not args.bots:
+                p.evaluate("""() => {
+                    const banner=document.querySelector('.sk-flash')
+                    window.impacts=[]
+                    new MutationObserver(()=>{
+                        if(banner.dataset.impact) window.impacts.push(banner.innerText)
+                    }).observe(banner,{childList:true,attributes:true})
+                }""")
             p.keyboard.down("w")
         snap(host, "start")
         host.wait_for_timeout(5500)
         for i, p in enumerate(pages):
             assert any(f and f[0] > 0 for f in samples[i]), (i, samples[i][-2:])
         print("Simultaneous movement", [(len(s), round(s[-1][0], 1)) for s in samples], flush=True)
+        if len(tokens) == 2 and not args.bots:
+            for page in pages:
+                page.wait_for_function("window.impacts.length > 0", timeout=7000)
+                print("Racer impact", page.evaluate("window.impacts[0]"), flush=True)
         snap(host, "race")
         snap(pages[1], "touch")
+        pages[1].locator(".sk-radar").tap()
+        expect(pages[1].locator(".sk-radar")).to_have_attribute("aria-pressed", "true")
+        snap(pages[1], "overview")
+        pages[1].set_viewport_size(dict(width=390, height=844))
+        pages[1].locator(".sk-radar").tap()
+        expect(pages[1].locator(".sk-radar")).to_have_attribute("aria-pressed", "false")
+        snap(pages[1], "portrait")
+        pages[1].set_viewport_size(dict(width=844, height=390))
         click(pages[1], "pause")
+        expect(host.locator(".sk-order")).to_contain_text("暂离")
         last = samples[0][-1][0]
         host.wait_for_timeout(1150)
         assert samples[0][-1][0] > last and pages[1].locator("[data-ski=resume]").count()
@@ -85,7 +109,13 @@ def check(browser, base, tokens, args):
         expect(pages[1].locator(".sk-hud")).to_be_visible()
         pages[1].keyboard.up("w")
         pages[1].keyboard.down("w")
+        expect(host.locator(".sk-order")).not_to_contain_text("暂离")
         if args.full:
+            host.wait_for_timeout(5500)
+            snap(host, "downhill")
+            click(host, "radar")
+            snap(host, "full")
+            click(host, "radar")
             for i, p in enumerate(pages):
                 expect(p.locator(".sk-network header")).to_contain_text("比赛结束", timeout=300000)
                 expect(p.locator(".sk-rounds>div")).to_have_count(len(tokens) + args.bots)
@@ -101,6 +131,7 @@ def check(browser, base, tokens, args):
             click(pages[1], "pause")
             click(pages[1], "home")
             expect(pages[1].locator(".sk-home")).to_be_visible()
+            expect(host.locator(".sk-order")).to_contain_text("退赛")
             host.wait_for_timeout(900)
             expect(host.locator(".sk-hud")).to_be_visible()
         assert not errors, errors[:5]
@@ -118,6 +149,7 @@ def check(browser, base, tokens, args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--channel", choices=("chrome", "webkit"), default="chrome")
     parser.add_argument("--humans", type=int, default=2)
     parser.add_argument("--bots", type=int, default=0)
     parser.add_argument("--full", action="store_true")
@@ -146,7 +178,9 @@ if __name__ == "__main__":
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             with sync_playwright() as pw:
-                browser = pw.chromium.launch(channel="chrome")
+                browser = (
+                    pw.webkit.launch() if args.channel == "webkit" else pw.chromium.launch(channel="chrome")
+                )
                 check(browser, "http://" + host, tokens, args)
                 browser.close()
         finally:
