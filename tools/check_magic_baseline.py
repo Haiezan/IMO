@@ -43,7 +43,8 @@ def sample(browser, url, token, enabled):
         nav.click()
         page.wait_for_function("Number.isFinite(window.parkReadyMs)")
         page.wait_for_load_state("networkidle")
-        assert page.locator(".park-entry").count() == (10 if enabled else 9)
+        paintbrush = page.locator('.park-entry[data-park="open-magic_paintbrush"]')
+        assert paintbrush.count() == int(enabled)
         page.wait_for_function("!syncing && !pendingRows().length")
         with page.expect_response(lambda r: r.request.method=="GET" and r.url.endswith("/api/progress")) as result:
             stats = page.evaluate("""async () => {

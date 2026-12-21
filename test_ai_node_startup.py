@@ -30,7 +30,7 @@ class StartupTests(unittest.TestCase):
                 self.assertIn("-NonInteractive", command)
                 self.assertEqual(command[command.index("-WindowStyle")+1], "Hidden")
                 self.assertEqual(command[command.index("-File")+1:],
-                                 [str(Path(folder)/"start-ai-node.ps1"), *args])
+                                 [str(Path(folder).resolve() / "start-ai-node.ps1"), *args])
                 self.assertEqual(call.kwargs["creationflags"], 0x08000000)
                 self.assertEqual(call.kwargs["stdin"], subprocess.DEVNULL)
 
