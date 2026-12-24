@@ -8,7 +8,7 @@ import subprocess
 from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
-ASSETS = {".js",".css",".html",".json",".webp",".svg",".png",".webmanifest",".pdf"}
+ASSETS = {".js",".css",".html",".json",".webp",".svg",".png",".webmanifest",".pdf",".mp3"}
 TOOLS = {"basic_answers.cjs","flag_catalog.cjs","bank_index.py","chinese_offline_models.py","chinese_strokes.py","backup_family.py",
          "install_chinese_units.py","migrate_chinese.py"}
 

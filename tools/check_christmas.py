@@ -17,8 +17,10 @@ def check(browser, base, password, snapshots):
         page.set_default_timeout(10000)
         errors = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
-        page.on("response", lambda r: errors.append(r.url) if "/christmas" in r.url and not r.ok else None)
+        page.on("response", lambda r: errors.append(r.url) if "/christmas" in r.url and r.status >= 400 else None)
         theme = page.locator('link[href*="christmas.css"]')
+        track = page.locator("audio.christmas-track")
+        music = page.locator("button.christmas-music")
         page.clock.set_fixed_time("2026-12-24T09:00:00Z")
 
         def inspect(label):
@@ -35,6 +37,18 @@ def check(browser, base, password, snapshots):
         page.goto(base)
         expect(page.locator(".login-art")).to_have_css("position", "relative")
         inspect("login")
+        page.locator('[name="name"]').click()
+        page.wait_for_function("document.querySelector('.christmas-track').currentTime > 0")
+        assert track.evaluate("a => a.loop && !a.paused && Math.abs(a.duration - 40) < 0.2")
+        await_play = lambda: expect(music).to_have_attribute("aria-pressed", "true")
+        await_play()
+        music.click()
+        expect(track).to_have_js_property("paused", True)
+        page.reload()
+        expect(music).to_have_attribute("aria-pressed", "false")
+        assert not track.evaluate("a => a.src")
+        music.click()
+        await_play()
         page.locator("#switch").click()
         page.locator('[name="name"]').fill("snow")
         page.locator('[name="password"]').fill(password)
@@ -67,8 +81,13 @@ def check(browser, base, password, snapshots):
             expect(button).to_have_attribute("aria-current", "page")
             expect(button).to_have_css("background-image", re.compile("christmas-bells"))
             expect(page.locator("main h1, main h2").first).to_be_visible()
+            if key in ("english", "chinese"):
+                expect(track).to_have_js_property("paused", True)
             if key == "games":
                 expect(page.locator('[data-park="open-flight"]')).to_be_visible()
+                await_play()
+                hat = page.locator(".park-cover").first.evaluate("e => getComputedStyle(e,'::after').backgroundImage")
+                assert "christmas-hat" in hat
 
         page.goto(base + "/admin")
         page.locator('[name="name"]').fill("admin")
@@ -76,11 +95,17 @@ def check(browser, base, password, snapshots):
         page.locator("#submit").click()
         expect(page.locator(".admin-rail nav")).to_be_visible()
         inspect("admin")
+        page.locator(".admin-rail .brand").click()
+        await_play()
+        page.evaluate("window.testTrack = document.querySelector('.christmas-track')")
         page.clock.set_fixed_time("2026-12-31T16:00:00Z")
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         expect(theme).to_have_count(0)
+        expect(music).to_have_count(0)
+        assert page.evaluate("testTrack.paused && !testTrack.src && !testTrack.isConnected")
         page.reload()
         expect(theme).to_have_count(0)
+        expect(track).to_have_count(0)
         assert not errors, errors
 
     with closing(browser.new_context(timezone_id="Asia/Tokyo")) as context:

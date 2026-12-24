@@ -5,9 +5,10 @@
 
   const theme = document.createElement("link");
   theme.rel = "stylesheet";
-  theme.href = "/christmas.css?v=20261224-1";
+  theme.href = "/christmas.css?v=20261224-2";
   theme.media = "screen";
   document.head.append(theme);
+  const stopMusic = holidayMusic();
 
   // Check again when a suspended tab or a page from the back/forward cache returns.
   let timer;
@@ -19,10 +20,107 @@
       return;
     }
     theme.remove();
+    stopMusic();
     window.removeEventListener("pageshow", checkTime);
     document.removeEventListener("visibilitychange", checkTime);
   }
   window.addEventListener("pageshow", checkTime);
   document.addEventListener("visibilitychange", checkTime);
   checkTime();
+
+  function holidayMusic() {
+    const host = document.querySelector(".login-form, .account-strip, .rail-tools");
+    if (!host) return () => {};
+    const key = "atlas-ui:christmas-music-2026";
+    const player = new Audio();
+    player.loop = true;
+    player.preload = "none";
+    player.hidden = true;
+    player.className = "christmas-track";
+    document.body.append(player);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "christmas-music";
+    button.textContent = "♫";
+    host.prepend(button);
+    const events = new AbortController();
+    const options = {signal: events.signal};
+    let enabled = true, blocked = false, pending = false, quiet = false;
+    try { enabled = localStorage.getItem(key) !== "off"; } catch {}
+
+    function label() {
+      const playing = !player.paused;
+      const action = !enabled || blocked ? "播放圣诞音乐" : "关闭圣诞音乐";
+      button.title = enabled && quiet ? "当前环节暂停圣诞音乐，点击关闭" : action;
+      button.setAttribute("aria-label", button.title);
+      button.setAttribute("aria-pressed", String(playing));
+    }
+    function sync() {
+      if (!enabled || document.hidden || quiet || Date.now() >= end) {
+        player.pause();
+      } else if (player.paused && !pending) {
+        if (!player.src) player.src = "/christmas-park.mp3?v=20261224-2";
+        pending = true;
+        player.play().then(() => { blocked = false; }, error => {
+          if (error.name !== "AbortError") blocked = true;
+        }).finally(() => { pending = false; label(); });
+      }
+      label();
+    }
+    button.addEventListener("click", () => {
+      enabled = (blocked && !quiet) || !enabled;
+      blocked = false;
+      try { localStorage.setItem(key, enabled ? "on" : "off"); } catch {}
+      sync();
+    }, options);
+    // Browsers can require an explicit gesture even after a successful login.
+    function unlock(event) {
+      if (blocked && event.target !== button) sync();
+    }
+    for (const type of ["pointerdown", "keydown", "click"]) {
+      document.addEventListener(type, unlock, {...options, capture: true});
+    }
+    window.addEventListener("storage", event => {
+      if (event.key === key) {
+        enabled = event.newValue !== "off";
+        blocked = false;
+        sync();
+      }
+    }, options);
+    document.addEventListener("visibilitychange", sync, options);
+    window.addEventListener("pagehide", () => player.pause(), options);
+    window.addEventListener("pageshow", sync, options);
+
+    // Watch route changes and game mounts only. Never observe animation frames or score updates.
+    const parkObserver = new MutationObserver(updateScene);
+    const routeObserver = new MutationObserver(() => {
+      parkObserver.disconnect();
+      const park = document.getElementById("park");
+      if (park) parkObserver.observe(park, {childList: true});
+      updateScene();
+    });
+    function updateScene() {
+      quiet = Boolean(document.querySelector(
+        '#nav .active:is([data-go="english"],[data-go="chinese"],[data-go="oral"]), ' +
+        '#question-audio, #word-audio, .voice-bilingual[open], .flight-stage, .mc-game, ' +
+        '.sc-game, .ski-game, .pi-root, .battlefield, .rt-field'
+      ));
+      sync();
+    }
+    // Partner Isles mounts its fullscreen dialog directly under the body.
+    for (const node of document.querySelectorAll("body, #nav, #main, #dialog")) {
+      routeObserver.observe(node, {childList: true, attributes: true, attributeFilter: ["open"]});
+    }
+    updateScene();
+    return () => {
+      events.abort();
+      parkObserver.disconnect();
+      routeObserver.disconnect();
+      player.pause();
+      player.removeAttribute("src");
+      player.load();
+      player.remove();
+      button.remove();
+    };
+  }
 })();

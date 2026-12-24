@@ -21,7 +21,7 @@ class ReleaseTests(TestCase):
                      "../lan.py","dist/client/../../local.js","学习资料/书.pdf","english_data/.gitignore"):
             self.assertFalse(release.program(name),name)
         for name in ("lan.py","dist/client/daily-coach.js","dist/client/bank-index.js","tools/basic_answers.cjs",
-                     "tools/bank_index.py"):
+                     "dist/client/christmas-park.mp3","tools/bank_index.py"):
             self.assertTrue(release.program(name),name)
 
     def test_production_drift_is_reported_without_overwrite(self):

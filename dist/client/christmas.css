@@ -109,3 +109,188 @@
   }
   .atlas-hero > div { text-shadow: 0 1px 4px #082f3e; }
 }
+
+/* Audio is part of the shell, separate from game controls and narration. */
+body button.christmas-music {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  min-height: 36px;
+  height: 36px;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  border: 1px solid #c28a40;
+  border-radius: 50%;
+  background: #fff4da;
+  color: #872039;
+  font: bold 20px/1 system-ui;
+}
+body button.christmas-music[aria-pressed=true] { background: #a32e40; color: #fff6c5; }
+.login-form .christmas-music { float: right; margin-left: 5px; }
+.parent-shell .rail-tools button.christmas-music { display: grid; padding: 0; }
+@media (min-width: 791px) {
+  .parent-shell .rail-tools button.christmas-music { margin-left: 12px; }
+}
+
+/* Park artwork sits on the scene edges, outside the canvases and saved drawings. */
+#park, .pi-root {
+  --fir: url("/christmas-fir.svg?v=20261224-2");
+  --garland: url("/christmas-garland.svg?v=20261224-2");
+  --gift: url("/christmas-gift.svg?v=20261224-2");
+  --train: url("/christmas-express.svg?v=20261224-2");
+}
+#park .park-library-head {
+  background: linear-gradient(125deg,#103747,#116454);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: #fff8d8;
+  padding: 22px 24px;
+  padding-right: min(40%, 280px);
+  min-height: 135px;
+  align-items: center;
+  border-radius: 18px;
+}
+#park .park-library-head::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(40%, 260px);
+  background: url("/christmas-village.svg?v=20261224-1") right bottom / contain no-repeat;
+  mask-image: linear-gradient(90deg, transparent, black 15%);
+  pointer-events: none;
+  z-index: -1;
+}
+#park .park-library-head p { color: #f2fff5; }
+#park .park-library-head h2 { color: #ffdb84; }
+#park .park-cover, #park .fr-heading, #park .sprite { position: relative; }
+#park :is(.park-cover, .fr-heading, .sprite)::after {
+  content: "";
+  position: absolute;
+  left: -9%;
+  top: -15%;
+  width: 65%;
+  max-width: 58px;
+  aspect-ratio: 56/36;
+  background: url("/christmas-hat.svg?v=20261224-1") center / contain no-repeat;
+  pointer-events: none;
+}
+#park .fr-heading::after { top: -9px; left: -7px; width: 45px; }
+#park .park-app-title, #park .exp-map, #park .gg-bar, #park .mb-actions,
+#park .sky-nav, #park .mc-poster, #park .mp-hero, #park .gg-intro, #park .sky-door {
+  position: relative;
+}
+#park :is(.park-app-title, .exp-map, .gg-bar, .mb-actions, .sky-nav) {
+  border-bottom: 4px solid transparent;
+  border-image: repeating-linear-gradient(120deg,#be3543 0 8px,#fffbea 8px 16px,#247560 16px 24px,#fffbea 24px 32px) 4;
+}
+#park :is(.park-app-title h2, .gg-bar strong, .sk-brand h1, .sky-title, .mc-poster h1)::after {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  width: 1.2em;
+  height: 1.1em;
+  margin-left: .24em;
+  background: url("/christmas-bells.svg?v=20261224-1") center / contain no-repeat;
+  pointer-events: none;
+}
+
+/* Hanging greenery, with the centre kept open during play. */
+:is(.pi-root, #park .ski-game, #park .sc-world, #park .fr-world, #park .flight-stage,
+    #park .rt-stage, #park .sky-city-map, #park .mc-world, #park .battlefield,
+    #park .mc-poster, #park .mp-hero, #park .gg-intro, #park .sky-door, #park .sky-tower-frame)::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: clamp(15px, 3vw, 32px);
+  pointer-events: none;
+  background: var(--garland) top center / auto 100% repeat-x;
+  border-radius: inherit;
+}
+#park :is(.mc-world, .rt-stage, .sky-city-map, .flight-stage, .battlefield)::after {
+  height: clamp(12px, 2vw, 21px);
+  mask-image: linear-gradient(90deg, black 18%, transparent 42% 58%, black 82%);
+}
+#park :is(.fr-world,.ski-game,.sc-world)::after, .pi-root::after {
+  mask-image: linear-gradient(90deg, transparent 10%, black 30% 70%, transparent 90%);
+}
+#park :is(.sc-world,.ski-game,.flight-stage,.fr-world,.rt-stage,.sky-city-map,.mc-world,.mc-poster)::after,
+.pi-root::after {
+  background-image: var(--garland), radial-gradient(circle, #fff9df 1.3px, transparent 2px),
+                    radial-gradient(circle, #ffffffbe 1px, transparent 1.7px);
+  background-position: center top, 0 0, 24px 25px;
+  background-size: auto var(--spruce, 22px), 71px 60px, 109px 60px;
+  background-repeat: repeat-x, repeat, repeat;
+  height: 100%;
+}
+#park :is(.mc-world, .rt-stage, .sky-city-map, .flight-stage) { --spruce: 14px; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion=reduce]) :is(.pi-root, #park .ski-game, #park .sc-world,
+    #park .flight-stage, #park .fr-world, #park .mc-poster, #park .sky-city-map)::after {
+    animation: park-snow 9s linear infinite;
+  }
+}
+@keyframes park-snow {
+  to { background-position: center top, 0 120px, 24px 85px; }
+}
+
+/* Station poster, mountain resort, city roof and the drawing desk. */
+#park .mc-poster::before, #park .mp-hero::before, #park .gg-intro::before {
+  content: "";
+  position: absolute;
+  bottom: 3%;
+  right: 4%;
+  width: 18%;
+  height: 48%;
+  pointer-events: none;
+  background: var(--fir) right bottom / contain no-repeat;
+}
+#park .mc-poster::before { background-image: var(--train); width: 32%; }
+#park .sky-door::before, #park .sky-tower-frame::before {
+  content: "";
+  position: absolute;
+  top: 20%;
+  right: 5%;
+  width: clamp(36px, 6vw, 68px);
+  aspect-ratio: 92/116;
+  background: var(--fir) center / contain no-repeat;
+  pointer-events: none;
+}
+#park .mb-board .mb-viewport {
+  background: var(--fir) left 6px bottom 5px / 12% auto no-repeat,
+              var(--gift) right 6px bottom 8px / 9% auto no-repeat,
+              var(--garland) top center / 142px auto repeat-x, #174e47;
+}
+#park .dg-board .dg-paper { border-color: #ae2940; box-shadow: 0 0 0 4px #ffd77a; }
+#park .sky-hud {
+  position: relative;
+  background: #124e43;
+  border-top: 4px solid #bf3849;
+}
+#park .sky-hud::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 23px;
+  background: var(--garland) center top / auto 100% repeat-x;
+  pointer-events: none;
+}
+#park .flight-score { color: #fff9df; background: #ac3044; box-shadow: 0 3px 0 #ffd362; }
+#park .park-pairs .pair-tile:not(.face-up) {
+  background: var(--gift) center / 68% no-repeat, radial-gradient(#25826d,#10433d);
+  border-color: #e4bd67;
+}
+#park .pair-tile:not(.face-up) b { visibility: hidden; }
+#park .park-maze { background: #a8cccf; border: 4px solid #155747; border-radius: 12px; }
+#park .park-maze .maze-cell.wall {
+  background: var(--fir) center / auto 96% no-repeat, #16483f;
+}
+@media (max-width: 750px) {
+  #park .park-library-head {
+    padding: 16px 16px 88px;
+  }
+  #park .park-library-head::before { width: 138px; }
+  #park :is(.ski-game,.sc-world,.fr-world), .pi-root { --spruce: 15px; }
+}

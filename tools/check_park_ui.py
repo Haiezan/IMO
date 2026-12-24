@@ -5,7 +5,6 @@ import statistics
 import sys
 import tempfile
 import threading
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -175,7 +174,7 @@ def main():
         def log_message(self,*args):
             pass
 
-    with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
+    with tempfile.TemporaryDirectory() as folder, lan.lan_tls.FamilyServer(("127.0.0.1",0),Handler) as server:
         server.database=Path(folder)/"park.sqlite3"
         token=seed(lan,server.database)
         host=f"127.0.0.1:{server.server_port}"

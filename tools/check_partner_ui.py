@@ -4,7 +4,6 @@ from pathlib import Path
 import sys
 import tempfile
 import threading
-from http.server import ThreadingHTTPServer
 
 from measure_studio import seed
 
@@ -225,7 +224,7 @@ def main():
         browser=p.chromium.launch(channel="chrome")
         for viewport in args.sizes:
             size=tuple(map(int,viewport.split("x")))
-            with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
+            with tempfile.TemporaryDirectory() as tmp, lan.lan_tls.FamilyServer(("127.0.0.1",0),Handler) as server:
                 server.daemon_threads=False  # Close outstanding requests before removing their temporary DB.
                 server.database=Path(tmp)/"park.db"
                 token=seed(lan,server.database)

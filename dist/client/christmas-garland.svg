@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 40" width="240" height="40">
+  <defs>
+    <g id="bough">
+      <path d="M0 1Q60 24 120 1" fill="none" stroke="#174e40" stroke-width="12"/>
+      <path d="M0 0Q60 20 120 0" fill="none" stroke="#3b9060" stroke-width="8" stroke-dasharray="4 2"/>
+      <path d="M0 2Q60 28 120 2" fill="none" stroke="#e6bd62" stroke-width="1.6"/>
+      <path stroke="#ffe096" d="M25 11v7M60 16v10m35-15v7"/>
+      <g fill="#ffea91"><circle cx="9" cy="6" r="2.6"/><circle cx="43" cy="13.5" r="2.6"/><circle cx="77" cy="13.5" r="2.6"/><circle cx="111" cy="6" r="2.6"/></g>
+      <g fill="currentColor" stroke="#fff0c1"><circle cx="25" cy="20" r="5.5"/><circle cx="95" cy="20" r="5.5"/></g>
+      <path d="m60 19 3 6 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1Z" fill="#ffcc50" stroke="#fff0bf"/>
+      <path stroke="#fff" stroke-width="2" stroke-linecap="round" d="m22 19 1-1m69 1 1-1"/>
+    </g>
+  </defs>
+  <use href="#bough" color="#ef4545"/><use href="#bough" x="120" color="#e79432"/>
+</svg>
