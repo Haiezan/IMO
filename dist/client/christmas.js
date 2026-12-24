@@ -45,7 +45,8 @@
     host.prepend(button);
     const events = new AbortController();
     const options = {signal: events.signal};
-    let enabled = true, blocked = false, pending = false, quiet = false;
+    let enabled = true, blocked = false, quiet = false;
+    let track, pending;
     try { enabled = localStorage.getItem(key) !== "off"; } catch {}
 
     function label() {
@@ -58,12 +59,25 @@
     function sync() {
       if (!enabled || document.hidden || quiet || Date.now() >= end) {
         player.pause();
-      } else if (player.paused && !pending) {
-        if (!player.src) player.src = "/christmas-park.mp3?v=20261224-2";
-        pending = true;
-        player.play().then(() => { blocked = false; }, error => {
-          if (error.name !== "AbortError") blocked = true;
-        }).finally(() => { pending = false; label(); });
+        pending = null;
+      } else {
+        if (player.getAttribute("src") !== track) {
+          player.pause();
+          player.src = track;
+          pending = null;
+        }
+        if (player.paused && !pending) {
+          // A fast route change can cancel play() before its promise settles.
+          const request = pending = player.play();
+          request.then(() => {
+            if (pending === request) blocked = false;
+          }, error => {
+            if (pending === request && error.name !== "AbortError") blocked = true;
+          }).finally(() => {
+            if (pending === request) pending = null;
+            label();
+          });
+        }
       }
       label();
     }
@@ -100,6 +114,9 @@
       updateScene();
     });
     function updateScene() {
+      track = document.querySelector('#nav .active[data-go="games"]')
+        ? "/christmas-park.mp3?v=20261224-3"
+        : "/christmas-box.mp3?v=20261224-3";
       quiet = Boolean(document.querySelector(
         '#nav .active:is([data-go="english"],[data-go="chinese"],[data-go="oral"]), ' +
         '#question-audio, #word-audio, .voice-bilingual[open], .flight-stage, .mc-game, ' +

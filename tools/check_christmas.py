@@ -23,6 +23,13 @@ def check(browser, base, password, snapshots):
         music = page.locator("button.christmas-music")
         page.clock.set_fixed_time("2026-12-24T09:00:00Z")
 
+        def playing(name, seconds):
+            expect(track).to_have_count(1)
+            expect(track).to_have_attribute("src", re.compile(f"^/christmas-{name}[.]mp3[?]"))
+            expect(music).to_have_attribute("aria-pressed", "true")
+            page.wait_for_function("document.querySelector('.christmas-track').currentTime > 0")
+            assert track.evaluate("(a, s) => a.loop && !a.paused && Math.abs(a.duration - s) < 0.2", seconds)
+
         def inspect(label):
             expect(theme).to_have_count(1)
             for width in (1320, 820, 375):
@@ -38,17 +45,14 @@ def check(browser, base, password, snapshots):
         expect(page.locator(".login-art")).to_have_css("position", "relative")
         inspect("login")
         page.locator('[name="name"]').click()
-        page.wait_for_function("document.querySelector('.christmas-track').currentTime > 0")
-        assert track.evaluate("a => a.loop && !a.paused && Math.abs(a.duration - 40) < 0.2")
-        await_play = lambda: expect(music).to_have_attribute("aria-pressed", "true")
-        await_play()
+        playing("box", 40)
         music.click()
         expect(track).to_have_js_property("paused", True)
         page.reload()
         expect(music).to_have_attribute("aria-pressed", "false")
         assert not track.evaluate("a => a.src")
         music.click()
-        await_play()
+        playing("box", 40)
         page.locator("#switch").click()
         page.locator('[name="name"]').fill("snow")
         page.locator('[name="password"]').fill(password)
@@ -85,9 +89,24 @@ def check(browser, base, password, snapshots):
                 expect(track).to_have_js_property("paused", True)
             if key == "games":
                 expect(page.locator('[data-park="open-flight"]')).to_be_visible()
-                await_play()
+                playing("park", 30)
                 hat = page.locator(".park-cover").first.evaluate("e => getComputedStyle(e,'::after').backgroundImage")
                 assert "christmas-hat" in hat
+
+        home = page.locator('#nav [data-go="overview"]')
+        games = page.locator('#nav [data-go="games"]')
+        home.click()
+        playing("box", 40)
+        games.click()
+        playing("park", 30)
+        page.locator('[data-park="open-pairs"]').click()
+        expect(page.locator('[data-park="start-pairs"]')).to_be_visible()
+        playing("park", 30)
+        music.click()
+        home.click()
+        expect(track).to_have_js_property("paused", True)
+        music.click()
+        playing("box", 40)
 
         page.goto(base + "/admin")
         page.locator('[name="name"]').fill("admin")
@@ -96,7 +115,7 @@ def check(browser, base, password, snapshots):
         expect(page.locator(".admin-rail nav")).to_be_visible()
         inspect("admin")
         page.locator(".admin-rail .brand").click()
-        await_play()
+        playing("box", 40)
         page.evaluate("window.testTrack = document.querySelector('.christmas-track')")
         page.clock.set_fixed_time("2026-12-31T16:00:00Z")
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
