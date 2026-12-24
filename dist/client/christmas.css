@@ -1,0 +1,111 @@
+/* Loaded only during Christmas 2026. Keep the decoration out of the work area. */
+.login-art, .atlas-hero {
+  --village: url("/christmas-village.svg?v=20261224-1");
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: linear-gradient(155deg, #082f3e, #126057 65%, #569e98);
+}
+.login-art::before, .atlas-hero::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  inset: auto 0 0 auto;
+  aspect-ratio: 8 / 5;
+  width: 100%;
+  background: var(--village) no-repeat center / contain;
+}
+.login-page {
+  background-image: radial-gradient(ellipse at 12% 90%, #4caa9126, transparent 50%),
+                    radial-gradient(ellipse at 92% 0%, #fabb582b, transparent 50%);
+}
+.atlas-hero::before {
+  width: auto;
+  height: 100%;
+  max-width: 58%;
+  background-position: bottom right;
+  mask-image: linear-gradient(90deg, transparent, black 15%);
+}
+.login-art::after, .atlas-hero::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  z-index: -1;
+  inset: -144px -10px 0;
+  background-image: radial-gradient(circle at 12% 33%, #fff 1.4px, transparent 2px),
+                    radial-gradient(circle at 64% 12%, #fffa 1px, transparent 1.6px),
+                    radial-gradient(circle at 41% 71%, #fffc 1.8px, transparent 2.4px),
+                    radial-gradient(circle at 89% 83%, #fff8 1px, transparent 2px);
+  background-size: 133px 144px;
+}
+.atlas-hero::after { mask-image: linear-gradient(90deg, transparent 23%, black 73%); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion=reduce]) :is(.login-art, .atlas-hero)::after {
+    animation: atlas-snowfall 14s linear infinite;
+  }
+}
+@keyframes atlas-snowfall {
+  50% { transform: translate(8px, 72px); }
+  to { transform: translateY(144px); }
+}
+
+.shell > aside .brand, .login-wordmark { position: relative; }
+.shell > aside .brand::before, .login-wordmark::before, .mobile-avatar::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  width: 44px;
+  height: 29px;
+  left: -11px;
+  top: -14px;
+  background: url("/christmas-hat.svg?v=20261224-1") center / contain no-repeat;
+}
+.shell > .admin-rail .brand::before { left: 0; top: calc(50% - 34px); }
+.stage > header, .login-form, .admin-rail .brand {
+  background-image: url("/christmas-lights.svg?v=20261224-1");
+  background-repeat: repeat-x;
+  background-position: top center;
+  background-size: 204px auto;
+}
+.stage > header { padding-top: 23px; }
+.login-form { padding-top: clamp(38px, 4vw, 48px); }
+.admin-rail .brand { background-position: bottom center; background-size: 178px auto; }
+#nav .nav.active, .parent-shell .admin-rail nav a[aria-current=page] {
+  background: #a32e40;
+  color: #fff;
+}
+#mobile-nav button[aria-current=page] { background: #a32e40; color: #fff; }
+@media (min-width: 1001px) {
+  #nav .nav.active, .parent-shell .admin-rail nav a[aria-current=page] {
+    background-image: url("/christmas-bells.svg?v=20261224-1");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 30px;
+  }
+}
+@media (max-height: 840px) and (min-width: 791px) {
+  .admin-rail .brand { background-size: 135px auto; }
+}
+@media (max-width: 790px) {
+  .mobile-avatar { position: relative; }
+  .admin-rail .brand { background-image: none; }
+  .shell > .admin-rail .brand::before { left: 6px; top: 0; width: 31px; height: 21px; }
+  .stage > header { background-size: 166px auto; padding-top: 21px; }
+}
+@media (max-width: 650px) {
+  .login-art::before {
+    width: auto;
+    height: 100%;
+    mask-image: linear-gradient(90deg, transparent, black 15%);
+  }
+  .login-wordmark { margin-top: 4px; text-shadow: 0 1px 4px #082f3e; }
+  .login-form { padding-top: 32px; }
+  .atlas-hero::before {
+    height: 83%;
+    right: -20px;
+    max-width: 70%;
+    mask-image: linear-gradient(90deg, transparent 3%, #0005 38%, black 79%);
+  }
+  .atlas-hero > div { text-shadow: 0 1px 4px #082f3e; }
+}

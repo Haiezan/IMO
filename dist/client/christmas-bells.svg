@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 40">
+  <defs>
+    <g id="bell">
+      <circle cy="19" r="4" fill="#ffaf3d"/>
+      <path d="M-11 18Q-8 15-8 9C-8-3 8-3 8 9Q8 15 11 18Z" fill="#ffcb56"/>
+      <path d="M-5 11q0-6 3-7" fill="none" stroke="#fff4ac" stroke-width="3" stroke-linecap="round"/>
+      <path d="M-10 18h20" stroke="#ffe9a1" stroke-width="3" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <use href="#bell" transform="translate(26 12) rotate(-20)"/>
+  <use href="#bell" transform="translate(19 14) rotate(25)"/>
+  <path fill="#80d6a1" d="M22 12Q11-2 6 5t13 8q-6 4-5 9l8-8 8 7-5-9q18 0 12-8t-15 8"/>
+  <circle cx="22" cy="12" r="4.5" fill="#ff7154"/>
+</svg>

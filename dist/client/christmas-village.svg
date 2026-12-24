@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300">
+  <defs>
+    <radialGradient id="glow">
+      <stop stop-color="#ffe48e" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#ffd278" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="snow" x2="0" y2="1">
+      <stop stop-color="#fff9ed"/><stop offset="1" stop-color="#a3d9e4"/>
+    </linearGradient>
+    <g id="pine">
+      <path fill="#0d5054" d="M0 0l-20 45 9-2-20 32 15-4-25 34q41 11 82 0L16 71l15 4-20-32 9 2Z"/>
+      <path fill="#9dd4dc" d="M0 0l-18 41 10-6 8 4 5-7 14 10ZM-14 48l-16 25 15-7 12 4 9-7 8 5 12-1-17-13-13 5ZM-16 79l-22 23 19-5 14 4 14-9 18 4-19-13-11 6Z"/>
+    </g>
+    <g id="star"><path fill="#ffe394" d="M0-8 2-2 8 0 2 2 0 8-2 2-8 0-2-2Z"/></g>
+    <g id="window">
+      <rect width="24" height="31" rx="3" fill="#ffe294" stroke="#643746" stroke-width="4"/>
+      <path d="M0 15h24M12 0v31" stroke="#a7523e" stroke-width="2"/>
+      <path d="M-3 32h30" stroke="white" stroke-width="5" stroke-linecap="round"/>
+    </g>
+    <g id="light"><circle r="13" fill="url(#glow)"/><circle r="3" fill="#fff8bc"/></g>
+  </defs>
+  <!-- Moon and distant ridges -->
+  <circle cx="117" cy="73" r="64" fill="url(#glow)" opacity=".45"/>
+  <path fill="#fff2bc" d="M127 47a28 28 0 1 0 16 42 26 26 0 0 1-16-42"/>
+  <use href="#star" x="49" y="58"/><use href="#star" x="199" y="35"/>
+  <use href="#star" x="269" y="72"/><use href="#star" x="433" y="42"/>
+  <path fill="#448795" d="M0 116 46 92 119 153 198 79 293 151 411 82 480 125V238H0Z"/>
+  <path fill="#8fc1cb" d="m11 110 35-18 35 29-30-11-5 9-8-13ZM119 153l79-74 53 40-43-16 1 15-18-10-15 25-6-11ZM370 106l41-24 55 34-49-13-4 10-11-11Z"/>
+  <path fill="#246872" d="M0 131Q86 178 174 145T347 139L480 105V252H0Z"/>
+  <use href="#pine" transform="translate(10 105) scale(1.1)"/>
+  <use href="#pine" transform="translate(61 135) scale(.82)"/>
+  <use href="#pine" transform="translate(94 158) scale(.68)"/>
+  <use href="#pine" transform="translate(293 121) scale(.91)"/>
+  <use href="#pine" transform="translate(446 104) scale(1.2)"/>
+  <use href="#pine" transform="translate(477 151) scale(.86)"/>
+  <path fill="#96c9d8" d="M0 199Q100 234 239 206T480 207V300H0Z"/>
+  <!-- Warm windows -->
+  <path d="M219 115q-12-15 1-27t-5-25" stroke="#fff" stroke-width="7" opacity=".32" fill="none" stroke-linecap="round"/>
+  <path d="M211 140v-33h17v33" fill="#ad5142"/><path d="M209 107h21" stroke="#fff" stroke-width="6" stroke-linecap="round"/>
+  <path fill="#a64c3e" d="M110 166h154v57H110Z"/>
+  <path fill="#e4824f" d="M110 170l48-52 47 52v53h-95Z"/>
+  <path fill="#7a3740" d="M156 117h72l48 54h-73Z"/>
+  <path d="m99 174 58-59h70l48 53h-67l-51-53" stroke="#d2edf1" stroke-width="12" fill="#b0d5e2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="m99 173 58-58 53 57" stroke="#fffaf1" stroke-width="11" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="157" cy="154" r="10" fill="#ffd472" stroke="#934239" stroke-width="4"/>
+  <path fill="#683243" d="M164 223v-30a14 14 0 0 1 28 0v30Z"/>
+  <circle cx="178" cy="196" r="8" stroke="#368467" stroke-width="5" fill="none"/>
+  <circle cx="186" cy="209" r="2" fill="#ffde79"/>
+  <use href="#window" x="124" y="180"/><use href="#window" x="224" y="181"/>
+  <use href="#light" x="117" y="166"/><use href="#light" x="130" y="152"/><use href="#light" x="145" y="138"/>
+  <use href="#light" x="169" y="138"/><use href="#light" x="183" y="152"/><use href="#light" x="196" y="166"/>
+  <path fill="url(#snow)" d="M0 241Q70 210 182 224T354 226Q430 208 480 222V300H0Z"/>
+  <path fill="#85bace" d="M170 224q-80 13 20 31t-5 45h86q60-31-61-49t-23-27Z"/>
+  <!-- Tree, ornaments and presents -->
+  <ellipse cx="359" cy="258" rx="100" ry="11" fill="#659fb4" opacity=".6"/>
+  <path fill="#70433a" d="M339 218h24v36h-24Z"/>
+  <path fill="#0d514c" d="m351 58-43 84 16-3-39 55 31-7-54 50q91 17 178-1l-53-52 31 9-41-55 17 5Z"/>
+  <path fill="#21775e" d="m351 57-43 85 38-13 17 6-4-10 27 10Zm-24 93-42 44 38-12 16 5 5-10 35 7-15-18-21 3Zm-19 52-46 35 61-14 24 9 1-15 51 11-31-23-24 9Z"/>
+  <path fill="#eef8ed" d="m351 58-32 61 19-11 10 5 6-12 18 5Zm-25 81-23 30 24-12 14 6 17-13 33 9-12-18-39 9Zm-22 60-24 21 29-8 9 4 19-9 18 5 23-11 36 13-23-25-44 10Z"/>
+  <path d="M321 127q25 16 61-3m-77 54q57 13 89-13m-109 60q78 8 129-10" stroke="#f8bc5d" stroke-width="2" fill="none"/>
+  <circle cx="351" cy="53" r="39" fill="url(#glow)"/>
+  <path fill="#ffd75f" stroke="#fff0aa" stroke-width="3" d="m351 32 6 13 15 2-11 10 3 15-13-7-13 7 3-15-11-10 15-2Z"/>
+  <g fill="#f64747" stroke="#ff9782" stroke-width="1.6">
+    <circle cx="346" cy="118" r="7"/><circle cx="371" cy="149" r="7"/><circle cx="323" cy="175" r="7"/>
+    <circle cx="390" cy="199" r="8"/><circle cx="339" cy="217" r="8"/>
+  </g>
+  <use href="#light" x="356" y="93"/><use href="#light" x="326" y="130"/><use href="#light" x="366" y="130"/>
+  <use href="#light" x="306" y="178"/><use href="#light" x="345" y="181"/><use href="#light" x="382" y="172"/>
+  <use href="#light" x="294" y="226"/><use href="#light" x="316" y="227"/><use href="#light" x="363" y="224"/><use href="#light" x="405" y="218"/>
+  <rect x="319" y="234" width="44" height="32" rx="3" fill="#d33546"/>
+  <rect x="369" y="242" width="35" height="24" rx="3" fill="#ffc34c"/>
+  <path d="M341 234v32m-22-21h44" stroke="#ffca59" stroke-width="6"/>
+  <path d="M386 242v24m-17-15h35" stroke="#e6424d" stroke-width="5"/>
+  <path d="M341 234q-21-17-18-5 2 6 18 5 18 1 17-7t-17 7Z" stroke="#ffca59" stroke-width="4" fill="none"/>
+  <!-- Snowman -->
+  <ellipse cx="67" cy="271" rx="55" ry="7" fill="#82baca"/>
+  <path stroke="#854948" stroke-width="4" fill="none" stroke-linecap="round" d="m51 235-32-27m11 9-2-15m53 32 34-19m-13 8 4-15"/>
+  <circle cx="66" cy="244" r="30" fill="url(#snow)"/><circle cx="65" cy="202" r="23" fill="url(#snow)"/>
+  <path d="M46 219q20 9 39 0m-9 7 10 24" stroke="#dd3841" stroke-width="11" fill="none" stroke-linecap="round"/>
+  <path d="M42 193q1-33 27-28l14 18Z" fill="#da3746"/>
+  <path d="M42 193l42-10" stroke="#fff8df" stroke-width="9" stroke-linecap="round"/>
+  <circle cx="65" cy="164" r="7" fill="#fff8df"/>
+  <g fill="#173c49"><circle cx="60" cy="199" r="2.6"/><circle cx="77" cy="198" r="2.6"/><circle cx="65" cy="239" r="3"/><circle cx="65" cy="252" r="3"/></g>
+  <path fill="#fa853e" d="m69 201 21 5-21 2Z"/>
+  <path d="M62 210q5 5 11 1" fill="none" stroke="#173c49" stroke-width="2" stroke-linecap="round"/>
+</svg>
