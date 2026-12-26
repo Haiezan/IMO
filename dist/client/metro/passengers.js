@@ -1,86 +1,139 @@
-// Whole utterances in passengers-zh.mp3. Text, then start and duration
-// in milliseconds for the male and female recordings respectively.
+import {trainKey} from "./riders.js?v=20261218-seat1";
+
+// Whole clips in journeys-zh.mp3: text, speaker, offset and length (ms), optional egg.
+const speakers=["青年男声","青年女声","长者男声","长者女声"];
 export const lines={
-  unhappy:[
-    ["哎呀，车上太挤了！",0,2168,2268,2122],
-    ["怎么还没到呀？",4490,1599,6189,1446],
-    ["再加一趟车吧！",7735,1587,9422,1460],
-    ["唉，又没挤上去。",10982,1889,12971,1888],
-    ["这队伍排得可真长！",14959,2160,17219,1912],
-    ["我快要迟到了！",19231,1623,20954,1460],
-    ["能不能再快一点呀？",22514,2001,24615,1855],
-    ["站台上人也太多了吧！",26570,2155,28825,2000],
-    ["等得我腿都酸了。",30925,1773,32798,1608],
-    ["唉，早知道就提前出门了。",34506,2747,37353,2730],
-    ["下一班车什么时候来呀？",40183,2367,42650,2237],
-    ["给我留点地方吧！",44987,1944,47031,1735],
+  wait:[
+    ["这车怎么还不来啊？",0,0,1769],
+    ["都等了好一阵了。",1,25433,3159],
+    ["再等下去，奶茶都要凉了。",1,47496,3087,1],
+    ["这趟车等得有点久啊。",3,53483,2838],
+    ["等得我腿都酸了。",2,80125,2125],
   ],
-  cheer:[
-    ["太好了，准时到站！",48866,2034,51000,2020],
-    ["今天这趟车真快！",53120,1926,55146,1838],
-    ["坐地铁真方便！",57084,1731,58915,1493],
-    ["太棒了，还有空座！",60508,2058,62666,2032],
-    ["这条线开得真好！",64798,1881,66779,1706],
-    ["车上凉快，坐着真舒服！",68585,2513,71198,2471],
-    ["比我想的还要快！",73769,1799,75668,1687],
-    ["真顺路，下次还坐这趟！",77455,2702,80257,2558],
-    ["一路都很顺利，谢谢！",82915,2326,85341,2297],
-    ["今天能早点回家啦！",87738,2217,90055,2027],
-    ["这趟车开得真稳！",92182,1828,94110,1636],
-    ["赶上了，太好了！",95846,1870,97816,1813],
+  crowded:[
+    ["车里都快转不开身了。",0,1869,2875],
+    ["挤得我都快变成书签了！",0,22192,3141,1],
+    ["车上人真多，往里挪一挪吧。",1,28692,3066],
+    ["这车里可真挤呀！",2,56421,2923],
+    ["哎呀，车上太挤了！",3,77030,2995],
+    ["哎哟，车里挤得慌。",3,82350,3000],
   ],
-  grumbles:[
-    ["挤得我都快变成书签了！",99729,2534,102363,2255],
-    ["我的影子还在上一站呢！",104718,2488,107306,2167],
-    ["再等下去，奶茶要变热茶啦！",109573,3109,112782,2957],
+  platform:[
+    ["站台上人也太多了吧！",0,4844,2641],
+    ["站台都快站满了。",1,31858,3073],
+    ["站台上排了好长的队啊。",2,59444,2835],
+    ["这站台上人可真不少。",3,85450,2918],
+    ["这队伍啊，都快排到街上了。",3,103395,2801,1],
   ],
-  delights:[
-    ["下一站，是不是月球呀？",115839,2450,118389,2501],
-    ["这么快，我的歌才听了半首！",120990,2702,123792,2693],
-    ["给这位调度员加个鸡腿！",126585,2606,129291,2292],
+  transfer:[
+    ["这两趟车接得真好！",0,7585,3033],
+    ["一换线就赶上车了，真顺！",1,35031,3272],
+    ["在这儿换车，真省事儿。",2,62379,2755],
+    ["嘿，换车比我走路还快！",2,74088,2842,1],
+    ["没等一会儿，就换上车了。",3,88468,3068],
+  ],
+  onTime:[
+    ["时间刚刚好，一点没晚。",0,10718,3114],
+    ["正好准点，太棒了！",1,38403,2985],
+    ["太好了，准时到站！",1,50683,2700],
+    ["这趟车来得真准时！",2,65234,2863],
+    ["说到就到，真准时啊！",3,91636,2851],
+  ],
+  arrival:[
+    ["这就到了，走吧！",0,13932,1948],
+    ["给这位调度员加个鸡腿！",0,19017,3075,1],
+    ["到了，谢谢啦！",1,41488,2780],
+    ["到站喽，咱们下车吧。",2,68197,2797],
+    ["哎，到咱们这站了！",3,94587,2709],
+  ],
+  space:[
+    ["今天这车坐着挺舒服。",0,15980,2937],
+    ["今天车上人不多，真好。",1,44368,3028],
+    ["车上挺空的，坐着舒坦。",2,71094,2894],
+    ["还有空座呢，快坐吧。",3,97396,2683],
+    ["这车厢，宽敞得像客厅！",3,100179,3116,1],
   ],
 };
 
-// Each mood has its own deck. Keep the last card across shuffles so even
-// the boundary between two rounds cannot repeat a sentence.
-function deck(rows,random){
-  let cards=[],last;
-  return ()=>{
-    if(!cards.length){
-      cards=rows.slice();
-      for(let i=cards.length-1;i>0;i--){
-        const j=Math.floor(random()*(i+1));
-        [cards[i],cards[j]]=[cards[j],cards[i]];
-      }
-      if(cards.at(-1)===last){
-        [cards[0],cards[cards.length-1]]=[cards.at(-1),cards[0]];
-      }
-    }
-    last=cards.pop();
-    return last;
-  };
+export const scenes={
+  wait:"久候未到",crowded:"车厢拥挤",platform:"站台拥堵",
+  transfer:"换乘顺利",onTime:"准时到站",arrival:"抵达目的地",space:"车厢宽松"
+};
+
+function matches(s,scene,index,selection){
+  const {waiting=[],delay=[]}=s.info||{};
+  if(scene==="wait")return waiting[index]>0&&delay[index]>=36;
+  if(scene==="platform"){
+    const p=s.places[index];
+    return p?.jam>=4&&p.cap>0&&waiting[index]>=p.cap;
+  }
+  if(selection&&index!==selection)return false;
+  const t=s.trains?.find(t=>trainKey(t)===index);
+  if(!t)return false;
+  if(scene==="crowded")return t.capacity>0&&t.load>=.9*t.capacity;
+  if(scene==="space")return t.load>0&&t.load<=.5*t.capacity;
+  return true;
 }
 
-export function passengerPicker(random=Math.random){
-  function pool(normal,bonus){
-    const next=deck(normal,random),egg=deck(bonus,random);
-    let remaining=0,bonusAt;
-    return ()=>{
-      if(!remaining){
-        remaining=normal.length+1;
-        bonusAt=4+Math.floor(random()*5);
-      }
-      return remaining--===bonusAt ? {row:egg(),rare:true} : {row:next(),rare:false};
-    };
+// Choose only a currently observed condition or a completed trip in this
+// clock response. An overall score, a hub icon or an old average cannot speak.
+export function passengerScene(old,s,result,selection,ready=()=>true){
+  if(s.end||s.t<=old.t)return;
+  function active(scene,index){
+    const single=["onTime","transfer","arrival"].includes(scene);
+    return {scene,index,valid:(city,key)=>!!city&&!city.end&&(!single||city.t===s.t)&&
+      matches(city,scene,index,key)};
   }
-  const decks={cheer:pool(lines.cheer,lines.delights),unhappy:pool(lines.unhappy,lines.grumbles)};
-  let previous,streak=0;
-  return mood=>{
-    const {row,rare}=decks[mood]();
-    const female=streak===2?!previous:random()<.5;
-    streak=previous===female?streak+1:1;
-    previous=female;
-    const i=female?3:1;
-    return {text:row[0],speaker:female?"女声":"男声",rare,offset:row[i]/1000,duration:row[i+1]/1000};
+  const cars=selection?s.trains?.filter(t=>trainKey(t)===selection):s.trains;
+  if(ready("crowded")){
+    const full=cars?.find(t=>t.capacity>0&&t.load>=.9*t.capacity);
+    if(full)return active("crowded",trainKey(full));
+  }
+  let stressed=false;
+  for(const scene of ["wait","platform"]){
+    const index=s.places.findIndex((_,i)=>matches(s,scene,i,selection));
+    if(index>=0){
+      if(ready(scene))return active(scene,index);
+      stressed=true;
+    }
+  }
+  if(stressed||cars?.some(t=>t.capacity>0&&t.load>=.9*t.capacity)||
+     s.lost>old.lost||s.happy<old.happy)return;
+  for(const scene of ["transfer","onTime","arrival"]){
+    if(!ready(scene))continue;
+    for(const [event,line,number] of result.journeys||[]){
+      const key=line+"-"+number;
+      if(event===scene&&matches(s,scene,key,selection))return active(scene,key);
+    }
+  }
+  if(ready("space")){
+    const free=cars?.find(t=>t.load>0&&t.load<=.5*t.capacity&&t.status==="出发"&&
+      (old.trains?.find(prev=>trainKey(prev)===trainKey(t))?.load??0)<t.load);
+    if(free)return active("space",trainKey(free));
+  }
+}
+
+// Keep a separate shuffle for each experience. Prefer a different speaker,
+// then the other gender after a run. Never choose an unrelated line for variety.
+export function passengerPicker(random=Math.random){
+  const decks={},previous={},groups={unhappy:["crowded","wait","platform"],cheer:["transfer","onTime","arrival","space"]};
+  let last,streak=0;
+  const choose=rows=>rows[Math.floor(random()*rows.length)];
+  function draw(key,options,rank){
+    if(!decks[key]?.length)decks[key]=options.slice();
+    const deck=decks[key],scores=deck.map(item=>rank(item)+(previous[key]===item?100:0));
+    const best=Math.min(...scores);
+    const next=choose(deck.filter((_,i)=>scores[i]===best));
+    deck.splice(deck.indexOf(next),1);
+    previous[key]=next;
+    return next;
+  }
+  return key=>{
+    const scene=groups[key]?draw(key,groups[key],()=>0):key;
+    const [text,actor,start,length,rare]=draw(scene,lines[scene],([,id,,,egg])=>
+      (id===last?4:0)+(streak>=2&&id%2===last%2?8:0)+(egg&&decks[scene].length===lines[scene].length?20:0));
+    streak=actor%2===last%2?streak+1:1;
+    last=actor;
+    return {scene,text,speaker:speakers[actor],rare:!!rare,offset:start/1000,duration:length/1000};
   };
 }

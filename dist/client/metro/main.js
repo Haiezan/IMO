@@ -1,7 +1,8 @@
 import {lineLegend} from "./routes.js?v=20261219-hub1";
 import {incidentMarkup,displayIncident,locateIncident,recovery} from "./incidents.js?v=20261219-geo1";
 import {serviceMeter,servicePanel} from "./service.js?v=20261219-hub1";
-import {soundscape} from "./audio.js?v=20261226-passengers1";
+import {soundscape} from "./audio.js?v=20261226-journeys1";
+import {scenes} from "./passengers.js?v=20261226-journeys1";
 import {quote,accessLabel,accessDraft,organize,join,mergePreview,splitPreview,reorder} from "./reshape.js?v=20261219-hub1";
 import {freeColor,ink,names} from "./plan.js?v=20261219-geo1";
 import {createMap} from "./map.js?v=20261226-atlas1";
@@ -29,7 +30,9 @@ window.mountMetro=function(box,host){
   let settings={music:true,ambience:true,effects:true,voice:true,broadcast:true,reminders:true,level:80,reduce:matchMedia("(prefers-reduced-motion:reduce)").matches,low:false,pattern:false,theme:0,labels:0,largeSigns:false};
   try{Object.assign(settings,JSON.parse(localStorage.getItem(preferences)||"{}"));}catch{}
   if(!Number.isInteger(settings.trainSize)||settings.trainSize<50||settings.trainSize>150)settings.trainSize=100;
-  const sound=soundscape(host,settings,toast);
+  const sound=soundscape(host,settings,(msg,passenger)=>{
+    if(!passenger||!dialog.open&&$(".mc-toast")?.hidden)toast(msg);
+  });
   const cache=host.storageKey+":draft:";
   function cachePlan(){
     if(!ui.s)return;
@@ -418,7 +421,11 @@ window.mountMetro=function(box,host){
       ${rows.map(([key,name,desc])=>`<div><span><b>${name}</b><small>${desc}</small></span>
         <button type="button" data-m="sample:${key==="effects"?"depart":key}" aria-label="试听${name}" ${settings[key]?"":"disabled"}>试听</button>
         <button type="button" class="mc-toggle" data-m="toggle:${key}" aria-label="${name}" aria-pressed="${settings[key]}">${settings[key]?"开":"关"}</button></div>`).join("")}
-      <p>乘客心声与到站提示</p>
+      <p>乘客心声 · 选择场景试听</p>
+      <label>运营场景 <select data-scene aria-label="运营场景" ${settings.effects?"":"disabled"}>
+        <option value="">随机试听</option>
+        ${Object.entries(scenes).map(([id,label])=>`<option value="${id}">${label}</option>`).join("")}
+      </select>${button("sample:scene","试听场景","",!settings.effects)}</label>
       ${["unhappy","cheer","arrive"].map((id,i)=>button("sample:"+id,["不满","满意","进站"][i],"",!settings.effects)).join("")}
       <p data-passenger aria-live="polite">多点几次听听不同的声音，偶尔会有彩蛋。</p>
       <small>乐园总音量 ${host.volume()}% · 运营时播放配乐和环境声。点教学提示旁的喇叭可重听。</small></div>`);
@@ -508,10 +515,11 @@ window.mountMetro=function(box,host){
     if(id==="listen"){sound.speak(ui.s.lesson);return;}
     if(id==="mixer"){sound.reset();sound.run(ui.s,0);audioPanel();return;}
     if(id==="sample"){
-      const sample=sound.preview(arg);
+      const sample=sound.preview(arg==="scene"?(dialog.querySelector("[data-scene]").value||
+        Object.keys(scenes)[Math.floor(Math.random()*Object.keys(scenes).length)]):arg);
       const caption=dialog.querySelector("[data-passenger]");
       caption.textContent=sample?.speaker
-        ? (sample.rare?"★ 彩蛋 · ":"")+sample.speaker+"　"+sample.text
+        ? (sample.rare?"★ 彩蛋 · ":"")+scenes[sample.scene]+" · "+sample.speaker+"　"+sample.text
         : "多点几次听听不同的声音，偶尔会有彩蛋。";
       return;
     }

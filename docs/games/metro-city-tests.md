@@ -1,5 +1,11 @@
 # 地铁大亨 · 验收与性能记录
 
+## 2026-12-26 · 按运营场景播放乘客对白
+
+- `python -B -m unittest test_metro test_games test_game_time -q` 通过 131 项。新用例核对换乘是否确实登上另一条线、候车及行驶时间、限速、跨步推进和读档后不重复播放。
+- `node --test tools/test_metro_sound.mjs tools/test_metro_direct.mjs` 通过 52 项。核对 7 组台词分别轮换、4 种声线和 6 句彩蛋。覆盖空车与满载车并行、选中空车、站台满员但车厢空、播放前载客变化以及只有服务分下降的情形。
+- 在 Chrome 和 Edge 运行 `tools/check_metro_sound.py`。检查 36 段对白的起止和音量，遍历场景试听。用独立测试库存档推进真实时钟，对照播放器实际使用的录音位置，分别验证车厢拥挤、久候、快速换乘、首班车宽松、站台拥堵及准点到站。WebKit 在本机没有 Web Audio，仅验文字与控件。
+
 ## 2026-12-26 · 乘客台词轮换与旧名城存档
 
 - Chrome、Edge 的 `tools/check_metro_sound.py` 检查 60 段录音的分界、起止留白和信号，完整播放不满和满意样本。两类各试听 13 次，核对字幕、声线、彩蛋和轮内去重。回归教学、报站、提醒、开关与重播。本机 WebKit 缺少 Web Audio，仅验证文字和控件。

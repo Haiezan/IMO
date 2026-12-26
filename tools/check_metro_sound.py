@@ -1,6 +1,9 @@
 """Exercise sound on an isolated real account and render cues with Web Audio."""
 import argparse
 import base64
+from contextlib import closing
+import json
+import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 import tempfile
@@ -8,6 +11,8 @@ import threading
 import wave
 
 from check_metro import Handler, seed, lan, sync_playwright, expect
+import metro_city
+import metro_network
 
 
 # Observe actual playback without replacing the browser's decoder or scheduler.
@@ -33,24 +38,22 @@ OBSERVE = """()=>{
 
 RENDER = """async exportSample=>{
   const {instruments}=await import('/metro/score.js?v=20261226-passengers1');
-  const {lessons}=await import('/metro/audio.js?v=20261226-passengers1');
+  const {lessons}=await import('/metro/audio.js?v=20261226-journeys1');
   const sr=24000;
   const ctx=new OfflineAudioContext(1,18*sr,sr);
   const band=instruments(ctx,{music:ctx.destination,ambience:ctx.destination,effects:ctx.destination});
-  const {lines}=await import('/metro/passengers.js?v=20261226-passengers1');
-  const reactions=await ctx.decodeAudioData(await (await fetch('/metro/passengers-zh.mp3?v=20261226-passengers1')).arrayBuffer());
+  const {lines}=await import('/metro/passengers.js?v=20261226-journeys1');
+  const reactions=await ctx.decodeAudioData(await (await fetch('/metro/journeys-zh.mp3?v=20261226-journeys1')).arrayBuffer());
   const clipsPCM=reactions.getChannelData(0);
   let count=0,last=0;
-  for(const [text,...pair] of Object.values(lines).flat()){
-    for(const i of [0,2]){
-      const a=pair[i]*24,b=a+pair[i+1]*24;
-      if(a<last||b>clipsPCM.length||peak(clipsPCM.subarray(a,b))<.1||
-         peak(clipsPCM.subarray(a,a+480))>.01||peak(clipsPCM.subarray(b-480,b))>.01)
-        throw Error("Missing or clipped voice: "+text);
-      last=b;count++;
-    }
+  for(const [text,actor,start,duration] of Object.values(lines).flat().sort((a,b)=>a[2]-b[2])){
+    const a=start*24,b=a+duration*24;
+    if(a<last||b>clipsPCM.length||peak(clipsPCM.subarray(a,b))<.1||
+       peak(clipsPCM.subarray(a,a+480))>.01||peak(clipsPCM.subarray(b-480,b))>.01)
+      throw Error("Missing or clipped voice: "+text);
+    last=b;count++;
   }
-  if(count!==60)throw Error("Incomplete passenger bank");
+  if(count!==36)throw Error("Incomplete passenger bank");
   // The station bed must not start any speech recording.
   const create=ctx.createBufferSource.bind(ctx),uses=[];
   ctx.createBufferSource=()=>{
@@ -97,7 +100,7 @@ RENDER = """async exportSample=>{
 
 # Keep the browser's real decoder and sources. Advance only the game's audio clock.
 DISPATCH = """async ()=>{
-  const {soundscape}=await import('/metro/audio.js?v=20261226-passengers1');
+  const {soundscape}=await import('/metro/audio.js?v=20261226-journeys1');
   const Real=window.AudioContext,interval=window.setInterval;
   const prefs={level:80,voice:true,broadcast:true,reminders:true};
   const s={places:[{name:'青松家园'},{name:'星湖中心',hub:true},{name:'珠江新城'}],
@@ -164,7 +167,7 @@ def check(browser, base, token, args):
     context = browser.new_context(viewport=dict(width=390, height=844), has_touch=True)
     context.add_cookies([dict(url=base, name=lan.COOKIE+"_student", value=token)])
     page = context.new_page()
-    page.set_default_timeout(10000)
+    page.set_default_timeout(16000)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script("("+OBSERVE+")()")
@@ -173,7 +176,7 @@ def check(browser, base, token, args):
         page.locator(f'[data-m="{name}"]:visible').first.tap()
 
     try:
-        page.goto(base+"/#metro")
+        page.goto(base+"/#metro",wait_until="domcontentloaded",timeout=45000)
         tap("tutorial")
         if not page.evaluate("!!(window.AudioContext||window.webkitAudioContext)"):
             expect(page.locator(".mc-task")).to_contain_text("青松家园")
@@ -208,17 +211,20 @@ def check(browser, base, token, args):
                 print("Whole",key,clip)
         page.wait_for_function("guides.length===3")
         captions=page.locator("[data-passenger]")
-        for key in ("unhappy","cheer"):
+        scene=page.locator("[data-scene]")
+        for key in ("wait","platform","crowded","transfer","onTime","arrival","space"):
+            scene.select_option(key)
+            title=scene.locator("option:checked").inner_text()
             heard=set()
-            for _ in range(12):
-                tap("sample:"+key)
+            for _ in range(4):
+                tap("sample:scene")
                 text=captions.inner_text()
-                assert "男声" in text or "女声" in text
+                assert title in text and ("男声" in text or "女声" in text),text
                 if "彩蛋" in text and args.output:
                     page.screenshot(path=str(args.output/(key+"-egg.png")))
                 heard.add(text.split()[-1])
-            assert len(heard)==12,heard
-        assert page.evaluate("passengers.length") == 26
+            assert len(heard)==4,heard
+        assert page.evaluate("passengers.length") == 30
         assert dialog.evaluate("el=>el.scrollWidth<=el.clientWidth")
         tap("sample:broadcast")
         page.wait_for_function("calls.length===1")
@@ -227,7 +233,7 @@ def check(browser, base, token, args):
         page.wait_for_function("calls.length===2 && window.ended",timeout=1500)
         for key in ("effects","voice","ambience","music","broadcast","reminders"):
             tap("toggle:"+key)
-        expect(dialog.locator("button[disabled]")).to_have_count(9)
+        expect(dialog.locator("button[disabled]")).to_have_count(10)
         tap("dismiss")
         expect(page.locator('[data-m="listen"]')).to_have_count(0)
         tap("menu")
@@ -260,7 +266,54 @@ def check(browser, base, token, args):
         assert len(result["voices"])==11 and min(result["voices"])>.05, result
         assert min(result["effects"])>.01 and result["peak"]<1, result
         assert not errors, errors
-        print(args.channel, "11 lessons, 10 announcements, 9 cue samples, switch persistence and replay OK",result["effects"])
+        print(args.channel, "11 lessons, 10 announcements, 10 cue samples, switch persistence and replay OK",result["effects"])
+    finally:
+        context.close()
+
+
+def check_service(browser,base,token,database):
+    # Run the actual clock on isolated saves, without using mixer previews.
+    cases=("crowded","wait","transfer","space","platform","onTime")
+    with closing(lan.connect(database)) as db, db:
+        for slot,scene in enumerate(cases,1):
+            s=metro_city.new_city(dict(mode="city",city="广州"),42)
+            s.update(t=41,run="voice-"+scene)
+            for stops in ([[0,1],[1,3]] if scene=="transfer" else [[0,1]]):
+                metro_network.edit(s,dict(action="line",stops=stops))
+            groups={"crowded":[0,1,8,40,40,0,0,0,41],"wait":[2,3,3,0,0,0,0,0,1],
+                    "transfer":[1,3,2,28,38,1,0,1,41],"space":[0,1,1,40,40,0,0,0,41],
+                    "platform":[2,3,s["places"][2]["cap"],38,38,0,0,0,41]}
+            s["wait"]=[groups["space" if scene=="onTime" else scene]]
+            s["generated"]=s["wait"][0][2]
+            if scene=="onTime":
+                routes=metro_network.Routes(s)
+                metro_network.move(s,routes)
+                while s["lines"][0]["trains"][0]["left"]>1:
+                    s["t"]+=1
+                    metro_network.move(s,routes)
+            if scene=="platform":
+                s["places"][2]["jam"]=3
+            db.execute("INSERT OR REPLACE INTO metro_cities VALUES('benchmark',?,1,?,?,'',0,0)",
+                       (slot,json.dumps(s),time.time()))
+    context=browser.new_context(viewport=dict(width=1050,height=720))
+    context.add_cookies([dict(url=base,name=lan.COOKIE+"_student",value=token)])
+    try:
+        page=context.new_page()
+        page.set_default_timeout(15000)
+        page.add_init_script("("+OBSERVE+")()")
+        for slot,scene in enumerate(cases,1):
+            page.goto(base+"/#metro",wait_until="domcontentloaded",timeout=45000)
+            page.locator('[data-m="archive"]').click()
+            page.locator(f'dialog [data-m="load:{slot}"]').click()
+            page.locator('[data-m="speed:1"]').click()
+            page.wait_for_function("passengers.length>0",timeout=8500)
+            actual=page.evaluate("""async()=>{
+              const {lines}=await import('/metro/passengers.js?v=20261226-journeys1');
+              return Object.keys(lines).find(k=>lines[k].some(row=>row[2]/1000===passengers[0].offset));
+            }""")
+            assert actual==scene,(scene,actual)
+            print("Live service",scene,"OK")
+            page.goto("about:blank")
     finally:
         context.close()
 
@@ -282,6 +335,8 @@ if __name__=="__main__":
             with sync_playwright() as pw:
                 browser=pw.webkit.launch() if args.channel=="webkit" else pw.chromium.launch(channel=args.channel)
                 check(browser,"http://"+name,token,args)
+                if args.channel!="webkit":
+                    check_service(browser,"http://"+name,token,server.database)
                 browser.close()
         finally:
             server.shutdown()

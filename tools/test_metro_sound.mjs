@@ -5,40 +5,67 @@ import {placeClips} from "../dist/client/metro/place-clips.js";
 import {pa,city} from "../dist/client/metro/pa-clips.js";
 import {reaction,lessons,soundscape} from "../dist/client/metro/audio.js";
 
-import {lines,passengerPicker} from "../dist/client/metro/passengers.js";
+import {lines,passengerPicker,passengerScene,scenes} from "../dist/client/metro/passengers.js";
 
-test("each reaction deck varies voices and sentences, including between rounds",()=>{
+test("seven independent decks, four voices, no adjacent duplicate or off-topic egg",()=>{
   const all=Object.values(lines).flat();
-  assert.equal(new Set(all.map(row=>row[0])).size,30);
-  for(const mood of ["cheer","unhappy"]){
-    for(const random of [()=>0,()=>.99999,Math.random]){
-      const pick=passengerPicker(random);
-      const eggs=new Set();
-      let recent=[],last;
-      for(let i=0;i<3;i++){
-        const ordinary=new Set();
-        for(let j=0;j<13;j++){
-          const clip=pick(mood);
-          assert.notEqual(clip.text,last);
-          last=clip.text;
-          recent.push(clip.speaker);
-          if(recent.length===3){
-            assert.equal(new Set(recent).size,2);
-            recent.shift();
-          }
-          const row=all.find(row=>row[0]===clip.text);
-          const col=clip.speaker==="男声"?1:3;
-          assert.equal(clip.offset,row[col]/1000);
-          assert.equal(clip.duration,row[col+1]/1000);
-          if(clip.rare){
-            assert.ok(j>=5&&j<=9);
-            eggs.add(clip.text);
-          }else ordinary.add(clip.text);
+  assert.equal(new Set(all.map(row=>row[0])).size,36);
+  assert.equal(all.filter(row=>row[4]).length,6);
+  for(const random of [()=>0,()=>.99999,Math.random]){
+    const pick=passengerPicker(random);
+    for(const [scene,rows] of Object.entries(lines)){
+      let previous;
+      for(let i=0;i<8;i++){
+        const round=new Set(),voices=new Set();
+        for(const _ of rows){
+          const clip=pick(scene);
+          assert.equal(clip.scene,scene);
+          assert.notEqual(clip.text,previous);
+          previous=clip.text;
+          round.add(clip.text);voices.add(clip.speaker);
+          const row=rows.find(r=>r[0]===clip.text);
+          assert.equal(clip.offset,row[2]/1000);
+          assert.equal(clip.duration,row[3]/1000);
+          assert.equal(clip.rare,!!row[4]);
         }
-        assert.deepEqual(ordinary,new Set(lines[mood].map(row=>row[0])));
+        assert.equal(round.size,rows.length);
+        assert.equal(voices.size,4);
       }
-      assert.equal(eggs.size,3);
     }
+    const labels=Object.keys(scenes);
+    for(const [mood,keys] of [["unhappy",labels.slice(0,3)],["cheer",labels.slice(3)]]){
+      assert.deepEqual(new Set(keys.map(()=>pick(mood).scene)),new Set(keys));
+    }
+  }
+});
+
+function experience({load=0,delay=0,waiting=0,jam=0,happy=100,lost=0,journeys=[],selection,second=0}={}){
+  const old={t:0,happy:100,lost:0,trains:[{line:1,number:1,load:0}]};
+  const city={t:1,happy,lost,places:[{cap:12,jam}],info:{waiting:[waiting],delay:[delay]},
+    trains:[{line:1,number:1,load,capacity:10,status:"出发"},{line:2,number:1,load:second,capacity:8}]};
+  return passengerScene(old,city,{journeys},selection);
+}
+test("score, station crowds, long waits and full cars are distinct",()=>{
+  assert.equal(experience({happy:80,lost:2}),undefined);
+  assert.equal(experience({delay:80}),undefined);
+  assert.equal(experience({waiting:1,delay:36}).scene,"wait");
+  assert.equal(experience({waiting:12,jam:4}).scene,"platform");
+  assert.equal(experience({waiting:11,jam:4}),undefined);
+  assert.equal(experience({load:8}),undefined);
+  const full=experience({load:9});
+  assert.equal(full.scene,"crowded");
+  assert.ok(!full.valid({trains:[{line:1,number:1,load:0,capacity:10}]}));
+  assert.equal(experience({load:0,second:8,selection:"1-1"}),undefined);
+  assert.equal(experience({load:3,second:8,selection:"1-1"}).scene,"space");
+  assert.equal(experience({load:3,second:8,selection:"2-1"}).scene,"crowded");
+});
+test("only confirmed journeys match the selected train",()=>{
+  for(const event of ["arrival","transfer","onTime"]){
+    const journeys=[[event,1,1]];
+    assert.equal(experience({journeys}).scene,event);
+    assert.equal(experience({journeys,selection:"2-1"}),undefined);
+    assert.equal(experience({journeys,lost:2}),undefined);
+    assert.equal(experience({journeys,load:10}).scene,"crowded");
   }
 });
 

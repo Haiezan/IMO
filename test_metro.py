@@ -481,6 +481,34 @@ class Simulation(unittest.TestCase):
             self.assertEqual(sum(k for a,b,k in info["flows"] if a==i),n)
         self.assertEqual(sum(info["waiting"]), 33)
 
+    def test_feedback_requires_a_real_quick_change(self):
+        s=city.new_city(dict(mode="tutorial"),42)
+        for stops in ([0,1],[1,3]):
+            net.edit(s,dict(action="line",stops=stops))
+        for previous,wait,count,expected in [(0,4,1,False),(2,4,1,False),(1,7,1,False),
+                                             (1,6,1,True),(1,3,0,False)]:
+            s["t"]=20
+            s["wait"]=[[1,3,count,0,20-wait,0,0,previous,20]]
+            tr=dict(at=1,to=3,riders=[])
+            self.assertEqual(net.board(s,s["lines"][1],tr,net.Routes(s),{}),expected)
+
+    def test_feedback_only_on_time_for_normal_direct_service(self):
+        for delay,wait,event,expected in [(0,2,None,"onTime"),(1,2,None,"arrival"),
+                (0,12,None,"arrival"),(0,1,dict(name="暴雨限速",line=1),"arrival")]:
+            s=city.new_city(dict(mode="tutorial"),42)
+            net.edit(s,dict(action="line",stops=[0,1]))
+            s.update(wait=[[0,1,1,0,0,0,0,0,0]],t=wait,event=event)
+            routes=net.Routes(s)
+            facts=set()
+            net.move(s,routes,facts)
+            self.assertFalse(facts)
+            s["t"]+=delay
+            for _ in range(s["lines"][0]["trains"][0]["total"]):
+                s["t"]+=1
+                net.move(s,routes,facts)
+            self.assertEqual(facts,{(expected,1,1)})
+            self.assertEqual(s["delivered"],1)
+
     def test_destination_groups_follow_passengers_through_transfer(self):
         s = city.new_city(dict(mode="tutorial"), 42)
         s["wait"] = [[0,3,4,0,0,0,0,0,0], [0,1,2,0,0,0,0,0,0]]
@@ -1057,6 +1085,19 @@ class Account(unittest.TestCase):
         self.assertEqual(self.command("undo")["city"]["lines"],result["city"]["lines"])
         self.assertEqual(self.command("redo")["city"]["lines"],merged["lines"])
         self.assertEqual(self.command("load",parkClient="phone")["city"]["lines"],merged["lines"])
+
+    def test_journeys_only_in_current_clock_response(self):
+        with patch("time.time",return_value=1800000000):
+            self.command("new",mode="tutorial")
+            self.command("line",stops=[0,1])
+            self.command("clock",speed=8)
+        with patch("time.time",return_value=1800000002):
+            result=self.command("clock",speed=0)
+            self.assertIn(("onTime",1,1),result["journeys"])
+            self.assertNotIn("journeys",result["city"])
+            self.assertFalse(self.command("load")["journeys"])
+            raw=self.db.execute("SELECT state FROM metro_cities").fetchone()[0]
+            self.assertNotIn("journeys",json.loads(raw))
 
     def test_host_clock_stale_devices_and_limits(self):
         with patch("time.time",return_value=1800000000):

@@ -124,7 +124,7 @@ def service_penalties(s, waiting, check_network):
     return reasons
 
 
-def tick(s, routes=None):
+def tick(s, routes=None, journeys=None):
     s.pop("undo",None)
     s.pop("redo",None)
     day,_,period=calendar(s)
@@ -138,7 +138,7 @@ def tick(s, routes=None):
             line["crowd"] = sum(g[2] for tr in line["trains"] for g in tr["riders"])/(line["count"]*capacity(line))
     if not routes or period!=calendar(s)[2] or routes.version != s.get("version",0) or event != s["event"] or len(s["places"]) != size or s["t"]%6 == 0:
         routes = Routes(s)
-    move(s, routes)
+    move(s, routes, journeys)
     if s["mode"]=="business" and s["t"]%60==0:
         served={a for line in s["lines"] for a in service(s,line) if s["places"][a]["kind"]>=0}
         settle_business(s,network(s),served)
