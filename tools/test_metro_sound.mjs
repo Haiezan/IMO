@@ -5,6 +5,43 @@ import {placeClips} from "../dist/client/metro/place-clips.js";
 import {pa,city} from "../dist/client/metro/pa-clips.js";
 import {reaction,lessons,soundscape} from "../dist/client/metro/audio.js";
 
+import {lines,passengerPicker} from "../dist/client/metro/passengers.js";
+
+test("each reaction deck varies voices and sentences, including between rounds",()=>{
+  const all=Object.values(lines).flat();
+  assert.equal(new Set(all.map(row=>row[0])).size,30);
+  for(const mood of ["cheer","unhappy"]){
+    for(const random of [()=>0,()=>.99999,Math.random]){
+      const pick=passengerPicker(random);
+      const eggs=new Set();
+      let recent=[],last;
+      for(let i=0;i<3;i++){
+        const ordinary=new Set();
+        for(let j=0;j<13;j++){
+          const clip=pick(mood);
+          assert.notEqual(clip.text,last);
+          last=clip.text;
+          recent.push(clip.speaker);
+          if(recent.length===3){
+            assert.equal(new Set(recent).size,2);
+            recent.shift();
+          }
+          const row=all.find(row=>row[0]===clip.text);
+          const col=clip.speaker==="男声"?1:3;
+          assert.equal(clip.offset,row[col]/1000);
+          assert.equal(clip.duration,row[col+1]/1000);
+          if(clip.rare){
+            assert.ok(j>=5&&j<=9);
+            eggs.add(clip.text);
+          }else ordinary.add(clip.text);
+        }
+        assert.deepEqual(ordinary,new Set(lines[mood].map(row=>row[0])));
+      }
+      assert.equal(eggs.size,3);
+    }
+  }
+});
+
 const initial={delivered:1,happy:100,places:[{jam:0}],lost:0,subsidy:0,lesson:0};
 function cue(changes={},action="clock",frames=[]){
   return reaction(initial,{...initial,...changes},action,{frames,unlocked:[]});

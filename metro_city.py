@@ -108,23 +108,68 @@ def reserved_names(s):
     return set()
 
 
+# The first maps used six abbreviated labels. Match the original position too,
+# since 杨浦 and 北岸 are valid suburbs elsewhere on the same map.
+EARLY_NAMES = {
+    "上海": {0:"浦西", 2:"杨浦", 3:"南京路", 5:"虹桥站"},
+    "香港": {0:"九龙", 4:"铜锣湾", 5:"西九龙"},
+    "北京": {2:"海淀", 4:"北海"}, "重庆": {4:"鹅岭"}, "武汉": {3:"光谷"},
+    "杭州": {3:"武林"}, "东京": {4:"上野"}, "巴黎": {5:"北站"},
+    "悉尼": {0:"北岸"}, "迪拜": {3:"市中心", 4:"海滨"},
+}
+
+
+def nearest_name(s, p, kind, used):
+    nearest = min(((math.hypot(x-p["x"], y-p["y"]), name) for name, x, y in geo.neighbourhoods(s)
+                   if name not in used), default=None)
+    if nearest:
+        return nearest[1]
+    return choose(s["title"], kind, p["x"], p["y"], used)
+
+
 def local_names(s):
-    """Translate only legacy auto-generated labels. Leave saved text and IDs intact."""
-    title = s["title"]
-    places = s["places"]
-    used = {p["name"] for p in places} | reserved_names(s)
-    translated = {}
+    """Refresh old auto labels in the view. Leave the saved graph and user labels intact."""
+    title, places = s["title"], s["places"]
+    real = title in CITIES
+    legacy = real and s.get("geography") != 2
+    rows = geo.CATEGORIES.get(title, ())
+    town = s["mode"] == "business" or "growth" in s
+    fixed = geo.sites(title) if real else []
+    if real and not legacy:
+        fixed = geo.atlas(title, town)["main"]
+    protected = {n for n,*_ in fixed} | set(rows[-1] if rows else ())
+    old_pool = {n for row in rows for n in row} - protected if legacy else set()
+    used, pending, seen = reserved_names(s), {}, set()
     for i, p in enumerate(places):
         name = p["name"]
         stem = name.rstrip("0123456789").removesuffix("·")
         generic = stem[:2] in OLD_PREFIXES and stem[2:] in TYPES
         numbered = stem != name and (stem in TYPES or stem == "新站" or generic or
-                                     any(stem in row for row in geo.CATEGORIES.get(title, ())))
-        if numbered or (generic and title in CITIES):
-            replacement = (choose(title, p["kind"], p["x"], p["y"], used)
-                           if title in CITIES else surprise(title, used))
-            translated[i] = replacement
-            used.add(replacement)
+                                     any(stem in row for row in rows))
+        early = not s.get("geography") and EARLY_NAMES.get(title, {}).get(i) == name
+        if early or numbered or (generic and real) or name in old_pool or name in seen:
+            # Use the current name of a known opening landmark. Other stations
+            # are matched geographically in stable station order.
+            opening = i < len(fixed) and (not town or i < 4)
+            if early or (opening and generic and p["kind"] == fixed[i][1]):
+                pending[i] = fixed[i][0]
+            else:
+                pending[i] = None
+        else:
+            used.add(name)
+            seen.add(name)
+    translated = {}
+    for i, preferred in pending.items():
+        p = places[i]
+        if preferred and preferred not in used:
+            name = preferred
+        elif real:
+            name = nearest_name(s, p, p["kind"], used)
+        else:
+            name = surprise(title, used)
+        used.add(name)
+        if p["name"] != name:
+            translated[i] = name
     return translated
 
 
@@ -133,13 +178,7 @@ def place_name(s, p, kind, fallback=""):
     used.update(local_names(s).values())
     if s["title"] not in CITIES:
         return fallback if fallback and fallback not in used else surprise(s["title"], used)
-    if s.get("geography")==2:
-        nearby = geo.atlas(s["title"], s["mode"] == "business")["nearby"]
-        nearest = min(((math.hypot(x-p["x"], y-p["y"]), name) for name, x, y in nearby
-                       if name not in used), default=None)
-        if nearest:
-            return nearest[1]
-    return choose(s["title"], kind, p["x"], p["y"], used)
+    return nearest_name(s,p,kind,used)
 
 
 def platform_capacity(s):

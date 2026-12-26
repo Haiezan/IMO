@@ -18,19 +18,6 @@ export function instruments(ctx,buses){
   const data=noise.getChannelData(0);
   for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
   const sources=new Map();
-  let reactions;
-  function setReactions(buffer){reactions=buffer;}
-  function passenger(t,happy){
-    if(!reactions)return;
-    const src=ctx.createBufferSource(),amp=ctx.createGain();
-    src.buffer=reactions;
-    amp.gain.value=happy ? .42 : .66;
-    src.connect(amp);amp.connect(buses.effects);sources.set(src,"effects");
-    src.onended=()=>{src.disconnect();amp.disconnect();sources.delete(src);};
-    // The cheer ends in silence. Let “哎呀，车上太挤了！” run to the file end.
-    if(happy)src.start(t,0,2);
-    else src.start(t,2);
-  }
   function play(source,node,bus,at,duration,level,attack,hold=0){
     const amp=ctx.createGain(),end=at+duration;
     amp.gain.setValueAtTime(0,at);
@@ -94,16 +81,7 @@ export function instruments(ctx,buses){
 
   function crowd(t,happy){
     air("effects",t,happy?1100:430,1,1.8,.18,.16,.55,happy?1800:290);
-    passenger(t,happy);
-    // Keep the complaint intelligible. Synthetic voices also cover a failed download.
-    const voices=reactions ? (happy ? 3 : 0) : 12;
-    for(let j=0;j<voices;j++){
-      const a=t+between(0,.42),duration=between(.55,1.16);
-      const f=happy?between(245,460):between(145,255);
-      const ratio=happy?between(1.45,2.2):between(.55,.80);
-      tone("effects",a,f,duration,.022,"triangle",f*ratio,.13,.16);
-      tone("effects",a,f*2,duration,.009,"sine",f*ratio*2,.12,.14);
-    }
+    // Passenger speech uses the shared narration channel. Keep just the cue here.
     if(happy){
       for(let i=0;i<28;i++)air("effects",t+between(.09,1.25),between(950,2350),1.1,.095,.185,.002);
       [74,78,81,86].forEach((n,i)=>tone("effects",t+.1*i,hz(n),.66,.066));
@@ -131,5 +109,5 @@ export function instruments(ctx,buses){
   function stop(channel){
     for(const [source,bus] of sources)if(!channel||channel===bus)source.stop();
   }
-  return {music,station,effect,stop,setReactions};
+  return {music,station,effect,stop};
 }

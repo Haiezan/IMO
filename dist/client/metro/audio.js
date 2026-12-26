@@ -1,6 +1,7 @@
 import {announcement,reminders,stationAudio,closureText} from "./announcements.js?v=20261219-places1";
 import {trainKey} from "./riders.js?v=20261218-seat1";
-import {instruments} from "./score.js?v=20261226-voice1";
+import {instruments} from "./score.js?v=20261226-passengers1";
+import {passengerPicker} from "./passengers.js?v=20261226-passengers1";
 
 // [offset, duration, fallback text] in the local Mandarin recording.
 export const lessons=[
@@ -38,7 +39,7 @@ export function soundscape(host,prefs,notify){
   let reactions,recording,voice,serial=0,speaking=false,closed=false;
   let afterTip=null,closurePlaying=false;
   let build,kind="",focus=null,said="",tipIndex=0,tipIn=55,previousTick=0;
-  const bus={},last=new Map();
+  const bus={},last=new Map(),pick=passengerPicker();
   const volume=()=>Math.min(1,Math.max(0,host.volume()/100))*prefs.level/100;
   function mix(){
     if(!ctx)return;
@@ -62,10 +63,6 @@ export function soundscape(host,prefs,notify){
           bus[key]=ctx.createGain();bus[key].gain.value=0;bus[key].connect(master);
         }
         band=instruments(ctx,bus);mix();
-        reactions=fetch(new URL("./reactions-zh.mp3?v=20261226-voice1",import.meta.url))
-          .then(r=>r.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes))
-          .then(buffer=>{if(!closed)band.setReactions(buffer);})
-          .catch(()=>{}); // The synthesized crowd also works without the recording.
       }
       if(ctx.state!=="running")ctx.resume().catch(()=>{});
     }catch{}
@@ -81,7 +78,7 @@ export function soundscape(host,prefs,notify){
     quiet();
     if(!prefs[key]||!volume()||document.hidden||closed)return;
     kind=key;closurePlaying=!!item?.closure;
-    const id=serial,text=key==="voice"?lessons[item][2]:key==="broadcast"?item.text:item;
+    const id=serial,text=key==="voice"?lessons[item][2]:item.text??item;
     const current=()=>id===serial&&!closed&&!document.hidden&&prefs[key]&&volume()>0;
     const done=()=>{
       if(serial!==id)return;
@@ -108,6 +105,13 @@ export function soundscape(host,prefs,notify){
           return r.arrayBuffer();
         }).then(bytes=>ctx.decodeAudioData(bytes)).catch(e=>{recording=null;throw e;});
         clip=await recording;
+      }else if(key==="effects"){
+        reactions??=fetch(new URL("./passengers-zh.mp3?v=20261226-passengers1",import.meta.url))
+          .then(r=>{if(!r.ok)throw Error("passengers");return r.arrayBuffer();})
+          .then(bytes=>ctx.decodeAudioData(bytes)).catch(e=>{reactions=null;throw e;});
+        clip=await reactions;
+        ({offset,duration}=item);
+        if(clip.duration+.01<offset+duration)throw Error("incomplete passenger recording");
       }else{
         build??=stationAudio(ctx);
         clip=await build(item);duration=clip.duration;
@@ -132,7 +136,7 @@ export function soundscape(host,prefs,notify){
     if(key!==focus){unfollow();focus=key;}
     if(!key||!prefs.broadcast)return;
     // Finish the safety sentence, then use the latest snapshot and selection.
-    if((kind==="reminders"||closurePlaying)&&manual){
+    if((kind==="reminders"||kind==="effects"||closurePlaying)&&manual){
       afterTip=()=>{if(focus&&city)follow(city,focus,true);};
       return;
     }
@@ -150,6 +154,11 @@ export function soundscape(host,prefs,notify){
     const cooldown={arrive:3,depart:3,unhappy:12,cheer:6,reward:1};
     if(!force&&now-(last.get(name)??-Infinity)<(cooldown[name]||.18))return;
     last.set(name,now);band.effect(name,now+.015);
+    if((name==="cheer"||name==="unhappy")&&!kind){
+      const line=pick(name);
+      say("effects",line);
+      return line;
+    }
   }
   function tick(){
     if(!playing||document.hidden||!band||ctx.state!=="running"||!volume())return;
@@ -196,12 +205,17 @@ export function soundscape(host,prefs,notify){
     if(entry)reset();
     run(s,speed);
     if(document.hidden)return;
-    if(!entry)cue(reaction(old,s,action,result),!!s.end);
-    if(s.mode==="tutorial"&&(entry&&!s.end||old.lesson!==s.lesson))speak(s.lesson);
-    else if(s.end){if(kind!=="reminders")quiet();else afterTip=null;}
-    else if(action==="clock"&&speed){
-      const e=s.event;
-      if(prefs.broadcast&&e?.name==="车站关闭"&&e.passed>old.t&&!closurePlaying){
+    const lesson=s.mode==="tutorial"&&(entry&&!s.end||old.lesson!==s.lesson);
+    if(lesson)speak(s.lesson);
+    else if(s.end){
+      if(kind==="reminders"||kind==="effects")afterTip=null;
+      else quiet();
+    }
+    const e=s.event;
+    const closure=!entry&&action==="clock"&&prefs.broadcast&&e?.name==="车站关闭"&&e.passed>old.t;
+    if(!entry&&!closure)cue(reaction(old,s,action,result),!!s.end);
+    if(!lesson&&!s.end&&action==="clock"&&speed){
+      if(closure&&!closurePlaying){
         const alert=()=>{
           if(playing&&city?.event?.name==="车站关闭"&&city.event.stop===e.stop)
             say("broadcast",{closure:true,text:closureText});
@@ -216,23 +230,17 @@ export function soundscape(host,prefs,notify){
     if(!prefs[key]&&key!=="level")band?.stop(key);
     mix();
   }
-  async function preview(key){
+  function preview(key){
     if(!volume())return notify("请先调高乐园和游戏音量");
     if(key==="broadcast")return say(key,{name:"星湖中心",arrived:false,transfers:[2],text:"下一站，星湖中心，可换乘2号线"});
     if(key==="reminders")return say(key,reminders[0]);
     if(key==="voice")return speak(city?.mode==="tutorial"?city.lesson:0);
     if(!band)return notify("此设备暂时无法播放游戏音效");
     quiet();band.stop();
-    if(key==="unhappy"||key==="cheer"){
-      // First tap can precede decoding. A newer preview or closing the mixer wins.
-      const request=serial;
-      await reactions;
-      if(request!==serial||closed||document.hidden)return;
-    }
     const at=ctx.currentTime+.02;
     if(key==="music")for(let i=0;i<8;i++)band.music(i,at+i*.32,.32);
     else if(key==="ambience")band.station(at,.93,true);
-    else cue(key,true);
+    else return cue(key,true);
   }
   function dispose(){
     closed=true;reset();ctx?.close().catch(()=>{});

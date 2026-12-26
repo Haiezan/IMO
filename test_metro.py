@@ -768,6 +768,43 @@ class PlaceNames(unittest.TestCase):
             self.assertEqual(labels[3],"自定站7")
             self.assertEqual(s,original)
 
+    def test_first_edition_opening_names_and_all_maps(self):
+        for title,old in city.EARLY_NAMES.items():
+            s=city.new_city(dict(mode="city",city=title),11)
+            del s["geography"]
+            for i,n in old.items():
+                s["places"][i]["name"]=n
+            v=sim.view(s)
+            for i in old:
+                self.assertEqual(v["places"][i]["name"],city.CITIES[title][1][i],title)
+            labels=[p["name"] for p in v["places"]]
+            self.assertEqual(len(labels),len(set(labels)),title)
+
+    def test_previous_terrain_uses_local_names_and_keeps_future_districts(self):
+        import metro_geography as geo
+        for title in city.CITIES:
+            s=city.new_city(dict(mode="business",city=title),11)
+            s.update(geography=1,**geo.landscape(title))
+            for p,(n,k,x,y) in zip(s["places"],geo.sites(title)):
+                p.update(name=n,x=x,y=y)
+            n,x,y=next(p for p in geo.neighbourhoods(s) if 0<p[1]<1000 and 0<p[2]<660)
+            p=dict(s["places"][0],kind=-1,name="新站5",x=x,y=y,born=40)
+            s["places"].append(p)
+            s["timeline"]=[[40,"新站5"]]
+            s["growth"]["receipt"]=dict(t=40,name="新站5")
+            original=json.loads(json.dumps(s))
+            v=sim.view(s)
+            self.assertEqual(v["places"][4]["name"],n,title)
+            self.assertEqual(v["timeline"],[[40,n]])
+            self.assertEqual(v["growth"]["receipt"]["name"],n)
+            self.assertNotIn(n,[a for a,*_ in v["nearby"]])
+            self.assertNotIn(n,city.reserved_names(s))
+            self.assertEqual(s,original)
+            other=city.place_name(s,p,-1)
+            self.assertNotEqual(other,n)
+            s["places"].append(dict(p,name=other,born=50))
+            self.assertEqual(sim.view(s)["places"][:5],v["places"],title)
+
     def test_legacy_auto_labels_are_projected_without_rewriting_history(self):
         s=city.new_city(dict(mode="business",city="广州"),11)
         p=s["places"][0]
@@ -904,6 +941,30 @@ class Account(unittest.TestCase):
         r = games.command(self.db, ("kid","Metro",False,3), d, lan.account_snapshot)
         self.rev = r.get("rev", self.rev)
         return r
+
+    def test_early_city_updates_names_on_load_without_altering_the_saved_network(self):
+        self.command("new",mode="business",city="上海")
+        self.command("line",stops=[0,2,1,3])
+        s=json.loads(self.db.execute("SELECT state FROM metro_cities").fetchone()[0])
+        s.pop("geography")
+        s.pop("features")
+        for p,name in zip(s["places"],["浦西","自定站名","杨浦","南京路"]):
+            p["name"]=name
+        s.update(alias="测试旧城",timeline=[[30,"南京路"]])
+        s["places"][3]["born"]=30
+        s["growth"]["receipt"]=dict(t=30,name="南京路")
+        with self.db:
+            self.db.execute("UPDATE metro_cities SET state=?",(json.dumps(s),))
+        for client in ("phone","tablet"):
+            view=self.command("load",parkClient=client)["city"]
+            self.assertEqual([p["name"] for p in view["places"]],["静安","自定站名","五角场","南京东路"])
+            self.assertEqual(view["timeline"],[[30,"南京东路"]])
+            self.assertEqual(view["growth"]["receipt"]["name"],"南京东路")
+            self.assertEqual(view["alias"],"测试旧城")
+            self.assertEqual(view["lines"][0]["stops"],[0,2,1,3])
+            self.assertTrue(view["nearby"])
+            saved=json.loads(self.db.execute("SELECT state FROM metro_cities").fetchone()[0])
+            self.assertEqual(s,saved)
 
     def test_business_warning_stops_fast_clock_before_incident_and_survives_load(self):
         now=1800000000

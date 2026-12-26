@@ -249,15 +249,16 @@ def view(s):
         changes={}
         for i,name in translated.items():
             p=places[i]
-            changes[p["born"],p["name"]]=name
+            changes[p.get("born",0),p["name"]]=name
             places[i]=dict(p,name=name)
-        result["timeline"]=[[t,changes.get((t,name),name)] for t,name in s["timeline"]]
+        result["timeline"]=[[t,changes.get((t,name),name)] for t,name in s.get("timeline",[])]
         growth=s.get("growth",{})
         receipt=growth.get("receipt",{})
         if receipt and (receipt.get("t"),receipt.get("name")) in changes:
             label=changes[receipt["t"],receipt["name"]]
             result["growth"]=dict(growth,receipt=dict(receipt,name=label))
-    if s.get("geography")==2:
+    if s["title"] in ATLAS:
+        result.setdefault("features",[])
         result["nearby"]=surroundings(result)
     result["incident"]=incident_status(s)
     result["fleet"]=available_fleet(s)

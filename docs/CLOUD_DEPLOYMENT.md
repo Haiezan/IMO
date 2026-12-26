@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 26 日 · 地铁大亨乘客台词与旧档地名
+
+家庭站 `/#metro` 版本 `20261226-passengers1` 更新 3 个后端模块和 5 份前端资源。打开旧名城时按新地名表显示，不批量写入存档。进入「更多 → 声音设置」试听「满意」或「不满」。[验收记录](games/metro-city-tests.md)
+
+发布目录 `/opt/mathatlas/releases/metro-passengers-20261226-01` 保存文件清单、差异、备份、快照与提交记录。进入该目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核查线上文件、入口、接口及地铁测试。回退前确认仍为本版并等待游戏及后台任务空闲，将 `verify` 换为 `rollback`。脚本停服备份，恢复 6 份原文件、撤下新增的乘客索引和录音，再启动并核验服务。保留最新数据库和作品。
+
 ## 2026 年 12 月 26 日 · 地铁大亨站台声音
 
 家庭站 `/#metro` 版本 `20261226-voice1` 新增 `metro/reactions-zh.mp3`，更新地铁的 `score.js`、`audio.js` 和 `main.js`。刷新后进入「更多 → 声音设置」试听「不满」及「地铁环境」。[验收记录](games/metro-city-tests.md)

@@ -12,18 +12,18 @@ from check_metro import Handler, seed, lan, sync_playwright, expect
 
 # Observe actual playback without replacing the browser's decoder or scheduler.
 OBSERVE = """()=>{
-  window.guides=[];window.calls=[];window.complaints=[];
+  window.guides=[];window.calls=[];window.passengers=[];
   if(!window.AudioBufferSourceNode)return;
   const start=AudioBufferSourceNode.prototype.start;
   AudioBufferSourceNode.prototype.start=function(...args){
     const result=start.apply(this,args);
-    if(this.context instanceof AudioContext && args[1]===2){
-      const item={length:this.buffer.duration-2,argc:args.length,start:this.context.currentTime};
+    if(this.context instanceof AudioContext && this.buffer?.duration>100){
+      const item={offset:args[1],length:args[2],start:this.context.currentTime};
       this.addEventListener("ended",()=>item.elapsed=this.context.currentTime-item.start);
-      complaints.push(item);
+      passengers.push(item);
     }
     if(args.length===3&&args[2]===this.buffer?.duration&&this.context instanceof AudioContext)calls.push(this);
-    if(this.buffer?.duration>50){
+    if(this.buffer?.duration>50&&this.buffer.duration<100){
       guides.push({offset:args[1],duration:args[2]});
       window.lastGuide=this;
     }
@@ -32,20 +32,31 @@ OBSERVE = """()=>{
 }"""
 
 RENDER = """async exportSample=>{
-  const {instruments}=await import('/metro/score.js?v=20261226-voice1');
-  const {lessons}=await import('/metro/audio.js?v=20261226-voice1');
+  const {instruments}=await import('/metro/score.js?v=20261226-passengers1');
+  const {lessons}=await import('/metro/audio.js?v=20261226-passengers1');
   const sr=24000;
   const ctx=new OfflineAudioContext(1,18*sr,sr);
   const band=instruments(ctx,{music:ctx.destination,ambience:ctx.destination,effects:ctx.destination});
-  const reactions=await ctx.decodeAudioData(await (await fetch('/metro/reactions-zh.mp3?v=20261226-voice1')).arrayBuffer());
-  if(reactions.duration<4.1)throw Error("incomplete complaint audio");
-  band.setReactions(reactions);
-  // Observe actual buffer use even if the mixer would hide a quiet voice.
+  const {lines}=await import('/metro/passengers.js?v=20261226-passengers1');
+  const reactions=await ctx.decodeAudioData(await (await fetch('/metro/passengers-zh.mp3?v=20261226-passengers1')).arrayBuffer());
+  const clipsPCM=reactions.getChannelData(0);
+  let count=0,last=0;
+  for(const [text,...pair] of Object.values(lines).flat()){
+    for(const i of [0,2]){
+      const a=pair[i]*24,b=a+pair[i+1]*24;
+      if(a<last||b>clipsPCM.length||peak(clipsPCM.subarray(a,b))<.1||
+         peak(clipsPCM.subarray(a,a+480))>.01||peak(clipsPCM.subarray(b-480,b))>.01)
+        throw Error("Missing or clipped voice: "+text);
+      last=b;count++;
+    }
+  }
+  if(count!==60)throw Error("Incomplete passenger bank");
+  // The station bed must not start any speech recording.
   const create=ctx.createBufferSource.bind(ctx),uses=[];
   ctx.createBufferSource=()=>{
     const source=create(),start=source.start.bind(source);
     source.start=(...args)=>{
-      if(source.buffer===reactions)uses.push(args);
+      if(!source.loop)uses.push(args);
       start(...args);
     };
     return source;
@@ -54,8 +65,6 @@ RENDER = """async exportSample=>{
   for(let i=0;i<3;i++)band.station(3+i*1.52,(i+1)/3,true);
   if(uses.length)throw Error("spoken reaction leaked into station ambience");
   for(const [i,id] of ['depart','arrive','unhappy','cheer','build'].entries())band.effect(id,8+i*2+(i>2 ? .4 : 0));
-  if(uses.length!==2||uses[0].length!==2||uses[0][1]!==2||uses[1][1]!==0||uses[1][2]!==2)
-    throw Error("unexpected reaction slicing "+JSON.stringify(uses));
   const clip=await ctx.decodeAudioData(await (await fetch('/metro/guide-zh.mp3?v=20261218-sound1')).arrayBuffer());
   const pcm=clip.getChannelData(0);
   function peak(samples){
@@ -73,7 +82,6 @@ RENDER = """async exportSample=>{
   ].map(build));
   const calls=clips.map(clip=>peak(clip.getChannelData(0)));
   const out=(await ctx.startRendering()).getChannelData(0);
-  if(peak(out.subarray(13.8*sr,14*sr))<.025)throw Error("missing end of complaint");
   const effects=[0,5.5,8,10,12,14.4,16.4].map(t=>peak(out.subarray(t*sr,(t+1.65)*sr)));
   function encode(out){
     let bytes='';
@@ -89,7 +97,7 @@ RENDER = """async exportSample=>{
 
 # Keep the browser's real decoder and sources. Advance only the game's audio clock.
 DISPATCH = """async ()=>{
-  const {soundscape}=await import('/metro/audio.js?v=20261226-voice1');
+  const {soundscape}=await import('/metro/audio.js?v=20261226-passengers1');
   const Real=window.AudioContext,interval=window.setInterval;
   const prefs={level:80,voice:true,broadcast:true,reminders:true};
   const s={places:[{name:'青松家园'},{name:'星湖中心',hub:true},{name:'珠江新城'}],
@@ -192,12 +200,26 @@ def check(browser, base, token, args):
             page.screenshot(path=str(args.output/"mixer.png"))
         for key in ("music","ambience","depart","unhappy","cheer","arrive","voice"):
             tap("sample:"+key)
-            if key=="unhappy":
-                page.wait_for_function("complaints.length===1 && complaints[0].elapsed>0")
-                clip=page.evaluate("complaints[0]")
-                assert clip["length"]>2 and clip["elapsed"]>=clip["length"]-.08 and clip["argc"]==2,clip
-                print("Whole complaint",clip)
+            if key in ("unhappy","cheer"):
+                index=0 if key=="unhappy" else 1
+                page.wait_for_function("i=>passengers[i]?.elapsed>0",arg=index)
+                clip=page.evaluate("i=>passengers[i]",index)
+                assert clip["length"]>1 and clip["elapsed"]>=clip["length"]-.08,clip
+                print("Whole",key,clip)
         page.wait_for_function("guides.length===3")
+        captions=page.locator("[data-passenger]")
+        for key in ("unhappy","cheer"):
+            heard=set()
+            for _ in range(12):
+                tap("sample:"+key)
+                text=captions.inner_text()
+                assert "男声" in text or "女声" in text
+                if "彩蛋" in text and args.output:
+                    page.screenshot(path=str(args.output/(key+"-egg.png")))
+                heard.add(text.split()[-1])
+            assert len(heard)==12,heard
+        assert page.evaluate("passengers.length") == 26
+        assert dialog.evaluate("el=>el.scrollWidth<=el.clientWidth")
         tap("sample:broadcast")
         page.wait_for_function("calls.length===1")
         page.evaluate("()=>calls[0].addEventListener('ended',()=>window.ended=true)")

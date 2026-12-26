@@ -314,10 +314,37 @@ def terrain(s, extent=1):
                 features=[[n,x,y] for n,x,y in frame["features"] if abs(x-500)<=w and abs(y-330)<=h])
 
 
+@cache
+def local_points(title, town, geography):
+    """Fit the reference names to a saved map without moving tracks or shorelines."""
+    frame = atlas(title, town)
+    # Early procedural terrain has no common landmarks for a displacement fit.
+    if geography != 1:
+        return frame["nearby"]
+    zoom = 1 if town else overview(title)
+    old = {n: (500+(x-500)/zoom, 330+(y-330)/zoom) for n, _, x, y in sites(title)}
+    if town:
+        old.update(zip(CATEGORIES[title][-1], OUTER[title]))
+    anchors = [(x, y, old[n][0]-x, old[n][1]-y)
+               for n, _, x, y in frame["main"] + frame["outer"] if n in old]
+    points = []
+    for name, x, y in frame["nearby"]:
+        # Interpolate displacement from the nearest landmarks on the original plan.
+        neighbours = sorted(((x-u)**2+(y-v)**2, dx, dy) for u,v,dx,dy in anchors)[:4]
+        weights = [1/max(1,d) for d,_,_ in neighbours]
+        dx,dy = (sum(w*p[k] for w,p in zip(weights,neighbours))/sum(weights) for k in (1,2))
+        points.append((name, round(x+dx), round(y+dy)))
+    return points
+
+
+def neighbourhoods(s):
+    return local_points(s["title"], s["mode"] == "business" or "growth" in s, s.get("geography", 0))
+
+
 def surroundings(s):
     span = s.get("extent", 1)
     used = {p["name"] for p in s["places"]}
-    return [[name,x,y] for name,x,y in atlas(s["title"], s["mode"] == "business")["nearby"]
+    return [[name,x,y] for name,x,y in neighbourhoods(s)
             if name not in used and abs(x-500)<=500*span and abs(y-330)<=330*span]
 
 

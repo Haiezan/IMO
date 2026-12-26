@@ -1,5 +1,11 @@
 # 地铁大亨 · 验收与性能记录
 
+## 2026-12-26 · 乘客台词轮换与旧名城存档
+
+- Chrome、Edge 的 `tools/check_metro_sound.py` 检查 60 段录音的分界、起止留白和信号，完整播放不满和满意样本。两类各试听 13 次，核对字幕、声线、彩蛋和轮内去重。回归教学、报站、提醒、开关与重播。本机 WebKit 缺少 Web Audio，仅验证文字和控件。
+- Chrome 的地图、查找与事件回归通过。`node --test tools/test_metro_sound.mjs tools/test_metro_direct.mjs` 通过 50 项，覆盖跨轮去重、男女声切换与语音互斥。
+- `python -B -m unittest test_metro test_games test_game_time -q` 通过 128 项。名城旧档覆盖早期简称、周边查找、跨设备重开、扩建和历史记录。候选程序对云端名城只读比对，检查站名唯一、重复加载结果稳定、站点坐标与线路不变。
+
 ## 2026-12-26 · 乘客不满提示与站台环境声
 
 - Chrome 与 Edge 分别运行 `python -B tools/check_metro_sound.py` 和 `python -B tools/check_metro_sound.py --channel msedge`，两者均完整播完约 2.18 秒的不满台词。检查末字对应的音频信号、欢呼与不满片段分界，并验证三档客流的站台声均未使用乘客录音。另覆盖 11 段教学、10 种报站及提示样本、9 个试听按钮、开关持久化和语音重播。
