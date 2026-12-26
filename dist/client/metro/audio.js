@@ -1,6 +1,6 @@
 import {announcement,reminders,stationAudio,closureText} from "./announcements.js?v=20261219-places1";
 import {trainKey} from "./riders.js?v=20261218-seat1";
-import {instruments} from "./score.js?v=20261218-sound1";
+import {instruments} from "./score.js?v=20261226-voice1";
 
 // [offset, duration, fallback text] in the local Mandarin recording.
 export const lessons=[
@@ -35,7 +35,7 @@ export function reaction(old,s,action,result){
 export function soundscape(host,prefs,notify){
   const channels=["music","ambience","effects","voice"];
   let ctx,master,band,timer,city,playing=false,step=0,next=0,platform=0;
-  let recording,voice,serial=0,speaking=false,closed=false;
+  let reactions,recording,voice,serial=0,speaking=false,closed=false;
   let afterTip=null,closurePlaying=false;
   let build,kind="",focus=null,said="",tipIndex=0,tipIn=55,previousTick=0;
   const bus={},last=new Map();
@@ -62,9 +62,9 @@ export function soundscape(host,prefs,notify){
           bus[key]=ctx.createGain();bus[key].gain.value=0;bus[key].connect(master);
         }
         band=instruments(ctx,bus);mix();
-        fetch(new URL("./platform.mp3?v=20261218-sound1",import.meta.url))
+        reactions=fetch(new URL("./reactions-zh.mp3?v=20261226-voice1",import.meta.url))
           .then(r=>r.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes))
-          .then(buffer=>{if(!closed)band.setPlatform(buffer);})
+          .then(buffer=>{if(!closed)band.setReactions(buffer);})
           .catch(()=>{}); // The synthesized crowd also works without the recording.
       }
       if(ctx.state!=="running")ctx.resume().catch(()=>{});
@@ -216,13 +216,19 @@ export function soundscape(host,prefs,notify){
     if(!prefs[key]&&key!=="level")band?.stop(key);
     mix();
   }
-  function preview(key){
+  async function preview(key){
     if(!volume())return notify("请先调高乐园和游戏音量");
     if(key==="broadcast")return say(key,{name:"星湖中心",arrived:false,transfers:[2],text:"下一站，星湖中心，可换乘2号线"});
     if(key==="reminders")return say(key,reminders[0]);
     if(key==="voice")return speak(city?.mode==="tutorial"?city.lesson:0);
     if(!band)return notify("此设备暂时无法播放游戏音效");
     quiet();band.stop();
+    if(key==="unhappy"||key==="cheer"){
+      // First tap can precede decoding. A newer preview or closing the mixer wins.
+      const request=serial;
+      await reactions;
+      if(request!==serial||closed||document.hidden)return;
+    }
     const at=ctx.currentTime+.02;
     if(key==="music")for(let i=0;i<8;i++)band.music(i,at+i*.32,.32);
     else if(key==="ambience")band.station(at,.93,true);

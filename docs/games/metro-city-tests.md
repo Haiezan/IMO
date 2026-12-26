@@ -1,5 +1,11 @@
 # 地铁大亨 · 验收与性能记录
 
+## 2026-12-26 · 乘客不满提示与站台环境声
+
+- Chrome 与 Edge 分别运行 `python -B tools/check_metro_sound.py` 和 `python -B tools/check_metro_sound.py --channel msedge`，两者均完整播完约 2.18 秒的不满台词。检查末字对应的音频信号、欢呼与不满片段分界，并验证三档客流的站台声均未使用乘客录音。另覆盖 11 段教学、10 种报站及提示样本、9 个试听按钮、开关持久化和语音重播。
+- `--channel webkit` 在本机缺少 Web Audio，仅验证文字与声音控制。Chrome 的 `tools/check_metro_incidents.py` 通过封站、故障、维修和恢复测试。
+- `node --test tools/test_metro_sound.mjs tools/test_metro_direct.mjs` 通过 49 项，`python -B -m unittest test_metro -q` 通过 74 项。
+
 ## 2026-12-26 · 名城地图与长局命名
 
 - `python -B -m unittest test_metro test_games test_game_time -q` 通过 125 项，其中地铁 74 项。覆盖水陆判定、扩张预告、站点间距、地标相对方向、周边取名、旧编号显示、真实名称耗尽和每城连续取 400 个不同名称。

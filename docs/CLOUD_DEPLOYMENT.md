@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 26 日 · 地铁大亨站台声音
+
+家庭站 `/#metro` 版本 `20261226-voice1` 新增 `metro/reactions-zh.mp3`，更新地铁的 `score.js`、`audio.js` 和 `main.js`。刷新后进入「更多 → 声音设置」试听「不满」及「地铁环境」。[验收记录](games/metro-city-tests.md)
+
+静态发布目录 `/opt/mathatlas/releases/metro-voice-20261226-01` 保存候选文件、旧文件、差异、清单与对应提交。进入该目录执行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核查 HTTPS 入口、四份资源及接口鉴权。如需回退，确认这四份文件仍为本版后将 `verify` 换为 `rollback`，恢复三个脚本并撤下新增录音。无需重启服务或恢复数据库。
+
 ## 2026 年 12 月 26 日 · 地铁大亨名城地图
 
 家庭版 `/#metro` 的 `20261226-atlas1` 新增 `metro_atlas.json`，更新地铁的五个 Python 模块和四个前端脚本。新开的名城规划和城市经营使用第二版地图，旧档沿用开局时的地形。刷新即可使用新版查找与命名功能。无迁表、存档批量改写、权限或积分调整。[地名与资料许可](games/metro-places.md) · [验收](games/metro-city-tests.md)

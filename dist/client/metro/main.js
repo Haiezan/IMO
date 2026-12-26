@@ -1,7 +1,7 @@
 import {lineLegend} from "./routes.js?v=20261219-hub1";
 import {incidentMarkup,displayIncident,locateIncident,recovery} from "./incidents.js?v=20261219-geo1";
 import {serviceMeter,servicePanel} from "./service.js?v=20261219-hub1";
-import {soundscape} from "./audio.js?v=20261219-hub1";
+import {soundscape} from "./audio.js?v=20261226-voice1";
 import {quote,accessLabel,accessDraft,organize,join,mergePreview,splitPreview,reorder} from "./reshape.js?v=20261219-hub1";
 import {freeColor,ink,names} from "./plan.js?v=20261219-geo1";
 import {createMap} from "./map.js?v=20261226-atlas1";
@@ -410,7 +410,7 @@ window.mountMetro=function(box,host){
     a.click();if(!download)toast("已导出线路图，可将图片分享给家人。");
   }
   function audioPanel(){
-    const rows=[["music","背景音乐","高峰期加快节奏"],["ambience","地铁环境","站台人声、车轮与轨道"],
+    const rows=[["music","背景音乐","高峰期加快节奏"],["ambience","地铁环境","人群声、车轮与轨道"],
       ["effects","运营音效","进出站、建线和乘客反应"],["voice","教学语音","跟随实习进度，用中文讲解"],
       ["broadcast","列车报站","点选列车，听到站和换乘信息"],["reminders","乘车提醒","运营中偶尔播报安全提示"]];
     show("声音设置",`<div class="mc-mixer">

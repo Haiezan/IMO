@@ -18,19 +18,18 @@ export function instruments(ctx,buses){
   const data=noise.getChannelData(0);
   for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
   const sources=new Map();
-  let platform;
-  function setPlatform(buffer){platform=buffer;}
-  function voices(bus,t,offset,length,level){
-    if(!platform)return;
+  let reactions;
+  function setReactions(buffer){reactions=buffer;}
+  function passenger(t,happy){
+    if(!reactions)return;
     const src=ctx.createBufferSource(),amp=ctx.createGain();
-    src.buffer=platform;
-    amp.gain.setValueAtTime(0,t);
-    amp.gain.linearRampToValueAtTime(level,t+.04);
-    amp.gain.setValueAtTime(level,t+length-.27);
-    amp.gain.linearRampToValueAtTime(0,t+length);
-    src.connect(amp);amp.connect(buses[bus]);sources.set(src,bus);
+    src.buffer=reactions;
+    amp.gain.value=happy ? .42 : .66;
+    src.connect(amp);amp.connect(buses.effects);sources.set(src,"effects");
     src.onended=()=>{src.disconnect();amp.disconnect();sources.delete(src);};
-    src.start(t,offset,length);
+    // The cheer ends in silence. Let “哎呀，车上太挤了！” run to the file end.
+    if(happy)src.start(t,0,2);
+    else src.start(t,2);
   }
   function play(source,node,bus,at,duration,level,attack,hold=0){
     const amp=ctx.createGain(),end=at+duration;
@@ -76,13 +75,14 @@ export function instruments(ctx,buses){
   // A rolling bogie crosses rail joints. Multiple speech-band resonances
   // move independently as more people gather on the platforms.
   function station(t,pressure,moving){
-    air("ambience",t,350,1.2,2.4,.042+pressure*.14,.32,1.04,530);
-    air("ambience",t,1130,3,2,.02+pressure*.06,.31,.9,750);
-    if(pressure>0)voices("ambience",t,between(4.1,8),1.85,.025+.095*pressure);
-    for(let i=0;!platform&&i<Math.ceil(pressure*7);i++){
-      const f=between(155,270),a=t+between(0,1.28);
-      tone("ambience",a,f,.38,.009,"triangle",f*between(.8,1.25),.08,.11);
-      air("ambience",a,between(700,1400),5,.4,.034,.06,.1,600);
+    // Hold the bed through the next 1.52 s tick while the new layer fades in.
+    air("ambience",t,between(370,430),1.2,2.8,.035+pressure*.085,.38,1.36,410);
+    air("ambience",t,between(870,1010),3,2.7,.016+pressure*.038,.42,1.34,930);
+    // Overlapping, wordless crowd murmur. No random cuts into spoken recordings.
+    for(let i=0;i<Math.ceil(pressure*6);i++){
+      const a=t+between(0,1.25),span=between(.55,1.15),f=between(340,760);
+      air("ambience",a,f,5,span,.045,.12,.14,f*between(.75,1.2));
+      air("ambience",a,f*2.4,7,span,.023,.14,.08,f*1.8);
     }
     if(!moving)return;
     air("ambience",t,87,.85,2.55,.32,.3,1.14,144);
@@ -94,9 +94,10 @@ export function instruments(ctx,buses){
 
   function crowd(t,happy){
     air("effects",t,happy?1100:430,1,1.8,.18,.16,.55,happy?1800:290);
-    // Layer independent voices with a sliding pitch and vowel overtones.
-    voices("effects",t,happy?0:2,1.95,happy ? .42 : .58);
-    for(let j=0;j<(platform?3:12);j++){
+    passenger(t,happy);
+    // Keep the complaint intelligible. Synthetic voices also cover a failed download.
+    const voices=reactions ? (happy ? 3 : 0) : 12;
+    for(let j=0;j<voices;j++){
       const a=t+between(0,.42),duration=between(.55,1.16);
       const f=happy?between(245,460):between(145,255);
       const ratio=happy?between(1.45,2.2):between(.55,.80);
@@ -130,5 +131,5 @@ export function instruments(ctx,buses){
   function stop(channel){
     for(const [source,bus] of sources)if(!channel||channel===bus)source.stop();
   }
-  return {music,station,effect,stop,setPlatform};
+  return {music,station,effect,stop,setReactions};
 }

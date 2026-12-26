@@ -12,12 +12,17 @@ from check_metro import Handler, seed, lan, sync_playwright, expect
 
 # Observe actual playback without replacing the browser's decoder or scheduler.
 OBSERVE = """()=>{
-  window.guides=[];window.calls=[];
+  window.guides=[];window.calls=[];window.complaints=[];
   if(!window.AudioBufferSourceNode)return;
   const start=AudioBufferSourceNode.prototype.start;
   AudioBufferSourceNode.prototype.start=function(...args){
     const result=start.apply(this,args);
-    if(args.length===3&&this.buffer?.duration<9&&this.context instanceof AudioContext)calls.push(this);
+    if(this.context instanceof AudioContext && args[1]===2){
+      const item={length:this.buffer.duration-2,argc:args.length,start:this.context.currentTime};
+      this.addEventListener("ended",()=>item.elapsed=this.context.currentTime-item.start);
+      complaints.push(item);
+    }
+    if(args.length===3&&args[2]===this.buffer?.duration&&this.context instanceof AudioContext)calls.push(this);
     if(this.buffer?.duration>50){
       guides.push({offset:args[1],duration:args[2]});
       window.lastGuide=this;
@@ -27,17 +32,30 @@ OBSERVE = """()=>{
 }"""
 
 RENDER = """async exportSample=>{
-  const {instruments}=await import('/metro/score.js?v=20261218-sound1');
-  const {lessons}=await import('/metro/audio.js?v=20261219-places1');
+  const {instruments}=await import('/metro/score.js?v=20261226-voice1');
+  const {lessons}=await import('/metro/audio.js?v=20261226-voice1');
   const sr=24000;
   const ctx=new OfflineAudioContext(1,18*sr,sr);
   const band=instruments(ctx,{music:ctx.destination,ambience:ctx.destination,effects:ctx.destination});
-  const platform=await ctx.decodeAudioData(await (await fetch('/metro/platform.mp3?v=20261218-sound1')).arrayBuffer());
-  if(platform.duration<9.95)throw Error("incomplete platform audio");
-  band.setPlatform(platform);
+  const reactions=await ctx.decodeAudioData(await (await fetch('/metro/reactions-zh.mp3?v=20261226-voice1')).arrayBuffer());
+  if(reactions.duration<4.1)throw Error("incomplete complaint audio");
+  band.setReactions(reactions);
+  // Observe actual buffer use even if the mixer would hide a quiet voice.
+  const create=ctx.createBufferSource.bind(ctx),uses=[];
+  ctx.createBufferSource=()=>{
+    const source=create(),start=source.start.bind(source);
+    source.start=(...args)=>{
+      if(source.buffer===reactions)uses.push(args);
+      start(...args);
+    };
+    return source;
+  };
   for(let i=0;i<16;i++)band.music(i,i*.32,.32);
-  band.station(5.5,.9,true);
-  for(const [i,id] of ['depart','arrive','unhappy','cheer','build'].entries())band.effect(id,8+i*2);
+  for(let i=0;i<3;i++)band.station(3+i*1.52,(i+1)/3,true);
+  if(uses.length)throw Error("spoken reaction leaked into station ambience");
+  for(const [i,id] of ['depart','arrive','unhappy','cheer','build'].entries())band.effect(id,8+i*2+(i>2 ? .4 : 0));
+  if(uses.length!==2||uses[0].length!==2||uses[0][1]!==2||uses[1][1]!==0||uses[1][2]!==2)
+    throw Error("unexpected reaction slicing "+JSON.stringify(uses));
   const clip=await ctx.decodeAudioData(await (await fetch('/metro/guide-zh.mp3?v=20261218-sound1')).arrayBuffer());
   const pcm=clip.getChannelData(0);
   function peak(samples){
@@ -55,7 +73,8 @@ RENDER = """async exportSample=>{
   ].map(build));
   const calls=clips.map(clip=>peak(clip.getChannelData(0)));
   const out=(await ctx.startRendering()).getChannelData(0);
-  const effects=[0,5.5,8,10,12,14,16].map(t=>peak(out.subarray(t*sr,(t+1.65)*sr)));
+  if(peak(out.subarray(13.8*sr,14*sr))<.025)throw Error("missing end of complaint");
+  const effects=[0,5.5,8,10,12,14.4,16.4].map(t=>peak(out.subarray(t*sr,(t+1.65)*sr)));
   function encode(out){
     let bytes='';
     if(!exportSample)return "";
@@ -70,7 +89,7 @@ RENDER = """async exportSample=>{
 
 # Keep the browser's real decoder and sources. Advance only the game's audio clock.
 DISPATCH = """async ()=>{
-  const {soundscape}=await import('/metro/audio.js?v=20261219-places1');
+  const {soundscape}=await import('/metro/audio.js?v=20261226-voice1');
   const Real=window.AudioContext,interval=window.setInterval;
   const prefs={level:80,voice:true,broadcast:true,reminders:true};
   const s={places:[{name:'青松家园'},{name:'星湖中心',hub:true},{name:'珠江新城'}],
@@ -173,6 +192,11 @@ def check(browser, base, token, args):
             page.screenshot(path=str(args.output/"mixer.png"))
         for key in ("music","ambience","depart","unhappy","cheer","arrive","voice"):
             tap("sample:"+key)
+            if key=="unhappy":
+                page.wait_for_function("complaints.length===1 && complaints[0].elapsed>0")
+                clip=page.evaluate("complaints[0]")
+                assert clip["length"]>2 and clip["elapsed"]>=clip["length"]-.08 and clip["argc"]==2,clip
+                print("Whole complaint",clip)
         page.wait_for_function("guides.length===3")
         tap("sample:broadcast")
         page.wait_for_function("calls.length===1")
@@ -225,6 +249,8 @@ if __name__=="__main__":
     parser.add_argument("--output",type=Path)
     args=parser.parse_args()
     with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
+        # Finish pending page-close requests before Windows removes the database.
+        server.daemon_threads=False
         server.database=Path(folder)/"audio.sqlite3"
         token=seed(lan,server.database)
         name=f"127.0.0.1:{server.server_port}"
