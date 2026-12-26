@@ -1,5 +1,12 @@
 # 地铁大亨 · 验收与性能记录
 
+## 2026-12-26 · 名城地图与长局命名
+
+- `python -B -m unittest test_metro test_games test_game_time -q` 通过 125 项，其中地铁 74 项。覆盖水陆判定、扩张预告、站点间距、地标相对方向、周边取名、旧编号显示、真实名称耗尽和每城连续取 400 个不同名称。
+- `node --test tools/test_metro_direct.mjs tools/test_metro_sound.mjs` 通过 49 项。Chrome 与 WebKit 运行 `tools/check_metro_places.py` 核对横竖屏选城、站点及周边地名搜索。Chrome 校验原有 18 组地名录音。另在独立库逐一打开全部 18 座城市，检查小地图指北与地名定位。
+- `tools/check_metro.py` 覆盖桌面、平板、手机和 `--ipad` 回退路径。另运行 `tools/check_metro_geography.py`、`tools/check_metro_service.py`、`tools/check_metro_incidents.py`、`tools/check_metro_research.py`。
+- `tools/check_metro_business.py` 广州经营 7,200 秒发展到 124 站、26 条线路，第 1,260 秒成为国际大都市，跨天换设备继续游戏。
+
 ## 2026-12-20 · 多级研发
 
 版本 `20261220-tiers1`。在独立家庭预览库准备广州经营、沙盒及模拟旧档，以下验收使用其他临时库。见[等级费用与技术效果](metro-city.md#技术研发)。

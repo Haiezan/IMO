@@ -4,10 +4,10 @@ import {serviceMeter,servicePanel} from "./service.js?v=20261219-hub1";
 import {soundscape} from "./audio.js?v=20261219-hub1";
 import {quote,accessLabel,accessDraft,organize,join,mergePreview,splitPreview,reorder} from "./reshape.js?v=20261219-hub1";
 import {freeColor,ink,names} from "./plan.js?v=20261219-geo1";
-import {createMap} from "./map.js?v=20261219-hub1";
-import {navigatorMarkup,finder,results,trainSizeControl} from "./atlas.js?v=20261219-geo1";
+import {createMap} from "./map.js?v=20261226-atlas1";
+import {navigatorMarkup,finder,results,trainSizeControl} from "./atlas.js?v=20261226-atlas1";
 import {gestures} from "./touch.js?v=20261219-geo1";
-import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan,cityLedger} from "./panels.js?v=20261219-hub1";
+import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan,cityLedger} from "./panels.js?v=20261226-atlas1";
 
 import {proposal} from "./direct.js?v=20261219-geo1";
 
@@ -159,6 +159,7 @@ window.mountMetro=function(box,host){
         map.animate(result.frames,ui.speed);
         return;
       }
+      if(ui.s?.run!==result.city.run)ui.poi=null;
       ui.s=result.city;
       if(ui.s.servicePause){
         // An in-flight fast-forward must never restart the city behind the warning.
@@ -374,6 +375,7 @@ window.mountMetro=function(box,host){
       ui.stop=null;ui.selected=ui.selected===value?null:value;drawer("");refresh();return;
     }
     if(action==="cancel"||action==="select"){ui.cancelStroke();ui.selected=null;}
+    ui.poi=null;
     if(action==="cancel"){ui.river=false;ui.stop=null;ui.draft=null;ui.placing=false;drawer("");refresh();}
     if(action==="river"){
       const points=value.map(p=>[Math.max(0,Math.min(1000,Math.round(p.x))),Math.max(0,Math.min(660,Math.round(p.y)))]);
@@ -616,9 +618,16 @@ window.mountMetro=function(box,host){
       if(matchMedia("(pointer:fine)").matches)$(".mc-query").focus();
       return;
     }
-    if(["reset","whole","jump","route"].includes(id)){
+    if(["reset","whole","jump","route","poi"].includes(id)){
       dialog.close();drawer("");ui.highlight=null;ui.stop=null;ui.train=null;
-      if(id==="jump"){
+      ui.poi=null;
+      if(id==="poi"){
+        const point=ui.s.nearby?.find(([name])=>name===arg);
+        if(!point){toast("地名已更新，请重新查找");return;}
+        const [name,x,y]=point;
+        ui.poi={name,x,y};map.focus(ui.poi);
+        toast(name+" · 周边地名");
+      }else if(id==="jump"){
         ui.stop=n;map.focus(ui.s.places[n]);
         toast(ui.s.places[n].name+" · "+ui.s.info.waiting[n]+" 人候车");
       }else if(id==="route"){

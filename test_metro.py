@@ -633,7 +633,7 @@ class RegionalMaps(unittest.TestCase):
             net.edit(s,dict(action="line",stops=[0,2,1,3]))
             if title=="广州":
                 self.assertEqual(sim.view(s)["development"]["upcoming"]["name"],"天河公园")
-            inner={p[0] for p in geo.sites(title)[4:]}
+            inner={p[0] for p in geo.sites(title)}-{p["name"] for p in s["places"]}
             for i in range(len(inner)+len(geo.OUTER[title])):
                 expected=geo.next_region(s)[0]
                 previous=s["extent"]
@@ -690,7 +690,7 @@ class PlaceNames(unittest.TestCase):
                     self.assertLess(coords["白云机场"][1],coords["广州南站"][1])
 
     def test_new_neighbourhoods_events_and_manual_stations(self):
-        from metro_places import CATEGORIES
+        from metro_places import CATEGORIES, GEODATA
         import random
         for title in city.CITIES:
             s=city.new_city(dict(mode="business",city=title),11)
@@ -702,10 +702,71 @@ class PlaceNames(unittest.TestCase):
             self.assertTrue(city.add_place(s,random.Random(99),0))
             labels=[p["name"] for p in s["places"]]
             self.assertEqual(len(labels),len(set(labels)),title)
-            self.assertLessEqual({n.split("·")[0] for n in labels},set(sum(CATEGORIES[title],[])))
+            self.assertLessEqual(set(labels),set(sum(CATEGORIES[title],[])) | set(GEODATA[title]["nearby"]))
         s=city.new_city(dict(mode="sandbox",size=4),11)
         net.edit(s,dict(action="station",x=75,y=80))
-        self.assertEqual(s["places"][-1]["name"],"新站5")
+        self.assertEqual(s["places"][-1]["name"],"星河小巷")
+
+    def test_real_names_before_easter_eggs_even_for_repeated_airports(self):
+        from metro_places import CATEGORIES, GEODATA, choose
+        for title, data in GEODATA.items():
+            catalog=set(sum(CATEGORIES[title],[])) | set(data["nearby"]) | set(data["reserve"])
+            self.assertGreaterEqual(len(catalog),200,title)
+            used=set()
+            for i in range(400):
+                name=choose(title,10,500,330,used)
+                self.assertNotIn(name,used,title)
+                self.assertNotRegex(name,r"[0-9·]")
+                self.assertEqual(name in catalog,i<len(catalog),title)
+                used.add(name)
+            # Actual expansion flow also consumes all local names before fallback.
+            s=city.new_city(dict(mode="city",city=title),11)
+            known={p["name"] for p in s["places"]}
+            for i in range(len(catalog)-len(known)+2):
+                p=dict(x=i*7,y=310,kind=10)
+                name=city.place_name(s,p,10)
+                self.assertEqual(name in catalog,len(known)<len(catalog),title)
+                self.assertNotIn(name,known)
+                known.add(name)
+                s["places"].append(dict(p,name=name))
+
+    def test_nearest_names_and_real_directions(self):
+        import metro_geography as geo
+        for title in city.CITIES:
+            s=city.new_city(dict(mode="city",city=title),11)
+            self.assertEqual(s["geography"],2)
+            frame=geo.atlas(title,False)
+            self.assertEqual({n for n,*_ in frame["main"]},{p["name"] for p in s["places"]})
+            nearby=sim.view(s)["nearby"]
+            self.assertGreater(len(nearby),20)
+            self.assertFalse({p["name"] for p in s["places"]}&{n for n,*_ in nearby})
+            name,x,y=nearby[0]
+            self.assertEqual(city.place_name(s,dict(x=x,y=y),-1),name)
+            self.assertNotIn("nearby",s)
+        for title,west,east,north,south in [
+            ("广州","西关","大学城","珠江新城","广州塔"),
+            ("上海","上海虹桥站","浦东机场","五角场","上海体育场"),
+            ("香港","香港国际机场","启德体育园","尖沙咀","中环"),
+            ("东京","涩谷","浅草寺","大井町","羽田机场")]:
+            points={p["name"]:p for p in city.new_city(dict(mode="city",city=title),87)["places"]}
+            self.assertLess(points[west]["x"],points[east]["x"])
+            self.assertLess(points[north]["y"],points[south]["y"])
+
+    def test_legacy_numbers_translate_without_changing_saved_routes(self):
+        import metro_geography as geo
+        for mode in ("business","sandbox"):
+            s=city.new_city(dict(mode=mode,city="广州",size=6),11)
+            if mode=="business":
+                s.update(geography=1,**geo.landscape("广州"))
+                self.assertEqual(geo.terrain(s,2),geo.landscape("广州",2))
+            for p,name in zip(s["places"],["机场2","机场3","白云机场·2" if mode=="business" else "新站3","自定站7"]):
+                p["name"]=name
+            original=json.loads(json.dumps(s))
+            labels=[p["name"] for p in sim.view(s)["places"]]
+            self.assertEqual(len(labels),len(set(labels)))
+            self.assertFalse(any(n[-1].isdigit() for n in labels[:3]))
+            self.assertEqual(labels[3],"自定站7")
+            self.assertEqual(s,original)
 
     def test_legacy_auto_labels_are_projected_without_rewriting_history(self):
         s=city.new_city(dict(mode="business",city="广州"),11)

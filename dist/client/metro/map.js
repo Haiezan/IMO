@@ -1,5 +1,5 @@
 import {drawIncident} from "./incidents.js?v=20261219-geo1";
-import {navigation} from "./atlas.js?v=20261219-geo1";
+import {navigation} from "./atlas.js?v=20261226-atlas1";
 import {roundedRect} from "./canvas.js?v=20261218-ipad1";
 import {coaches,drawCoach,serviceSigns,railSpacing,arrowFractions,separateTrains,separateShared,spanKey} from "./coaches.js?v=20261219-geo1";
 import {seatPlan,trainKey,waitingFor} from "./riders.js?v=20261218-seat1";
@@ -43,6 +43,22 @@ function relief(c,s){
 }
 
 function shore(c,s,simple){
+  if(s.geography===2){
+    // Preserve streets on islands. Clip both the shoreline stroke and water fill.
+    const land=new Path2D();
+    land.rect(-50000,-50000,100000,100000);
+    for(const poly of s.islands){
+      land.moveTo(...poly[0]);for(const p of poly)land.lineTo(...p);land.closePath();
+    }
+    c.save();c.clip(land,"evenodd");
+    c.strokeStyle="#fff8db";c.lineJoin="round";c.lineWidth=4;
+    c.fillStyle=simple?"#def1f6":"#82cde2";
+    for(const poly of s.water){
+      c.beginPath();for(const p of poly)c.lineTo(...p);
+      c.closePath();c.stroke();c.fill();
+    }
+    c.restore();return;
+  }
   // Stroke all banks before filling. Tributaries then join without a seam.
   for(const [shapes,fill] of [[s.water,simple?"#def1f6":"#82cde2"],[s.islands||[],simple?"#f7f8f3":"#dae7c7"]]){
     const paths=shapes.map(poly=>{
@@ -62,7 +78,7 @@ function waterLabel(c,s,scale,portrait,night){
   if(s.features){
     const size=Math.min(16,Math.max(11.5,14*scale))/scale;
     for(const [name,x,y] of s.features){
-      if(s.places.some(p=>Math.hypot(p.x-x,p.y-y)*scale<38+name.length*4))continue;
+      if(s.places.some(p=>p.name===name||Math.hypot(p.x-x,p.y-y)*scale<38+name.length*4))continue;
       const blue=water(s,x,y);
       c.save();c.translate(x,y);
       if(portrait)c.rotate(-Math.PI/2);
@@ -182,6 +198,24 @@ function building(c,x,y,w,h,roof){
 function tree(c,x,y,r){
   dot(c,x+2,y+3,r,"#609579");dot(c,x,y,r,"#86bf89");dot(c,x-1,y-1,r*.61,"#a6d598");
 }
+// Quiet context labels yield to stations, water names and each other.
+function neighbourhoods(c,s,scale,portrait,night,visible){
+  const taken=[...s.places.map(p=>[p.x,p.y,68,54]),...s.features.map(([n,x,y])=>[x,y,n.length*7,18])];
+  for(const [name,x,y] of s.nearby){
+    if(!visible({x,y}))continue;
+    const width=name.length*6+9;
+    if(taken.some(([u,v,w,h])=>Math.abs(portrait?v-y:u-x)*scale<w+width&&
+        Math.abs(portrait?u-x:v-y)*scale<h+14))continue;
+    if(water(s,x,y))continue;
+    taken.push([x,y,width+20,22]);
+    c.save();c.translate(x,y);if(portrait)c.rotate(-Math.PI/2);
+    c.scale(1/scale,1/scale);
+    c.font="500 12px system-ui, sans-serif";c.textAlign="center";c.textBaseline="middle";
+    c.lineWidth=4;c.strokeStyle=night?"#17314c":"#f6f6eb";
+    c.strokeText(name,0,0);text(c,name,0,0,12,night?"#d9e7ea":"#526b64",500);c.restore();
+  }
+}
+
 function backdrop(s,simple,quality){
   const bg=document.createElement("canvas");
   bg.width=1100*quality;bg.height=760*quality;
@@ -462,6 +496,8 @@ export function createMap(canvas,ui){
       }
       if(night){c.fillStyle="#10284cb5";c.fillRect(-4000,-3000,9000,7000);}
       if(s.waterName&&detail>0&&scale>.53&&ui.labels!==2)waterLabel(c,s,scale,portrait,night);
+      if(s.nearby&&scale>=1.02&&!simple&&ui.labels===0&&!ui.low)
+        neighbourhoods(c,s,scale,portrait,night,visible);
       const covered=mode===5?new Set(s.lines.flatMap(l=>l.stops)):null;
       for(const [i,p] of s.places.entries()){
         if(!visible(p))continue;
@@ -690,6 +726,12 @@ export function createMap(canvas,ui){
           pictogram(c,kind,0,0,12*k);c.restore();
         }
       }
+    }
+    if(!exporting&&ui.poi&&s.nearby?.some(([n])=>n===ui.poi.name)){
+      const {x,y,name}=ui.poi,b=name.length*14+22;
+      c.save();c.translate(x,y);if(portrait)c.rotate(-Math.PI/2);
+      c.scale(1/scale,1/scale);dot(c,0,0,7,"white");dot(c,0,0,5,"#007568");
+      box(c,-b/2,-40,b,26,9,"#00665f");text(c,name,0,-27,14,"#fff");c.restore();
     }
     if(!exporting)drawIncident(c,s,ui.vehicles,scale,portrait,signs,wave);
     if(exporting)text(c,"地铁大亨   /   "+s.title+"   ·   "+s.delivered+" 人次",500,330+304*extent,19*extent,"#153956");

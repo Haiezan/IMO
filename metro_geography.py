@@ -1,5 +1,7 @@
 """North-up schematic geography. All coordinates are in the same frame as metro_places."""
-from math import hypot
+from functools import cache
+from math import asinh, cos, hypot, radians
+from metro_places import GEODATA
 from metro_places import ATLAS, CATEGORIES, CITIES, EXTRA, OUTER
 
 
@@ -244,6 +246,81 @@ def landscape(title,extent=1,zoom=1):
                 features=[[name,*project(x,y)] for name,x,y in labels if visible(x,y)])
 
 
+@cache
+def atlas(title, town):
+    """Project stations and the preprocessed WorldCover banks in the same frame."""
+    raw = GEODATA[title]
+    lon, lat, radius = raw["center"]
+    factor = 111.32 * 3.8 / radius
+
+    def position(x, y, *_):
+        return (round(100*asinh((x-lon)*cos(radians(lat))*factor)),
+                round(100*asinh((lat-y)*factor)))
+
+    points = {n: position(*coords) for n, coords in raw["sites"].items()}
+    main = [(name, kind) for name, kind, _, _ in sites(title)]
+    if town and title == "广州":
+        # Start on the inner campus. The outer university district opens later.
+        campus = main.index(("中山大学", 2))
+        main[2], main[campus] = main[campus], main[2]
+    if town:
+        xs, ys = zip(*(points[n] for n, _ in main[:4]))
+        cx, cy = (max(xs)+min(xs))/2, (max(ys)+min(ys))/2
+        sx = min(4.8, 565/max(1, max(xs)-min(xs)))
+        sy = min(4.0, 320/max(1, max(ys)-min(ys)))
+        if title == "广州":
+            cx -= 35
+        # Leave an outlying main district for the first expansion.
+        reach = max(max(abs(points[n][0]-cx)*sx/500, abs(points[n][1]-cy)*sy/330)
+                    for n, _ in main[4:])
+        if reach < 1.07:
+            sx *= 1.08/reach
+            sy *= 1.08/reach
+    else:
+        cx = cy = 0
+        sx, sy = 1.52, 1.08
+
+    def project(x, y):
+        return round(500+(x-cx)*sx), round(330+(y-cy)*sy)
+
+    def bank(key):
+        return [[project(*p) for p in poly] for poly in raw[key]]
+
+    def site(n, kind):
+        x, y = project(*points[n])
+        if not town:
+            x, y = min(925, max(75, x)), min(590, max(70, y))
+        return n, kind, x, y
+
+    return dict(main=[site(n, k) for n, k in main],
+                outer=[site(n, 0) for n in CATEGORIES[title][-1]],
+                nearby=[(n, *project(*position(*p))) for n, p in raw["nearby"].items()],
+                water=bank("water"), islands=bank("islands"),
+                hills=[[*project(x,y),round(r*min(sx,sy))] for x,y,r in raw["hills"]],
+                features=[[n,*project(x,y)] for n,x,y in raw["features"]])
+
+
+def terrain(s, extent=1):
+    if s.get("geography") != 2:
+        return landscape(s["title"], extent)
+    frame = atlas(s["title"], s["mode"] == "business")
+    w, h = 550*extent, 380*extent
+
+    def banks(key):
+        return [p for poly in frame[key] if len(p:=clip(poly,w,h)) >= 3]
+
+    return dict(water=banks("water"), islands=banks("islands"),
+                hills=[[x,y,r] for x,y,r in frame["hills"] if abs(x-500)<=w+r and abs(y-330)<=h+r],
+                features=[[n,x,y] for n,x,y in frame["features"] if abs(x-500)<=w and abs(y-330)<=h])
+
+
+def surroundings(s):
+    span = s.get("extent", 1)
+    used = {p["name"] for p in s["places"]}
+    return [[name,x,y] for name,x,y in atlas(s["title"], s["mode"] == "business")["nearby"]
+            if name not in used and abs(x-500)<=500*span and abs(y-330)<=330*span]
+
+
 def area(x,y):
     dx,dy=(x-500)/500,(y-330)/330
     if abs(dx)<.65 and abs(dy)<.65:
@@ -256,10 +333,14 @@ def next_region(s):
         return None
     title=s["title"]
     existing={p["name"] for p in s["places"]}
-    candidates=sites(title)[4:]
     # The first opening crosses the town boundary. Fill in the inner ring
     # before expanding to the named suburbs; favour served corridors.
-    outer=[(n,0,x,y) for n,(x,y) in zip(CATEGORIES[title][-1],OUTER[title])]
+    if s["geography"] == 2:
+        frame = atlas(title, True)
+        candidates, outer = frame["main"][4:], frame["outer"]
+    else:
+        candidates = sites(title)[4:]
+        outer = [(n,0,x,y) for n,(x,y) in zip(CATEGORIES[title][-1],OUTER[title])]
     for group in (candidates,outer):
         options=[]
         for name,kind,x,y in group:

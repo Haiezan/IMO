@@ -108,7 +108,10 @@ export function navigation(canvas,ui){
         const hot=i===ui.stop||i===s.growth?.latest&&!p.built;
         return `<circle cx="${cx}" cy="${cy}" r="${(hot?24:p.hub?12:7)*span}" fill="${hot?"#ef8033":p.built?"#173752":"#87a0a5"}" stroke="white" stroke-width="${3*span}"/>`;
       }).join("");
-      svg.innerHTML=hills+water+terrain+rail+stops+`<path fill="#15355155" fill-rule="evenodd"/><rect fill="none" stroke="#007267" stroke-width="${14*span}"/>`;
+      const north=s.geography?`<g transform="translate(${64*span} ${64*span}) scale(${span})">
+        <circle r="48" fill="#ffffffed"/><text y="23" fill="#15483e" text-anchor="middle" font-size="60" font-weight="700">${portrait?"→":"↑"}</text>
+        <title>正北</title></g>`:"";
+      svg.innerHTML=hills+water+terrain+rail+stops+north+`<path fill="#15355155" fill-rule="evenodd"/><rect fill="none" stroke="#007267" stroke-width="${14*span}"/>`;
     }
     const stamp=[x,r,y,b].join("/");
     if(view===stamp)return;
@@ -124,7 +127,7 @@ export function navigation(canvas,ui){
     ui.y=-v*cam.base*ui.zoom;
   }
   function focus(p){
-    center(p,Math.max(ui.zoom,1.05/cam.base));
+    center(p,Math.max(ui.zoom,(p===ui.poi?1.6:1.05)/cam.base));
   }
   function fit(points){
     const coords=points.map(cam.project);
@@ -159,7 +162,7 @@ export function matches(s,query){
 export function finder(s,button){
   const busy=matches(s,"").stops[0];
   const latest=s.growth?.latest??s.places.length-1;
-  return `<input class="mc-query" type="search" placeholder="输入站名、线路名或编号" aria-label="查找站点和线路" autocomplete="off">
+  return `<input class="mc-query" type="search" placeholder="${s.nearby?'输入站名、线路或周边地名':'输入站名、线路名或编号'}" aria-label="查找站点和线路" autocomplete="off">
     <div class="mc-shortcuts">${button("jump:"+latest,"最新街区")}${button("jump:"+busy.i,"候车压力最高")}${button("whole","全城")}</div>
     <div class="mc-results"></div>`;
 }
@@ -167,8 +170,13 @@ export function results(s,query,button,escape){
   const {stops,lines}=matches(s,query);
   const stations=stops.map(({p,i})=>button("jump:"+i,`<span>${escape(p.name)}${p.hub?" ⇄":""}</span><small>${s.info.waiting[i]} 人</small>`,"row")).join("");
   const routes=lines.map(l=>button("route:"+l.id,`<i style="background:${ink(l.color||l.id)}"></i>${l.id} 号线 ${escape(l.name||l.mode)}<small>${l.stops.length} 站</small>`,"row")).join("");
-  if(!stations&&!routes)return "<p>没有匹配的站点或线路</p>";
+  const q=query.trim();
+  const nearby=(s.nearby||[]).filter(([name])=>name.includes(q));
+  nearby.sort(([a],[b])=>Number(b===q)-Number(a===q));
+  const local=nearby.length?`<section><h3>周边地名 · ${nearby.length} 处</h3>${nearby.map(([name])=>
+    button("poi:"+name,`<span>${escape(name)}</span><small>地图定位</small>`,"row")).join("")}</section>`:"";
+  if(!stations&&!routes&&!local)return "<p>没有匹配的站点或线路</p>";
   const a=stations?`<section><h3>站点 · ${stops.length}</h3>${stations}</section>`:"";
   const b=routes?`<section><h3>线路 · ${lines.length}</h3>${routes}</section>`:"";
-  return /^\d/.test(query.trim())?b+a:a+b;
+  return (/^\d/.test(q)?b+a:a+b)+local;
 }

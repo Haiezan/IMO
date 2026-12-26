@@ -45,6 +45,13 @@ def check(browser, base, token, args):
             page.locator(".mc-results [data-m^='jump:']").first.tap()
             expect(page.locator(".mc-toast")).to_contain_text(place)
             snap("focus"+str(i))
+            assert state["geography"]==2 and len(state["nearby"])>=20
+            poi="五山" if i==0 else state["nearby"][0][0]
+            tap("locate")
+            page.locator(".mc-query").fill(poi)
+            tap("poi:"+poi)
+            expect(page.locator(".mc-toast")).to_contain_text(poi+" · 周边地名")
+            snap("poi"+str(i))
             tap("menu")
             if i!=11:
                 page.set_viewport_size(dict(width=390,height=844) if i==0 else dict(width=768,height=1024))

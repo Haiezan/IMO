@@ -19,6 +19,7 @@ export function home(data){
 }
 function cityChoices(maps,town=true){
   const names=["珠江两岸","黄浦江畔","维多利亚港","泰晤士河","滨海走廊","湖畔环城","山城穿隧","两江交汇","河湾接驳","跨江通勤","西湖绕行","密集通勤","河湾换乘","群岛联络","海湾枢纽","两岸连接","海港航线","海岸开发"];
+  if(!town)maps=maps.map(m=>({...m,...m.city}));
   return `<p>${town?"选一座城市，从 4 个街区的小镇开始。启动资金 3200，配备 3 列车。每 60 秒结算补给，达标后解锁新区。国际大都市仍可继续扩张。":"按真实地名规划线路。跨水通车并完成换乘，送达 160 人，覆盖 84%。"}</p>
     <div class="mc-atlas">${maps.map(({name,water,hills=[],islands=[],core=[],landmarks},i)=>button((town?"town:":"geo:")+i,`<svg viewBox="0 0 1000 660" aria-hidden="true">
       <rect width="1000" height="660" fill="#e3edda"/>
@@ -27,7 +28,8 @@ function cityChoices(maps,town=true){
       ${islands.map(poly=>`<polygon fill="#dcebd2" points="${poly.map(p=>p.join(",")).join(" ")}"/>`).join("")}
       ${core.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="29" stroke="white" stroke-width="13" fill="#25475d"/>`).join("")}
       </svg><span>${name}<small>${names[i]}</small><small>${landmarks?.slice(0,2).join(" · ")||""}</small></span>`)).join("")}</div>
-    <p>街区和地标采用本地地名，位置与站点用途为游戏示意。城市自动保存，可在「城市存档」跨天继续。</p>`;
+    <p>放大地图可看周边地名，也可在「查找」里定位。地图压缩远郊距离，站位按建设空间微调。真实地名用完后会出现原创彩蛋。</p>
+    <details><summary>地图资料与许可</summary><p>地名与坐标参考 Wikidata（CC0）。河岸与岛屿根据 © ESA WorldCover project 2021 简化绘制，按 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> 使用。Contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium.</p></details>`;
 }
 
 export function cityLedger(s){

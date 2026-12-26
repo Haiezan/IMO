@@ -144,12 +144,12 @@ def station(s, d):
         dx,dy = round(500*extent),round(330*extent)
         x = integer(d.get("x"),520-dx,480+dx)
         y = integer(d.get("y"),355-dy,305+dy)
-        p = dict(x=x, y=y, cap=platform_capacity(s), kind=integer(d.get("kind",-1),-1,10) if s["mode"]=="sandbox" else -1, name="新站"+str(len(s["places"])+1),
+        p = dict(x=x, y=y, cap=platform_capacity(s), kind=integer(d.get("kind",-1),-1,10) if s["mode"]=="sandbox" else -1,
                  born=s["t"], hub=False, built=True, jam=0)
         require(s["mode"]=="business" or len(s["places"])<300, "最多 300 个地点。")
         require(not wet(s,x,y) and all(dist(p,q)>=36 for q in s["places"]), "请在空旷陆地建站。")
         pay(s, value(s,22))
-        p["name"] = place_name(s,p,p["kind"],p["name"])
+        p["name"] = place_name(s,p,p["kind"])
         s["places"].append(p)
         return
     a = integer(d.get("stop"), 0, len(s["places"])-1)

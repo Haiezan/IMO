@@ -1,5 +1,12 @@
 """Hand-curated local names and schematic anchors. The layout is not a GIS survey."""
+import itertools
+import json
+from pathlib import Path
 from typing import NamedTuple
+
+
+GEODATA = json.loads(Path(__file__).with_name("metro_atlas.json").read_text(encoding="utf8"))
+
 
 
 class City(NamedTuple):
@@ -392,12 +399,33 @@ def choose(title, kind, x, y, used):
         for name in group:
             if name not in used:
                 return name
-    # An endless city eventually needs multiple platforms in the same neighbourhood.
-    bases = primary or nearby
-    serial = 2
-    while True:
-        for name in bases:
-            label = f"{name}·{serial}"
-            if label not in used:
-                return label
-        serial += 1
+    for group in (*rows, GEODATA[title]["nearby"], GEODATA[title]["reserve"]):
+        for name in group:
+            if name not in used:
+                return name
+    return surprise(title, used)
+
+
+THEMES = {
+    "广州":"木棉 骑楼 榕荫 荔枝", "上海":"白玉兰 石库门 梧桐 海派", "香港":"紫荆 叮叮 狮子山 渔火",
+    "伦敦":"雾都 红巴 钟楼 玫瑰", "深圳":"簕杜鹃 鹏城 红树 云端", "北京":"燕京 胡同 红墙 银杏",
+    "重庆":"山城 索道 雾灯 火锅", "武汉":"白鹤 江城 樱花 莲藕", "成都":"熊猫 芙蓉 竹影 蜀锦",
+    "南京":"金陵 云锦 梅花 梧桐", "杭州":"桂雨 龙井 荷风 丝绸", "东京":"樱吹雪 风铃 鲤鱼旗 花火",
+    "巴黎":"鸢尾 左岸 画家 可颂", "纽约":"爵士 苹果 自由 星条", "新加坡":"狮城 兰花 雨树 椰香",
+    "首尔":"木槿 银杏 韩屋 月兔", "悉尼":"蓝花楹 考拉 风帆 珊瑚", "迪拜":"金沙 椰枣 猎鹰 绿洲",
+}
+
+
+def surprise(title, used):
+    """Deterministic easter eggs, independent of the simulation seed and clock."""
+    roots = THEMES.get(title, "星河 云朵 彩虹 月光").split()
+    roots += "星轨 小行星 蒸汽 时光 纸飞机 萤火虫 银河 鲸鱼 魔方 圆周率 彩铅 猫爪 星云 风筝 琥珀".split()
+    endings = "小巷 天台 书屋 灯塔 车库 花园 码头 广场 牧场 公馆 山谷 乐园 工坊 大桥 小径 森林 湖畔 回廊 港湾".split()
+    for length in itertools.count():
+        for parts in itertools.product(("晨","暮","晴","霜","雪","春","夏","秋","冬","微光"), repeat=length):
+            prefix = "".join(parts)
+            for j in range(len(endings)):
+                for i, root in enumerate(roots):
+                    name = prefix + root + endings[(j+i) % len(endings)]
+                    if name not in used:
+                        return name
