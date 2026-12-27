@@ -1,5 +1,11 @@
 # 地铁大亨 · 验收与性能记录
 
+## 2026-12-27 · 地图语音气泡
+
+- `python -B -m unittest test_metro test_games test_game_time -q` 通过 131 项。核对当次时钟响应中的实际到站编号和读档行为。
+- `node --test tools/test_metro_sound.mjs tools/test_metro_direct.mjs` 通过 52 项。覆盖站点编号为 0、列车切换、到站、封站广播和中止朗读清理气泡。
+- Chrome 与 Edge 运行 `tools/check_metro_sound.py`，将实际播放的片段、字幕和声源逐一比对，检查结束自动收起、竖屏缩放、3D 站点及列车定位、画面边界和点击穿透。使用 `--output` 可查看六张以 `bubble-` 开头的实测截图。
+
 ## 2026-12-26 · 按运营场景播放乘客对白
 
 - `python -B -m unittest test_metro test_games test_game_time -q` 通过 131 项。新用例核对换乘是否确实登上另一条线、候车及行驶时间、限速、跨步推进和读档后不重复播放。

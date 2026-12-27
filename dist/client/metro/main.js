@@ -1,11 +1,11 @@
 import {lineLegend} from "./routes.js?v=20261219-hub1";
 import {incidentMarkup,displayIncident,locateIncident,recovery} from "./incidents.js?v=20261219-geo1";
 import {serviceMeter,servicePanel} from "./service.js?v=20261219-hub1";
-import {soundscape} from "./audio.js?v=20261226-journeys1";
-import {scenes} from "./passengers.js?v=20261226-journeys1";
+import {soundscape} from "./audio.js?v=20261227-bubbles1";
+import {scenes} from "./passengers.js?v=20261227-bubbles1";
 import {quote,accessLabel,accessDraft,organize,join,mergePreview,splitPreview,reorder} from "./reshape.js?v=20261219-hub1";
 import {freeColor,ink,names} from "./plan.js?v=20261219-geo1";
-import {createMap} from "./map.js?v=20261226-atlas1";
+import {createMap} from "./map.js?v=20261227-bubbles1";
 import {navigatorMarkup,finder,results,trainSizeControl} from "./atlas.js?v=20261226-atlas1";
 import {gestures} from "./touch.js?v=20261219-geo1";
 import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan,cityLedger} from "./panels.js?v=20261226-atlas1";
@@ -30,9 +30,7 @@ window.mountMetro=function(box,host){
   let settings={music:true,ambience:true,effects:true,voice:true,broadcast:true,reminders:true,level:80,reduce:matchMedia("(prefers-reduced-motion:reduce)").matches,low:false,pattern:false,theme:0,labels:0,largeSigns:false};
   try{Object.assign(settings,JSON.parse(localStorage.getItem(preferences)||"{}"));}catch{}
   if(!Number.isInteger(settings.trainSize)||settings.trainSize<50||settings.trainSize>150)settings.trainSize=100;
-  const sound=soundscape(host,settings,(msg,passenger)=>{
-    if(!passenger||!dialog.open&&$(".mc-toast")?.hidden)toast(msg);
-  });
+  const sound=soundscape(host,settings,toast,item=>map?.bubble.show(item));
   const cache=host.storageKey+":draft:";
   function cachePlan(){
     if(!ui.s)return;
@@ -78,7 +76,7 @@ window.mountMetro=function(box,host){
     loading3d=true;
     const owner=ui;
     try{
-      const {scene}=await import("./scene.js?v=20261219-geo1");
+      const {scene}=await import("./scene.js?v=20261227-bubbles1");
       if(owner!==ui||!alive)return;
       const wrap=document.createElement("div");
       wrap.className="mc-scene";$(".mc-world").append(wrap);

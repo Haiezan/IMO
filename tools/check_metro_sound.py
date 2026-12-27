@@ -38,11 +38,11 @@ OBSERVE = """()=>{
 
 RENDER = """async exportSample=>{
   const {instruments}=await import('/metro/score.js?v=20261226-passengers1');
-  const {lessons}=await import('/metro/audio.js?v=20261226-journeys1');
+  const {lessons}=await import('/metro/audio.js?v=20261227-bubbles1');
   const sr=24000;
   const ctx=new OfflineAudioContext(1,18*sr,sr);
   const band=instruments(ctx,{music:ctx.destination,ambience:ctx.destination,effects:ctx.destination});
-  const {lines}=await import('/metro/passengers.js?v=20261226-journeys1');
+  const {lines}=await import('/metro/passengers.js?v=20261227-bubbles1');
   const reactions=await ctx.decodeAudioData(await (await fetch('/metro/journeys-zh.mp3?v=20261226-journeys1')).arrayBuffer());
   const clipsPCM=reactions.getChannelData(0);
   let count=0,last=0;
@@ -100,7 +100,7 @@ RENDER = """async exportSample=>{
 
 # Keep the browser's real decoder and sources. Advance only the game's audio clock.
 DISPATCH = """async ()=>{
-  const {soundscape}=await import('/metro/audio.js?v=20261226-journeys1');
+  const {soundscape}=await import('/metro/audio.js?v=20261227-bubbles1');
   const Real=window.AudioContext,interval=window.setInterval;
   const prefs={level:80,voice:true,broadcast:true,reminders:true};
   const s={places:[{name:'青松家园'},{name:'星湖中心',hub:true},{name:'珠江新城'}],
@@ -271,9 +271,10 @@ def check(browser, base, token, args):
         context.close()
 
 
-def check_service(browser,base,token,database):
+def check_service(browser,base,token,database,output):
     # Run the actual clock on isolated saves, without using mixer previews.
     cases=("crowded","wait","transfer","space","platform","onTime")
+    expected={}
     with closing(lan.connect(database)) as db, db:
         for slot,scene in enumerate(cases,1):
             s=metro_city.new_city(dict(mode="city",city="广州"),42)
@@ -293,6 +294,8 @@ def check_service(browser,base,token,database):
                     metro_network.move(s,routes)
             if scene=="platform":
                 s["places"][2]["jam"]=3
+            source={"wait":2,"platform":2,"transfer":1,"onTime":1}.get(scene)
+            expected[scene]=s["places"][source]["name"] if source is not None else "1 号线 1 号车"
             db.execute("INSERT OR REPLACE INTO metro_cities VALUES('benchmark',?,1,?,?,'',0,0)",
                        (slot,json.dumps(s),time.time()))
     context=browser.new_context(viewport=dict(width=1050,height=720))
@@ -302,17 +305,48 @@ def check_service(browser,base,token,database):
         page.set_default_timeout(15000)
         page.add_init_script("("+OBSERVE+")()")
         for slot,scene in enumerate(cases,1):
+            phone=scene in ("wait","space")
+            page.set_viewport_size(dict(width=390,height=844) if phone else dict(width=1050,height=720))
             page.goto(base+"/#metro",wait_until="domcontentloaded",timeout=45000)
             page.locator('[data-m="archive"]').click()
             page.locator(f'dialog [data-m="load:{slot}"]').click()
-            page.locator('[data-m="speed:1"]').click()
+            if scene in ("transfer","space"):
+                page.locator('[data-m="scene"]').first.click()
+                expect(page.locator(".mc-scene canvas")).to_be_visible()
+            # At 1x the launch animation can hold the train in its berth
+            # until after the clip ends. Exercise tracking out on the line.
+            speed=4 if scene=="crowded" else 1
+            page.locator(f'[data-m="speed:{speed}"]').click()
             page.wait_for_function("passengers.length>0",timeout=8500)
-            actual=page.evaluate("""async()=>{
-              const {lines}=await import('/metro/passengers.js?v=20261226-journeys1');
-              return Object.keys(lines).find(k=>lines[k].some(row=>row[2]/1000===passengers[0].offset));
+            actual,text=page.evaluate("""async()=>{
+              const {lines}=await import('/metro/passengers.js?v=20261227-bubbles1');
+              const match=row=>row[2]/1000===passengers[0].offset;
+              const scene=Object.keys(lines).find(k=>lines[k].some(match));
+              return [scene,lines[scene].find(match)[0]];
             }""")
             assert actual==scene,(scene,actual)
-            print("Live service",scene,"OK")
+            bubble=page.locator(".mc-speech")
+            expect(bubble).to_be_visible(timeout=1800)
+            expect(bubble.locator("span")).to_contain_text(expected[scene])
+            expect(bubble.locator("strong")).to_have_text(text)
+            assert bubble.evaluate("""node=>{
+              const b=node.getBoundingClientRect(),map=node.parentElement.getBoundingClientRect();
+              return b.left>=map.left && b.right<=map.right && b.top>=map.top && b.bottom<=map.bottom &&
+                getComputedStyle(node).pointerEvents==='none';
+            }""")
+            if output:
+                page.screenshot(path=str(output/f"bubble-{scene}.png"))
+            if scene in ("wait","crowded"):
+                before=bubble.bounding_box()
+                if scene=="wait":
+                    page.locator('[data-m="in"]').click()
+                page.wait_for_function("""([x,y])=>{
+                  const b=document.querySelector('.mc-speech').getBoundingClientRect();
+                  return b.width>0 && Math.hypot(b.x-x,b.y-y)>3;
+                }""",arg=[before["x"],before["y"]],timeout=2200)
+            expect(bubble).to_be_hidden(timeout=5000)
+            assert page.evaluate("passengers[0].elapsed>0")
+            print("Live service",scene,"and bubble OK")
             page.goto("about:blank")
     finally:
         context.close()
@@ -336,7 +370,7 @@ if __name__=="__main__":
                 browser=pw.webkit.launch() if args.channel=="webkit" else pw.chromium.launch(channel=args.channel)
                 check(browser,"http://"+name,token,args)
                 if args.channel!="webkit":
-                    check_service(browser,"http://"+name,token,server.database)
+                    check_service(browser,"http://"+name,token,server.database,args.output)
                 browser.close()
         finally:
             server.shutdown()

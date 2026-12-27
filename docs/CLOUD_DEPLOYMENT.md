@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 27 日 · 地铁大亨语音气泡
+
+家庭站 `/#metro` 版本 `20261227-bubbles1` 更新地铁地图、声音、3D 场景、样式及客运事件，在车站和列车旁同步显示正在播放的对白。时钟响应中换乘、到站事件末尾追加站点编号，旧客户端可忽略该字段，无存档迁移。[验收记录](games/metro-city-tests.md)
+
+发布目录 `/opt/mathatlas/releases/metro-bubbles-20261227-01` 保存新旧文件、清单、备份和提交记录。在该目录运行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核验程序、资源、接口和地铁测试。确认仍为此版且游戏与后台任务空闲后，将 `verify` 替换为 `rollback` 可停服备份、恢复 7 份原文件、撤下 `bubbles.js` 并重启服务，保留最新数据。
+
 ## 2026 年 12 月 26 日 · 地铁大亨按运营场景播放乘客语音
 
 家庭站 `/#metro` 版本 `20261226-journeys1` 更新地铁的 3 个后端模块、3 个脚本及新增的 `journeys-zh.mp3`。换乘与到站事件只随当次请求返回，无存档迁移。进入「更多 → 声音设置」选择运营场景试听。[验收记录](games/metro-city-tests.md)

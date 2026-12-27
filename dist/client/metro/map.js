@@ -1,4 +1,5 @@
 import {drawIncident} from "./incidents.js?v=20261219-geo1";
+import {speechBubble} from "./bubbles.js?v=20261227-bubbles1";
 import {navigation} from "./atlas.js?v=20261226-atlas1";
 import {roundedRect} from "./canvas.js?v=20261218-ipad1";
 import {coaches,drawCoach,serviceSigns,railSpacing,arrowFractions,separateTrains,separateShared,spanKey} from "./coaches.js?v=20261219-geo1";
@@ -350,6 +351,7 @@ export function createMap(canvas,ui){
   let bg,key,portrait=false,scale=1,ox=0,oy=0,started=0,raf,last=0,fresh=new Map();
   const {push,positions}=trainPlayback();
   const nav=navigation(canvas,ui);
+  const bubble=speechBubble(canvas.parentElement);
   const c=canvas.getContext("2d");
   function world(x,y){
     const rect=canvas.getBoundingClientRect();
@@ -734,6 +736,11 @@ export function createMap(canvas,ui){
       box(c,-b/2,-40,b,26,9,"#00665f");text(c,name,0,-27,14,"#fff");c.restore();
     }
     if(!exporting)drawIncident(c,s,ui.vehicles,scale,portrait,signs,wave);
+    if(!exporting&&bubble.target){
+      const {train,stop}=bubble.target;
+      const p=train?ui.vehicles.find(car=>!car.j&&car.id+"-"+(car.index+1)===train):s.places[stop];
+      bubble.place(p&&{x:ox+(portrait?660-p.y:p.x)*scale,y:oy+(portrait?p.x:p.y)*scale},w,h);
+    }
     if(exporting)text(c,"地铁大亨   /   "+s.title+"   ·   "+s.delivered+" 人次",500,330+304*extent,19*extent,"#153956");
   }
   let signCache;
@@ -818,7 +825,8 @@ export function createMap(canvas,ui){
     const r=canvas.getBoundingClientRect();
     return tags.find(t=>Math.abs(t.x+r.left-x)<=t.w+2&&Math.abs(t.y+r.top-y)<=t.h+2);
   }
-  return {ticket,positions,world,zoom,animate,handles,hitRadius:()=>[10,17,29][level()],focus:nav.focus,fit:nav.fit,toggle:nav.toggle,scale:()=>scale,stop(){
+  return {bubble,ticket,positions,world,zoom,animate,handles,hitRadius:()=>[10,17,29][level()],focus:nav.focus,fit:nav.fit,toggle:nav.toggle,scale:()=>scale,stop(){
+      bubble.remove();
       cancelAnimationFrame(raf);
       if(bg)bg.width=0;
       if(surface)surface.width=0;

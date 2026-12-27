@@ -1,7 +1,7 @@
 import {announcement,reminders,stationAudio,closureText} from "./announcements.js?v=20261219-places1";
 import {trainKey} from "./riders.js?v=20261218-seat1";
 import {instruments} from "./score.js?v=20261226-passengers1";
-import {passengerPicker,passengerScene,scenes} from "./passengers.js?v=20261226-journeys1";
+import {passengerPicker,passengerScene,scenes} from "./passengers.js?v=20261227-bubbles1";
 
 // [offset, duration, fallback text] in the local Mandarin recording.
 export const lessons=[
@@ -33,7 +33,7 @@ export function reaction(old,s,action,result){
   return null;
 }
 
-export function soundscape(host,prefs,notify){
+export function soundscape(host,prefs,notify,caption=()=>{}){
   const channels=["music","ambience","effects","voice"];
   let ctx,master,band,timer,city,playing=false,step=0,next=0,platform=0;
   let reactions,recording,voice,serial=0,speaking=false,closed=false;
@@ -68,6 +68,7 @@ export function soundscape(host,prefs,notify){
     }catch{}
   }
   function quiet(){
+    if(speaking)caption(null);
     serial++;afterTip=null;closurePlaying=false;
     if(voice){voice.onended=null;voice.stop();voice.disconnect();voice=null;}
     if(speaking&&typeof narration!=="undefined")narration.stop("metro");
@@ -83,17 +84,25 @@ export function soundscape(host,prefs,notify){
     const relevant=()=>!item?.valid||item.valid(city,focus);
     const done=()=>{
       if(serial!==id)return;
+      if(speaking)caption(null);
       speaking=false;kind="";closurePlaying=false;voice=null;mix();
       const pending=afterTip;
       afterTip=null;
       if(current())pending?.();
     };
     const failed=()=>{done();if(current()&&key==="voice")notify("语音暂不可用，按任务提示操作即可。");};
+    // A request can be cancelled while decoding. Show only audible, located
+    // announcements and passengers, never samples from the sound panel.
+    const begin=()=>{
+      if(!current()||!relevant())return false;
+      if(item?.train||Number.isInteger(item?.stop))caption(item);
+      return true;
+    };
     const narrate=()=>{
       if(!current()||!relevant())return done();
       speaking=true;mix();
       if(typeof narration==="undefined")return failed();
-      narration.play("metro",[{lang:"zh-CN",text}],{rate:()=>.94,before:relevant,done,error:failed});
+      narration.play("metro",[{lang:"zh-CN",text}],{rate:()=>.94,before:begin,done,error:failed});
     };
     // The recorded lesson still describes manually upgrading an interchange.
     if(!ctx||key==="voice"&&item===6)return narrate();
@@ -120,9 +129,9 @@ export function soundscape(host,prefs,notify){
       if(!current()||!relevant())return done();
       speaking=true;mix();
       if(key==="reminders")cue("step");
-      if(item?.valid)notify(item.location+" · "+item.text,true);
       voice=ctx.createBufferSource();voice.buffer=clip;voice.connect(bus.voice);
       voice.onended=done;voice.start(ctx.currentTime,offset,duration);
+      begin();
     }catch{narrate();}
   }
   function speak(index){
@@ -148,7 +157,7 @@ export function soundscape(host,prefs,notify){
     const signature=[call.stop,call.arrived,...call.transfers].join("/");
     if(!manual&&(kind||signature===said))return;
     said=signature;
-    return say("broadcast",call);
+    return say("broadcast",{...call,train:call.arrived?null:key,location:call.arrived?call.name:"列车广播"});
   }
   function cue(name,force=false){
     if(!name||!band||!volume()||!prefs.effects||document.hidden||closed)return;
@@ -164,10 +173,11 @@ export function soundscape(host,prefs,notify){
     const event=passengerScene(old,s,result,selection,
       scene=>now-(last.get(scene)??-Infinity)>=32);
     if(!event)return;
-    const {scene,index,valid}=event;
-    const location=typeof index==="number"?s.places[index].name:index.replace("-"," 号线 ")+" 号车";
+    const {scene,index,stop,valid}=event;
+    const train=Number.isInteger(stop)?null:index;
+    const location=train?train.replace("-"," 号线 ")+" 号车":s.places[stop].name;
     last.set("passenger",now);last.set(scene,now);
-    say("effects",{...pick(scene),location,valid});
+    say("effects",{...pick(scene),stop,train,location,valid});
   }
   function tick(){
     if(!playing||document.hidden||!band||ctx.state!=="running"||!volume())return;
@@ -227,7 +237,7 @@ export function soundscape(host,prefs,notify){
       if(closure&&!closurePlaying){
         const alert=()=>{
           if(playing&&city?.event?.name==="车站关闭"&&city.event.stop===e.stop)
-            say("broadcast",{closure:true,text:closureText});
+            say("broadcast",{closure:true,text:closureText,stop:e.stop,location:city.places[e.stop].name});
         };
         if(kind)afterTip=alert;else alert();
       }

@@ -61,7 +61,8 @@ test("score, station crowds, long waits and full cars are distinct",()=>{
 });
 test("only confirmed journeys match the selected train",()=>{
   for(const event of ["arrival","transfer","onTime"]){
-    const journeys=[[event,1,1]];
+    const journeys=[[event,1,1,0]];
+    assert.equal(experience({journeys}).stop,0);
     assert.equal(experience({journeys}).scene,event);
     assert.equal(experience({journeys,selection:"2-1"}),undefined);
     assert.equal(experience({journeys,lost:2}),undefined);
@@ -177,13 +178,15 @@ test("one speech owner across multiple trains, clock ticks, lessons and deselect
     play(owner,[chunk],opts){
       assert.equal(owner,"metro");
       assert.ok(!active);
+      assert.ok(opts.before());
       calls.push(chunk.text);
       active=opts;
     },
     stop(){active?.done();active=null;}
   };
   const prefs={level:100,broadcast:true,voice:true,reminders:true};
-  const sound=soundscape({volume:()=>100},prefs,assert.fail);
+  let caption;
+  const sound=soundscape({volume:()=>100},prefs,assert.fail,item=>caption=item);
   t.after(()=>{sound.dispose();delete globalThis.narration;delete globalThis.document;});
   const clock=key=>sound.update(s,s,"clock",{frames:[],unlocked:[]},false,8,key);
   clock(null);
@@ -191,6 +194,7 @@ test("one speech owner across multiple trains, clock ticks, lessons and deselect
   sound.follow(s,"1-1",true);
   clock("1-1");
   sound.follow(s,"2-1",true);
+  assert.equal(caption.train,"2-1");
   assert.deepEqual(calls,["下一站，星湖中心，可换乘2号线","下一站，星湖中心，可换乘1号线"]);
   narration.stop();
   s.trains[0].at=1;
@@ -203,11 +207,16 @@ test("one speech owner across multiple trains, clock ticks, lessons and deselect
   narration.stop();
   clock("2-1");
   assert.equal(calls.at(-1),"星湖中心，到了，可换乘1号线");
+  assert.equal(caption.stop,1);
+  assert.equal(caption.train,null);
   sound.unfollow();
   assert.ok(!active);
+  assert.equal(caption,null);
   const passing={...s,t:22,event:{name:"车站关闭",stop:1,passed:21}};
   sound.update({...s,t:19},passing,"clock",{frames:[],unlocked:[]},false,1,null);
   assert.equal(calls.at(-1),"本站临时关闭，列车将不停车通过。");
+  assert.equal(caption.stop,1);
+  assert.equal(caption.text,calls.at(-1));
   const total=calls.length;
   sound.update(passing,{...passing,t:23},"clock",{frames:[],unlocked:[]},false,1,null);
   sound.unfollow();

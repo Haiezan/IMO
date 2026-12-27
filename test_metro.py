@@ -506,7 +506,7 @@ class Simulation(unittest.TestCase):
             for _ in range(s["lines"][0]["trains"][0]["total"]):
                 s["t"]+=1
                 net.move(s,routes,facts)
-            self.assertEqual(facts,{(expected,1,1)})
+            self.assertEqual(facts,{(expected,1,1,1)})
             self.assertEqual(s["delivered"],1)
 
     def test_destination_groups_follow_passengers_through_transfer(self):
@@ -1093,7 +1093,7 @@ class Account(unittest.TestCase):
             self.command("clock",speed=8)
         with patch("time.time",return_value=1800000002):
             result=self.command("clock",speed=0)
-            self.assertIn(("onTime",1,1),result["journeys"])
+            self.assertIn(("onTime",1,1,1),result["journeys"])
             self.assertNotIn("journeys",result["city"])
             self.assertFalse(self.command("load")["journeys"])
             raw=self.db.execute("SELECT state FROM metro_cities").fetchone()[0]

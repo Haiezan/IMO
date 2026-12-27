@@ -34,6 +34,16 @@ body:has(.mc-game){overflow:hidden}
 #park .mc-game .mc-route{display:grid;grid-template-columns:auto 1fr;justify-items:start;text-align:left}
 .mc-route i{grid-row:span 2}
 .mc-world{position:relative;overflow:hidden;min-width:0}
+.mc-speech{position:absolute;top:0;left:0;z-index:3;pointer-events:none;user-select:none;width:max-content;max-width:min(224px,calc(100% - 12px));border-radius:14px;padding:8px 13px 10px;background:#fff;color:#14364d;filter:drop-shadow(0 3px 6px #102e4840);--accent:#007567}
+.mc-speech[data-tone=complaint]{--accent:#b5431c}
+.mc-speech[data-tone=egg]{--accent:#925b00;background:#fff9e7}
+.mc-speech[data-tone=pa]{--accent:#225ba4}
+.mc-speech>div{display:flex;align-items:center;gap:5px;color:var(--accent);font:bold 12px/17px system-ui,sans-serif}
+.mc-speech svg{width:16px;height:16px;flex:none;stroke:currentColor;stroke-width:2.3;stroke-linecap:round}
+.mc-speech span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc-speech strong{display:block;margin-top:2px;font:650 15px/1.4 system-ui,"Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
+.mc-speech::after{content:"";position:absolute;left:var(--tip);bottom:-7px;width:15px;height:15px;transform:translateX(-50%) rotate(45deg);background:inherit;border-radius:2px}
+.mc-speech.below::after{bottom:auto;top:-7px}
 .mc-world canvas{width:100%;height:100%;display:block;position:absolute;inset:0;touch-action:none;cursor:grab;user-select:none;-webkit-touch-callout:none}
 .mc-task,.mc-views,.mc-build{position:absolute;left:12px;box-shadow:0 3px 12px #14345120;background:#fffffff5;border-radius:14px;padding:5px}
 .mc-task{top:12px;max-width:calc(100% - 24px);padding:10px 16px;font-size:14px;pointer-events:none}

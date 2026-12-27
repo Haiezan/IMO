@@ -79,9 +79,9 @@ function matches(s,scene,index,selection){
 // clock response. An overall score, a hub icon or an old average cannot speak.
 export function passengerScene(old,s,result,selection,ready=()=>true){
   if(s.end||s.t<=old.t)return;
-  function active(scene,index){
+  function active(scene,index,stop){
     const single=["onTime","transfer","arrival"].includes(scene);
-    return {scene,index,valid:(city,key)=>!!city&&!city.end&&(!single||city.t===s.t)&&
+    return {scene,index,stop,valid:(city,key)=>!!city&&!city.end&&(!single||city.t===s.t)&&
       matches(city,scene,index,key)};
   }
   const cars=selection?s.trains?.filter(t=>trainKey(t)===selection):s.trains;
@@ -93,7 +93,7 @@ export function passengerScene(old,s,result,selection,ready=()=>true){
   for(const scene of ["wait","platform"]){
     const index=s.places.findIndex((_,i)=>matches(s,scene,i,selection));
     if(index>=0){
-      if(ready(scene))return active(scene,index);
+      if(ready(scene))return active(scene,index,index);
       stressed=true;
     }
   }
@@ -101,9 +101,9 @@ export function passengerScene(old,s,result,selection,ready=()=>true){
      s.lost>old.lost||s.happy<old.happy)return;
   for(const scene of ["transfer","onTime","arrival"]){
     if(!ready(scene))continue;
-    for(const [event,line,number] of result.journeys||[]){
+    for(const [event,line,number,stop] of result.journeys||[]){
       const key=line+"-"+number;
-      if(event===scene&&matches(s,scene,key,selection))return active(scene,key);
+      if(event===scene&&matches(s,scene,key,selection))return active(scene,key,stop);
     }
   }
   if(ready("space")){

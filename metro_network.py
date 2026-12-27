@@ -873,7 +873,7 @@ def move(s, routes, journeys=None):
                 if (tr["at"] in routes.served[line["id"]] or any(g[10]==tr["at"] for g in tr["riders"])) and not closed(s, tr["at"]):
                     feedback = arrive(s, line, tr)
                     if feedback and journeys is not None:
-                        journeys.add((feedback,line["id"],i+1))
+                        journeys.add((feedback,line["id"],i+1,tr["at"]))
                     if line["loop"] or 15 not in s["research"] or tr["at"] not in (stops[0],stops[-1]):
                         continue
             idx = stops.index(tr["at"])
@@ -892,7 +892,7 @@ def move(s, routes, journeys=None):
             if tr["at"] in routes.served[line["id"]] and not closed(s, tr["at"]):
                 changed = board(s, line, tr, routes, queues)
                 if changed and journeys is not None:
-                    journeys.add(("transfer",line["id"],i+1))
+                    journeys.add(("transfer",line["id"],i+1,tr["at"]))
             tr["total"] = tr["left"] = duration(s, line, tr["at"], tr["to"])
         s["loads"] += sum(g[2] for tr in trains for g in tr["riders"])
         s["seats"] += len(trains)*capacity(line)

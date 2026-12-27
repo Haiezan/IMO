@@ -188,6 +188,24 @@ export function scene(host,ui,map){
     camera.top=half;camera.bottom=-half;camera.right=half*w/h;camera.left=-camera.right;camera.updateProjectionMatrix();
     camera.position.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(1650*span).add(center);
     camera.lookAt(center);renderer.render(world,camera);
+    if(map.bubble.target){
+      const {train,stop}=map.bubble.target;
+      let point;
+      if(train){
+        const [line,number]=train.split("-");
+        const head=trains.get(line+":"+(number-1)+":0");
+        if(head?.visible)point=head.position.clone();
+      }else if(s.places[stop]){
+        const p=s.places[stop];
+        const levels=s.lines.filter(l=>l.stops.includes(stop)).map(l=>floor(l,stop));
+        if(!levels.length||layer===2||levels.includes(layer)){
+          const level=!levels.length?0:layer===2?Math.max(...levels):layer;
+          point=new T.Vector3(p.x,14+32*level,p.y);
+        }
+      }
+      if(point)point.project(camera);
+      map.bubble.place(point&&{x:(1+point.x)*w/2,y:(1-point.y)*h/2},w,h);
+    }
   }
   const pointers=new Map(),clamp=z=>Math.max(.55,Math.min(6*(ui.s.extent||1),z));
   canvas.onwheel=e=>{e.preventDefault();zoom=clamp(zoom*(e.deltaY>0?.9:1.1));};
