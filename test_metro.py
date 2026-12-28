@@ -1096,9 +1096,13 @@ class Account(unittest.TestCase):
             result=self.command("clock",speed=0)
             self.assertIn(("onTime",1,1,1),result["journeys"])
             self.assertNotIn("journeys",result["city"])
-            self.assertFalse(self.command("load")["journeys"])
+            self.assertTrue(any(c=="onTime" and (l,n,i)==(1,1,1) for c,_,l,n,i in result["speakers"]))
+            resumed=self.command("load")
+            self.assertFalse(resumed["journeys"])
+            self.assertFalse(resumed["speakers"])
             raw=self.db.execute("SELECT state FROM metro_cities").fetchone()[0]
             self.assertNotIn("journeys",json.loads(raw))
+            self.assertNotIn("speakers",json.loads(raw))
 
     def test_host_clock_stale_devices_and_limits(self):
         with patch("time.time",return_value=1800000000):
@@ -1668,3 +1672,56 @@ class CityLife(unittest.TestCase):
             sim.tick(s)
         self.assertNotIn("urban",s)
         self.assertFalse(sim.view(s)["people"]["dynamic"])
+
+    def test_voice_cues_use_one_traveller_and_current_queue_entry(self):
+        s=self.town()
+        def cue(role,b,t,wait):
+            s["t"]=t
+            s["wait"]=[[0,b,1,0,t-wait,0,0,0,t,dict(role=role,origin=0,ride=0,patience=120)]]
+            return sim.view(s)["people"]["voices"]
+        for role,b,key in (("commuter",1,"rush"),("student",2,"class"),("business",10,"flight")):
+            self.assertEqual(cue(role,b,8,6),[(key,role,0)])
+            self.assertFalse(cue(role,b,8,5))
+            self.assertFalse(cue(role,3,8,6))
+        self.assertFalse(cue("student",2,30,9))
+        self.assertFalse(cue("commuter",1,108,10))
+        self.assertFalse(cue("commuter",1,5*144+8,6))
+        self.assertFalse(cue("visitor",9,109,10))  # midnight
+        self.assertFalse(cue("visitor",4,23,8))
+        self.assertEqual(cue("visitor",9,23,8),[("tour","visitor",0)])
+        # A student going home and a different rider going to school cannot be combined.
+        s.update(t=8,wait=[[3,0,1,0,0,0,0,0,0,dict(role="student")],
+                           [0,2,1,0,0,0,0,0,0,dict(role="local")]])
+        self.assertFalse(sim.view(s)["people"]["voices"])
+
+    def test_voice_match_phase_and_transport(self):
+        s=self.town()
+        s.update(t=40,event=dict(name="体育赛事",stop=8,until=55))
+        g=[0,8,1,40,40,0,0,0,40,dict(origin=0,role="fan",ride=0)]
+        train=dict(mode="地铁",status="运行")
+        def cue():
+            return life.trip_voice(s,g,"fan","平峰",13,train)
+        self.assertEqual(cue(),"game")
+        s["event"]["name"]="演唱会"
+        self.assertIsNone(cue())
+        s["event"]["name"]="体育赛事"
+        s["t"]=47
+        self.assertIsNone(cue())
+        g[1]=0
+        g[9]["origin"]=8
+        self.assertIsNone(cue())
+        g[3]=46
+        self.assertEqual(cue(),"matchEnd")
+        train["mode"]="公交"
+        self.assertIsNone(cue())
+
+    def test_voice_arrival_requires_exact_destination(self):
+        s=self.town()
+        s["t"]=8
+        net.edit(s,dict(action="line",stops=[0,1,2]))
+        for stop,final,expected in [(1,False,False),(1,True,False),(2,True,True)]:
+            g=[0,2,1,1,1,0,0,0,1,dict(role="student",origin=0,ride=6),stop,final]
+            tr=dict(at=stop,riders=[g])
+            facts=set()
+            net.arrive(s,s["lines"][0],tr,facts,1)
+            self.assertEqual(("campus","student",1,1,stop) in facts,expected)

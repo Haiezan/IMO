@@ -1,7 +1,7 @@
 import {announcement,reminders,stationAudio,closureText} from "./announcements.js?v=20261219-places1";
 import {trainKey} from "./riders.js?v=20261218-seat1";
 import {instruments} from "./score.js?v=20261226-passengers1";
-import {passengerPicker,passengerScene,scenes} from "./passengers.js?v=20261227-bubbles1";
+import {passengerPicker,passengerScene,scenes,identities,roleScenes,roleLines} from "./passengers.js?v=20261228-roles1";
 
 // [offset, duration, fallback text] in the local Mandarin recording.
 export const lessons=[
@@ -36,7 +36,8 @@ export function reaction(old,s,action,result){
 export function soundscape(host,prefs,notify,caption=()=>{}){
   const channels=["music","ambience","effects","voice"];
   let ctx,master,band,timer,city,playing=false,step=0,next=0,platform=0;
-  let reactions,recording,voice,serial=0,speaking=false,closed=false;
+  const banks={};
+  let recording,voice,serial=0,speaking=false,closed=false;
   let afterTip=null,closurePlaying=false;
   let build,kind="",focus=null,said="",tipIndex=0,tipIn=55,previousTick=0;
   const bus={},last=new Map(),pick=passengerPicker();
@@ -116,10 +117,11 @@ export function soundscape(host,prefs,notify,caption=()=>{}){
         }).then(bytes=>ctx.decodeAudioData(bytes)).catch(e=>{recording=null;throw e;});
         clip=await recording;
       }else if(key==="effects"){
-        reactions??=fetch(new URL("./journeys-zh.mp3?v=20261226-journeys1",import.meta.url))
+        const file=item.specific?"./roles-zh.mp3?v=20261228-roles1":"./journeys-zh.mp3?v=20261226-journeys1";
+        banks[file]??=fetch(new URL(file,import.meta.url))
           .then(r=>{if(!r.ok)throw Error("passengers");return r.arrayBuffer();})
-          .then(bytes=>ctx.decodeAudioData(bytes)).catch(e=>{reactions=null;throw e;});
-        clip=await reactions;
+          .then(bytes=>ctx.decodeAudioData(bytes)).catch(e=>{delete banks[file];throw e;});
+        clip=await banks[file];
         ({offset,duration}=item);
         if(clip.duration+.01<offset+duration)throw Error("incomplete passenger recording");
       }else{
@@ -171,13 +173,15 @@ export function soundscape(host,prefs,notify,caption=()=>{}){
     const now=ctx.currentTime;
     if(now-(last.get("passenger")??-Infinity)<12)return;
     const event=passengerScene(old,s,result,selection,
-      scene=>now-(last.get(scene)??-Infinity)>=32);
+      scene=>now-(last.get(scene)??-Infinity)>=32&&
+        (roleLines[scene]?.length!==1||last.get("spokenScene")!==scene));
     if(!event)return;
-    const {scene,index,stop,valid}=event;
+    const {scene,index,stop,valid,role}=event;
     const train=Number.isInteger(stop)?null:index;
-    const location=train?train.replace("-"," 号线 ")+" 号车":s.places[stop].name;
-    last.set("passenger",now);last.set(scene,now);
-    say("effects",{...pick(scene),stop,train,location,valid});
+    const source=train?train.replace("-"," 号线 ")+" 号车":s.places[stop].name;
+    const location=identities[role]?identities[role]+" · "+source:source;
+    last.set("passenger",now);last.set(scene,now);last.set("spokenScene",scene);
+    say("effects",{...pick(scene,role),stop,train,location,valid});
   }
   function tick(){
     if(!playing||document.hidden||!band||ctx.state!=="running"||!volume())return;
@@ -260,7 +264,7 @@ export function soundscape(host,prefs,notify,caption=()=>{}){
     const at=ctx.currentTime+.02;
     if(key==="music")for(let i=0;i<8;i++)band.music(i,at+i*.32,.32);
     else if(key==="ambience")band.station(at,.93,true);
-    else if(Object.hasOwn(scenes,key)||key==="unhappy"||key==="cheer"){
+    else if(Object.hasOwn(scenes,key)||Object.hasOwn(roleScenes,key)||key==="unhappy"||key==="cheer"){
       const sample=pick(key);
       say("effects",sample);
       return sample;

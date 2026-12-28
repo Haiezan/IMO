@@ -23,7 +23,7 @@ OBSERVE = """()=>{
   AudioBufferSourceNode.prototype.start=function(...args){
     const result=start.apply(this,args);
     if(this.context instanceof AudioContext && this.buffer?.duration>100){
-      const item={offset:args[1],length:args[2],start:this.context.currentTime};
+      const item={bank:this.buffer.duration,offset:args[1],length:args[2],start:this.context.currentTime};
       this.addEventListener("ended",()=>item.elapsed=this.context.currentTime-item.start);
       passengers.push(item);
     }
@@ -38,11 +38,11 @@ OBSERVE = """()=>{
 
 RENDER = """async exportSample=>{
   const {instruments}=await import('/metro/score.js?v=20261226-passengers1');
-  const {lessons}=await import('/metro/audio.js?v=20261227-bubbles1');
+  const {lessons}=await import('/metro/audio.js?v=20261228-roles1');
   const sr=24000;
   const ctx=new OfflineAudioContext(1,18*sr,sr);
   const band=instruments(ctx,{music:ctx.destination,ambience:ctx.destination,effects:ctx.destination});
-  const {lines}=await import('/metro/passengers.js?v=20261227-bubbles1');
+  const {lines}=await import('/metro/passengers.js?v=20261228-roles1');
   const reactions=await ctx.decodeAudioData(await (await fetch('/metro/journeys-zh.mp3?v=20261226-journeys1')).arrayBuffer());
   const clipsPCM=reactions.getChannelData(0);
   let count=0,last=0;
@@ -54,6 +54,18 @@ RENDER = """async exportSample=>{
     last=b;count++;
   }
   if(count!==36)throw Error("Incomplete passenger bank");
+  const {roleLines}=await import('/metro/passengers.js?v=20261228-roles1');
+  const roles=await ctx.decodeAudioData(await (await fetch('/metro/roles-zh.mp3?v=20261228-roles1')).arrayBuffer());
+  const rolePCM=roles.getChannelData(0);
+  let end=0;
+  for(const [text,,start,duration] of Object.values(roleLines).flat().sort((a,b)=>a[2]-b[2])){
+    const a=start*24,b=a+duration*24;
+    if(a!==end||b>rolePCM.length||peak(rolePCM.subarray(a,b))<.1||
+       peak(rolePCM.subarray(a,a+480))>.01||peak(rolePCM.subarray(b-480,b))>.01)
+      throw Error("Missing or clipped role: "+text);
+    end=b;
+  }
+  if(Math.abs(roles.duration-end/sr)>.08)throw Error("Unindexed speech");
   // The station bed must not start any speech recording.
   const create=ctx.createBufferSource.bind(ctx),uses=[];
   ctx.createBufferSource=()=>{
@@ -100,7 +112,7 @@ RENDER = """async exportSample=>{
 
 # Keep the browser's real decoder and sources. Advance only the game's audio clock.
 DISPATCH = """async ()=>{
-  const {soundscape}=await import('/metro/audio.js?v=20261227-bubbles1');
+  const {soundscape}=await import('/metro/audio.js?v=20261228-roles1');
   const Real=window.AudioContext,interval=window.setInterval;
   const prefs={level:80,voice:true,broadcast:true,reminders:true};
   const s={places:[{name:'青松家园'},{name:'星湖中心',hub:true},{name:'珠江新城'}],
@@ -225,6 +237,14 @@ def check(browser, base, token, args):
                 heard.add(text.split()[-1])
             assert len(heard)==4,heard
         assert page.evaluate("passengers.length") == 30
+        roles=page.locator("[data-role-scene]")
+        expect(roles.locator("option")).to_have_count(15)
+        for key in ("rush","class","tour","game","flight","clinic","market"):
+            roles.select_option(key)
+            tap("sample:identity")
+            expect(captions).to_contain_text(roles.locator("option:checked").inner_text())
+        page.wait_for_function("passengers.length===37")
+        expect(page.locator(".mc-speech")).to_be_hidden()
         assert dialog.evaluate("el=>el.scrollWidth<=el.clientWidth")
         tap("sample:broadcast")
         page.wait_for_function("calls.length===1")
@@ -233,7 +253,8 @@ def check(browser, base, token, args):
         page.wait_for_function("calls.length===2 && window.ended",timeout=1500)
         for key in ("effects","voice","ambience","music","broadcast","reminders"):
             tap("toggle:"+key)
-        expect(dialog.locator("button[disabled]")).to_have_count(10)
+        expect(dialog.locator("button[disabled]")).to_have_count(11)
+        expect(roles).to_be_disabled()
         tap("dismiss")
         expect(page.locator('[data-m="listen"]')).to_have_count(0)
         tap("menu")
@@ -266,7 +287,7 @@ def check(browser, base, token, args):
         assert len(result["voices"])==11 and min(result["voices"])>.05, result
         assert min(result["effects"])>.01 and result["peak"]<1, result
         assert not errors, errors
-        print(args.channel, "11 lessons, 10 announcements, 10 cue samples, switch persistence and replay OK",result["effects"])
+        print(args.channel, "11 lessons, 10 announcements, 11 cue samples, switch persistence and replay OK",result["effects"])
     finally:
         context.close()
 
@@ -278,7 +299,7 @@ def check_service(browser,base,token,database,output):
     with closing(lan.connect(database)) as db, db:
         for slot,scene in enumerate(cases,1):
             s=metro_city.new_city(dict(mode="city",city="广州"),42)
-            s.update(t=41,run="voice-"+scene)
+            s.update(t=41,rate=0,run="voice-"+scene)
             for stops in ([[0,1],[1,3]] if scene=="transfer" else [[0,1]]):
                 metro_network.edit(s,dict(action="line",stops=stops))
             groups={"crowded":[0,1,8,40,40,0,0,0,41],"wait":[2,3,3,0,0,0,0,0,1],
@@ -319,7 +340,7 @@ def check_service(browser,base,token,database,output):
             page.locator(f'[data-m="speed:{speed}"]').click()
             page.wait_for_function("passengers.length>0",timeout=8500)
             actual,text=page.evaluate("""async()=>{
-              const {lines}=await import('/metro/passengers.js?v=20261227-bubbles1');
+              const {lines}=await import('/metro/passengers.js?v=20261228-roles1');
               const match=row=>row[2]/1000===passengers[0].offset;
               const scene=Object.keys(lines).find(k=>lines[k].some(match));
               return [scene,lines[scene].find(match)[0]];
@@ -352,6 +373,73 @@ def check_service(browser,base,token,database,output):
         context.close()
 
 
+
+def check_identity(browser,base,token,database,output):
+    cases=[("rush","上班族","commuter",1,8),("class","学生","student",2,7),
+           ("tour","游客","visitor",9,33),("game","球迷","fan",8,44),
+           ("flight","商务旅客","business",10,22),("clinic","长者","elder",6,25),
+           ("market","居民","local",3,32),("campus","学生","student",2,4),
+           ("office","上班族","commuter",1,6),("park","长者","elder",4,22),
+           ("clinicEnd","长者","elder",6,22),("matchEnd","球迷","fan",0,44),
+           ("home","居民","local",0,63),("takeSeat","长者","elder",0,22),
+           ("ease","长者","elder",6,22)]
+    with closing(lan.connect(database)) as db, db:
+        for slot,(scene,label,role,b,t) in enumerate(cases):
+            s=metro_city.new_city(dict(mode="sandbox",terrain="plain",size=12),15)
+            s.update(t=t,generated=1,rate=0,run="role-"+scene)
+            riding=scene in ("office","home","takeSeat","park","matchEnd")
+            arriving=scene in ("campus","clinicEnd")
+            start=8 if scene=="matchEnd" else 3 if scene=="home" else 6 if scene=="takeSeat" else 1 if scene=="ease" else 0
+            if role=="fan":
+                s["event"]=dict(name="体育赛事",line=1,stop=8,until=t+(8 if riding else 22),kind=None)
+            if scene=="ease":
+                metro_network.edit(s,dict(action="line",stops=[0,1]))
+            if riding or arriving or scene=="ease":
+                metro_network.edit(s,dict(action="line",stops=[start,b]))
+            born=max(0,t-7)
+            if scene=="matchEnd":
+                born=t-1
+            s["wait"]=[[start,b,1,born,t-3 if scene=="ease" else born,0,0,int(scene=="ease"),t,
+                        dict(origin=0 if scene=="ease" else start,ride=0,number=1,role=role,patience=135)]]
+            if arriving:
+                routes=metro_network.Routes(s)
+                metro_network.move(s,routes)
+                while s["lines"][0]["trains"][0]["left"]>1:
+                    s["t"]+=1
+                    metro_network.move(s,routes)
+            location="1 号线 1 号车" if riding else s["places"][b if arriving else start]["name"]
+            db.execute("INSERT OR REPLACE INTO metro_cities VALUES('benchmark',?,1,?,?,'',0,0)",
+                       (slot%6+1,json.dumps(s),time.time()))
+            db.commit()
+            context=browser.new_context(viewport=dict(width=390 if slot%2 else 1050,height=760))
+            context.add_cookies([dict(url=base,name=lan.COOKIE+"_student",value=token)])
+            try:
+                page=context.new_page()
+                page.set_default_timeout(12000)
+                page.add_init_script("("+OBSERVE+")()")
+                page.goto(base+"/#metro",wait_until="domcontentloaded",timeout=45000)
+                page.locator('[data-m="archive"]').click()
+                page.locator(f'dialog [data-m="load:{slot%6+1}"]').click()
+                page.locator('[data-m="speed:1"]').click()
+                page.wait_for_function("passengers.length>0",timeout=8500)
+                text=page.evaluate("""async key=>{
+                  const {roleLines}=await import('/metro/passengers.js?v=20261228-roles1');
+                  const {bank,offset,length}=passengers[0];
+                  if(Math.abs(bank-102.3)>.1)throw Error("wrong recording");
+                  return roleLines[key].find(r=>r[2]/1000===offset&&r[3]/1000===length)?.[0];
+                }""",scene)
+                assert text,scene
+                bubble=page.locator(".mc-speech")
+                expect(bubble).to_be_visible(timeout=1400)
+                expect(bubble.locator("span")).to_have_text(label+" · "+location)
+                expect(bubble.locator("strong")).to_have_text(text)
+                if output:
+                    page.screenshot(path=str(output/f"role-{scene}.png"))
+                print("Role, journey and caption OK",scene,flush=True)
+            finally:
+                context.close()
+
+
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--channel",default="chrome")
@@ -371,6 +459,7 @@ if __name__=="__main__":
                 check(browser,"http://"+name,token,args)
                 if args.channel!="webkit":
                     check_service(browser,"http://"+name,token,server.database,args.output)
+                    check_identity(browser,"http://"+name,token,server.database,args.output)
                 browser.close()
         finally:
             server.shutdown()

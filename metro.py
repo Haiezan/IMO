@@ -168,7 +168,7 @@ def command(db, uid, grade, d, allowed):
     day = datetime.fromtimestamp(now, game_time.ZONE).date().isoformat()
     speed, fraction, frames = 0, 0, []
     # Ephemeral voice cues for this response only, never saved or replayed.
-    journeys = set()
+    journeys, speakers = set(), set()
     slowed = False
     service_pause = False
     if action in ("new", "load"):
@@ -224,7 +224,7 @@ def command(db, uid, grade, d, allowed):
             routes = None
             for _ in range(int(steps)):
                 prior=s["event"]
-                routes = tick(s, routes, journeys)
+                routes = tick(s, routes, journeys, speakers)
                 frames.append(frame(s))
                 if service_warning(s):
                     service_pause = True
@@ -269,4 +269,4 @@ def command(db, uid, grade, d, allowed):
     db.execute("INSERT OR REPLACE INTO metro_cities VALUES(?,?,?,?,?,?,?,?)",
                (uid, slot, rev+1, json.dumps(s, separators=(",",":"), ensure_ascii=False), now, client, speed, fraction))
     return dict(city=result, rev=rev+1, slot=slot, frames=frames or [frame(s)],
-                journeys=sorted(journeys), paid=paid, unlocked=unlocked)
+                journeys=sorted(journeys), speakers=sorted(speakers), paid=paid, unlocked=unlocked)

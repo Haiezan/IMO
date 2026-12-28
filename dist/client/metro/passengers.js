@@ -60,6 +60,44 @@ export const scenes={
   transfer:"换乘顺利",onTime:"准时到站",arrival:"抵达目的地",space:"车厢宽松"
 };
 
+// Complete takes in roles-zh.mp3, same format as the general reactions.
+export const roleLines={
+  rush:[["哎，赶着上班呢，车怎么还没来？",1,0,3300],["车快来吧，上班打卡要迟了。",1,29700,3300]],
+  class:[["再等下去，上课要迟到了！",1,3300,3300],["哎呀，快上课了，我可不想迟到。",1,26400,3300]],
+  game:[["快点儿，咱们还得去看球呢！",0,6600,3300],["去球场看比赛，好期待呀！",1,36300,3300]],
+  tour:[["到了景区，咱们先拍张合影吧。",0,9900,3300],["相机带好了，去景区拍照喽！",1,33000,3300],["头一回来，想去景区转转。",2,66000,3300],["去景区看看，拍几张照片。",3,92400,3300]],
+  flight:[["我还得赶飞机呢，真着急。",0,13200,3300]],
+  office:[["赶上这趟车，上班就踏实了。",0,16500,3300],["赶上车了，上班不用慌了。",1,42900,3300]],
+  campus:[["到学校啦，咱们去上课吧。",0,19800,3300],["到学校啦，快去教室吧！",1,39600,3300]],
+  matchEnd:[["看完球了，坐地铁回家喽！",0,23100,3300],["比赛看完了，咱们坐车回家吧。",1,46200,3300]],
+  clinic:[["今天去医院复查，慢慢来。",2,49500,3300],["我去趟医院，挂个号。",3,75900,3300]],
+  park:[["坐地铁去公园，遛个弯儿。",2,52800,3300],["去公园走走，活动活动。",3,79200,3300]],
+  ease:[["换车没等多久，真省心。",2,56100,3300],["这么快就换上车啦，真方便。",3,82500,3300]],
+  market:[["去商场逛逛，给家里添点东西。",2,59400,3300],["坐车去商场，买点儿东西。",3,85800,3300]],
+  home:[["坐上车喽，回家做饭去。",2,62700,3300],["这就回家啦，赶得上做晚饭。",3,89100,3300]],
+  clinicEnd:[["医院到了，咱们慢点儿下车。",2,69300,3300],["到医院啦，慢点儿啊。",3,95700,3300]],
+  takeSeat:[["车里挺空的，坐着歇会儿。",2,72600,3300],["车上人少，坐着真舒服。",3,99000,3300]],
+};
+export const identities={commuter:"上班族",student:"学生",elder:"长者",visitor:"游客",business:"商务旅客",fan:"球迷",local:"居民"};
+export const roleScenes={
+  rush:["commuter","赶着上班"],office:["commuter","赶上车了"],
+  class:["student","担心迟到"],campus:["student","到校上课"],
+  tour:["visitor","出发去景区"],game:["fan","前往球场"],matchEnd:["fan","赛后回家"],
+  flight:["business","赶飞机"],clinic:["elder","去医院"],clinicEnd:["elder","医院下车"],
+  park:["elder","公园散步"],ease:["elder","换乘省心"],takeSeat:["elder","坐下歇歇"],
+  market:["local","商场购物"],home:["local","回家做饭"]
+};
+export const roleTitle=key=>identities[roleScenes[key][0]]+" · "+roleScenes[key][1];
+
+// Current tickets are grouped by cue, role and source. Finished trips are
+// separate, transient observations scoped to one clock response.
+const urgent=["rush","class","flight"];
+function sourceRole(s,scene,index){
+  if(scene==="wait")return s.people?.voices?.find(([cue,,i])=>cue==="wait"&&i===index)?.[1];
+  const counts=scene==="platform"?s.people?.waiting[index]:
+    s.trains?.find(t=>trainKey(t)===index)?.profiles;
+  return Object.keys(counts||{}).sort((a,b)=>counts[b]-counts[a])[0];
+}
 function matches(s,scene,index,selection){
   const {waiting=[],delay=[]}=s.info||{};
   if(scene==="wait")return waiting[index]>0&&delay[index]>=36;
@@ -75,49 +113,72 @@ function matches(s,scene,index,selection){
   return true;
 }
 
-// Choose only a currently observed condition or a completed trip in this
-// clock response. An overall score, a hub icon or an old average cannot speak.
 export function passengerScene(old,s,result,selection,ready=()=>true){
   if(s.end||s.t<=old.t)return;
-  function active(scene,index,stop){
-    const single=["onTime","transfer","arrival"].includes(scene);
-    return {scene,index,stop,valid:(city,key)=>!!city&&!city.end&&(!single||city.t===s.t)&&
+  function active(scene,index,stop,role,single=false){
+    return {scene,index,stop,role,valid:(city,key)=>!!city&&!city.end&&
+      (single?city.t===s.t:!role||sourceRole(city,scene,index)===role)&&
       matches(city,scene,index,key)};
   }
-  const cars=selection?s.trains?.filter(t=>trainKey(t)===selection):s.trains;
-  if(ready("crowded")){
-    const full=cars?.find(t=>t.capacity>0&&t.load>=.9*t.capacity);
-    if(full)return active("crowded",trainKey(full));
+  function trip(priority){
+    for(const [scene,role,a,b] of s.people?.voices||[]){
+      if(roleScenes[scene]?.[0]!==role||urgent.includes(scene)!==priority||!ready(scene))continue;
+      const car=b!==undefined,index=car?a+"-"+b:a;
+      // Don't let a newly downloaded sentence describe a trip that has ended.
+      const valid=(city,key)=>!!city&&!city.end&&(!car||!key||key===index)&&
+        city.people?.voices?.some(([c,r,i,j])=>c===scene&&r===role&&i===a&&j===b);
+      if(valid(s,selection))return {scene,index,role,stop:car?undefined:a,valid};
+    }
   }
+  const cars=selection?s.trains?.filter(t=>trainKey(t)===selection):s.trains;
+  const full=cars?.find(t=>t.capacity>0&&t.load>=.9*t.capacity);
+  if(full&&ready("crowded")){
+    const key=trainKey(full);
+    return active("crowded",key,undefined,sourceRole(s,"crowded",key));
+  }
+  const hurry=trip(true);
+  if(hurry)return hurry;
   let stressed=false;
   for(const scene of ["wait","platform"]){
     const index=s.places.findIndex((_,i)=>matches(s,scene,i,selection));
     if(index>=0){
-      if(ready(scene))return active(scene,index,index);
+      if(ready(scene))return active(scene,index,index,sourceRole(s,scene,index));
       stressed=true;
     }
   }
-  if(stressed||cars?.some(t=>t.capacity>0&&t.load>=.9*t.capacity)||
-     s.lost>old.lost||s.happy<old.happy)return;
+  if(stressed||full||s.lost>old.lost||s.happy<old.happy)return;
+  for(const [cue,role,line,number,stop] of result.speakers||[]){
+    const scene=cue==="transfer"&&role==="elder"?"ease":cue,key=line+"-"+number;
+    if(roleScenes[scene]?.[0]===role&&ready(scene)&&matches(s,scene,key,selection))
+      return active(scene,key,stop,role,true);
+  }
+  const outing=trip(false);
+  if(outing)return outing;
   for(const scene of ["transfer","onTime","arrival"]){
     if(!ready(scene))continue;
     for(const [event,line,number,stop] of result.journeys||[]){
       const key=line+"-"+number;
-      if(event===scene&&matches(s,scene,key,selection))return active(scene,key,stop);
+      if(event!==scene||!matches(s,scene,key,selection))continue;
+      const role=result.speakers?.find(([c,,l,n,i])=>c===scene&&l===line&&n===number&&i===stop)?.[1];
+      return active(scene,key,stop,role,true);
     }
   }
   if(ready("space")){
     const free=cars?.find(t=>t.load>0&&t.load<=.5*t.capacity&&t.status==="出发"&&
       (old.trains?.find(prev=>trainKey(prev)===trainKey(t))?.load??0)<t.load);
-    if(free)return active("space",trainKey(free));
+    if(free){
+      const key=trainKey(free),role=sourceRole(s,"space",key);
+      const chosen=active("space",key,undefined,role);
+      if(role==="elder"&&ready("takeSeat"))chosen.scene="takeSeat";
+      return chosen;
+    }
   }
 }
-
 // Keep a separate shuffle for each experience. Prefer a different speaker,
 // then the other gender after a run. Never choose an unrelated line for variety.
 export function passengerPicker(random=Math.random){
   const decks={},previous={},groups={unhappy:["crowded","wait","platform"],cheer:["transfer","onTime","arrival","space"]};
-  let last,streak=0;
+  let last,lastText,streak=0;
   const choose=rows=>rows[Math.floor(random()*rows.length)];
   function draw(key,options,rank){
     if(!decks[key]?.length)decks[key]=options.slice();
@@ -128,12 +189,18 @@ export function passengerPicker(random=Math.random){
     previous[key]=next;
     return next;
   }
-  return key=>{
+  return (key,role)=>{
     const scene=groups[key]?draw(key,groups[key],()=>0):key;
-    const [text,actor,start,length,rare]=draw(scene,lines[scene],([,id,,,egg])=>
-      (id===last?4:0)+(streak>=2&&id%2===last%2?8:0)+(egg&&decks[scene].length===lines[scene].length?20:0));
+    const specific=roleLines[scene];
+    const age=role==="elder"?"older":["student","business","commuter"].includes(role)?"younger":"any";
+    const options=specific||lines[scene].filter(([,id])=>age==="any"||(age==="older")===(id>=2));
+    const deck=specific?scene:scene+"-"+age;
+    const [text,actor,start,length,rare]=draw(deck,options,([phrase,id,,,egg])=>
+      (phrase===lastText?50:0)+
+      (id===last?4:0)+(streak>=2&&id%2===last%2?8:0)+(egg&&decks[deck].length===options.length?20:0));
     streak=actor%2===last%2?streak+1:1;
-    last=actor;
-    return {scene,text,speaker:speakers[actor],rare:!!rare,offset:start/1000,duration:length/1000};
+    last=actor;lastText=text;
+    return {scene,text,speaker:speakers[actor],role:roleScenes[scene]?.[0]||role,
+      specific:!!specific,rare:!!rare,offset:start/1000,duration:length/1000};
   };
 }

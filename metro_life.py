@@ -161,25 +161,80 @@ def settle(s, open_stops):
     city["history"]=(city["history"]+[[s["t"],s["population"],moved]])[-12:]
 
 
+def trip_voice(s, g, role, period, hour, train=None):
+    """Only facts from this ticket. A trip back from school is not a trip to school."""
+    place=s["places"][g[1]]["kind"]
+    event=s.get("event") or {}
+    morning=period=="早高峰" and hour<9
+    waited=s["t"]-g[4]
+    if train is None and waited>=6:
+        if morning and role=="commuter" and place in (1,7):
+            return "rush"
+        if morning and role=="student" and place==2:
+            return "class"
+        if role=="business" and place==10:
+            return "flight"
+    if role=="fan" and event.get("name")=="体育赛事":
+        stadium=event.get("stop")
+        finish=event.get("until",0)
+        if stadium is None or not s["t"]<finish or s["places"][stadium]["kind"]!=8:
+            return
+        if g[1]==stadium and s["t"]<finish-10:
+            return "game"
+        if (train and place==0 and g[3]>=finish-10 and profile_origin(g)==stadium
+                and train["mode"]=="地铁"):
+            return "matchEnd"
+    if train and train["status"]=="出发" and isinstance(g[9],dict) and g[9].get("ride")==0:
+        if morning and role=="commuter" and place in (1,7) and g[5]<=8 and not g[6]:
+            return "office"
+        if role=="local" and place==0 and period=="晚高峰" and hour<19:
+            return "home"
+    if 6<=hour<19:
+        if role=="visitor" and place==9:
+            return "tour"
+        if role=="elder" and place==6:
+            return "clinic"
+        if role=="elder" and place==4 and train and train["mode"]=="地铁":
+            return "park"
+        if role=="local" and place==3 and hour>=9:
+            return "market"
+
+
+def profile_origin(g):
+    return g[9].get("origin",g[0]) if len(g)>9 and isinstance(g[9],dict) else g[0]
+
+
 def manifest(s, view, grace):
     """Only return aggregate counts. Each group is either on a platform or aboard."""
     waiting=[{} for _ in s["places"]]
     aboard={}
     anxious=0
+    period=view["info"]["date"][2]
+    hour=int(view["info"]["date"][1][:2])
+    voices=set()
     for g in s["wait"]:
         role=profile(s,g)
+        cue=trip_voice(s,g,role,period,hour)
+        if cue:
+            voices.add((cue,role,g[0]))
+        if s["t"]-g[4]>=36:
+            voices.add(("wait",role,g[0]))
         group=waiting[g[0]]
         group[role]=group.get(role,0)+g[2]
         ticket=g[9] if len(g)>9 and isinstance(g[9],dict) else {}
         limit=ticket.get("patience",125)+(grace if g[7] or g[6] else 0)
         if s["t"]-g[3]>=.75*limit:
             anxious+=g[2]
-    trains=(t for line in s["lines"] for t in line["trains"])
-    for tr,row in zip(trains,view["trains"]):
+    trains=((t,l.get("mode","地铁")) for l in s["lines"] for t in l["trains"])
+    for (tr,mode),row in zip(trains,view["trains"]):
+        train=dict(mode=mode,status=row["status"])
         cargo=row["profiles"]={}
         for g in tr["riders"]:
             role=profile(s,g)
+            cue=trip_voice(s,g,role,period,hour,train)
+            if cue:
+                voices.add((cue,role,row["line"],row["number"]))
             cargo[role]=cargo.get(role,0)+g[2]
             aboard[role]=aboard.get(role,0)+g[2]
-    view["people"]=dict(waiting=waiting,aboard=aboard,anxious=anxious,
+    view["people"]=dict(waiting=waiting,aboard=aboard,anxious=anxious,voices=sorted(voices),
                         dynamic=s["mode"] in DYNAMIC)

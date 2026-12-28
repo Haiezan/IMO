@@ -1,5 +1,11 @@
 # 地铁大亨 · 验收与性能记录
 
+## 2026-12-28 · 乘客身份语音
+
+- `python -B -m unittest test_metro test_games test_game_time -q` 通过 140 项。检查同票条件、返程、排队时长、周末、体育赛事和演唱会、散场方向、到站与换乘，以及读档不重播。
+- `node --test tools/test_metro_sound.mjs tools/test_metro_direct.mjs` 通过 55 项。检查 7 类乘客、15 种行程、31 句新增对白、通用场景声线、错过时机的语音和拥堵优先级。
+- `python -B tools/check_metro_sound.py --output <截图目录>` 用临时库和真实时钟逐一核对赶打卡、上课、旅游、看球、赶飞机、去医院、购物、到校、赶上通勤车、去公园、抵达医院、赛后回家、回家做饭、车内休息和长者换乘共 15 种场景的音频和气泡位置。另检查 6 种通用运营场景、两份语音文件的片段边界及试听开关。加 `--channel msedge` 可在 Edge 复测。
+
 ## 2026-12-28 · 乘客与街区
 
 - `python -B -m unittest test_metro test_games test_game_time -q` 通过 137 项。新增 6 项涵盖出行目的和散场客流、同网不同选路、换乘时身份与人数守恒、早期分组客票和结算前一秒恢复、人口迁移守恒、封站故障与停运。

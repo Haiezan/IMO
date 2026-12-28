@@ -634,7 +634,7 @@ def duration(s, line, a, b):
     return max(2, ceil(dist(s["places"][a], s["places"][b])/running(s, line))+1)
 
 
-def arrive(s, line, tr):
+def arrive(s, line, tr, speakers=None, number=None):
     a = tr["at"]
     keep = []
     feedback = None
@@ -645,14 +645,25 @@ def arrive(s, line, tr):
         elif g[11]:
             n = g[2]
             life.exchange(s,a,n)
-            feedback = feedback or "arrival"
+            scene = "arrival"
             # No published timetable. Only compare a single direct hop with
             # its normal running time. Elapsed time includes any suspension.
             path = g[9].get("path")
             if (path and path[:3] == [g[0], line["id"], a] and not g[6]
                     and g[5] <= 8 and a == g[1] and not s["event"]
                     and s["t"]-g[3]-g[5] == g[9]["ride"] == tr["total"] == duration(s,line,g[0],a)):
-                feedback = "onTime"
+                scene = "onTime"
+            if scene=="onTime" or not feedback:
+                feedback=scene
+            if speakers is not None:
+                role=life.profile(s,g)
+                speakers.add((scene,role,line["id"],number,a))
+                if a==g[1]:
+                    kind=s["places"][a]["kind"]
+                    if role=="student" and kind==2 and calendar(s)[2]=="早高峰":
+                        speakers.add(("campus",role,line["id"],number,a))
+                    if role=="elder" and kind==6:
+                        speakers.add(("clinicEnd",role,line["id"],number,a))
             s["delivered"] += n
             s["waitTime"] += n*g[5]
             s["travel"] += n*(s["t"]-g[3]+round(dist(s["places"][a], s["places"][g[1]])/15))
@@ -676,7 +687,7 @@ def arrive(s, line, tr):
     return feedback
 
 
-def board(s, line, tr, routes, queues):
+def board(s, line, tr, routes, queues, speakers=None, number=None):
     quick_change = False
     room = capacity(line)-sum(g[2] for g in tr["riders"])
     # Index platform groups once per departure wave. Newly transferred
@@ -718,6 +729,8 @@ def board(s, line, tr, routes, queues):
             rider[6] += 1
             if s["t"]-g[4] <= 6 and s["places"][tr["at"]]["hub"]:
                 quick_change = True
+                if speakers is not None:
+                    speakers.add(("transfer",life.profile(s,g),line["id"],number,tr["at"]))
         tr["riders"].append(rider)
         line["board"] += n
         room -= n
@@ -858,7 +871,7 @@ def dispatch(s, line, routes):
     return held
 
 
-def move(s, routes, journeys=None):
+def move(s, routes, journeys=None, speakers=None):
     queues = {}
     for line in s["lines"]:
         if suspended(s,line):
@@ -885,7 +898,7 @@ def move(s, routes, journeys=None):
                     s["event"]["passed"]=s["t"]
                 # Honour onboard tickets even if an express lost a transfer stop en route.
                 if (tr["at"] in routes.served[line["id"]] or any(g[10]==tr["at"] for g in tr["riders"])) and not closed(s, tr["at"]):
-                    feedback = arrive(s, line, tr)
+                    feedback = arrive(s, line, tr, speakers, i+1)
                     if feedback and journeys is not None:
                         journeys.add((feedback,line["id"],i+1,tr["at"]))
                     if line["loop"] or 15 not in s["research"] or tr["at"] not in (stops[0],stops[-1]):
@@ -904,7 +917,7 @@ def move(s, routes, journeys=None):
             dest = stops[(idx+tr["direction"])%len(stops)]
             tr["to"] = dest
             if tr["at"] in routes.served[line["id"]] and not closed(s, tr["at"]):
-                changed = board(s, line, tr, routes, queues)
+                changed = board(s, line, tr, routes, queues, speakers, i+1)
                 if changed and journeys is not None:
                     journeys.add(("transfer",line["id"],i+1,tr["at"]))
             tr["total"] = tr["left"] = duration(s, line, tr["at"], tr["to"])

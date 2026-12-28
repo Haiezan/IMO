@@ -5,7 +5,7 @@ import {placeClips} from "../dist/client/metro/place-clips.js";
 import {pa,city} from "../dist/client/metro/pa-clips.js";
 import {reaction,lessons,soundscape} from "../dist/client/metro/audio.js";
 
-import {lines,passengerPicker,passengerScene,scenes} from "../dist/client/metro/passengers.js";
+import {lines,roleLines,roleScenes,identities,passengerPicker,passengerScene,scenes} from "../dist/client/metro/passengers.js";
 
 test("seven independent decks, four voices, no adjacent duplicate or off-topic egg",()=>{
   const all=Object.values(lines).flat();
@@ -227,4 +227,66 @@ test("one speech owner across multiple trains, clock ticks, lessons and deselect
   sound.follow(s,"1-1",true);
   assert.ok(!active);
   sound.run(s,0);
+});
+
+test("role bank matches seven identities, with separate decks and suitable voices",()=>{
+  assert.deepEqual(new Set(Object.keys(roleLines)),new Set(Object.keys(roleScenes)));
+  assert.deepEqual(new Set(Object.values(roleScenes).map(row=>row[0])),new Set(Object.keys(identities)));
+  assert.equal(new Set(Object.values(roleLines).flat().map(row=>row[0])).size,31);
+  const pick=passengerPicker(()=>.3);
+  for(const [key,rows] of Object.entries(roleLines)){
+    const heard=new Set();
+    for(const _ of rows){
+      const clip=pick(key);
+      assert.equal(clip.specific,true);
+      assert.equal(clip.role,roleScenes[key][0]);
+      heard.add(clip.text);
+      if(clip.role==="elder")assert.match(clip.speaker,/长者/);
+      if(["commuter","student","business"].includes(clip.role))assert.match(clip.speaker,/青年/);
+    }
+    assert.equal(heard.size,rows.length);
+  }
+  for(const key of Object.keys(lines)){
+    for(let i=0;i<10;i++){
+      assert.match(pick(key,"elder").speaker,/长者/);
+      assert.match(pick(key,"student").speaker,/青年/);
+    }
+  }
+});
+
+test("trip and source must still match after downloading speech",()=>{
+  const city={t:7,places:[{}],info:{waiting:[1],delay:[6]},trains:[],
+    people:{waiting:[{student:1}],voices:[["class","student",0]]}};
+  const scene=passengerScene({t:6},city,{});
+  assert.equal(scene.role,"student");
+  assert.equal(scene.stop,0);
+  assert.ok(scene.valid(city));
+  city.people.voices=[["class","commuter",0]];
+  assert.equal(passengerScene({t:6},city,{}),undefined);
+  assert.ok(!scene.valid(city));
+  city.trains=[{line:1,number:2,load:3,capacity:8,profiles:{commuter:3}}];
+  city.people.voices=[["office","commuter",1,2]];
+  const ride=passengerScene({t:6},city,{},"1-2");
+  assert.equal(ride.index,"1-2");
+  assert.ok(!ride.valid(city,"1-1"));
+  city.people.voices=[];
+  assert.ok(!ride.valid(city,"1-2"));
+  const result={speakers:[["campus","student",1,2,0]]};
+  const arrival=passengerScene({t:6},city,result);
+  assert.equal(arrival.scene,"campus");
+  assert.equal(arrival.stop,0);
+  assert.ok(!arrival.valid({...city,t:8}));
+  assert.equal(passengerScene({t:6},city,result,"1-1"),undefined);
+});
+
+test("an actual crowded car takes precedence over a pleasant outing",()=>{
+  const s={t:10,places:[{}],trains:[{line:1,number:1,load:10,capacity:10,profiles:{elder:10}}],
+    people:{waiting:[{}],voices:[["tour","visitor",0]]}};
+  const event=passengerScene({t:9},s,{});
+  assert.equal(event.scene,"crowded");
+  assert.equal(event.role,"elder");
+  s.trains[0].profiles={student:10};
+  assert.ok(!event.valid(s));
+  s.trains[0].load=1;
+  assert.equal(passengerScene({t:9},s,{}).scene,"tour");
 });

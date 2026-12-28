@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 28 日 · 地铁大亨乘客身份语音
+
+家庭站 `/#metro` 版本 `20261228-roles1` 发布 4 个后端模块、5 个前端模块及 `roles-zh.mp3`，原版通用对白继续使用。新增候车、车内和到站身份提示，不改存档格式、数据库或奖励规则。[验收记录](games/metro-city-tests.md)
+
+发布目录 `/opt/mathatlas/releases/metro-roles-20261228-01` 保存文件清单、程序备份、数据快照和提交记录。在目录内运行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核验资源、接口和地铁测试。确认仍为本版且游戏、后台任务空闲后，将 `verify` 替换为 `rollback` 可停服备份、恢复 9 个原文件并撤下新增的 `dist/client/metro/roles-zh.mp3`，保留最新用户数据。
+
 ## 2026 年 12 月 28 日 · 地铁大亨乘客与街区
 
 家庭站 `/#metro` 版本 `20261228-life1` 更新 4 个模拟模块和 6 个前端文件。新增客票身份和街区观察字段，原档在正常续玩时开始记录，无需批量改档或数据库变更。候选和发布核验均通过只读连接取出既有存档，仅在内存中模拟续玩。[验收记录](games/metro-city-tests.md)

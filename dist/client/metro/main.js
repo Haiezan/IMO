@@ -2,11 +2,11 @@ import {lifePanel} from "./life.js?v=20261228-life1";
 import {lineLegend} from "./routes.js?v=20261219-hub1";
 import {incidentMarkup,displayIncident,locateIncident,recovery} from "./incidents.js?v=20261219-geo1";
 import {serviceMeter,servicePanel} from "./service.js?v=20261219-hub1";
-import {soundscape} from "./audio.js?v=20261227-bubbles1";
-import {scenes} from "./passengers.js?v=20261227-bubbles1";
+import {soundscape} from "./audio.js?v=20261228-roles1";
+import {scenes,roleScenes,roleTitle} from "./passengers.js?v=20261228-roles1";
 import {quote,accessLabel,accessDraft,organize,join,mergePreview,splitPreview,reorder} from "./reshape.js?v=20261219-hub1";
 import {freeColor,ink,names} from "./plan.js?v=20261219-geo1";
-import {createMap} from "./map.js?v=20261228-life1";
+import {createMap} from "./map.js?v=20261228-roles1";
 import {navigatorMarkup,finder,results,trainSizeControl} from "./atlas.js?v=20261226-atlas1";
 import {gestures} from "./touch.js?v=20261219-geo1";
 import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan,cityLedger} from "./panels.js?v=20261228-life1";
@@ -421,6 +421,9 @@ window.mountMetro=function(box,host){
         <button type="button" data-m="sample:${key==="effects"?"depart":key}" aria-label="试听${name}" ${settings[key]?"":"disabled"}>试听</button>
         <button type="button" class="mc-toggle" data-m="toggle:${key}" aria-label="${name}" aria-pressed="${settings[key]}">${settings[key]?"开":"关"}</button></div>`).join("")}
       <p>乘客心声 · 选择场景试听</p>
+      <label>乘客身份 <select data-role-scene aria-label="乘客身份和行程" style="min-width:0;flex:1" ${settings.effects?"":"disabled"}>
+        ${Object.keys(roleScenes).map(id=>`<option value="${id}">${roleTitle(id)}</option>`).join("")}
+      </select>${button("sample:identity","试听台词","",!settings.effects)}</label>
       <label>运营场景 <select data-scene aria-label="运营场景" ${settings.effects?"":"disabled"}>
         <option value="">随机试听</option>
         ${Object.entries(scenes).map(([id,label])=>`<option value="${id}">${label}</option>`).join("")}
@@ -515,11 +518,11 @@ window.mountMetro=function(box,host){
     if(id==="listen"){sound.speak(ui.s.lesson);return;}
     if(id==="mixer"){sound.reset();sound.run(ui.s,0);audioPanel();return;}
     if(id==="sample"){
-      const sample=sound.preview(arg==="scene"?(dialog.querySelector("[data-scene]").value||
+      const sample=sound.preview(arg==="identity"?dialog.querySelector("[data-role-scene]").value:arg==="scene"?(dialog.querySelector("[data-scene]").value||
         Object.keys(scenes)[Math.floor(Math.random()*Object.keys(scenes).length)]):arg);
       const caption=dialog.querySelector("[data-passenger]");
       caption.textContent=sample?.speaker
-        ? (sample.rare?"★ 彩蛋 · ":"")+scenes[sample.scene]+" · "+sample.speaker+"　"+sample.text
+        ? (sample.rare?"★ 彩蛋 · ":"")+(sample.specific?roleTitle(sample.scene):scenes[sample.scene])+" · "+sample.speaker+"　"+sample.text
         : "多点几次听听不同的声音，偶尔会有彩蛋。";
       return;
     }

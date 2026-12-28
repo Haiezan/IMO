@@ -125,7 +125,7 @@ def service_penalties(s, waiting, check_network):
     return reasons
 
 
-def tick(s, routes=None, journeys=None):
+def tick(s, routes=None, journeys=None, speakers=None):
     s.pop("undo",None)
     s.pop("redo",None)
     life.start(s)
@@ -142,7 +142,7 @@ def tick(s, routes=None, journeys=None):
         routes = Routes(s)
     if len(s["places"])!=size:
         life.start(s)
-    move(s, routes, journeys)
+    move(s, routes, journeys, speakers)
     if s["mode"]=="business" and s["t"]%60==0:
         served={a for line in s["lines"] for a in service(s,line) if s["places"][a]["kind"]>=0}
         settle_business(s,network(s),served)
@@ -281,9 +281,9 @@ def view(s):
                            destinations=destinations(tr["riders"]),
                            status="停站" if not tr["left"] else "进站" if tr["left"]==1 else "出发" if tr["left"]==tr["total"] else "运行")
                        for l in s["lines"] for j,tr in enumerate(l["trains"])]
-    life.manifest(s,result,value(s,2))
     result.update(canUndo=bool(s.get("undo")),canRedo=bool(s.get("redo")))
     result["info"] = info = stats(s, all_flows=True)
+    life.manifest(s,result,value(s,2))
     result["rates"] = quote_rates(s, info["date"][2] in ("早高峰","晚高峰"))
     if s["mode"]=="business":
         result["serviceRisks"] = service_penalties(s, info["waiting"], True)
