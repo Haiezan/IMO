@@ -518,3 +518,25 @@ body:has(.mc-game){overflow:hidden}
  .mc-lab-tip{padding-top:6px}
  .mc-lab-action{flex-direction:column;align-items:stretch;text-align:center;gap:6px}
 }
+
+/* Passenger mix and neighbourhood change */
+.mc-tags,.mc-life-key,.mc-life-switch,.mc-life-row,.mc-life-bar{display:flex;gap:6px;align-items:center}
+.mc-tags,.mc-life-key{flex-wrap:wrap;font-size:13px;margin:8px 0}
+.mc-tags span{background:#edf5f6;padding:3px 7px;border-radius:8px}
+.mc-life{font-variant-numeric:tabular-nums;font-size:14px}
+.mc-life-switch{margin:10px 0}
+#park .mc-game .mc-life-switch button{flex:1;margin:0;padding:6px}
+.mc-life-total{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:12px 0;border-radius:14px;background:#124458;color:#cee5ea;text-align:center;font-size:13px}
+.mc-life-total b{display:block;color:white;font-size:clamp(16px,4.5vw,22px)}
+.mc-life-total span+span{border-left:1px solid #ffffff38}
+.mc-life-bar,.mc-life-track{height:10px;gap:0;border-radius:6px;overflow:hidden;margin:6px 0}
+.mc-life-track{height:4px;background:#eaf0f2}
+.mc-life-track i,.mc-life-bar i{height:100%;background:var(--stripe);display:block}
+.mc-life-row{justify-content:space-between;padding:9px 0 9px 12px;margin:8px 0;border-left:4px solid var(--stripe);background:linear-gradient(90deg,#f4f8f9,white);border-radius:4px}
+.mc-life-row>div{flex:1}
+#park .mc-game .mc-life-row button{max-width:32%;padding:6px 9px;color:var(--teal);overflow-wrap:anywhere}
+.mc-life-map{display:block;width:100%;height:clamp(154px,29vh,255px);border-radius:14px;background-color:#eff5f6;background-image:radial-gradient(#cfdee2 1px,transparent 1px);background-size:14px 14px}
+.mc-life-key{justify-content:space-around}
+.mc-life-key span::before{content:"";display:inline-block;width:10px;height:10px;background:var(--stripe);border-radius:50%;margin-right:4px}
+.mc-life-map circle{cursor:pointer}
+.mc-life-map circle:hover{stroke:#12364e;stroke-width:6px}

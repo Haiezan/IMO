@@ -66,11 +66,12 @@ export function scene(host,ui,map){
       block(land,x,h/2,z,18+random()*13,h,19,random()<.24?0x86bc90:0xe0dccc);
     }
     for(const p of s.places){
-      const h=p.kind===4?6:(p.kind===1?80:25)+(p.hub?55:p.built?16:0);
+      const growth=p.urban?.level||0;
+      const h=p.kind===4?6+growth*2:growth*(p.hub?16:10)+(p.kind===1?80:25)+(p.hub?55:p.built?16:0);
       for(let j=-1;j<=1;j++){
         const height=h*(1-Math.abs(j)*.4);
         if(water(s,p.x+23*j,p.y-32)||trackPoints.some(v=>Math.hypot(p.x+23*j-v.x,p.y-32-v.y)<17))continue;
-        block(land,p.x+23*j,height/2,p.y-32,18,height,20,p.kind===4?0x63b079:p.kind===0?0xffc38e:0x92b7cc);
+        block(land,p.x+23*j,height/2,p.y-32,18,height,20,p.kind===4?0x63b079:p.hub&&growth>=2?0x5badb1:p.kind===0?0xffc38e:0x92b7cc);
         block(land,p.x+23*j,height,p.y-32,19,3,21,0xfffcf1);
         for(let level=7;level<height-4;level+=9){
           block(land,p.x+23*j,level,p.y-32,18.3,3,20.3,level%2===0?0xffd483:0x789fae,true);
@@ -139,7 +140,7 @@ export function scene(host,ui,map){
       services=new Map(s.lines.map(l=>[l.id,serviceSigns(l,active)]));
       serviceKey=Array.from(services.values()).join("/");
     }
-    const key=[s.version,s.places.length,s.event?.name==="车站关闭"?s.event.stop:"",layer,ghost,serviceKey].join(":");
+    const key=[s.version,s.urban?.history.at(-1)?.[0],s.places.length,s.event?.name==="车站关闭"?s.event.stop:"",layer,ghost,serviceKey].join(":");
     if(stamp!==key){stamp=key;rebuild(s,services);}
     const night=ui.theme===2||(!ui.theme&&s.info.date[2]==="夜间");
     renderer.setClearColor(night?0x122848:0xe1eff3);

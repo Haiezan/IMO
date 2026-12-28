@@ -1,3 +1,4 @@
+import {areaSummary,riders} from "./life.js?v=20261228-life1";
 import {announcement} from "./announcements.js?v=20261219-places1";
 import {quote,accessLabel} from "./reshape.js?v=20261219-hub1";
 import {ink,colors,colorNames,names} from "./plan.js?v=20261219-geo1";
@@ -36,7 +37,7 @@ export function cityLedger(s){
   const g=s.growth||{},m=s.development,stage=g.stage||0,next=m.stages[stage+1],r=g.receipt;
   const net=s.income-s.expenses;
   const latest=s.places[g.latest];
-  return `<div class="mc-growth">
+  return `<div class="mc-growth">${button("life:city","查看街区发展")}
     <div class="mc-phases">${m.stages.map(([name],i)=>`<span class="${i<=stage?"open":""}">${name}</span>`).join("")}</div>
     <p>${next?`晋升${next[0]}需通车 ${m.served}/${next[1]} 个街区、累计送达 ${s.delivered}/${next[2]} 人，结算时服务 ≥ 55 且资金不为负。晋升加发 400 资金、1 列车和 1 节车厢。`:"已成为国际大都市。继续保持服务，向外围拓展新区。"}</p>
     <h3>新区开发 · ${m.supply} 秒后评估</h3>
@@ -116,7 +117,7 @@ export function passengerBoard(s){
     `<section><h3>${symbol(s.places[i].kind)} ${escape(s.places[i].name)} · ${n} 人</h3>${breakdown(s,waitingFor(s,i))}</section>`).join("");
   const trainRows=s.trains.filter(t=>t.load).map(t=>
     `<section><h3>${t.line} 号线 · 第 ${t.number} 列 · ${t.load} 人</h3>${breakdown(s,t.destinations)}</section>`).join("");
-  return `<p>第 ${s.info.date[0]} 天 ${s.info.date[1]} · 按最终目的站统计</p>
+  return `<p>第 ${s.info.date[0]} 天 ${s.info.date[1]} · 按最终目的站统计</p>${button("life:people","查看乘客画像")}
     <div class="mc-manifest"><div><h2>候车 ${s.info.queue} 人</h2>${stationRows||"<p>无人候车</p>"}</div>
     <div><h2>车上 ${onboard} 人</h2>${trainRows||"<p>暂无乘客</p>"}</div></div>`;
 }
@@ -209,13 +210,14 @@ export function inspector(ui){
       ${call?trainControls(s,t):""}
       <h2>车上 ${t.load} / ${t.capacity} 人</h2>
       ${cabins(s,t)}
-      <h3>乘客最终目的站</h3>${t.load?breakdown(s,t.destinations||[]):"<p>当前空车</p>"}
+      ${riders(t.profiles)}<h3>乘客最终目的站</h3>${t.load?breakdown(s,t.destinations||[]):"<p>当前空车</p>"}
       ${button("close","返回地图","row")}`;
   }
   if(ui.stop!==null){
     const a=ui.stop,p=s.places[a],list=s.lines.filter(l=>l.stops.includes(a)),n=i.waiting[a];
     return `<h3>${symbol(p.kind)} ${p.name}</h3><small>${names[p.kind]||"自建站"} · ${p.hub?"换乘站 · 免费换乘":p.built?"普通站":"待建站"}</small>
       <p>片区人口 ${p.residents??9000} · 平均已等 ${i.delay[a]} 秒 · 换乘中 ${i.changing[a]} 人</p><h2>${n} / ${p.cap} 人</h2><p>${p.jam>28?"交通瘫痪":n>=p.cap?"严重拥堵":n>=p.cap*.75?"拥挤":n>=p.cap*.5?"繁忙":"正常"} · ${list.map(l=>l.id+" 号线").join(" / ")||"暂无线路"}</p>
+      ${areaSummary(p)}${riders(s.people?.waiting[a])}
       ${n?"<h3>候车乘客目的站</h3>"+breakdown(s,waitingFor(s,a)):"<p>当前无人候车</p>"}
       ${s.event?.name==="车站关闭"&&s.event.stop===a?button("incident","临时关闭 · 查看应急调度","row danger"):""}
       ${s.development?.plan&&s.growth.latest===a?button("access",accessLabel(s)+" · 预览","row primary"):""}
@@ -225,7 +227,7 @@ export function inspector(ui){
       ${button("close","返回")}`;
   }
   return `<h3>运营概览</h3><div class="mc-numbers"><span>候车人数<b>${i.queue}</b></span><span>覆盖率<b>${i.cover}%</b></span><span>平均候车<b>${i.avgWait}s</b></span><span>载客率<b>${i.load}%</b></span></div>
-    ${button("passengers","全城乘客去向","row primary")}
+    ${button("passengers","全城乘客去向","row primary")}${button("life:people","乘客与街区","row")}
     <h3>主要需求</h3>${i.flows.slice(0,4).map(([a,b,n])=>button("stop:"+a,`${s.places[a].name} → ${s.places[b].name}<b>${n}</b>`,"row flow")).join("")||"<p>暂无排队</p>"}
     <h3>在途列车 · ${s.trains.length} 列</h3>${s.trains.map(t=>button("train:"+trainKey(t),`${t.line} 线 ${t.number} 车 · ${t.load}/${t.capacity} 人 · 查看去向`,"row")).join("")}
     <h3>交通顾问</h3><p>${advisor(s)}</p>

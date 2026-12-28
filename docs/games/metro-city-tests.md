@@ -1,5 +1,13 @@
 # 地铁大亨 · 验收与性能记录
 
+## 2026-12-28 · 乘客与街区
+
+- `python -B -m unittest test_metro test_games test_game_time -q` 通过 137 项。新增 6 项涵盖出行目的和散场客流、同网不同选路、换乘时身份与人数守恒、早期分组客票和结算前一秒恢复、人口迁移守恒、封站故障与停运。
+- `python -B tools/check_metro_life.py` 在独立临时库中加载已发展城市和无乘客身份的旧档。Chrome 与 Edge（`--channel msedge`）在 1050 × 740、390 × 844 下检查画像、旧档基线、切换对比、站名定位和乘客标签，可用 `--output` 保存截图。
+- 18 座名城分别用名城规划和城市经营开局，36 组模拟通过。每 60 秒保存并重载，核对人口总量、候车人数、车上人数和旅程总数。
+- `python -B tools/check_metro_business.py` 经营广州 7200 个模拟秒，到第 51 天有 124 个街区、26 条线路，累计送达 27763 人，收支与乘客总数守恒。跨日换设备继续运营成功。
+- `node --test tools/test_metro_sound.mjs tools/test_metro_direct.mjs` 通过 52 项。Chrome 运行 `python -B tools/check_metro_sound.py`，验证教学、广播和六种实际运营场景的声音与气泡。
+
 ## 2026-12-27 · 地图语音气泡
 
 - `python -B -m unittest test_metro test_games test_game_time -q` 通过 131 项。核对当次时钟响应中的实际到站编号和读档行为。

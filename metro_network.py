@@ -3,6 +3,7 @@ from collections import Counter
 from heapq import heappop, heappush
 from math import ceil
 import re
+import metro_life as life
 from metro_city import dist, wet, integer, calendar, alignment, place_name, platform_capacity
 from park_rules import require
 from metro_ops import MODES, mountain
@@ -580,13 +581,14 @@ class Routes:
                             and (i == a or not edge(self.s, a, i)[1])]
         return self.near[a]
 
-    def search(self, start, previous):
-        key = (start, previous)
+    def search(self, start, previous, style="normal"):
+        key = (start, previous, style)
         if key in self.cache:
             return self.cache[key]
         queue, best, paths = [], {}, {}
+        walking = 2.5 if style=="accessible" else 1
         for i, walk in ([(start, 0)] if previous else self.nearby(start)):
-            heappush(queue, (walk, i, previous, ()))
+            heappush(queue, (walk*walking, i, previous, ()))
         while queue:
             cost, i, lid, path = heappop(queue)
             if (i, lid) in best:
@@ -602,19 +604,24 @@ class Routes:
                 if (change or not path) and (i not in self.served[nxt] or closed(self.s, i)):
                     continue
                 wait = (self.headway[i,nxt,j]+((1 if 2 in self.s["research"] else 3) if lid else 0)) if change or not path else 0
+                if change and lid:
+                    wait += 14 if style=="accessible" else 7 if style=="direct" else 0
+                if style=="fast":
+                    wait *= 1.35
                 heappush(queue, (cost+travel+wait+int(can_stop), j, nxt, path+((i, nxt, j),)))
         self.cache[key] = paths
         return paths
 
-    def plan(self, a, b, previous=0):
-        key = (a,b,previous)
+    def plan(self, a, b, previous=0, style="normal"):
+        key = (a,b,previous,style)
         if key not in self.plans:
-            self.plans[key] = self._plan(a,b,previous)
+            self.plans[key] = self._plan(a,b,previous,style)
         return self.plans[key]
 
-    def _plan(self,a,b,previous):
-        paths = self.search(a, previous)
-        choices = [(paths[j][0]+walk, paths[j][1]) for j, walk in self.nearby(b) if j in paths]
+    def _plan(self,a,b,previous,style):
+        paths = self.search(a, previous, style)
+        walking = 2.5 if style=="accessible" else 1
+        choices = [(paths[j][0]+walk*walking, paths[j][1]) for j, walk in self.nearby(b) if j in paths]
         if not choices:
             return None
         path = min(choices)[1]
@@ -637,6 +644,7 @@ def arrive(s, line, tr):
             keep.append(g)
         elif g[11]:
             n = g[2]
+            life.exchange(s,a,n)
             feedback = feedback or "arrival"
             # No published timetable. Only compare a single direct hop with
             # its normal running time. Elapsed time includes any suspension.
@@ -660,6 +668,7 @@ def arrive(s, line, tr):
             s["income"] += n*6
             s["cash"] += n*6
         else:
+            life.exchange(s,a,g[2])
             previous = line["id"] if s["places"][a]["hub"] else 0
             g[0], g[4], g[7], g[8] = a, s["t"], previous, s["t"]+(1 if 2 in s["research"] else 3)
             s["wait"].append(g[:10])
@@ -689,7 +698,8 @@ def board(s, line, tr, routes, queues):
             break
         if g[8] > s["t"] or not g[2]:
             continue
-        plan = routes.plan(g[0], g[1], g[7])
+        style = life.preference(life.profile(s,g)) if s["mode"] in life.DYNAMIC else "normal"
+        plan = routes.plan(g[0], g[1], g[7], style)
         if not plan or plan[:3] != (tr["at"], line["id"], tr["to"]):
             continue
         walk = ceil(dist(s["places"][g[0]], s["places"][tr["at"]])/15)
@@ -697,10 +707,14 @@ def board(s, line, tr, routes, queues):
             continue
         n = min(room, g[2])
         ticket(g)
+        if "role" not in g[9]:
+            g[9]["role"]=life.profile(s,g)
         rider = g[:9]+[dict(g[9], path=list(plan))]+list(plan[3:])
         rider[2] = n
         rider[5] += max(0, s["t"]-g[4]-walk)
-        if g[7] and g[7] != line["id"]:
+        change=bool(g[7]) and g[7]!=line["id"]
+        life.exchange(s,tr["at"],n,change)
+        if change:
             rider[6] += 1
             if s["t"]-g[4] <= 6 and s["places"][tr["at"]]["hub"]:
                 quick_change = True

@@ -1,5 +1,6 @@
 """One simulated second per tick. The browser receives only aggregate statistics."""
 from collections import Counter
+import metro_life as life
 from metro_ops import MODES
 from metro_research import value, quote_rates
 from metro_city import calendar, develop, growth_status, settle_business, local_names
@@ -127,6 +128,7 @@ def service_penalties(s, waiting, check_network):
 def tick(s, routes=None, journeys=None):
     s.pop("undo",None)
     s.pop("redo",None)
+    life.start(s)
     day,_,period=calendar(s)
     s["t"] += 1
     event, size = s["event"], len(s["places"])
@@ -138,6 +140,8 @@ def tick(s, routes=None, journeys=None):
             line["crowd"] = sum(g[2] for tr in line["trains"] for g in tr["riders"])/(line["count"]*capacity(line))
     if not routes or period!=calendar(s)[2] or routes.version != s.get("version",0) or event != s["event"] or len(s["places"]) != size or s["t"]%6 == 0:
         routes = Routes(s)
+    if len(s["places"])!=size:
+        life.start(s)
     move(s, routes, journeys)
     if s["mode"]=="business" and s["t"]%60==0:
         served={a for line in s["lines"] for a in service(s,line) if s["places"][a]["kind"]>=0}
@@ -178,6 +182,15 @@ def tick(s, routes=None, journeys=None):
         worst = max(worst, n/p["cap"])
         # Only consecutive seconds at capacity count toward overcrowding.
         p["jam"] = p["jam"]+1 if n >= p["cap"] else 0
+    if s["mode"] in life.DYNAMIC:
+        incident=s.get("event") or {}
+        open_stops=routes.boardable
+        if incident.get("name")=="车站关闭":
+            open_stops=open_stops-{incident["stop"]}
+        elif incident.get("name")=="列车故障" and not incident.get("relief"):
+            open_stops={a for l in s["lines"] if l["id"]!=incident["line"] or l["count"]>1
+                        for a in routes.served.get(l["id"],())}
+        life.settle(s,open_stops)
     if worst >= 1:
         s["rush"] = True
     if s["rush"] and worst < .6 and s["delivered"] >= 15:
@@ -268,6 +281,7 @@ def view(s):
                            destinations=destinations(tr["riders"]),
                            status="停站" if not tr["left"] else "进站" if tr["left"]==1 else "出发" if tr["left"]==tr["total"] else "运行")
                        for l in s["lines"] for j,tr in enumerate(l["trains"])]
+    life.manifest(s,result,value(s,2))
     result.update(canUndo=bool(s.get("undo")),canRedo=bool(s.get("redo")))
     result["info"] = info = stats(s, all_flows=True)
     result["rates"] = quote_rates(s, info["date"][2] in ("早高峰","晚高峰"))

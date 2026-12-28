@@ -3,6 +3,7 @@ import math
 import random
 from functools import cache
 import metro_geography as geo
+import metro_life as life
 from metro_places import CITIES, choose, surprise
 from park_rules import require
 from metro_research import value
@@ -433,12 +434,6 @@ def settle_business(s, info, served):
         s[key] += n
     state["receipt"] = dict(t=s["t"], grant=grant, stock=stock, promoted=promoted)
     s["maxLines"] += 1
-    for i,p in enumerate(s["places"]):
-        if p["kind"]<0:
-            continue
-        extra = (30 if i not in served else 480 if p["hub"] else 190)*(stage+1)
-        p["residents"] = p.get("residents",0)+extra
-        s["population"] += extra
     if served and not growth_status(s,info)["needs"]:
         name = district(s,random.Random(s["seed"]+s["t"]),served,state["districts"],STAGES[stage][3])
         if name:
@@ -525,8 +520,9 @@ def new_city(options, seed):
                 kind=role
             anchor=x,y
         add_place(s,rng,kind,anchor,label)
-    for p in s["places"]:
-        p["residents"]=s["population"]//len(s["places"])
+    share,remaining=divmod(s["population"],len(s["places"]))
+    for i,p in enumerate(s["places"]):
+        p["residents"]=share+int(i<remaining)
     if mode=="extreme":
         for p in s["places"]:
             p["cap"]=16
@@ -581,8 +577,14 @@ def demand(s, rng):
         a, b = 0, 10
     if s["mode"]=="challenge" and s["level"]==10 and event=="体育赛事":
         a,b=8,rng.choice([0,1,2,3])
+    dynamic = s["mode"] in life.DYNAMIC
+    if dynamic:
+        a,b=life.destination(s,rng,pools,a,b,period)
     # [origin/current stop, destination, size, created, queue entry, prior wait, transfers, previous line, ready, ticket]
-    ticket = dict(origin=a, number=s["generated"]+1, ride=0, patience=110+rng.randrange(31)+value(s,11))
+    role=life.identify(s,a,b,s["generated"]+1,s["t"])
+    spread=rng.randrange(31)
+    limit=life.patience(role,spread) if dynamic else 110+spread
+    ticket = dict(origin=a, number=s["generated"]+1, role=role, ride=0, patience=limit+value(s,11))
     s["wait"].append([a, b, 1, s["t"], s["t"], 0, 0, 0, s["t"]+int(s["t"]>0), ticket])
     s["generated"] += 1
 
@@ -636,10 +638,11 @@ def develop(s):
     if t%60 == 0 and s["mode"] not in ("sandbox","business"):
         grant = 140 if s["mode"]=="extreme" else 330+min(650, s["delivered"])
         s["maxLines"] = min(40,s["maxLines"]+1)
-        for p in s["places"]:
-            growth=450 if p["hub"] else 180 if p["built"] else 50
-            p["residents"]=p.get("residents",9000)+growth
-            s["population"]+=growth
+        if s["mode"] not in life.DYNAMIC:
+            for p in s["places"]:
+                growth=450 if p["hub"] else 180 if p["built"] else 50
+                p["residents"]=p.get("residents",9000)+growth
+                s["population"]+=growth
         s["cash"] += grant
         s["subsidy"] += grant
         for key in ("bridges", "cars", "tech", "fleet"):

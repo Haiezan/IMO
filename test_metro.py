@@ -12,6 +12,7 @@ import lan
 import metro
 import metro_city as city
 import metro_network as net
+import metro_life as life
 import metro_ops as ops
 import metro_research as research
 import metro_sim as sim
@@ -1555,3 +1556,115 @@ class Traffic(unittest.TestCase):
             self.assertTrue(net.Routes(s).plan(a,b))
             sim.tick(s)
             self.assertEqual(len(sim.frame(s)),1)
+
+
+class CityLife(unittest.TestCase):
+    def town(self):
+        s=city.new_city(dict(mode="sandbox",terrain="plain",size=12),15)
+        s.update(rate=0,wait=[],generated=0)
+        return s
+
+    def test_profiles_and_event_departure(self):
+        s=self.town()
+        roles={life.identify(s,0,i,n,0) for i in range(1,11) for n in range(100)}
+        self.assertEqual(roles,set(life.ROLES))
+        self.assertLess(life.patience("business",28),life.patience("student",28))
+        self.assertLess(life.patience("student",28),life.patience("elder",28))
+        s["event"]=dict(name="体育赛事",stop=8,until=25)
+        for t in (6,20):
+            s["t"]=t
+            city.demand(s,random.Random(5))
+            g=s["wait"][-1]
+            self.assertEqual(g[1 if t==6 else 0],8)
+            self.assertNotEqual(g[0],g[1])
+            self.assertEqual(g[9]["role"],"fan")
+
+    def test_different_itineraries_on_same_network(self):
+        s=self.town()
+        s["places"][1]["hub"]=True
+        routes=net.Routes(s)
+        # A direct but slower line, and a faster two-line alternative.
+        routes.graph={0:[(1,1,2),(2,3,14)],1:[(2,2,2)]}
+        routes.served={1:{0,1},2:{1,2},3:{0,2}}
+        routes.near={0:[(0,0)],2:[(2,0)]}
+        routes.headway={(0,1,1):1,(1,2,2):1,(0,3,2):1}
+        for role,line in (("commuter",1),("visitor",3),("elder",3),("business",1)):
+            self.assertEqual(routes.plan(0,2,0,life.preference(role))[1],line)
+
+    def test_transfers_preserve_profile_and_counts(self):
+        s=self.town()
+        for i in range(2):
+            net.edit(s,dict(action="line",stops=[i,i+1]))
+        s.update(generated=3,wait=[[0,2,3,0,0,0,0,0,0,dict(origin=0,number=1,
+                                                        ride=0,patience=160,role="elder")]])
+        routes=None
+        for _ in range(100):
+            routes=sim.tick(s,routes)
+            v=sim.view(s)
+            waiting=sum(g.get("elder",0) for g in v["people"]["waiting"])
+            aboard=v["people"]["aboard"].get("elder",0)
+            self.assertEqual(aboard,sum(t["profiles"].get("elder",0) for t in v["trains"]))
+            self.assertEqual(waiting+aboard+s["delivered"],3)
+        self.assertEqual((s["transfers"],s["delivered"]),(3,3))
+        u=s["places"][1]["urban"]
+        self.assertEqual(u["last"]["changes"]+u["changes"],3)
+
+    def test_read_only_legacy_and_partial_first_period(self):
+        s=self.town()
+        net.edit(s,dict(action="line",stops=[0,1]))
+        s.pop("schema")
+        for p in s["places"]:
+            del p["residents"]
+        s.update(t=59,wait=[[2,3,4,59,59,0,0,0,59]],generated=7)
+        s["lines"][0]["trains"]=[dict(at=0,to=1,direction=1,left=1,total=9,
+                                        riders=[[0,1,3,59,59,0,0,0,59,1,True]])]
+        s=metro.load_city(json.dumps(s))
+        before=json.dumps(s)
+        v=sim.view(s)
+        self.assertEqual(before,json.dumps(s))
+        self.assertNotIn("urban",v)
+        self.assertEqual(sum(v["people"]["waiting"][2].values()),4)
+        self.assertEqual(sum(v["people"]["aboard"].values()),3)
+        sim.tick(s)
+        self.assertEqual(s["urban"]["since"],59)
+        self.assertEqual(s["delivered"],3)
+        for p in s["places"]:
+            self.assertEqual(p["urban"]["base"],9000)
+            self.assertEqual(p["urban"]["last"]["steps"],1)
+        v=metro.load_city(json.dumps(s))
+        sim.tick(v)
+        self.assertEqual(v["urban"],s["urban"])
+
+    def test_growth_migration_conservation_and_congestion(self):
+        s=self.town()
+        life.start(s)
+        baseline=s["population"]
+        for t in range(1,901):
+            s["t"]=t
+            life.exchange(s,0,1,t%3==0)
+            s["places"][1]["jam"]=1
+            life.settle(s,{0,1})
+            if t%60==0:
+                areas=[p["urban"] for p in s["places"]]
+                self.assertEqual(sum(u["last"]["moved"] for u in areas),0)
+                self.assertGreater(areas[0]["last"]["moved"],0)
+                self.assertLess(areas[1]["last"]["moved"],0)
+                self.assertEqual(sum(p["residents"] for p in s["places"]),s["population"])
+                self.assertEqual(s["population"]-baseline,sum(u["last"]["added"] for u in areas))
+                baseline=s["population"]
+        self.assertEqual([u["level"] for u in areas[:3]],[3,0,0])
+        self.assertEqual(len(s["urban"]["history"]),12)
+
+    def test_closure_and_inactive_lines(self):
+        for event,expected in (("车站关闭",[60,0]),("列车故障",[0,0]),("临时停运",[0,0])):
+            s=self.town()
+            net.edit(s,dict(action="line",stops=[0,1]))
+            s["event"]=dict(name=event,line=1,stop=1,until=61,kind=None)
+            for _ in range(60):
+                sim.tick(s)
+            self.assertEqual([p["urban"]["last"]["served"] for p in s["places"][:2]],expected)
+        s=city.new_city(dict(mode="daily"),21)
+        for _ in range(60):
+            sim.tick(s)
+        self.assertNotIn("urban",s)
+        self.assertFalse(sim.view(s)["people"]["dynamic"])

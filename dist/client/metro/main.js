@@ -1,3 +1,4 @@
+import {lifePanel} from "./life.js?v=20261228-life1";
 import {lineLegend} from "./routes.js?v=20261219-hub1";
 import {incidentMarkup,displayIncident,locateIncident,recovery} from "./incidents.js?v=20261219-geo1";
 import {serviceMeter,servicePanel} from "./service.js?v=20261219-hub1";
@@ -5,10 +6,10 @@ import {soundscape} from "./audio.js?v=20261227-bubbles1";
 import {scenes} from "./passengers.js?v=20261227-bubbles1";
 import {quote,accessLabel,accessDraft,organize,join,mergePreview,splitPreview,reorder} from "./reshape.js?v=20261219-hub1";
 import {freeColor,ink,names} from "./plan.js?v=20261219-geo1";
-import {createMap} from "./map.js?v=20261227-bubbles1";
+import {createMap} from "./map.js?v=20261228-life1";
 import {navigatorMarkup,finder,results,trainSizeControl} from "./atlas.js?v=20261226-atlas1";
 import {gestures} from "./touch.js?v=20261219-geo1";
-import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan,cityLedger} from "./panels.js?v=20261226-atlas1";
+import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan,cityLedger} from "./panels.js?v=20261228-life1";
 
 import {proposal} from "./direct.js?v=20261219-geo1";
 
@@ -76,7 +77,7 @@ window.mountMetro=function(box,host){
     loading3d=true;
     const owner=ui;
     try{
-      const {scene}=await import("./scene.js?v=20261227-bubbles1");
+      const {scene}=await import("./scene.js?v=20261228-life1");
       if(owner!==ui||!alive)return;
       const wrap=document.createElement("div");
       wrap.className="mc-scene";$(".mc-world").append(wrap);
@@ -478,9 +479,10 @@ window.mountMetro=function(box,host){
     if(id==="service"){
       pause();showService(false);return;
     }
-    if(id==="serviceStop"){
+    if(id==="life"){pause();show("乘客与街区",lifePanel(ui.s,arg));return;}
+    if(id==="serviceStop"||id==="lifeStop"){
       dialog.close();
-      if(d||ui.placing){toast("请先确认或取消建设，再点服务指数定位。");return;}
+      if(d||ui.placing){toast("请先确认或取消建设，再定位车站。");return;}
       hide3d();$(".mc-response").hidden=true;
       map.focus(ui.s.places[n]);gesture("select",n);$(".mc-info").scrollTop=0;return;
     }
@@ -694,7 +696,7 @@ window.mountMetro=function(box,host){
         host.grade<=2&&j>1?"":'<p>'+text+'</p>'+(s.quizzes.includes(j)?"✓ 已完成":'<input type="number" inputmode="numeric" id="mc-q'+j+'">'+button("answer:"+j,"验证"))).join(""):"先建一条线路，再来看看。");return;
     }
     if(id==="answer"){const a=$("#mc-q"+n).value;if(a!==""){dialog.close();send("study",{question:n,answer:+a});}return;}
-    if(id==="more"){pause();show("城市管理",(ui.s.development?button("ledger","经营账本"):"")+button("mixer","声音设置","primary")+button("report","运营报告")+button("study","规划小课堂","",!!d)+button("research","研究技术","",!!d)+
+    if(id==="more"){pause();show("城市管理",button("life:people","乘客与街区")+(ui.s.development?button("ledger","经营账本"):"")+button("mixer","声音设置","primary")+button("report","运营报告")+button("study","规划小课堂","",!!d)+button("research","研究技术","",!!d)+
       ["reduce","low","pattern"].map((k,j)=>button(k,(ui[k]?"✓ ":"")+["减少动效","低画质","色弱线型"][j])).join("")+
       (ui.s.mode==="sandbox"&&!d?button("river","绘制河流","",!!ui.s.lines.length)+'<select id="mc-event">'+libraryData.events.map(e=>'<option>'+e+'</option>').join("")+'</select>'+button("event","安排事件"):"")+
       button("guide","怎么玩")+button("full","全屏切换")+button("export","导出线路图")+button("share","分享网络")+button("finish","结束本局","danger"));return;}

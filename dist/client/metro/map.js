@@ -292,6 +292,11 @@ function landmark(c,p){
     }
     tree(c,-5,-23,6);tree(c,38,25,5);
   }
+  const rank=p.urban?.level||0;
+  for(let j=0;j<rank;j++){
+    if(p.kind===4||p.kind===9)tree(c,-38+j*15,30,6);
+    else building(c,-38+j*17,20,14,10+rank*2,p.hub?"#5badb1":color);
+  }
   c.restore();
 }
 
@@ -509,7 +514,7 @@ export function createMap(canvas,ui){
           dot(c,p.x,p.y,r,g);
         }
         if(mode>=7){
-          const value=mode===7?s.info.delay[i]:mode===8?(p.residents||9000)/3000:s.info.changing[i];
+          const value=mode===7?s.info.delay[i]:mode===8?(p.residents??9000)/3000:s.info.changing[i];
           if(value)dot(c,p.x,p.y,45+Math.min(100,value*(mode===8?15:3)),mode===7?"#e7564866":mode===8?"#8045cf55":"#f6ac1977");
         }
         if(covered?.has(i))dot(c,p.x,p.y,96,"#00ac8250");
@@ -588,7 +593,7 @@ export function createMap(canvas,ui){
       surface.width=0;surface=network=networkKey=null;
     }
     if(network){
-      const stamp=[s.version,s.places.length,s.water.length,directions,extent,mode,detail,
+      const stamp=[s.version,s.urban?.history.at(-1)?.[0],s.places.length,s.water.length,directions,extent,mode,detail,
         ox,oy,w,h,scale,night,ui.theme,ui.pattern,ui.selected,selected].join("/");
       if(stamp!==networkKey){paintNetwork(network);networkKey=stamp;}
       c.setTransform(1,0,0,1,0,0);
@@ -777,7 +782,7 @@ export function createMap(canvas,ui){
   function layoutFleet(s){
     const overlay=canvas.parentElement.querySelector(".mc-allocated");
     if(!overlay?.firstElementChild)return;
-    const stamp=[s.version,scale,ox,oy,portrait,canvas.width,canvas.height,overlay._content].join(":");
+    const stamp=[s.version,s.urban?.history.at(-1)?.[0],scale,ox,oy,portrait,canvas.width,canvas.height,overlay._content].join(":");
     if(stamp===layoutStamp&&overlay.firstElementChild===lastTag)return;
     lastTag=overlay.firstElementChild;
     layoutStamp=stamp;
