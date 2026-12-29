@@ -10,7 +10,7 @@ from datetime import datetime
 import game_time
 import metro_city as city
 import metro_network as network
-from metro_sim import assess, clear_resolved_jams, frame, tick, view
+from metro_sim import assess, clear_resolved_jams, frame, tick, view, walking_groups
 from park_rules import require
 
 SCHEMA = """
@@ -166,7 +166,7 @@ def command(db, uid, grade, d, allowed):
     game_time.allow_next(db, uid)
     now = time.time()
     day = datetime.fromtimestamp(now, game_time.ZONE).date().isoformat()
-    speed, fraction, frames = 0, 0, []
+    speed, fraction, frames, walks = 0, 0, [], []
     # Ephemeral voice cues for this response only, never saved or replayed.
     journeys, speakers = set(), set()
     slowed = False
@@ -226,6 +226,7 @@ def command(db, uid, grade, d, allowed):
                 prior=s["event"]
                 routes = tick(s, routes, journeys, speakers)
                 frames.append(frame(s))
+                walks.extend(w for w in walking_groups(s) if w[2]==s["t"])
                 if service_warning(s):
                     service_pause = True
                     speed = fraction = 0
@@ -268,5 +269,5 @@ def command(db, uid, grade, d, allowed):
     result["badges"].extend(unlocked)
     db.execute("INSERT OR REPLACE INTO metro_cities VALUES(?,?,?,?,?,?,?,?)",
                (uid, slot, rev+1, json.dumps(s, separators=(",",":"), ensure_ascii=False), now, client, speed, fraction))
-    return dict(city=result, rev=rev+1, slot=slot, frames=frames or [frame(s)],
+    return dict(city=result, rev=rev+1, slot=slot, walks=walks, frames=frames or [frame(s)],
                 journeys=sorted(journeys), speakers=sorted(speakers), paid=paid, unlocked=unlocked)

@@ -349,12 +349,12 @@ export function trainPlayback(){
       return {id,i,a,b,n,max,u:u<.2?3.125*u*u:u>.8?1-3.125*(1-u)**2:(u-.1)*1.25};
     });
   }
-  return {push,positions};
+  return {push,positions,time:()=>cursor};
 }
 
 export function createMap(canvas,ui){
   let bg,key,portrait=false,scale=1,ox=0,oy=0,started=0,raf,last=0,fresh=new Map();
-  const {push,positions}=trainPlayback();
+  const {push,positions,time}=trainPlayback();
   const nav=navigation(canvas,ui);
   const bubble=speechBubble(canvas.parentElement);
   const c=canvas.getContext("2d");
@@ -379,11 +379,16 @@ export function createMap(canvas,ui){
     return capCache.items;
   }
   let lastCity,passengers=[],trains=new Map(),tags=[];
-  function animate(f,speed){
+  // Keep complete access walks even if a fast-forward packet spans both endpoints.
+  const walks=new Map();
+  function animate(f,speed,starts=[]){
     const s=ui.s;
     const now=performance.now();
     push(s.t,f,speed,now);
     if(speed&&lastCity?.t===s.t&&lastCity.version===s.version)return;
+    if(!speed||lastCity?.run!==s.run)walks.clear();
+    for(const [key,w] of walks)if(w[3]<=time())walks.delete(key);
+    for(const w of [...starts,...(s.info.walks||[])])walks.set(w.slice(0,5).join("/"),w);
     passengers=[];
     if(lastCity&&!ui.reduce&&!ui.low&&speed&&level()===2)s.places.forEach((_,i)=>{
       const before=new Map(waitingFor(lastCity,i)||[]),after=new Map(waitingFor(s,i));
@@ -691,7 +696,10 @@ export function createMap(canvas,ui){
         const {value,x,y,width,size,tickets,metric}=badge;
         box(c,x-1.5,y-1.5,width+3,23,11,"white");
         box(c,x,y,size,20,10,metric?"#243b56":alert);
-        if(!metric)passenger(c,x+9,y+10,13);
+        if(!metric&&s.info.blocked?.[i]){
+          dot(c,x+10,y+10,8,"#c42d40");
+          text(c,"?",x+10,y+10,13,"white",900);
+        }else if(!metric)passenger(c,x+9,y+10,13);
         text(c,value,x+(size+(metric?0:15))/2,y+10,13,"white",800);
         drawTickets(c,s,tickets,x+size,y+10);
         if(!exporting)tags.push({x:signs[i].x+(x+width/2)*z,y:signs[i].y+(y+10)*z,w:width*z/2,h:12*z,stop:i});
@@ -719,6 +727,32 @@ export function createMap(canvas,ui){
       dot(c,0,0,12,"white");dot(c,0,0,10,color);
       line(c,[[-5,0],[5,0]],"white",2);line(c,[[0,-5],[0,5]],"white",2);
       c.restore();
+    }
+    if(!exporting&&walks.size){
+      const clock=reduce?s.t:time();
+      for(const [a,b,start,end,,count] of walks.values()){
+        if(clock<start||clock>=end)continue;
+        const p=s.places[a],q=s.places[b],u=(clock-start)/(end-start);
+        const x=p.x+(q.x-p.x)*u,y=p.y+(q.y-p.y)*u;
+        c.save();
+        c.setLineDash([3/scale,4/scale]);
+        const path=[[p.x,p.y],[q.x,q.y]];
+        line(c,path,"#fff",5/scale);line(c,path,"#007665",2.8/scale);
+        c.setLineDash([]);
+        c.translate(x,y);if(portrait)c.rotate(-Math.PI/2);
+        c.scale(1/scale,1/scale);
+        dot(c,0,0,11,"white");dot(c,0,0,9.5,"#007665");
+        const step=reduce?3:3.5*Math.sin(clock*7);
+        c.lineCap="round";
+        dot(c,0,-5,2,"white");
+        line(c,[[-step,6],[0,0],[0,-2],[step,1]],"white",2);
+        line(c,[[step,6],[0,0],[-step,1]],"white",2);
+        if(count>1){
+          box(c,8,-10,17,14,6,"#006658");text(c,count,16,-3,10,"white");
+        }
+        c.restore();
+        tags.push({x:ox+(portrait?660-y:x)*scale,y:oy+(portrait?x:y)*scale,w:11,h:11,stop:a});
+      }
     }
     const elapsed=(now-started)/650;
     if(detail===2&&elapsed<1&&!exporting&&!simple&&!ui.low){

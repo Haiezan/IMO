@@ -547,7 +547,11 @@ class Routes:
         self.s, self.graph, self.cache = s, {}, {}
         self.version = s.get("version",0)
         self.near = {}
-        self.plans = {}
+        self.plans, self.costs = {}, {}
+        self.lines = {line["id"]:line for line in s["lines"]}
+        self.signs = {}
+        event = s["event"] or {}
+        self.broken = event.get("line") if event.get("name")=="列车故障" and not event.get("relief") else None
         self.headway, self.cycles = {}, {}
         for line in s["lines"]:
             lid = line["id"]
@@ -563,6 +567,8 @@ class Routes:
             # An anticlockwise train does not reduce the clockwise wait.
             for sign in (1,-1):
                 count = plan.count(sign) if line["loop"] else line["count"]
+                if lid==self.broken and (not line["loop"] or sign==plan[0]):
+                    count -= 1
                 if not count:
                     continue
                 wait = max(interval(s,line), cycle/count)/2 + line.get("crowd",0)*7
@@ -570,6 +576,7 @@ class Routes:
                     start,end = (a,b) if sign==1 else (b,a)
                     self.graph.setdefault(start, []).append((end,lid,travel))
                     self.headway[start,lid,end] = wait
+                    self.signs[start,lid,end] = sign
         self.served = {l["id"]: set(service(s, l)) for l in s["lines"] if not suspended(s,l)}
         self.boardable = set().union(*self.served.values())
 
@@ -581,13 +588,13 @@ class Routes:
                             and (i == a or not edge(self.s, a, i)[1])]
         return self.near[a]
 
-    def search(self, start, previous, style="normal"):
-        key = (start, previous, style)
+    def search(self, start, previous, style="normal", fixed=False, first=None):
+        key = (start, previous, style, fixed, first)
         if key in self.cache:
             return self.cache[key]
         queue, best, paths = [], {}, {}
         walking = 2.5 if style=="accessible" else 1
-        for i, walk in ([(start, 0)] if previous else self.nearby(start)):
+        for i, walk in ([(start, 0)] if previous or fixed or first else self.nearby(start)):
             heappush(queue, (walk*walking, i, previous, ()))
         while queue:
             cost, i, lid, path = heappop(queue)
@@ -598,6 +605,8 @@ class Routes:
             if path and can_stop and i not in paths:
                 paths[i] = (cost, path)
             for j, nxt, travel in self.graph.get(i, []):
+                if first and ((not path and (nxt,j)!=first) or j==start):
+                    continue
                 change = lid != nxt
                 if change and lid and (not can_stop or not self.s["places"][i]["hub"]):
                     continue
@@ -606,28 +615,128 @@ class Routes:
                 wait = (self.headway[i,nxt,j]+((1 if 2 in self.s["research"] else 3) if lid else 0)) if change or not path else 0
                 if change and lid:
                     wait += 14 if style=="accessible" else 7 if style=="direct" else 0
+                if first and not path:
+                    wait = 0  # This specific train is about to leave.
                 if style=="fast":
                     wait *= 1.35
                 heappush(queue, (cost+travel+wait+int(can_stop), j, nxt, path+((i, nxt, j),)))
         self.cache[key] = paths
         return paths
 
-    def plan(self, a, b, previous=0, style="normal"):
-        key = (a,b,previous,style)
+    def plan(self, a, b, previous=0, style="normal", fixed=False, first=None):
+        key = (a,b,previous,style,fixed,first)
         if key not in self.plans:
-            self.plans[key] = self._plan(a,b,previous,style)
+            self.plans[key] = self._plan(key)
         return self.plans[key]
 
-    def _plan(self,a,b,previous,style):
-        paths = self.search(a, previous, style)
+    def _plan(self,key):
+        a,b,previous,style,fixed,first = key
+        paths = self.search(a,previous,style,fixed,first)
         walking = 2.5 if style=="accessible" else 1
         choices = [(paths[j][0]+walk*walking, paths[j][1]) for j, walk in self.nearby(b) if j in paths]
         if not choices:
             return None
-        path = min(choices)[1]
+        self.costs[key], path = min(choices)
         at, lid, nxt = path[0]
         dest = next((i for i, l, _ in path if l != lid), path[-1][2])
         return at, lid, nxt, dest, dest in dict(self.nearby(b))
+
+    def toward(self,plan):
+        """The next advertised stop can be beyond an express or closed platform."""
+        a,lid,nxt = plan[:3]
+        stops = self.lines[lid]["stops"]
+        sign = self.signs[a,lid,nxt]
+        index = stops.index(a)
+        for step in range(1,len(stops)):
+            stop = stops[(index+sign*step)%len(stops)]
+            if stop in self.served[lid] and not closed(self.s,stop):
+                return stop
+        return nxt
+
+    def estimate(self,plan,ready=0):
+        """Seconds to the first departure this group could catch on the chosen track."""
+        a,lid,nxt = plan[:3]
+        line = self.lines[lid]
+        sign = self.signs[a,lid,nxt]
+        cycle = self.cycles[lid][sign if line["loop"] else 1]
+        departures = []
+        for i,tr in enumerate(line["trains"]):
+            if i==0 and lid==self.broken:
+                continue
+            direction = tr["direction"]
+            if not tr["left"]:
+                if line["loop"]:
+                    direction = directions(line)[i]
+                elif tr.get("turn") and tr["at"] not in (line["stops"][0],line["stops"][-1]):
+                    direction *= -1
+            if line["loop"] and direction!=sign:
+                continue
+            delta = (cycle.departure[a,sign]-cycle.position(tr,direction)) % cycle.length
+            departures.append(delta or cycle.length)
+        # A pending first launch starts at its selected terminal, not half a cycle away.
+        index = len(line["trains"])
+        if index<line["count"] and not (index==0 and lid==self.broken):
+            start_sign = directions(line)[index]
+            if not line["loop"] or (index==0 and start_sign==sign):
+                origin = line["stops"][0 if line["loop"] or start_sign==1 else -1]
+                launch = max(1,line["launch"]+interval(self.s,line)-self.s["t"]) if index else 1
+                departures.append(launch+(cycle.departure[a,sign]-cycle.departure[origin,start_sign])%cycle.length)
+        if not departures:
+            return max(ready,ceil(self.headway[a,lid,nxt]))
+        return min(ceil(t) + max(0,ceil((ready-ceil(t))/cycle.length))*cycle.length for t in departures)
+
+    def preferred(self, g):
+        style = life.preference(life.profile(self.s,g)) if self.s["mode"] in life.DYNAMIC else "normal"
+        fixed = bool(len(g)>9 and g[9].get("walked"))
+        key = (g[0],g[1],g[7],style,fixed,None)
+        plan = self.plan(*key)
+        if fixed and not plan:  # A closure or edit can invalidate the walking destination.
+            key = (*key[:4],False,None)
+            plan = self.plan(*key)
+        return plan,key
+
+    def alternative(self, g, key, plan, lid, nxt):
+        # Never send someone back along a shuttle, or back to the last boarding stop.
+        if (lid==plan[1] and not self.lines[lid]["loop"]) or (g[7] and lid==g[7]):
+            return
+        other = (*key[:4],True,(lid,nxt))
+        route = self.plan(*other)
+        previous = g[9].get("path") if g[7] and len(g)>9 else None
+        if not route or (previous and previous[0] in (nxt,route[3])):
+            return
+        # Compare complete itineraries, retaining the rider's transfer and walk costs.
+        weight = 1.35 if key[3]=="fast" else 1
+        remaining = self.costs[key] + weight*(self.estimate(plan)-self.headway[plan[:3]])
+        if self.costs[other] <= remaining:
+            return route
+
+
+def reconsider(s,g):
+    return s["t"]-g[4]>=18 or (len(g)>9 and bool(g[9].get("missed")))
+
+
+def advance_walks(s,routes):
+    for g in s["wait"]:
+        walk = life.walking(g)
+        if walk:
+            target,_,end = walk
+            if s["t"]<end:
+                continue
+            g[0],g[4],g[8] = target,end,end
+            del g[9]["walk"]
+            g[9]["walked"] = True
+        if g[7] or g[8]>s["t"]:
+            continue
+        near = routes.nearby(g[0])
+        if not near or len(near)==1 and near[0][0]==g[0]:
+            continue
+        plan,_ = routes.preferred(g)
+        if plan and plan[0]!=g[0]:
+            seconds = ceil(dict(near)[plan[0]])
+            data = ticket(g)
+            data.pop("missed",None)
+            data["walk"] = [plan[0],s["t"],s["t"]+max(1,seconds)]
+            g[5] += max(0,s["t"]-g[4])
 
 
 def duration(s, line, a, b):
@@ -697,35 +806,43 @@ def board(s, line, tr, routes, queues, speakers=None, number=None):
     if not queues:
         queues.update({a:[] for a in routes.boardable})
         for g in s["wait"]:
-            if g[8]<=s["t"]:
-                for a,_ in routes.nearby(g[0]) if not g[7] else ((g[0],0),):
-                    if a in queues:
-                        queues[a].append(g)
+            if g[8]<=s["t"] and g[0] in queues and not life.walking(g):
+                queues[g[0]].append(g)
         if 12 in s["research"]:
             # Stable priority within the departure wave, preserving FIFO in each lane.
             for a, groups in queues.items():
                 if s["places"][a]["hub"]:
                     groups.sort(key=lambda g: not g[7])
     for g in queues.get(tr["at"],()):
-        if room <= 0:
-            break
-        if g[8] > s["t"] or not g[2]:
+        if not g[2]:
             continue
-        style = life.preference(life.profile(s,g)) if s["mode"] in life.DYNAMIC else "normal"
-        plan = routes.plan(g[0], g[1], g[7], style)
-        if not plan or plan[:3] != (tr["at"], line["id"], tr["to"]):
+        plan,key = routes.preferred(g)
+        if not plan or plan[0]!=tr["at"]:
             continue
-        walk = ceil(dist(s["places"][g[0]], s["places"][tr["at"]])/15)
-        if s["t"]-g[4] < walk:
+        changed = plan[1:3] != (line["id"],tr["to"])
+        if changed:
+            if room<=0 or not reconsider(s,g):
+                continue
+            plan = routes.alternative(g,key,plan,line["id"],tr["to"])
+            if not plan:
+                continue
+        data = ticket(g)
+        if room<g[2] and not changed:
+            data["missed"] = list(plan[:3])
+        if room<=0:
             continue
         n = min(room, g[2])
-        ticket(g)
         if "role" not in g[9]:
             role=life.profile(s,g)
             g[9]["role"]="student" if role in life.STUDENTS else role
         rider = g[:9]+[dict(g[9], path=list(plan))]+list(plan[3:])
+        for field in ("walked","missed","rerouted"):
+            rider[9].pop(field,None)
+        if changed:
+            rider[9]["rerouted"] = True
+            s["rerouted"] = s.get("rerouted",0)+n
         rider[2] = n
-        rider[5] += max(0, s["t"]-g[4]-walk)
+        rider[5] += max(0,s["t"]-g[4])
         change=bool(g[7]) and g[7]!=line["id"]
         life.exchange(s,tr["at"],n,change)
         if change:
@@ -875,6 +992,7 @@ def dispatch(s, line, routes):
 
 
 def move(s, routes, journeys=None, speakers=None):
+    advance_walks(s,routes)
     queues = {}
     for line in s["lines"]:
         if suspended(s,line):

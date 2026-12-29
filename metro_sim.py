@@ -6,7 +6,7 @@ from metro_research import value, quote_rates
 from metro_city import calendar, develop, growth_status, settle_business, local_names
 from metro_places import ATLAS
 from metro_geography import next_region, area, surroundings
-from metro_network import Routes, move, capacity, service, ticket, access_plan, available_fleet, line_colors
+from metro_network import Routes, closed, reconsider, move, capacity, service, ticket, access_plan, available_fleet, line_colors
 
 
 def network(s):
@@ -27,10 +27,12 @@ def stats(s, *, all_flows=False):
     flows = Counter()
     delays, changes = Counter(), Counter()
     for g in s["wait"]:
+        if life.walking(g):
+            continue
         delays[g[0]] += (s["t"]-g[4])*g[2]
         if g[7]:
             changes[g[0]] += g[2]
-    for a, b, count, *_ in s["wait"]:
+        a,b,count = g[:3]
         waits[a] += count
         flows[a, b] += count
     info.update(delay=[round(delays[i]/max(1,waits[i])) for i in range(len(s["places"]))],
@@ -93,7 +95,8 @@ def clear_resolved_jams(s):
         return
     waiting = Counter()
     for g in s["wait"]:
-        waiting[g[0]] += g[2]
+        if not life.walking(g):
+            waiting[g[0]] += g[2]
     for i, p in enumerate(s["places"]):
         if waiting[i] < p["cap"]:
             p["jam"] = 0
@@ -112,7 +115,7 @@ def service_penalties(s, waiting, check_network):
     if check_network and s["t"] > 30:
         served = network(s)["cover"]
         queue = sum(waiting)
-        mean = sum((s["t"]-g[4])*g[2] for g in s["wait"])/max(1,queue)
+        mean = sum((s["t"]-g[4])*g[2] for g in s["wait"] if not life.walking(g))/max(1,queue)
         if mean > 46:
             checks["wait"] = round(mean, 2)
         if served < 40:
@@ -136,7 +139,7 @@ def tick(s, routes=None, journeys=None, speakers=None):
     if s["t"]%6 == 0:
         for line in s["lines"]:
             if 13 in s["research"]:
-                line["busyStart"]=sum(g[2] for g in s["wait"] if g[0]==line["stops"][0])>=value(s,13)
+                line["busyStart"]=sum(g[2] for g in s["wait"] if not life.walking(g) and g[0]==line["stops"][0])>=value(s,13)
             line["crowd"] = sum(g[2] for tr in line["trains"] for g in tr["riders"])/(line["count"]*capacity(line))
     if not routes or period!=calendar(s)[2] or routes.version != s.get("version",0) or event != s["event"] or len(s["places"]) != size or s["t"]%6 == 0:
         routes = Routes(s)
@@ -174,7 +177,8 @@ def tick(s, routes=None, journeys=None, speakers=None):
             s["lost"] += g[2]
             continue
         groups.append(g)
-        waiting[g[0]] += g[2]
+        if not life.walking(g):
+            waiting[g[0]] += g[2]
     s["wait"] = groups
     worst = 0
     for i, p in enumerate(s["places"]):
@@ -238,16 +242,75 @@ def incident_status(s):
     if e["name"]=="车站关闭":
         # Count a ticket once even if both its next transfer and final station
         # are affected. Riders and platform queues are mutually exclusive.
-        waiting=sum(g[2] for g in s["wait"] if stop in (g[0],g[1]))
+        waiting=sum(g[2] for g in s["wait"] if not life.walking(g) and stop in (g[0],g[1]))
         aboard=sum(g[2] for l in s["lines"] for tr in l["trains"]
                    for g in tr["riders"] if stop in (g[1],g[10]))
     elif line and e["name"] in ("列车故障","临时停运","暴雨限速","线路维修"):
         trains=line["trains"][:1] if e["name"]=="列车故障" else line["trains"]
         aboard=sum(g[2] for tr in trains for g in tr["riders"])
         stops=set(service(s,line))
-        waiting=sum(g[2] for g in s["wait"] if g[0] in stops)
+        waiting=sum(g[2] for g in s["wait"] if not life.walking(g) and g[0] in stops)
     return dict(active=active,remaining=max(0,remaining),waiting=waiting,aboard=aboard,
                 repairCost=value(s,24),speedPercent=value(s,25),affected=waiting+aboard)
+
+
+def walking_groups(s):
+    groups = Counter()
+    for g in s["wait"]:
+        walk = life.walking(g)
+        if walk:
+            groups[g[0],*walk,g[1]] += g[2]
+    return [[*key,n] for key,n in groups.items()]
+
+
+def passenger_status(s,info):
+    """Read-only. Group identical decisions without exposing individual tickets."""
+    info["walks"] = walking_groups(s)
+    info["walking"] = sum(row[-1] for row in info["walks"])
+    info["queues"] = queues = [[] for _ in s["places"]]
+    info["blocked"] = [0]*len(queues)
+    if not info["queue"]:
+        return
+    routes = Routes(s)
+    estimates,groups = {},{}
+    for g in s["wait"]:
+        if life.walking(g):
+            continue
+        a,b,n = g[:3]
+        plan,_ = routes.preferred(g)
+        ready = max(0,g[8]-s["t"])
+        smart = bool(plan and plan[0]==a and not ready and reconsider(s,g))
+        if not plan:
+            if closed(s,a) or closed(s,b):
+                reason = "closed"
+            elif not routes.nearby(a):
+                reason = "noService"
+            elif not routes.nearby(b):
+                reason = "noAccess"
+            else:
+                reason = "disconnected"
+            info["blocked"][a] += n
+        elif plan[0]!=a:
+            reason = "walk"
+        elif ready and g[7]:
+            reason = "transfer"
+        elif len(g)>9 and g[9].get("missed")==list(plan[:3]):
+            reason = "full"
+        else:
+            reason = "wait"
+        key = (a,b,plan,reason,smart,ready)
+        if key not in groups:
+            row = groups[key] = dict(dest=b,count=0,wait=0,reason=reason,ready=ready,smart=smart)
+            if plan:
+                track = (plan[:3],ready)
+                if track not in estimates:
+                    estimates[track] = (routes.toward(plan),routes.estimate(plan,ready))
+                toward,eta = estimates[track]
+                row.update(at=plan[0],line=plan[1],toward=toward,off=plan[3],final=plan[4],eta=eta)
+            queues[a].append(row)
+        row = groups[key]
+        row["count"] += n
+        row["wait"] = max(row["wait"],s["t"]-g[4])
 
 
 def view(s):
@@ -283,6 +346,7 @@ def view(s):
                        for l in s["lines"] for j,tr in enumerate(l["trains"])]
     result.update(canUndo=bool(s.get("undo")),canRedo=bool(s.get("redo")))
     result["info"] = info = stats(s, all_flows=True)
+    passenger_status(s,info)
     life.manifest(s,result,value(s,2))
     result["rates"] = quote_rates(s, info["date"][2] in ("早高峰","晚高峰"))
     if s["mode"]=="business":

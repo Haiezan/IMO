@@ -298,8 +298,12 @@ def profile_origin(g):
     return g[9].get("origin",g[0]) if len(g)>9 and isinstance(g[9],dict) else g[0]
 
 
+def walking(g):
+    return g[9].get("walk") if len(g)>9 and isinstance(g[9],dict) else None
+
+
 def manifest(s, view, grace):
-    """Only return aggregate counts. Each group is either on a platform or aboard."""
+    """Only return aggregate counts. Pedestrians are counted separately from platform and train passengers."""
     waiting=[{} for _ in s["places"]]
     aboard={}
     anxious=0
@@ -307,6 +311,8 @@ def manifest(s, view, grace):
     hour=int(view["info"]["date"][1][:2])
     voices=set()
     for g in s["wait"]:
+        if walking(g):
+            continue
         role=profile(s,g)
         cue=trip_voice(s,g,role,period,hour)
         if cue:
@@ -322,6 +328,7 @@ def manifest(s, view, grace):
     trains=((t,l.get("mode","地铁")) for l in s["lines"] for t in l["trains"])
     for (tr,mode),row in zip(trains,view["trains"]):
         train=dict(mode=mode,status=row["status"])
+        row["rerouted"]=sum(g[2] for g in tr["riders"] if len(g)>9 and isinstance(g[9],dict) and g[9].get("rerouted"))
         cargo=row["profiles"]={}
         for g in tr["riders"]:
             role=profile(s,g)

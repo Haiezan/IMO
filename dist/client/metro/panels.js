@@ -99,6 +99,41 @@ function breakdown(s,groups){
   ).join("")+"</div>";
 }
 
+function queueDetails(s,a){
+  const names=i=>escape(s.places[i].name);
+  const rows=s.info.queues?.[a];
+  if(!rows?.length)return breakdown(s,waitingFor(s,a));
+  const blocked={closed:"车站临时关闭",noService:"附近暂无停靠班次",noAccess:"目的地附近没有停靠站",disconnected:"线路未连通或暂无可用班次"};
+  return '<div class="mc-waits">'+rows.map(r=>{
+    let note,accent="#00776b";
+    if(!r.line){
+      accent="#b42740";
+      note="暂不可达 · "+blocked[r.reason];
+    }else{
+      accent=ink(s.lines.find(l=>l.id===r.line)?.color||r.line);
+      const track=r.line+" 号线 · 往 "+names(r.toward)+" 方向";
+      const status=r.reason==="transfer"?"换乘中 · "+r.ready+" 秒后到站台":
+        r.reason==="walk"?"准备步行至 "+names(r.at):
+        r.reason==="full"?"上一班已满 · 等下一班":"等车";
+      const via=r.final?(r.off===r.dest?"":" · 从 "+names(r.off)+" 步行到达"):" · 在 "+names(r.off)+" 换乘";
+      note=track+"<br>"+status+(r.reason==="walk"?"":" · 约 "+r.eta+" 秒后发车")+via;
+      if(r.smart)note+="<br>正在比较其他可达班次";
+    }
+    return `<div data-destination="${r.dest}" style="--route:${accent}"><b>${symbol(s.places[r.dest].kind)} ${names(r.dest)} · ${r.count} 人</b>
+      <small>${r.count>1?"最长":""}已等 ${r.wait} 秒</small><span>${note}</span></div>`;
+  }).join("")+"</div>";
+}
+
+function walkingList(s,stop){
+  const name=i=>escape(s.places[i].name);
+  const walks=s.info.walks?.filter(([a,b])=>stop==null||stop===a||stop===b);
+  if(!walks?.length)return "";
+  return '<h3>步行接驳 · '+walks.reduce((n,w)=>n+w[5],0)+' 人</h3><div class="mc-waits">'+
+    walks.map(([a,b,start,end,dest,n])=>`<div><b>${name(a)} → ${name(b)}</b>
+      <span>${n} 人 · 还需 ${end-s.t} 秒 · 目的地 ${name(dest)}</span>
+      <progress value="${s.t-start}" max="${end-start}"></progress></div>`).join("")+"</div>";
+}
+
 function cabins(s,t){
   const l=s.lines.find(l=>l.id===t.line);
   const rows=seatPlan(t,l.cars).map(({stops,load},j)=>{
@@ -114,10 +149,11 @@ export function passengerBoard(s){
   const onboard=s.trains.reduce((sum,t)=>sum+t.load,0);
   const queues=s.info.waiting.map((n,i)=>({i,n})).filter(q=>q.n).sort((a,b)=>b.n-a.n);
   const stationRows=queues.map(({i,n})=>
-    `<section><h3>${symbol(s.places[i].kind)} ${escape(s.places[i].name)} · ${n} 人</h3>${breakdown(s,waitingFor(s,i))}</section>`).join("");
+    `<section><h3>${symbol(s.places[i].kind)} ${escape(s.places[i].name)} · ${n} 人</h3>${queueDetails(s,i)}</section>`).join("");
   const trainRows=s.trains.filter(t=>t.load).map(t=>
     `<section><h3>${t.line} 号线 · 第 ${t.number} 列 · ${t.load} 人</h3>${breakdown(s,t.destinations)}</section>`).join("");
   return `<p>第 ${s.info.date[0]} 天 ${s.info.date[1]} · 按最终目的站统计</p>${button("life:people","查看乘客画像")}
+    ${walkingList(s)}<p>智能改乘累计 ${s.rerouted||0} 人次 · 等满 18 秒或遇满载后比较其他班次</p>
     <div class="mc-manifest"><div><h2>候车 ${s.info.queue} 人</h2>${stationRows||"<p>无人候车</p>"}</div>
     <div><h2>车上 ${onboard} 人</h2>${trainRows||"<p>暂无乘客</p>"}</div></div>`;
 }
@@ -209,6 +245,7 @@ export function inspector(ui){
       ${call&&ui.broadcast?button("reannounce","重听报站","row"):""}
       ${call?trainControls(s,t):""}
       <h2>车上 ${t.load} / ${t.capacity} 人</h2>
+      ${t.rerouted?`<p>其中 ${t.rerouted} 人智能改乘本车</p>`:""}
       ${cabins(s,t)}
       ${riders(t.profiles)}<h3>乘客最终目的站</h3>${t.load?breakdown(s,t.destinations||[]):"<p>当前空车</p>"}
       ${button("close","返回地图","row")}`;
@@ -217,8 +254,9 @@ export function inspector(ui){
     const a=ui.stop,p=s.places[a],list=s.lines.filter(l=>l.stops.includes(a)),n=i.waiting[a];
     return `<h3>${symbol(p.kind)} ${p.name}</h3><small>${names[p.kind]||"自建站"} · ${p.hub?"换乘站 · 免费换乘":p.built?"普通站":"待建站"}</small>
       <p>片区人口 ${p.residents??9000} · 平均已等 ${i.delay[a]} 秒 · 换乘中 ${i.changing[a]} 人</p><h2>${n} / ${p.cap} 人</h2><p>${p.jam>28?"交通瘫痪":n>=p.cap?"严重拥堵":n>=p.cap*.75?"拥挤":n>=p.cap*.5?"繁忙":"正常"} · ${list.map(l=>l.id+" 号线").join(" / ")||"暂无线路"}</p>
+      ${walkingList(s,a)}
+      ${n?"<h3>候车乘客目的站</h3>"+queueDetails(s,a):"<p>当前无人候车</p>"}
       ${areaSummary(p)}${riders(s.people?.waiting[a])}
-      ${n?"<h3>候车乘客目的站</h3>"+breakdown(s,waitingFor(s,a)):"<p>当前无人候车</p>"}
       ${s.event?.name==="车站关闭"&&s.event.stop===a?button("incident","临时关闭 · 查看应急调度","row danger"):""}
       ${s.development?.plan&&s.growth.latest===a?button("access",accessLabel(s)+" · 预览","row primary"):""}
       ${button("from","从这里画线","row primary")}

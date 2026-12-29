@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 29 日 · 地铁接驳与改乘
+
+家庭站 `/#metro` 版本 `20261229-walk1` 更新四个后端模块和四个地图界面文件，兼容旧团体票。步行和改乘随正常游戏进度保存，无需改表或批量改写存档。[验收记录](games/metro-city-tests.md)
+
+发布目录为 `/opt/mathatlas/releases/metro-walk-20261229-01`，保留文件清单、程序备份和数据快照。在该目录运行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核对当前版本。确认仍是本版且游戏及后台任务空闲后，将 `verify` 换成 `rollback` 可重新备份并恢复上一版八个程序文件，保留最新用户数据。旧程序不展示步行进度和改乘人数。
+
 ## 2026 年 12 月 29 日 · 大学城混合学区
 
 家庭站 `/#metro` 版本 `20261229-school2` 只更新 `metro_life.py`，将“大学城”识别为同时服务多个学段的街区。前端与语音沿用 `20261229-school1`。在 `/opt/mathatlas/releases/metro-school-20261229-02` 运行 `/opt/mathatlas/venv/bin/python -B release.py verify` 可核验当前程序。确认仍为本版且无进行中的游戏和后台任务后，将 `verify` 替换为 `rollback` 可备份并恢复上一版程序，保留最新数据。若要撤回整项学段功能，须先完成此次回退，再执行下方上一版的回退流程。

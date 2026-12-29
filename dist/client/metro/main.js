@@ -6,10 +6,10 @@ import {soundscape} from "./audio.js?v=20261229-school1";
 import {scenes,roleScenes,roleTitle} from "./passengers.js?v=20261229-school1";
 import {quote,accessLabel,accessDraft,organize,join,mergePreview,splitPreview,reorder} from "./reshape.js?v=20261219-hub1";
 import {freeColor,ink,names} from "./plan.js?v=20261219-geo1";
-import {createMap} from "./map.js?v=20261229-school1";
+import {createMap} from "./map.js?v=20261229-walk1";
 import {navigatorMarkup,finder,results,trainSizeControl} from "./atlas.js?v=20261226-atlas1";
 import {gestures} from "./touch.js?v=20261219-geo1";
-import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan,cityLedger} from "./panels.js?v=20261229-school1";
+import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan,cityLedger} from "./panels.js?v=20261229-walk1";
 
 import {proposal} from "./direct.js?v=20261219-geo1";
 
@@ -197,7 +197,7 @@ window.mountMetro=function(box,host){
         ui.train=null;ui.highlight=null;ui.selected=null;ui.stop=null;ui.draft=null;ui.placing=false;drawer("");
       }
       if(action==="load")restorePlan();
-      map.animate(result.frames,action==="clock"?ui.speed:0);
+      map.animate(result.frames,action==="clock"?ui.speed:0,result.walks);
       if(action==="clock"&&prior.notice&&ui.s.event&&!$(".mc-response").hidden&&!ui.draft&&!ui.stroke){
         locateIncident(map,ui.s);
       }

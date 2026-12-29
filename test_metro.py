@@ -1808,3 +1808,119 @@ class CityLife(unittest.TestCase):
             for i,p in enumerate(s["places"]):
                 if p["kind"]==2 and "大学" in p["name"] and "大学城" not in p["name"]:
                     self.assertEqual({life.student_stage(s,0,i,n,0) for n in range(1,10)},{"student"})
+
+
+class PassengerDecisions(unittest.TestCase):
+    def city(self,*lines,age=20):
+        s=city.new_city(dict(mode="sandbox",terrain="plain",size=6),15)
+        for p,(x,y) in zip(s["places"],[(340,350),(120,350),(640,350),(850,170),(340,260),(720,545)]):
+            p.update(x=x,y=y)
+        s.update(t=20,rate=0,generated=4,wait=[[0,3,4,20-age,20-age,0,0,0,0]])
+        for stops in lines:
+            net.edit(s,dict(action="line",stops=stops))
+        return s
+
+    def test_legacy_walk_reload_and_board(self):
+        s=self.city([1,0,2],[4,3])
+        original=json.dumps(s)
+        self.assertEqual(sim.view(s)["info"]["queues"][0][0]["reason"],"walk")
+        self.assertEqual(json.dumps(s),original)
+        net.advance_walks(s,net.Routes(s))
+        s=metro.load_city(json.dumps(s))
+        s["t"]=25
+        v=sim.view(s)
+        self.assertEqual(v["info"]["walks"],[[0,4,20,26,3,4]])
+        self.assertEqual(v["info"]["walking"],4)
+        self.assertEqual(v["info"]["queue"],0)
+        self.assertFalse(any(v["people"]["waiting"]))
+        self.assertFalse(v["people"]["voices"])
+        tr=dict(at=4,to=3,riders=[])
+        routes=net.Routes(s)
+        net.board(s,s["lines"][1],tr,routes,{})
+        self.assertEqual(tr["riders"],[])
+        s["t"]=26
+        net.advance_walks(s,routes)
+        self.assertEqual(sim.stats(s)["waiting"][4],4)
+        net.board(s,s["lines"][1],tr,routes,{})
+        g,=tr["riders"]
+        self.assertEqual((g[0],g[2],g[5],g[9]["origin"]),(4,4,20,0))
+        self.assertNotIn("walk",g[9])
+
+    def test_both_directions_and_new_connection(self):
+        s=self.city([1,0,2],[5,3])
+        routes=net.Routes(s)
+        for nxt in (1,2):
+            tr=dict(at=0,to=nxt,riders=[])
+            net.board(s,s["lines"][0],tr,routes,{})
+            self.assertFalse(tr["riders"])
+        info=sim.view(s)["info"]
+        self.assertEqual(info["blocked"][0],4)
+        self.assertEqual(info["queues"][0][0]["reason"],"disconnected")
+        net.edit(s,dict(action="line",stops=[0,3]))
+        row,=sim.view(s)["info"]["queues"][0]
+        self.assertEqual((row["line"],row["toward"],row["eta"]),(3,3,1))
+
+    def test_walk_target_closed_in_transit(self):
+        s=self.city([1,0,2],[4,3])
+        net.advance_walks(s,net.Routes(s))
+        s.update(t=26,event=dict(name="车站关闭",stop=4,line=2,until=50))
+        net.advance_walks(s,net.Routes(s))
+        self.assertEqual(s["wait"][0][0],4)
+        self.assertEqual(sim.view(s)["info"]["queues"][4][0]["reason"],"closed")
+        s["event"]=None
+        self.assertEqual(sim.view(s)["info"]["queues"][4][0]["line"],2)
+
+    def test_smart_board_only_when_advantageous(self):
+        for age,late,expected in [(16,True,0),(17,True,4),(20,False,0)]:
+            s=self.city([0,3],[0,4,3],age=age)
+            s["places"][4].update(x=580,y=170)
+            if late:
+                line=s["lines"][0]
+                left=net.duration(s,line,0,3)
+                line.update(launch=19,trains=[dict(at=0,to=3,direction=1,left=left,total=left,riders=[])])
+            sim.tick(s)
+            view=sim.view(s)
+            self.assertEqual(s.get("rerouted",0),expected)
+            self.assertEqual(view["trains"][1]["rerouted"],expected)
+            if expected:
+                s=metro.load_city(json.dumps(s))
+                for _ in range(20):
+                    sim.tick(s)
+                self.assertEqual(s["delivered"],4)
+                self.assertEqual(s["rerouted"],4)
+
+    def test_full_departure_opens_alternatives_early(self):
+        s=self.city([0,3],[0,4,3],age=3)
+        s["places"][4].update(x=580,y=170)
+        s["generated"]=s["wait"][0][2]=11
+        sim.tick(s)
+        self.assertEqual([t["load"] for t in sim.view(s)["trains"]],[8,3])
+        self.assertEqual(s["rerouted"],3)
+        self.assertFalse(s["wait"])
+        self.assertFalse(any("missed" in g[9] for l in s["lines"] for t in l["trains"] for g in t["riders"]))
+
+    def test_full_and_transfer_reasons(self):
+        s=self.city([0,3],age=3)
+        s["generated"]=s["wait"][0][2]=11
+        sim.tick(s)
+        row,=sim.view(s)["info"]["queues"][0]
+        self.assertEqual((row["reason"],row["count"],row["smart"]),("full",3,True))
+        s=self.city([1,0,2],[0,3])
+        s["wait"][0][7:9]=[1,23]
+        row,=sim.view(s)["info"]["queues"][0]
+        self.assertEqual((row["reason"],row["ready"]),("transfer",3))
+        self.assertGreaterEqual(row["eta"],3)
+        self.assertFalse(row["smart"])
+        sim.tick(s)
+        self.assertFalse(s.get("rerouted"))
+        self.assertEqual(sim.stats(s)["queue"],4)
+
+    def test_express_direction_and_failure(self):
+        s=self.city([0,2,3])
+        s["lines"][0]["express"]=True
+        row,=sim.view(s)["info"]["queues"][0]
+        self.assertEqual(row["toward"],3)
+        s["event"]=dict(name="列车故障",line=1,stop=0,until=40)
+        self.assertEqual(sim.view(s)["info"]["blocked"][0],4)
+        s["event"]["relief"]=True
+        self.assertEqual(sim.view(s)["info"]["blocked"][0],0)
