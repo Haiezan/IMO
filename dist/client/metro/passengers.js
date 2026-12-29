@@ -1,3 +1,4 @@
+import {schoolScenes,schoolLines,captionsFor} from "./students.js?v=20261229-school1";
 import {trainKey} from "./riders.js?v=20261218-seat1";
 
 // Whole clips in journeys-zh.mp3: text, speaker, offset and length (ms), optional egg.
@@ -78,9 +79,10 @@ export const roleLines={
   clinicEnd:[["医院到了，咱们慢点儿下车。",2,69300,3300],["到医院啦，慢点儿啊。",3,95700,3300]],
   takeSeat:[["车里挺空的，坐着歇会儿。",2,72600,3300],["车上人少，坐着真舒服。",3,99000,3300]],
 };
-export const identities={commuter:"上班族",student:"学生",elder:"长者",visitor:"游客",business:"商务旅客",fan:"球迷",local:"居民"};
+export const identities={commuter:"上班族",primary:"小学生",secondary:"中学生",student:"大学生",elder:"长者",visitor:"游客",business:"商务旅客",fan:"球迷",local:"居民"};
 export const roleScenes={
   rush:["commuter","赶着上班"],office:["commuter","赶上车了"],
+  ...schoolScenes,
   class:["student","担心迟到"],campus:["student","到校上课"],
   tour:["visitor","出发去景区"],game:["fan","前往球场"],matchEnd:["fan","赛后回家"],
   flight:["business","赶飞机"],clinic:["elder","去医院"],clinicEnd:["elder","医院下车"],
@@ -91,7 +93,7 @@ export const roleTitle=key=>identities[roleScenes[key][0]]+" · "+roleScenes[key
 
 // Current tickets are grouped by cue, role and source. Finished trips are
 // separate, transient observations scoped to one clock response.
-const urgent=["rush","class","flight"];
+const urgent=["rush","class","flight","primaryWait","secondaryWait","uniWait"];
 function sourceRole(s,scene,index){
   if(scene==="wait")return s.people?.voices?.find(([cue,,i])=>cue==="wait"&&i===index)?.[1];
   const counts=scene==="platform"?s.people?.waiting[index]:
@@ -120,8 +122,10 @@ export function passengerScene(old,s,result,selection,ready=()=>true){
       (single?city.t===s.t:!role||sourceRole(city,scene,index)===role)&&
       matches(city,scene,index,key)};
   }
-  function trip(priority){
+  const schoolCue=scene=>Object.hasOwn(schoolScenes,scene)||scene==="class"||scene==="campus";
+  function trip(priority,schoolOnly=false){
     for(const [scene,role,a,b] of s.people?.voices||[]){
+      if(schoolOnly&&!schoolCue(scene))continue;
       if(roleScenes[scene]?.[0]!==role||urgent.includes(scene)!==priority||!ready(scene))continue;
       const car=b!==undefined,index=car?a+"-"+b:a;
       // Don't let a newly downloaded sentence describe a trip that has ended.
@@ -146,14 +150,18 @@ export function passengerScene(old,s,result,selection,ready=()=>true){
       stressed=true;
     }
   }
-  if(stressed||full||s.lost>old.lost||s.happy<old.happy)return;
+  if(stressed||full)return;
+  // A service dip elsewhere suppresses praise, but does not erase an observed
+  // school run or a pupil getting off at their actual destination.
+  const declined=s.lost>old.lost||s.happy<old.happy;
   for(const [cue,role,line,number,stop] of result.speakers||[]){
     const scene=cue==="transfer"&&role==="elder"?"ease":cue,key=line+"-"+number;
+    if(declined&&!schoolCue(scene))continue;
     if(roleScenes[scene]?.[0]===role&&ready(scene)&&matches(s,scene,key,selection))
       return active(scene,key,stop,role,true);
   }
-  const outing=trip(false);
-  if(outing)return outing;
+  const outing=trip(false,declined);
+  if(outing||declined)return outing;
   for(const scene of ["transfer","onTime","arrival"]){
     if(!ready(scene))continue;
     for(const [event,line,number,stop] of result.journeys||[]){
@@ -191,7 +199,13 @@ export function passengerPicker(random=Math.random){
   }
   return (key,role)=>{
     const scene=groups[key]?draw(key,groups[key],()=>0):key;
-    const specific=roleLines[scene];
+    const specific=schoolLines[scene]||roleLines[scene];
+    const captionOptions=captionsFor(scene,role);
+    if(captionOptions){
+      const text=draw(scene+"-"+role,captionOptions,t=>t===lastText?50:0);
+      lastText=text;
+      return {text,scene,role:roleScenes[scene]?.[0]||role,speaker:"文字气泡",silent:true,specific:!!roleScenes[scene]};
+    }
     const age=role==="elder"?"older":["student","business","commuter"].includes(role)?"younger":"any";
     const options=specific||lines[scene].filter(([,id])=>age==="any"||(age==="older")===(id>=2));
     const deck=specific?scene:scene+"-"+age;
@@ -201,6 +215,6 @@ export function passengerPicker(random=Math.random){
     streak=actor%2===last%2?streak+1:1;
     last=actor;lastText=text;
     return {scene,text,speaker:speakers[actor],role:roleScenes[scene]?.[0]||role,
-      specific:!!specific,rare:!!rare,offset:start/1000,duration:length/1000};
+      school:!!schoolLines[scene],specific:!!specific,rare:!!rare,offset:start/1000,duration:length/1000};
   };
 }

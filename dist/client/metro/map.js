@@ -1,5 +1,5 @@
 import {drawIncident} from "./incidents.js?v=20261219-geo1";
-import {speechBubble} from "./bubbles.js?v=20261228-roles1";
+import {speechBubble} from "./bubbles.js?v=20261229-school1";
 import {navigation} from "./atlas.js?v=20261226-atlas1";
 import {roundedRect} from "./canvas.js?v=20261218-ipad1";
 import {coaches,drawCoach,serviceSigns,railSpacing,arrowFractions,separateTrains,separateShared,spanKey} from "./coaches.js?v=20261219-geo1";

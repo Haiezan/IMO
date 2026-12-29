@@ -1,5 +1,12 @@
 # 地铁大亨 · 验收与性能记录
 
+## 2026-12-29 · 学段和上下学行程
+
+- `python -B -m unittest test_metro test_games test_game_time -q` 通过 144 项。新增 4 项检查旧客票、跨站换乘、学段不变、周末和节假日、迟到与放学时段、车上与下车事件。
+- `node --test tools/test_metro_sound.mjs tools/test_metro_direct.mjs` 通过 57 项。新增学段台词轮换、低龄乘客不误用成人录音、全网服务分下降时本地到站气泡仍然出现的检查。
+- 用 `python -B tools/check_metro_life.py` 检查九类乘客、旧档和地图定位。用 `python -B tools/check_metro_sound.py --output <截图目录>` 从独立临时库进入真实运营，核对 36 个身份场景和 6 个通用场景、语音片段、文字气泡、位置与试听开关。
+- `python -B tools/check_metro_business.py` 连续经营 7200 个模拟秒，广州发展至 124 个街区、26 条线路，累计送达 27769 人，跨日换设备读档成功。
+
 ## 2026-12-28 · 乘客身份语音
 
 - `python -B -m unittest test_metro test_games test_game_time -q` 通过 140 项。检查同票条件、返程、排队时长、周末、体育赛事和演唱会、散场方向、到站与换乘，以及读档不重播。

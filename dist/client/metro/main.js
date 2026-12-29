@@ -1,15 +1,15 @@
-import {lifePanel} from "./life.js?v=20261228-life1";
+import {lifePanel} from "./life.js?v=20261229-school1";
 import {lineLegend} from "./routes.js?v=20261219-hub1";
 import {incidentMarkup,displayIncident,locateIncident,recovery} from "./incidents.js?v=20261219-geo1";
 import {serviceMeter,servicePanel} from "./service.js?v=20261219-hub1";
-import {soundscape} from "./audio.js?v=20261228-roles1";
-import {scenes,roleScenes,roleTitle} from "./passengers.js?v=20261228-roles1";
+import {soundscape} from "./audio.js?v=20261229-school1";
+import {scenes,roleScenes,roleTitle} from "./passengers.js?v=20261229-school1";
 import {quote,accessLabel,accessDraft,organize,join,mergePreview,splitPreview,reorder} from "./reshape.js?v=20261219-hub1";
 import {freeColor,ink,names} from "./plan.js?v=20261219-geo1";
-import {createMap} from "./map.js?v=20261228-roles1";
+import {createMap} from "./map.js?v=20261229-school1";
 import {navigatorMarkup,finder,results,trainSizeControl} from "./atlas.js?v=20261226-atlas1";
 import {gestures} from "./touch.js?v=20261219-geo1";
-import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan,cityLedger} from "./panels.js?v=20261228-life1";
+import {button,escape,home,library,inspector,mission,report,passengerBoard,dispatchPlan,cityLedger} from "./panels.js?v=20261229-school1";
 
 import {proposal} from "./direct.js?v=20261219-geo1";
 
@@ -423,7 +423,8 @@ window.mountMetro=function(box,host){
       <p>乘客心声 · 选择场景试听</p>
       <label>乘客身份 <select data-role-scene aria-label="乘客身份和行程" style="min-width:0;flex:1" ${settings.effects?"":"disabled"}>
         ${Object.keys(roleScenes).map(id=>`<option value="${id}">${roleTitle(id)}</option>`).join("")}
-      </select>${button("sample:identity","试听台词","",!settings.effects)}</label>
+      </select>${button("sample:identity","预览台词","",!settings.effects)}</label>
+      <small>小学生和中学生显示文字气泡，大学生可试听男女声。</small>
       <label>运营场景 <select data-scene aria-label="运营场景" ${settings.effects?"":"disabled"}>
         <option value="">随机试听</option>
         ${Object.entries(scenes).map(([id,label])=>`<option value="${id}">${label}</option>`).join("")}

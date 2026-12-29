@@ -5,6 +5,7 @@ import {placeClips} from "../dist/client/metro/place-clips.js";
 import {pa,city} from "../dist/client/metro/pa-clips.js";
 import {reaction,lessons,soundscape} from "../dist/client/metro/audio.js";
 
+import {schoolLines,schoolText,schoolScenes} from "../dist/client/metro/students.js";
 import {lines,roleLines,roleScenes,identities,passengerPicker,passengerScene,scenes} from "../dist/client/metro/passengers.js";
 
 test("seven independent decks, four voices, no adjacent duplicate or off-topic egg",()=>{
@@ -229,8 +230,8 @@ test("one speech owner across multiple trains, clock ticks, lessons and deselect
   sound.run(s,0);
 });
 
-test("role bank matches seven identities, with separate decks and suitable voices",()=>{
-  assert.deepEqual(new Set(Object.keys(roleLines)),new Set(Object.keys(roleScenes)));
+test("role bank matches nine identities, with separate decks and suitable voices",()=>{
+  assert.deepEqual(new Set([...Object.keys(roleLines),...Object.keys(schoolScenes)]),new Set(Object.keys(roleScenes)));
   assert.deepEqual(new Set(Object.values(roleScenes).map(row=>row[0])),new Set(Object.keys(identities)));
   assert.equal(new Set(Object.values(roleLines).flat().map(row=>row[0])).size,31);
   const pick=passengerPicker(()=>.3);
@@ -289,4 +290,43 @@ test("an actual crowded car takes precedence over a pleasant outing",()=>{
   assert.ok(!event.valid(s));
   s.trains[0].load=1;
   assert.equal(passengerScene({t:9},s,{}).scene,"tour");
+});
+
+test("school trips rotate age-specific lines and never give adult audio to younger riders",()=>{
+  const pick=passengerPicker(()=>.7);
+  for(const [key,[role]] of Object.entries(schoolScenes)){
+    const choices=schoolLines[key]||schoolText[key];
+    const seen=new Set();
+    for(const _ of choices){
+      const item=pick(key);
+      assert.equal(item.role,role);
+      if(schoolLines[key]){
+        assert.ok(item.school);
+        assert.match(item.speaker,/青年/);
+        assert.ok(schoolLines[key].some(([text,,start])=>item.text===text&&item.offset===start/1000));
+      }else{
+        assert.ok(item.silent);
+        assert.ok(choices.includes(item.text));
+      }
+      seen.add(item.text);
+    }
+    assert.equal(seen.size,choices.length);
+  }
+  for(const key of Object.keys(scenes)){
+    for(const role of ["primary","secondary"]){
+      const item=pick(key,role);
+      assert.ok(item.silent);
+      assert.equal(item.offset,undefined);
+      assert.notEqual(pick(key,role).text,item.text);
+    }
+  }
+});
+
+test("a network-wide score change cannot suppress a witnessed school arrival",()=>{
+  const s={t:70,happy:98,places:[{}],trains:[{line:1,number:1,load:0,capacity:10}]};
+  const result={speakers:[["secondaryHome","secondary",1,1,0]],journeys:[["onTime",1,1,0]]};
+  const event=passengerScene({t:69,happy:100},s,result);
+  assert.equal(event.scene,"secondaryHome");
+  assert.equal(event.stop,0);
+  assert.equal(passengerScene({t:69,happy:100},s,{journeys:result.journeys}),undefined);
 });

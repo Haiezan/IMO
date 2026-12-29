@@ -660,8 +660,10 @@ def arrive(s, line, tr, speakers=None, number=None):
                 speakers.add((scene,role,line["id"],number,a))
                 if a==g[1]:
                     kind=s["places"][a]["kind"]
-                    if role=="student" and kind==2 and calendar(s)[2]=="早高峰":
-                        speakers.add(("campus",role,line["id"],number,a))
+                    if role in life.STUDENTS:
+                        cue=life.school_voice(s,g,role,arrival=True)
+                        if cue:
+                            speakers.add((cue,role,line["id"],number,a))
                     if role=="elder" and kind==6:
                         speakers.add(("clinicEnd",role,line["id"],number,a))
             s["delivered"] += n
@@ -719,7 +721,8 @@ def board(s, line, tr, routes, queues, speakers=None, number=None):
         n = min(room, g[2])
         ticket(g)
         if "role" not in g[9]:
-            g[9]["role"]=life.profile(s,g)
+            role=life.profile(s,g)
+            g[9]["role"]="student" if role in life.STUDENTS else role
         rider = g[:9]+[dict(g[9], path=list(plan))]+list(plan[3:])
         rider[2] = n
         rider[5] += max(0, s["t"]-g[4]-walk)

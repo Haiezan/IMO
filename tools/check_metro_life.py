@@ -62,7 +62,7 @@ def check(browser,base,token,args):
                 page.wait_for_timeout(1850)
             tap("more")
             page.locator('dialog [data-m="life:people"]').tap()
-            expect(page.locator(".mc-life-row")).to_have_count(7)
+            expect(page.locator(".mc-life-row")).to_have_count(9)
             expect(page.locator(".mc-life")).to_contain_text("商务旅客")
             snap("people")
             tap("life:city")

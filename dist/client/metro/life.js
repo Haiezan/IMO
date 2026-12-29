@@ -3,7 +3,9 @@ import {pairs} from "./plan.js?v=20261219-geo1";
 // Render the same aggregate manifest for stations, trains and the city.
 const profiles=[
   ["commuter","💼","上班族","#2170b3","高峰通勤，偏好发车频密的线路"],
-  ["student","🎒","学生","#c66c13","往返校园，希望少换乘"],
+  ["primary","🎒","小学生","#c66c13","早上上学，下午放学回家"],
+  ["secondary","📚","中学生","#b45073","赶早读，傍晚放学或晚自习后回家"],
+  ["student","🎓","大学生","#6754a7","早八上课，下课或自习后返程"],
   ["elder","🧓","长者","#8662ab","去医院或公园，尽量少走路、少换乘"],
   ["visitor","📷","游客","#13816e","周末逛景区，愿意等直达车"],
   ["business","🧳","商务旅客","#465781","往返机场、火车站，候车耐心较低"],

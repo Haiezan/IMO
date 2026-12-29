@@ -1,5 +1,11 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 29 日 · 地铁大亨上下学行程
+
+家庭站 `/#metro` 版本 `20261229-school1` 发布 2 个后端模块、8 个前端模块和 `school-zh.mp3`。学段和上下学台词从已有客票推导，不批量更新存档、数据库或奖励规则。[验收记录](games/metro-city-tests.md)
+
+发布目录 `/opt/mathatlas/releases/metro-school-20261229-01` 保存新旧文件、备份、清单和提交记录。进入目录后运行 `/opt/mathatlas/venv/bin/python -B release.py verify` 核验程序与资源。确认仍为此版且游戏及后台任务空闲后，把 `verify` 换成 `rollback` 可停服备份、恢复 9 个旧文件并撤下新增的 `students.js` 和 `school-zh.mp3`，保留最新数据。
+
 ## 2026 年 12 月 28 日 · 地铁大亨乘客身份语音
 
 家庭站 `/#metro` 版本 `20261228-roles1` 发布 4 个后端模块、5 个前端模块及 `roles-zh.mp3`，原版通用对白继续使用。新增候车、车内和到站身份提示，不改存档格式、数据库或奖励规则。[验收记录](games/metro-city-tests.md)

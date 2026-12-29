@@ -17,8 +17,9 @@ export function speechBubble(world){
       sentence.textContent=source.textContent="";
       return;
     }
+    node.querySelector("svg").style.display=item.silent?"none":"";
     node.dataset.tone=item.rare?"egg":!item.scene?"pa":
-      ["wait","platform","crowded","rush","class","flight"].includes(item.scene)?"complaint":"happy";
+      ["wait","platform","crowded","rush","class","flight","primaryWait","secondaryWait","uniWait"].includes(item.scene)?"complaint":"happy";
     source.textContent=(item.rare?"★ ":"")+item.location;
     sentence.textContent=item.text;
   }

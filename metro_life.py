@@ -5,6 +5,81 @@ ROLES = ("commuter", "student", "elder", "visitor", "business", "fan", "local")
 DYNAMIC = {"city", "business", "sandbox", "endless", "extreme"}
 
 
+# The original student ticket stays readable by older clients. Only the
+# simulation view and speech events distinguish the three school stages.
+STUDENTS = ("primary", "secondary", "student")
+SCHOOL_HOURS = {
+    # morning start, late reminder, last morning cue, dismissal, end of return window
+    "primary": (390, 460, 510, 900, 1110),
+    "secondary": (360, 440, 490, 990, 1170),
+    "student": (390, 450, 540, 930, 1170),
+}
+
+
+def student_stage(s, origin, destination, number, born):
+    campus=next((s["places"][i] for i in (destination,origin) if s["places"][i]["kind"]==2),{})
+    name=campus.get("name","")
+    if "小学" in name:
+        return "primary"
+    if any(word in name for word in ("中学","初中","高中")):
+        return "secondary"
+    if any(word in name for word in ("大学","学院","高教园")) or name in ("深大","华师","早稻田"):
+        return "student"
+    # Mixed catchments. Use original ticket data, never the current platform,
+    # current clock, save slot, or a fresh random draw after a transfer.
+    if not number:
+        return "student"
+    minute=(390+born*10)%1440
+    if 1230<=minute<1350 and s["places"][origin]["kind"]==2:
+        return ("secondary","student")[number%2]
+    if minute>=1200 or minute<360:
+        return "student"
+    if 900<=minute<990 and s["places"][origin]["kind"]==2:
+        return "primary"
+    if 1110<=minute<1200:
+        return ("secondary","student")[number%2]
+    return STUDENTS[(s["seed"]+number+born+origin+destination)%3]
+
+
+def school_voice(s,g,role,*,aboard=False,arrival=False):
+    """An active school journey must have started on this same school day."""
+    day,minute=divmod(390+s["t"]*10,1440)
+    born_day,born=divmod(390+g[3]*10,1440)
+    if day!=born_day or day%7>=5 or (s.get("event") or {}).get("name")=="节假日":
+        return
+    origin=s["places"][profile_origin(g)]["kind"]
+    dest=s["places"][g[1]]["kind"]
+    begin,rush,end,leave,latest=SCHOOL_HOURS[role]
+    if (origin,dest)==(0,2) and begin<=born<=minute<end:
+        if arrival:
+            if role=="student":
+                return "campus" if minute<480 else "uniDoor"
+            return role+"Door"
+        if aboard:
+            return "uniRide" if role=="student" else role+"Ride"
+        waited=s["t"]-g[4]
+        if minute>=rush and waited>=6:
+            if role=="student":
+                return "class" if minute<480 else "uniWait"
+            return role+"Wait"
+        if waited<3 and minute<rush and not g[6] and not g[7]:
+            return "uniMorning" if role=="student" else role+"Morning"
+    if (origin,dest)!=(2,0):
+        return
+    if arrival:
+        if role!="student" and leave<=born<latest and minute<latest+60:
+            return role+"Home"
+        return
+    if leave<=born<=minute<latest:
+        if role=="student":
+            return "uniBack"
+        return role+("Return" if aboard else "Back")
+    if role=="student" and 1200<=born<=minute<1380:
+        return "uniNight"
+    if role=="secondary" and 1230<=born<=minute<1350:
+        return "secondaryNight"
+
+
 def identify(s, a, b, number, t):
     """Infer from trip purpose in either direction, including the return journey."""
     kinds = (s["places"][a]["kind"], s["places"][b]["kind"])
@@ -29,15 +104,19 @@ def identify(s, a, b, number, t):
 def profile(s, group):
     # v1 groups lack the ticket dictionary. Never modify a group to display it.
     ticket = group[9] if len(group)>9 and isinstance(group[9], dict) else {}
-    return ticket.get("role") or identify(s, ticket.get("origin",group[0]), group[1],
-                                          ticket.get("number",0), group[3])
+    origin=ticket.get("origin",group[0])
+    number=ticket.get("number",0)
+    role=ticket.get("role") or identify(s,origin,group[1],number,group[3])
+    if role=="student":
+        return student_stage(s,origin,group[1],number,group[3])
+    return role
 
 
 def patience(role, spread):
     # Preserve the minimum patience guaranteed by station research.
     if role == "business":
         return 110 + spread//4
-    if role in ("commuter","student"):
+    if role=="commuter" or role in STUDENTS:
         return 110 + spread//2
     return 110 + spread + {"elder":22, "visitor":12, "fan":8}.get(role,0)
 
@@ -45,7 +124,7 @@ def patience(role, spread):
 def preference(role):
     if role == "elder":
         return "accessible"
-    if role in ("visitor","student"):
+    if role=="visitor" or role in STUDENTS:
         return "direct"
     if role in ("business","commuter"):
         return "fast"
@@ -62,6 +141,19 @@ def destination(s, rng, pools, a, b, period):
             if event["until"]-s["t"] <= 10:
                 return arena, a if a != arena else b
             return (a, arena) if a != arena else (b, arena)
+    # Use a small share of existing trips for weekday dismissals. Preserve
+    # overall trip counts, local catchments and any dedicated event traffic.
+    minute=(390+s["t"]*10)%1440
+    if (not event and period!="周末" and (900<=minute<1140 or 1230<=minute<1350)
+            and (s["generated"]+s["seed"])%10==0):
+        schools=[i for i in pools if places[i]["kind"]==2]
+        homes=[i for i in pools if places[i]["kind"]==0]
+        if schools and homes:
+            school=schools[(s["generated"]//10)%len(schools)]
+            nearby=[i for i in homes if (places[i]["x"]-places[school]["x"])**2+
+                    (places[i]["y"]-places[school]["y"])**2<540**2]
+            if nearby:
+                return school,nearby[(s["generated"]//10)%len(nearby)]
     if event.get("name") in ("节假日","火车站扩建") or rng.random() >= .32:
         return a,b
     preferred = {"早高峰":(1,2,7), "晚高峰":(0,), "周末":(3,4,8,9),
@@ -163,6 +255,8 @@ def settle(s, open_stops):
 
 def trip_voice(s, g, role, period, hour, train=None):
     """Only facts from this ticket. A trip back from school is not a trip to school."""
+    if role in STUDENTS:
+        return school_voice(s,g,role,aboard=train is not None)
     place=s["places"][g[1]]["kind"]
     event=s.get("event") or {}
     morning=period=="早高峰" and hour<9
@@ -170,8 +264,6 @@ def trip_voice(s, g, role, period, hour, train=None):
     if train is None and waited>=6:
         if morning and role=="commuter" and place in (1,7):
             return "rush"
-        if morning and role=="student" and place==2:
-            return "class"
         if role=="business" and place==10:
             return "flight"
     if role=="fan" and event.get("name")=="体育赛事":

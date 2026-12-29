@@ -1725,3 +1725,71 @@ class CityLife(unittest.TestCase):
             facts=set()
             net.arrive(s,s["lines"][0],tr,facts,1)
             self.assertEqual(("campus","student",1,1,stop) in facts,expected)
+
+    def test_student_stage_is_stable_for_old_tickets(self):
+        s=self.town()
+        s["places"][2]["name"]="清河学校"
+        stages=set()
+        for number in range(1,10):
+            group=[0,2,1,0,0,0,0,0,0,dict(role="student",origin=0,number=number,ride=0,patience=125)]
+            stage=life.profile(s,group)
+            stages.add(stage)
+            group[0],group[4],group[6],group[7]=1,7,1,2
+            s.update(t=8,wait=[group],generated=1)
+            raw=json.dumps(s)
+            self.assertEqual(sim.view(s)["people"]["waiting"][1],{stage:1})
+            self.assertEqual(json.dumps(s),raw)
+            resumed=metro.load_city(raw)
+            self.assertEqual(life.profile(resumed,resumed["wait"][0]),stage)
+            self.assertEqual(life.preference(stage),"direct")
+        self.assertEqual(stages,set(life.STUDENTS))
+        for name,role in (("新城小学","primary"),("新城中学","secondary"),("城市大学","student")):
+            s["places"][2]["name"]=name
+            self.assertEqual(life.profile(s,[2,0,1,50,50,0,0,0,50]),role)
+
+    def test_school_trip_time_direction_and_transfer(self):
+        s=self.town()
+        def cues(name,start,dest,t,born,entry=None):
+            s["places"][2]["name"]=name
+            s.update(t=t,wait=[[start,dest,1,born,born if entry is None else entry,0,0,0,t,
+                                dict(role="student",origin=start,number=3,ride=0,patience=140)]])
+            return [c for c,_,_ in sim.view(s)["people"]["voices"] if c!="wait"]
+        self.assertEqual(cues("朝阳小学",0,2,8,0),["primaryWait"])
+        self.assertEqual(cues("实验中学",0,2,6,0),["secondaryWait"])
+        self.assertFalse(cues("实验中学",0,2,6,0,5))
+        self.assertFalse(cues("实验中学",3,2,6,0))
+        self.assertFalse(cues("实验中学",2,0,6,0))
+        self.assertFalse(cues("朝阳小学",0,2,8+5*144,5*144))
+        self.assertFalse(cues("朝阳小学",0,2,8+144,8))
+        self.assertFalse(cues("朝阳小学",0,2,62,55))
+        s["event"]=dict(name="节假日",stop=0,line=1,until=22,kind=None)
+        self.assertFalse(cues("城市大学",0,2,8,0))
+
+    def test_school_dismissal_and_evening_study(self):
+        s=self.town()
+        for role,born,t,expected in (("primary",52,54,"primaryBack"),("secondary",52,54,None),
+                ("secondary",61,64,"secondaryBack"),("primary",86,87,None),
+                ("secondary",86,87,"secondaryNight"),("student",86,87,"uniNight"),
+                ("student",62,66,"uniBack"),("student",15,66,None)):
+            g=[2,0,1,born,born,0,0,0,born,dict(role="student",origin=2)]
+            s["t"]=t
+            self.assertEqual(life.school_voice(s,g,role),expected)
+            g[1]=3
+            self.assertIsNone(life.school_voice(s,g,role))
+
+    def test_school_departure_and_arrival_are_distinct(self):
+        s=self.town()
+        s["places"][2]["name"]="朝阳小学"
+        net.edit(s,dict(action="line",stops=[2,0]))
+        s.update(t=55,generated=1,wait=[[2,0,1,54,54,0,0,0,55]])
+        routes=net.Routes(s)
+        facts=set()
+        net.move(s,routes,set(),facts)
+        tr=s["lines"][0]["trains"][0]
+        self.assertIn(("primaryReturn","primary",1,1),sim.view(s)["people"]["voices"])
+        self.assertFalse(facts)
+        for _ in range(tr["total"]):
+            s["t"]+=1
+            net.move(s,routes,set(),facts)
+        self.assertIn(("primaryHome","primary",1,1,0),facts)
+        self.assertEqual(s["delivered"],1)

@@ -1,4 +1,4 @@
-import {areaSummary,riders} from "./life.js?v=20261228-life1";
+import {areaSummary,riders} from "./life.js?v=20261229-school1";
 import {announcement} from "./announcements.js?v=20261219-places1";
 import {quote,accessLabel} from "./reshape.js?v=20261219-hub1";
 import {ink,colors,colorNames,names} from "./plan.js?v=20261219-geo1";

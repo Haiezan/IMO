@@ -1,7 +1,8 @@
 import {announcement,reminders,stationAudio,closureText} from "./announcements.js?v=20261219-places1";
 import {trainKey} from "./riders.js?v=20261218-seat1";
 import {instruments} from "./score.js?v=20261226-passengers1";
-import {passengerPicker,passengerScene,scenes,identities,roleScenes,roleLines} from "./passengers.js?v=20261228-roles1";
+import {schoolLines} from "./students.js?v=20261229-school1";
+import {passengerPicker,passengerScene,scenes,identities,roleScenes,roleLines} from "./passengers.js?v=20261229-school1";
 
 // [offset, duration, fallback text] in the local Mandarin recording.
 export const lessons=[
@@ -37,7 +38,7 @@ export function soundscape(host,prefs,notify,caption=()=>{}){
   const channels=["music","ambience","effects","voice"];
   let ctx,master,band,timer,city,playing=false,step=0,next=0,platform=0;
   const banks={};
-  let recording,voice,serial=0,speaking=false,closed=false;
+  let captionTimer,recording,voice,serial=0,speaking=false,closed=false;
   let afterTip=null,closurePlaying=false;
   let build,kind="",focus=null,said="",tipIndex=0,tipIn=55,previousTick=0;
   const bus={},last=new Map(),pick=passengerPicker();
@@ -69,7 +70,8 @@ export function soundscape(host,prefs,notify,caption=()=>{}){
     }catch{}
   }
   function quiet(){
-    if(speaking)caption(null);
+    if(speaking||captionTimer)caption(null);
+    clearTimeout(captionTimer);captionTimer=null;
     serial++;afterTip=null;closurePlaying=false;
     if(voice){voice.onended=null;voice.stop();voice.disconnect();voice=null;}
     if(speaking&&typeof narration!=="undefined")narration.stop("metro");
@@ -85,7 +87,8 @@ export function soundscape(host,prefs,notify,caption=()=>{}){
     const relevant=()=>!item?.valid||item.valid(city,focus);
     const done=()=>{
       if(serial!==id)return;
-      if(speaking)caption(null);
+      if(speaking||captionTimer)caption(null);
+      clearTimeout(captionTimer);captionTimer=null;
       speaking=false;kind="";closurePlaying=false;voice=null;mix();
       const pending=afterTip;
       afterTip=null;
@@ -99,6 +102,11 @@ export function soundscape(host,prefs,notify,caption=()=>{}){
       if(item?.train||Number.isInteger(item?.stop))caption(item);
       return true;
     };
+    if(item?.silent){
+      if(!begin())return done();
+      captionTimer=setTimeout(done,3300);
+      return;
+    }
     const narrate=()=>{
       if(!current()||!relevant())return done();
       speaking=true;mix();
@@ -117,7 +125,7 @@ export function soundscape(host,prefs,notify,caption=()=>{}){
         }).then(bytes=>ctx.decodeAudioData(bytes)).catch(e=>{recording=null;throw e;});
         clip=await recording;
       }else if(key==="effects"){
-        const file=item.specific?"./roles-zh.mp3?v=20261228-roles1":"./journeys-zh.mp3?v=20261226-journeys1";
+        const file=item.school?"./school-zh.mp3?v=20261229-school1":item.specific?"./roles-zh.mp3?v=20261228-roles1":"./journeys-zh.mp3?v=20261226-journeys1";
         banks[file]??=fetch(new URL(file,import.meta.url))
           .then(r=>{if(!r.ok)throw Error("passengers");return r.arrayBuffer();})
           .then(bytes=>ctx.decodeAudioData(bytes)).catch(e=>{delete banks[file];throw e;});
@@ -174,7 +182,7 @@ export function soundscape(host,prefs,notify,caption=()=>{}){
     if(now-(last.get("passenger")??-Infinity)<12)return;
     const event=passengerScene(old,s,result,selection,
       scene=>now-(last.get(scene)??-Infinity)>=32&&
-        (roleLines[scene]?.length!==1||last.get("spokenScene")!==scene));
+        ((schoolLines[scene]||roleLines[scene])?.length!==1||last.get("spokenScene")!==scene));
     if(!event)return;
     const {scene,index,stop,valid,role}=event;
     const train=Number.isInteger(stop)?null:index;
@@ -266,7 +274,7 @@ export function soundscape(host,prefs,notify,caption=()=>{}){
     else if(key==="ambience")band.station(at,.93,true);
     else if(Object.hasOwn(scenes,key)||Object.hasOwn(roleScenes,key)||key==="unhappy"||key==="cheer"){
       const sample=pick(key);
-      say("effects",sample);
+      if(!sample.silent)say("effects",sample);
       return sample;
     }else return cue(key,true);
   }
