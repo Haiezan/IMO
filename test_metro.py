@@ -1793,3 +1793,18 @@ class CityLife(unittest.TestCase):
             net.move(s,routes,set(),facts)
         self.assertIn(("primaryHome","primary",1,1,0),facts)
         self.assertEqual(s["delivered"],1)
+
+    def test_mixed_school_catchments_in_each_city(self):
+        for name in city.CITIES:
+            s=city.new_city(dict(mode="city",city=name),53)
+            initial=s["generated"]
+            for t in range(144):
+                s["t"]=t
+                rng=random.Random(t+17)
+                for _ in range(4):
+                    city.demand(s,rng)
+            self.assertEqual(s["generated"],initial+576)
+            self.assertTrue(set(life.STUDENTS).issubset({life.profile(s,g) for g in s["wait"]}),name)
+            for i,p in enumerate(s["places"]):
+                if p["kind"]==2 and "大学" in p["name"] and "大学城" not in p["name"]:
+                    self.assertEqual({life.student_stage(s,0,i,n,0) for n in range(1,10)},{"student"})

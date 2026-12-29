@@ -1,5 +1,9 @@
 # 云端网站与家庭 Ollama
 
+## 2026 年 12 月 29 日 · 大学城混合学区
+
+家庭站 `/#metro` 版本 `20261229-school2` 只更新 `metro_life.py`，将“大学城”识别为同时服务多个学段的街区。前端与语音沿用 `20261229-school1`。在 `/opt/mathatlas/releases/metro-school-20261229-02` 运行 `/opt/mathatlas/venv/bin/python -B release.py verify` 可核验当前程序。确认仍为本版且无进行中的游戏和后台任务后，将 `verify` 替换为 `rollback` 可备份并恢复上一版程序，保留最新数据。若要撤回整项学段功能，须先完成此次回退，再执行下方上一版的回退流程。
+
 ## 2026 年 12 月 29 日 · 地铁大亨上下学行程
 
 家庭站 `/#metro` 版本 `20261229-school1` 发布 2 个后端模块、8 个前端模块和 `school-zh.mp3`。学段和上下学台词从已有客票推导，不批量更新存档、数据库或奖励规则。[验收记录](games/metro-city-tests.md)

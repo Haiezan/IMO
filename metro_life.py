@@ -23,7 +23,9 @@ def student_stage(s, origin, destination, number, born):
         return "primary"
     if any(word in name for word in ("中学","初中","高中")):
         return "secondary"
-    if any(word in name for word in ("大学","学院","高教园")) or name in ("深大","华师","早稻田"):
+    # A university town is a district with neighbourhood schools, unlike a
+    # stop dedicated to a particular university.
+    if ("大学城" not in name and "大学" in name) or "学院" in name or name in ("深大","华师","早稻田"):
         return "student"
     # Mixed catchments. Use original ticket data, never the current platform,
     # current clock, save slot, or a fresh random draw after a transfer.
